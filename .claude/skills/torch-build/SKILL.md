@@ -1,0 +1,78 @@
+---
+name: torch-build
+description: Build Torch and run its tests. Use when compiling the kernel, running or fixing the QEMU transcript tests, adding a test case or kernel self-test, or re-recording expected output.
+---
+
+# Building and testing Torch
+
+Run from the repository root. `make` on this host is `mingw32-make`.
+
+## The loop
+
+```
+mingw32-make                        # kernel, root.tar, torch.img; warnings are errors
+mingw32-make test                   # every case in tests/cases, QEMU, BIOS, 4 at a time (about 10 s)
+mingw32-make test ONLY=trap_        # one case, or every case with that prefix
+mingw32-make test-all               # BIOS and UEFI: required before a change is called done
+mingw32-make budget                 # line budget (docs/design.md §6)
+```
+
+Build output is long because every compile line is echoed; pipe through `grep -v "^clang --target"` or `tail` to see
+only errors.
+
+## When a case fails
+
+The runner prints why: a wrong exit status, a missing `expect:` match, a timeout, or a transcript diff.
+
+- The raw serial log is `build/x86_64/test/NAME-FW.log`; the compared transcript is the `.out` beside it.
+- Status 33 is a clean end, 35 a panic, 124/"still running" a hang, anything else QEMU itself (a triple fault with
+  `-no-reboot` ends QEMU with status 0 and an empty or cut-off log). For the last two go to the `torch-debug` skill.
+- If the case has nothing to do with your change, look for a real bug before touching the expected file.
+- BIOS passes and UEFI fails (or the reverse): the memory map, the framebuffer address and what the firmware left
+  behind differ. Something is depending on one of them.
+
+## Re-recording
+
+```
+mingw32-make test ONLY=name UPDATE=1
+git diff tests/expected/
+```
+
+Only after reading the diff and being able to say why each line changed. Say it in `docs/log.md` or the commit.
+
+## Writing a case
+
+A case is `tests/cases/NAME` (no extension); its expected transcript is `tests/expected/NAME.out`.
+
+```
+# NAME: one line saying what this proves, and the milestone (N1).
+cmdline: root=rom test=null         kernel command line (default: root=rom test=exit)
+qemu: -smp 2 -m 256M                extra QEMU options (default 1 CPU, 512M)
+exit: 35                            status QEMU must end with (default 33)
+fw: bios                            only on this firmware (default: both)
+timeout: 60
+expect: torch:   [0-9a-f]{16} nullwrite\+0x      regex the raw log must match; may repeat
+---
+lines typed at the "% " prompt, once there is a shell (N3)
+```
+
+Rules (from docs/build.md, learned on Flare):
+
+- The transcript is everything from the banner on, **minus lines starting `torch: `**. Anything that varies between
+  runs, machines or builds (addresses, sizes, times, counts of ranges) must be on a `torch: ` line, and is checked with
+  `expect:` if it matters.
+- Test well inside a limit, never on its edge.
+- A case that interrupts something must first wait until it has started.
+
+## Kernel self-tests
+
+Until there are processes (N3), what can only be tested inside the kernel is a branch in `kerneltest()` in
+`kernel/port/test.c`, chosen by `test=NAME` on the command line. It either returns (status 33) or brings the kernel
+down on purpose (status 35). Add the branch, add a case whose `cmdline:` selects it, record, read the result.
+Use `volatile` and `__attribute__((noinline))` so the compiler can't optimise the deliberate mistake away.
+
+## Adding source files
+
+`kernel/port/*.c`, `kernel/x86_64/*.c` and `*.S` are picked up by wildcard. A driver in `kernel/drivers/` must be added
+to `DRIVERS` in `mk/x86_64.mk`. Declare new portable functions in `kernel/include/port.h` under a comment naming their
+file; anything an architecture must supply goes in `archfns.h`.

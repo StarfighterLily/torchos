@@ -1,0 +1,3 @@
+# trap_break: a breakpoint traps, is reported, and execution resumes after it (N1).
+cmdline: root=rom test=break
+---

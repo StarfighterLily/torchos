@@ -1,0 +1,331 @@
+# Torch: the kernel
+
+How the kernel is built: memory, processes, scheduling, many CPUs, traps, errors, time, and debugging. Devices,
+namespaces and 9P are in [files.md](files.md); the system call interface is in [abi.md](abi.md); hardware drivers
+are in [platforms.md](platforms.md). Decisions (D1...) are in [design.md](design.md).
+
+The kernel's vocabulary is Plan 9's where Plan 9 had a word for it (`Proc`, `Mach`, `Chan`, `Dev`, `Segment`,
+`Rendez`, `up`, `m`), so that Plan 9's papers and source are a guide to reading Torch's.
+
+## Source layout
+
+```
+kernel/
+  port/        portable: proc.c sched.c sysproc.c sysfile.c chan.c ns.c mnt.c (9P client) dev*.c
+               page.c segment.c commit.c image.c alloc.c error.c rendez.c timer.c hearth/*.c ip/*.c
+  x86_64/      entry.S trap.c mmu.c apic.c ioapic.c acpi.c pci.c hpet.c tsc.c smp.c fpu.c boot-limine.c
+  arm64/       entry.S trap.c mmu.c gic.c timer.c dtb.c smp.c fpu.c boot-limine.c boot-linux.c
+  drivers/     virtio.c ahci.c nvme.c ide.c e1000.c rtl8169.c xhci.c ehci.c i8042.c uart16550.c pl011.c
+               hda.c ac97.c fb.c simplefb.c ...
+  include/     u.h (types), lib.h, port.h (Proc, Mach, Chan...), fns.h, error.h, dat.h per arch
+```
+
+`port/` never includes an architecture's headers; each architecture provides the functions listed in
+`include/archfns.h` (page tables, context switch, interrupt control, cycle counter, `Ureg` access).
+
+## From boot to process 1
+
+Both boot paths ([platforms.md](platforms.md), "Boot") end in `main(Bootinfo*)` with the CPU in the kernel's
+privilege level, interrupts off, on a boot stack, with the kernel mapped high. `main` then runs, in order:
+
+| Step | What happens |
+|-|-|
+| 1. Early console | The framebuffer from `Bootinfo` and the first serial port, so every later step can print. `print()` goes to both, and to `kmesg` |
+| 2. Memory | The physical allocator over the usable ranges; the kernel's own page tables replace the loader's (the direct map, the kernel image, the vmap region); the kernel heap |
+| 3. CPU | Trap vectors; this CPU's `Mach`; FPU/SIMD state saving; on x86 the GDT, TSS and `syscall` MSRs |
+| 4. Platform | x86: ACPI tables (MADT for CPUs and interrupt controllers, HPET, MCFG for PCI, FADT for power). ARM: the device tree. Interrupt controllers, the clock |
+| 5. Time | A calibrated cycle counter, the tick, the real-time clock read once into `#c/time` |
+| 6. Devices | Each `Dev`'s `reset()`, then PCI or device-tree enumeration and driver attach, then each `Dev`'s `init()` |
+| 7. Other CPUs | Started, each to `schedinit()` on its own idle stack |
+| 8. Process 1 | Made by hand: an empty address space, a namespace with `#R` at `/` and `#c` at `/dev`, then `exec("/bin/init")`. `init` does the rest ([userland.md](userland.md), "Startup") |
+
+One part of step 3 runs early: the trap vectors are installed straight after the early console, before memory, so
+a fault in any later step is a panic with a backtrace rather than a reset.
+
+`print` takes C's `printf` verbs (`%d %llu %lx %s %p`...), not Plan 9's, so the compiler checks every call's
+arguments against its format. Lines beginning `torch: ` are boot diagnostics, which tests don't compare
+([build.md](build.md)).
+
+The banner (`Torch x86_64: 4 CPUs, 7.6 GB`) goes to the console and the serial line. It carries no build sizes
+or times, so test transcripts don't change with every edit (a Flare lesson).
+
+## Memory
+
+### Physical memory
+
+The **direct map**: all of physical memory is mapped at a fixed offset in the kernel's half of the address space
+(Limine provides one; the Linux arm64 path builds it), so the kernel reaches any frame through a pointer. This
+replaces Torch on Flare's window page and its `kmap` translations: DMA addresses are physical addresses, and a
+kernel pointer converts with `PADDR(p)` and back with `KADDR(pa)`.
+
+**The page allocator** is a buddy allocator over the usable ranges, orders 0 (4 KB) to 10 (4 MB), with a per-CPU
+cache of single pages so most allocations take no lock. Each frame has a `Page` structure (an array indexed by frame
+number, in the direct map) with its reference count, its owner (free, kernel, user, image cache, block cache) and
+links for the image cache.
+
+**The kernel heap** (`malloc`, `free`, `smalloc`): size classes from 16 bytes to 2 KB in slabs of a page each,
+larger requests from the page allocator directly. `smalloc` may sleep until memory is free and is used where
+failure isn't an option for the kernel's own bookkeeping; `malloc` returns nil, and every user-caused allocation
+uses it and turns nil into the error `out of memory`.
+
+**The vmap region** holds what must be virtually contiguous but needn't be physically: kernel stacks (each 16 KB
+with an unmapped guard page below, so an overflow faults instead of corrupting the neighbour), and device memory
+(`vmap(pa, size)` for MMIO, uncached).
+
+### The address spaces
+
+Both architectures use 4 KB pages and 48-bit virtual addresses, user space in the low half and the kernel in the
+high half.
+
+| x86-64 virtual address | |
+|-|-|
+| `0` – `0x3F_FFFF` | Never mapped: null pointers and small offsets from them fault (4 MB, as Flare kept page 0 unmapped) |
+| `0x40_0000` | Text (read, execute), then data (read, write), BSS, and the heap, growing up with `brk` |
+| below `0x7000_0000_0000` | Segments attached by `segattach` with no address given are placed downward from here |
+| `0x7FFF_FFFF_F000` and down | The stack: 16 MB reserved, growing down; an unmapped guard page below the reservation. The top page holds `Tos` ([abi.md](abi.md)) and the arguments |
+| `0xFFFF_8000_0000_0000` | The direct map of physical memory (at the loader's offset) |
+| `0xFFFF_C000_0000_0000` | The vmap region: kernel stacks, device memory |
+| `0xFFFF_FFFF_8000_0000` | The kernel image (the top 2 GB, so `-mcmodel=kernel` addressing works) |
+
+AArch64 uses the same layout: `TTBR0_EL1` maps the user half, `TTBR1_EL1` the kernel half, and the kernel image is
+linked at the same top-2 GB address.
+
+### Segments
+
+A process's address space is a list of **segments** (Plan 9's), not a list of arbitrary mappings:
+
+| Segment | Contents |
+|-|-|
+| Text | The program's code and read-only data, from the image cache, shared by every process running that program |
+| Data | Initialised data, copied from the image on first touch, then private |
+| BSS | Zeros, private; extended upward by `brk` |
+| Stack | Private, grows down on fault within its reservation |
+| Shared | `segattach("shared", ...)`: anonymous memory shared by the processes that inherit it through `rfork(RFMEM)` or attach it by name from `#g` |
+| Physical | `segattach` of a named physical range a driver offers (the framebuffer, a DMA buffer); only within the device mask |
+
+Each segment has a page table of its own (a two-level map of `Page*`), and the hardware page tables are a cache
+rebuilt from segments on a fault, so `fork`, `exec` and shared segments only touch segments. A fault looks up the
+segment holding the address: no segment is a note (`sys: trap: fault read addr=0x0 pc=0x401234`); a page not yet
+there is made (zeros, a copy of data from the image, a page from the image cache); a write to a copy-on-write page
+copies it.
+
+### Copy-on-write rfork
+
+`rfork(RFPROC)` without `RFMEM` gives the child the parent's segments: text shared outright, every private writable
+page shared with a reference count and write-protected in both processes. The first write by either faults into the
+copy: the page is copied if others still hold it, or just made writable again if not. This is Torch on Flare's M11
+design unchanged, except that a copy is `memmove` through the direct map rather than DMA. The kernel's own writes to
+user memory (a `read` into a buffer) take the same path, through `validaddr` and the fault handler.
+
+### Commit: memory is never overcommitted
+
+Torch on Flare's hardening found that copy-on-write without accounting meant that once memory ran out, the next
+process to write on a shared page died, whoever had used the memory. Torch keeps the fix as a principle.
+
+- **The commit limit** is the frames left after the kernel's image, the boot reserve, and a floor kept for the kernel
+  (an eighth of memory, at most 256 MB).
+- **Committed** is the sum, over every private page that could ever need its own frame, of one frame each: data and BSS
+  pages, heap pages up to the break, the committed part of each stack, every page shared copy-on-write counted once
+  per process that could write it, and anonymous shared segments.
+- Every operation that adds to it checks first and fails with `out of memory` if it would pass the limit: `rfork`
+  (counting the parent's writable pages), `exec` (before the old image is released, so the failure is reported to a
+  program that still exists), `brk`, `segattach`, a pipe's buffer, a kernel stack.
+- **Stacks** commit 256 KB when made. Growing past what's committed commits more at the fault; this is the one place
+  a commit can fail outside a call, and it posts the note `sys: out of memory: stack` (which a handler can catch).
+  A program that knows it will recurse deeply commits its stack ahead with `stackcommit(n)` (a library call that
+  touches the pages).
+- **The image cache and the block cache** are not counted: their pages can be dropped and read again, and they give
+  memory back when commit needs it.
+
+`/dev/sysstat` shows the limit, what's committed, and what's free.
+
+### Images: shared text
+
+The **image cache** (V6's text table, Plan 9's image cache) maps an executable, by the file's qid and its device, to
+the pages of its text already read. `exec` of a program another process is running shares those pages; when the last
+process using it exits, the pages stay in the cache until memory is wanted. A program file that's written while cached
+(its qid version changes) gets a new image; processes running the old one keep it. This is what makes static linking
+cheap ([design.md](design.md), D6) and what Torch on Flare's three `wm` windows ran out of memory for want of.
+
+### TLB maintenance
+
+Changing a mapping that other CPUs may cache (a page made copy-on-write, a segment detached, a process's pages freed)
+sends a TLB shootdown to the CPUs running that address space, batched per call. Each address space has an ID (x86 PCID
+where present, ARM ASID) so switching processes needn't flush the TLB; without PCID, x86 flushes on switch.
+
+## Processes
+
+`struct Proc` holds: pid, state, the parent and the child list, the address space (segments), the file descriptor
+group (`Fgrp`), the namespace (`Pgrp`), the environment (`Egrp`), the note group, the rendezvous group, the notes
+waiting and the handler, the current directory, the error string (`ERRMAX` 256 bytes), priority and accounting,
+the kernel stack and saved context, limits, the device mask, the `nomount` flag, and the `Rendez` it sleeps on with
+why (`ps` shows it: `Read`, `Pipe`, `Await`, `Sleep`, `Rendez`, `Semacquire`...).
+
+| Operation | Behaviour |
+|-|-|
+| `rfork(flags)` | Plan 9's flags ([abi.md](abi.md)). `RFPROC` makes a child; without it, the flags change the caller. `RFMEM` shares the data, BSS and heap (not the stack): that's how threads are made. Fails cleanly on the commit limit or on the parent's tree process limit |
+| `exec(path, argv)` | Checks the ELF header and segments, checks commit, then releases the old image, maps the new one, builds the stack (strings at the top, `argv`, `Tos`), and returns into the entry point. `#!` scripts run their interpreter with the script as the first argument. Notes' handler is cleared |
+| `exits(msg)` | Closes files, releases memory, the namespace and the environment if last, leaves `pid msg` for the parent's `await`; orphans have no parent and are freed as they end |
+| `await(buf, n)` | The next child's `pid utime stime realtime 'msg'` (Plan 9's format), sleeping until one ends |
+
+**Killing and notes** follow Torch on Flare ([original kernel.md](../original%20docs/kernel.md), "Killing", "Notes")
+with Plan 9's limits raised:
+
+- A note is a string up to 128 bytes; up to 32 wait per process; more are dropped, as in Plan 9.
+- A note makes the process's current or next interruptible sleep return with the error `interrupted`, and is taken on
+  the way back to user mode: to the handler set by `notify`, with a `Ureg` and the note on the user stack; or,
+  with no handler, the process exits with the note as its status. `noted(NCONT)` resumes at the (possibly changed)
+  `Ureg`; `noted(NDFLT)` exits.
+- Faults are notes (`sys: trap: fault write addr=0x... pc=0x...`, `sys: trap: divide error`, `sys: trap: illegal
+  instruction`). A fault while in the handler kills the process.
+- `/proc/n/ctl` takes `kill` (the process), `killgrp` (its note group), and `killtree` (it and every descendant, the
+  answer to Flare's fork bombs).
+- Process 1 can't be killed and ignores notes other than its own faults.
+
+**Limits** per process tree, written to `/proc/n/ctl` and inherited (and lowerable, never raisable, by a child):
+`limit procs N` (descendants alive at once), `limit fds N` (open files), `limit mem N` (committed bytes). The
+defaults: 1,024 processes, 1,024 files, no memory limit beyond the machine's. Each reached limit fails the call that
+would pass it, with an error naming the limit.
+
+## Scheduling
+
+- **Per-CPU run queues** with 16 priorities. User processes start at 8. A process that uses its whole slice drops a
+  level (to 4 at most); one that sleeps for I/O before its slice is out rises back to its base. Kernel processes
+  (`kproc`s, below) run at 12 to 14. `/proc/n/ctl` takes `pri N`, from 0 to 11 (12 to 15 are the kernel's).
+- **The slice** is 10 ms. The tick is 100 Hz on every CPU at first (as Flare's timer 0); a tickless idle
+  (programming the timer for the next event only) is a later saving, mostly for the laptop's battery.
+- **Wakeup preemption**: a process woken at a higher priority than the one running preempts it only if that one has
+  run at least 1 ms since it was switched in. Torch on Flare learned this when a process that rang the other CPU as fast
+  as it could starved everything else (`cat /dev/random > /dev/null &`, M12). Any path that wakes and preempts must
+  respect the minimum.
+- **Balancing**: a CPU with nothing to run takes the oldest ready process from the CPU with the longest queue. A
+  process stays on its CPU otherwise, for its caches.
+- **Idle** is `hlt` (x86) or `wfi` (ARM) with interrupts enabled atomically (`sti; hlt` on x86; on ARM, `wfi` with
+  interrupts masked wakes on a pending one), which closes the lost-wakeup window Torch on Flare patched by moving
+  the pc past `wait`.
+
+## Many CPUs
+
+`struct Mach` is per CPU (Plan 9's `m`): its number, the process running (`up` is `m->proc`), its run queue, its
+idle stack, its counters for `/dev/sysstat`, its page cache, its TLB state. x86 reaches it through `GS` (swapped on
+entry from user mode), ARM through `TPIDR_EL1`. Up to 64 CPUs (`MAXMACH`), so a CPU set fits a 64-bit mask.
+
+**Inter-processor interrupts**: reschedule, TLB shootdown, stop (for panic), and call (run a function on another
+CPU, for rare cases like `/dev/sysstat`'s reset).
+
+### Locks
+
+| Kind | Use |
+|-|-|
+| `Lock` | Spin lock, short critical sections, never held across a sleep. `ilock` also disables interrupts, for data an interrupt handler touches |
+| `QLock` | Sleeping lock, for anything held across I/O (a channel's state during a 9P exchange, a Hearth inode) |
+| `RWlock` | Many readers or one writer, for the namespace's mount table and the image cache |
+| `Ref` | An atomic reference count |
+| `Rendez` | `sleep(r, cond, arg)` sleeps until `cond(arg)` is true and `wakeup(r)` wakes the sleeper; `tsleep` adds a timeout. Checking the condition under the rendez's lock is what makes a lost wakeup impossible |
+
+**Stage 1 (D8): one big lock.** Every entry into the kernel from user mode takes `biglock`; `sleep` releases it and
+reacquires it on waking; interrupt handlers don't take it (they use `ilock`s and `wakeup`). That gives a correct SMP
+kernel immediately: processes run in user mode on all CPUs, the kernel runs on one at a time. It's the general form of
+Torch on Flare's second-CPU design, where CPU 2 ran user mode only.
+
+**Stage 2: finer locks**, in the order measurement says: the scheduler's queues and the page allocator first
+(per-CPU, so they already scale), then pipes, then the system calls that only read (`read` on Hearth through the block
+cache, `stat`), then the IP stack. `biglock` stays around what hasn't been converted. Lock order is documented at
+the top of `port/port.h` and checked in debug builds (each lock has a rank; taking a lower rank while holding a higher
+one panics).
+
+## Traps, system calls and interrupts
+
+**Entry.** Every way into the kernel from user mode saves the full register set as a `Ureg` at the top of the
+process's kernel stack (as Torch on Flare's trapframe), switches to the kernel's stack, and (stage 1) takes
+`biglock`. The return path, `uret`, is the one way back to user mode: it delivers notes, enacts a kill, reschedules
+if asked, and restores the `Ureg`.
+
+| | x86-64 | AArch64 |
+|-|-|-|
+| System call | `syscall` (number in `rax`, arguments in `rdi rsi rdx r10 r8 r9`, result in `rax`) | `svc #0` (number in `x8`, arguments `x0`–`x5`, result in `x0`) |
+| Fault | IDT vectors 0–31; page faults give the address in `cr2` | Synchronous exception; `ESR_EL1` says why, `FAR_EL1` where |
+| Interrupt | IDT vectors 32–255 from the local APIC (IOAPIC lines and MSIs routed there) | IRQ exception; the GIC's acknowledge register says which |
+
+**System calls** dispatch through a table indexed by number ([abi.md](abi.md)); each checks its user pointers with
+`validaddr` (the range is in a segment, and writable if written) before touching them, and copies strings in with a
+length limit. A call returns a value or, after `error()`, -1 with the process's error string set.
+
+**Floating point and SIMD** state is saved lazily per process (the first use after a switch traps and loads it) at
+first, as Plan 9 did; eagerly if measurement prefers. The kernel itself uses no FPU or SIMD except in marked sections
+(`fpukenter`/`fpukexit`) for `memmove` and checksum loops.
+
+**Interrupts.** A driver calls `intrenable(source, handler, arg, name)`, where the source is an IOAPIC line, an MSI or
+MSI-X vector for a PCI function, or a GIC interrupt number. Handlers run with interrupts off on the CPU that took
+them, do the least they can (read the status, acknowledge, `wakeup` a `Rendez`), and leave the rest to a **kproc**,
+a kernel process the driver started (`kproc("ether0", etherproc, ctlr)`). PCI devices use MSI or MSI-X wherever they
+have it: legacy INTx routing needs ACPI's `_PRT` method, which needs an AML interpreter ([platforms.md](platforms.md),
+"ACPI"). A device with neither is polled by its kproc on the tick.
+
+## Errors in the kernel
+
+Plan 9's: a function that can fail calls `error(Enonexist)` (or `error("text")`), which unwinds to the nearest
+`waserror()` in this process's kernel stack, like a `longjmp`:
+
+```c
+if(waserror()){         /* taken when something below calls error() */
+    cclose(c);
+    nexterror();        /* pass it on to the next waserror up */
+}
+c = namec(path, Aopen, mode, 0);
+...
+poperror();             /* done: forget this handler */
+```
+
+The system call entry has the outermost `waserror()`, which sets the error string and returns -1. Error strings are
+constants in `error.h` (`Enonexist "file does not exist"`, `Eperm "permission denied"`, `Enomem "out of memory"`,
+`Einuse "file in use"`, `Eintr "interrupted"`, `Ehungup "i/o on hungup channel"`...), or formatted for context
+(`"limit procs 1024 reached"`). Torch on Flare returned codes to save bytes; this is the form both parents used.
+
+## Time
+
+- **The cycle counter**: TSC on x86 (calibrated at boot against the HPET, or the PIT if there's no HPET; invariant
+  TSC is required for SMP-consistent time, otherwise the HPET is the clock), `CNTVCT_EL0` on ARM (its frequency is in
+  `CNTFRQ_EL0`). `nsec()` is nanoseconds since 1970, from the counter plus the boot time read from the real-time clock
+  (CMOS on PCs, the device tree's RTC or the network on phones) and adjusted by writes to `#c/time`.
+- **Timers**: each CPU keeps a sorted list of `Timer`s (sleep timeouts, alarms, driver timeouts); the tick runs the
+  ones due. `alarm(ms)` posts the note `alarm`.
+- **The tick** (100 Hz) also does accounting and the slice.
+
+## kprocs
+
+Kernel processes have no user address space and run kernel functions: per-driver workers, the Hearth journal
+committer, the block cache writer, TCP's timers, the reaper of orphans. They're in `/proc` like any process (their
+names in `ps` start with `k`), can sleep, and are killed only at shutdown.
+
+## Debugging the kernel
+
+| Tool | What it gives |
+|-|-|
+| `kmesg` | A ring of 64 KB of everything printed; `/dev/kmesg` reads it |
+| `lastlog` | The previous boot's `kmesg`, from a reserved range of RAM that survives a warm reset (pstore's idea); `/dev/kmesg.last`. On real hardware without a serial port this is how a panic is read after rebooting ([bringup.md](bringup.md)) |
+| `panic` | Stops the other CPUs, prints the registers, a backtrace with function names (the kernel carries its own symbol table, made by `tools/mksyms.py` and linked in as its last section, as Flare's `.flr` carried its `FSY1` trailer), and the last lines of `kmesg`, on the screen and the serial line; then waits, or reboots if `panic=reboot` is on the command line |
+| UBSan | The kernel is built with `-fsanitize=undefined` in debug builds; each report is a `kmesg` line with file and line |
+| `#k/prof` | Sampling profiler: the pc on each tick on every CPU, kernel and user, read as `function count` lines; `prof start`, `prof stop` written to `#k/profctl` (Flare's `--profile`, inside the machine) |
+| `#k/trace` | Tracepoints in the scheduler, system calls and drivers, streamed as text lines while open |
+| `/dev/sysstat` | Per CPU: context switches, interrupts, system calls, faults, TLB shootdowns, ticks busy and idle, `biglock` waits; plus commit and memory lines. Writing zeroes the counts |
+| `/proc/n/` | `status`, `ns`, `segment`, `regs` (the user registers of a stopped process), `mem`, `text`, `ctl` (`stop`, `start`, `kill`...), `note`, `noteid`, `fd` |
+| QEMU's GDB stub | Source-level debugging of the kernel in QEMU ([build.md](build.md)) |
+
+## Tables and limits
+
+Nothing is a fixed array sized at compile time unless it's per CPU. Everything else grows, and what a runaway
+program could exhaust has a limit that fails cleanly:
+
+| | Limit |
+|-|-|
+| Processes | Per tree, `limit procs` (default 1,024); system-wide only memory |
+| Open files | Per process, `limit fds` (default 1,024) |
+| Path length | 1,023 bytes; each element 255 |
+| Error string | 255 bytes |
+| Arguments to `exec` | 1 MB together |
+| Notes waiting | 32 |
+| Mount table | Grows; per namespace 4,096 entries |
+| Union members | Unlimited (each is a mount entry) |
+| CPUs | 64 |
+| Physical memory | What the direct map holds: 64 TB on x86-64's 48-bit layout |

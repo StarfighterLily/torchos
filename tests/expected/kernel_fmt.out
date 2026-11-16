@@ -1,0 +1,5 @@
+Torch x86_64
+fmt: -42    42|42   |00042 4000000000 beef 0xbeef BEEF 10
+fmt: -1099511627776 9223372036854775808 ffffffffffffffff -5 5 16
+fmt: str|   right|left    |cu|c|%|<nil>
+fmt: 15 "this is longer "

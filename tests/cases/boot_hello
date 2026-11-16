@@ -1,0 +1,9 @@
+# boot_hello: the kernel boots, prints its banner on the serial line, and ends the machine (N0).
+cmdline: root=rom test=exit debug=mem
+expect: torch: boot limine (bios|uefi)
+expect: torch: memory \d+ MB in \d+ ranges
+expect: torch:   [0-9a-f]{12} [0-9a-f]{12} usable
+expect: torch: fb \d+x\d+ \d+bpp
+expect: torch: module .*root\.tar \d+ bytes
+expect: torch: cpus 1
+---

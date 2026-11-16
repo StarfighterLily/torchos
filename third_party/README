@@ -1,0 +1,18 @@
+Third-party code and data in Torch. None of it counts against the line budget
+(docs/design.md, §6). Don't edit anything here: replace it with a newer release.
+
+limine/   Limine boot loader, binary release 9.6.7 (branch v9.x-binary, commit
+          ee5d29cd0a80, 2025-09-13). BSD 2-Clause (limine/LICENSE).
+          https://github.com/limine-bootloader/limine
+          Used: BOOTX64.EFI and limine-bios.sys (copied into the boot image),
+          limine-bios-hdd.h (the BIOS boot sector and stage 2, which
+          tools/mkimage.py writes into the image), limine.h (the boot
+          protocol, included by kernel/x86_64/boot-limine.c).
+          Kept for later: BOOTAA64.EFI (arm64, N11), limine-bios-cd.bin and
+          limine-uefi-cd.bin (an ISO).
+          Not used: limine.exe and limine.c, the host installer. mkimage.py
+          does its job, so the build runs no binary from this directory.
+
+fonts/    Spleen bitmap fonts 2.2.0, 8x16 and 16x32, by Frederic Cambus.
+          BSD 2-Clause (fonts/LICENSE). https://github.com/fcambus/spleen
+          tools/mkfont.py turns the BDF files into the kernel's font tables.

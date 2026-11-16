@@ -1,0 +1,303 @@
+#!/usr/bin/env python3
+"""qemu.py: run Torch in QEMU.
+
+    python tools/qemu.py                         a window, the serial line in this terminal
+    python tools/qemu.py --fw uefi               the same through OVMF
+    python tools/qemu.py --headless --timeout 20 --shot build/shot.png
+                                                 no window: print the serial log, save the screen as a PNG
+    python tools/qemu.py --headless --cmdline "root=rom test=exit"
+                                                 with another kernel command line (makes build/ARCH/run.img)
+    python tools/qemu.py --debug                 wait for a debugger on port 1234 (gdb or lldb)
+    python tools/qemu.py --log-int               log every interrupt and reset to build/qemu.log
+    python tools/qemu.py -- -device qemu-xhci    anything after -- goes to QEMU as it is
+
+Headless runs exit with QEMU's status: 33 means the kernel left through
+isa-debug-exit saying all was well (kernel/x86_64/arch.c), 124 that it was
+still running at the timeout and was killed.
+
+Also a module: torchrun.py drives the Qemu class below.
+
+QEMU is looked for in $QEMU_DIR, then on PATH, then in E:/qemu and
+C:/Program Files/qemu.
+"""
+import argparse
+import json
+import os
+import shutil
+import socket
+import struct
+import subprocess
+import sys
+import threading
+import time
+import zlib
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+EXIT_OK = 33            # isa-debug-exit: (0x10 << 1) | 1
+EXIT_PANIC = 35         # (0x11 << 1) | 1
+EXIT_TIMEOUT = 124
+
+SYSTEM = {"x86_64": "qemu-system-x86_64", "arm64": "qemu-system-aarch64"}
+
+
+def find_qemu(arch="x86_64"):
+    """The QEMU binary for arch, and the directory holding its firmware files."""
+    name = SYSTEM[arch]
+    places = [os.environ.get("QEMU_DIR"), None, "E:/qemu", "C:/Program Files/qemu"]
+    for place in places:
+        exe = shutil.which(name) if place is None else shutil.which(name, path=place)
+        if exe:
+            exe = os.path.abspath(exe)
+            home = os.path.dirname(exe)
+            for share in (os.path.join(home, "share"), os.path.join(home, "..", "share", "qemu"), "/usr/share/qemu"):
+                if os.path.exists(os.path.join(share, "edk2-x86_64-code.fd")):
+                    return exe, os.path.abspath(share)
+            return exe, None
+    sys.exit(f"qemu.py: can't find {name}: set QEMU_DIR to QEMU's directory")
+
+
+def ppm_to_png(ppm, png):
+    """QEMU's screendump writes a binary PPM; turn it into a PNG."""
+    with open(ppm, "rb") as f:
+        data = f.read()
+    fields = []
+    at = 0
+    while len(fields) < 4:                  # P6, width, height, maxval, each ended by whitespace
+        end = at
+        while data[end:end + 1] not in (b" ", b"\n", b"\t", b"\r"):
+            end += 1
+        fields.append(data[at:end])
+        at = end + 1
+    width, height = int(fields[1]), int(fields[2])
+    raw = bytearray()
+    for y in range(height):
+        raw += b"\0" + data[at + y * width * 3:at + (y + 1) * width * 3]
+
+    def chunk(kind, body):
+        return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body))
+
+    with open(png, "wb") as f:
+        f.write(b"\x89PNG\r\n\x1a\n")
+        f.write(chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)))
+        f.write(chunk(b"IDAT", zlib.compress(bytes(raw), 6)))
+        f.write(chunk(b"IEND", b""))
+
+
+class Qemu:
+    """One headless QEMU with its serial line and monitor on sockets.
+
+    The serial line is a TCP connection QEMU makes to us (pipes to a Windows
+    QEMU lose data; sockets don't), so everything the kernel prints from its
+    first byte is in self.output, and send() types at it.
+    """
+
+    def __init__(self, image, arch="x86_64", fw="bios", smp=1, mem="512M", extra=(), workdir=None,
+                 log_int=False, debug=False):
+        self.image = image
+        self.arch = arch
+        self.fw = fw
+        self.smp = smp
+        self.mem = mem
+        self.extra = list(extra)
+        self.workdir = workdir or os.path.dirname(os.path.abspath(image))
+        self.log_int = log_int
+        self.debug = debug
+        self.output = bytearray()
+        self.lock = threading.Lock()
+        self.proc = None
+        self.serial = None
+        self.qmp = None
+        self.qmpfile = None
+
+    def machine_args(self, tag):
+        """The machine, as docs/build.md has it."""
+        exe, share = find_qemu(self.arch)
+        args = [exe, "-M", "q35", "-m", self.mem, "-smp", str(self.smp),
+                "-drive", f"format=raw,file={self.image}",
+                "-vga", "std",
+                "-device", "isa-debug-exit,iobase=0xf4,iosize=0x04", "-no-reboot"]
+        if self.fw == "uefi":
+            if share is None:
+                sys.exit("qemu.py: can't find QEMU's edk2-x86_64-code.fd for --fw uefi")
+            # OVMF keeps its settings in a second flash: each run gets a fresh copy
+            nvram = os.path.join(self.workdir, f"{tag}-vars.fd")
+            shutil.copyfile(os.path.join(share, "edk2-i386-vars.fd"), nvram)
+            args += ["-drive", f"if=pflash,format=raw,readonly=on,file={os.path.join(share, 'edk2-x86_64-code.fd')}",
+                     "-drive", f"if=pflash,format=raw,file={nvram}"]
+        if self.log_int:
+            args += ["-d", "int,cpu_reset", "-D", os.path.join(ROOT, "build", "qemu.log")]
+        if self.debug:
+            args += ["-s", "-S"]
+        return args + self.extra
+
+    def start(self):
+        listeners = []
+        for _ in range(2):
+            s = socket.socket()
+            s.bind(("127.0.0.1", 0))
+            s.listen(1)
+            s.settimeout(30)
+            listeners.append(s)
+        ports = [s.getsockname()[1] for s in listeners]
+        tag = os.path.splitext(os.path.basename(self.image))[0]
+        args = self.machine_args(tag) + [
+            "-display", "none",
+            "-serial", f"tcp:127.0.0.1:{ports[0]},nodelay=on",
+            "-qmp", f"tcp:127.0.0.1:{ports[1]}"]
+        self.errlog = os.path.join(self.workdir, f"{tag}-qemu.err")
+        with open(self.errlog, "wb") as err:
+            self.proc = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=err, stderr=err)
+        try:
+            self.serial, _ = listeners[0].accept()
+            self.qmp, _ = listeners[1].accept()
+        except socket.timeout:
+            self.kill()
+            with open(self.errlog, errors="replace") as f:
+                sys.exit(f"qemu.py: QEMU didn't start:\n{f.read()}")
+        finally:
+            for s in listeners:
+                s.close()
+        self.qmp.settimeout(30)
+        self.qmpfile = self.qmp.makefile("rw", encoding="utf-8", newline="\n")
+        self.qmpfile.readline()                         # the greeting
+        self.command("qmp_capabilities")
+        threading.Thread(target=self._reader, daemon=True).start()
+
+    def _reader(self):
+        while True:
+            try:
+                data = self.serial.recv(4096)
+            except OSError:
+                return
+            if not data:
+                return
+            with self.lock:
+                self.output += data
+
+    def command(self, execute, **arguments):
+        """One monitor (QMP) command; returns its reply."""
+        msg = {"execute": execute}
+        if arguments:
+            msg["arguments"] = arguments
+        self.qmpfile.write(json.dumps(msg) + "\n")
+        self.qmpfile.flush()
+        while True:
+            line = self.qmpfile.readline()
+            if not line:
+                return None
+            reply = json.loads(line)
+            if "return" in reply or "error" in reply:   # anything else is an event
+                return reply
+
+    def send(self, data):
+        self.serial.sendall(data)
+
+    def text(self):
+        with self.lock:
+            return self.output.decode("utf-8", errors="replace")
+
+    def running(self):
+        return self.proc.poll() is None
+
+    def wait(self, timeout):
+        """Wait for QEMU to end; its exit status, or None if it's still running."""
+        try:
+            status = self.proc.wait(timeout)
+        except subprocess.TimeoutExpired:
+            return None
+        time.sleep(0.1)                                 # let the reader take the last bytes
+        return status
+
+    def wait_for(self, needle, start, deadline):
+        """Wait until needle appears in the output at or after start; the index past it, or -1."""
+        if isinstance(needle, str):
+            needle = needle.encode()
+        while True:
+            with self.lock:
+                at = self.output.find(needle, start)
+            if at >= 0:
+                return at + len(needle)
+            if not self.running() or time.time() > deadline:
+                time.sleep(0.1)
+                with self.lock:
+                    at = self.output.find(needle, start)
+                return at + len(needle) if at >= 0 else -1
+            time.sleep(0.01)
+
+    def screenshot(self, png):
+        """The screen as a PNG. Only while QEMU is running."""
+        ppm = os.path.abspath(png) + ".ppm"
+        reply = self.command("screendump", filename=ppm.replace("\\", "/"))
+        if reply is None or "error" in reply or not os.path.exists(ppm):
+            return False
+        ppm_to_png(ppm, png)
+        os.remove(ppm)
+        return True
+
+    def kill(self):
+        if self.proc and self.proc.poll() is None:
+            self.proc.kill()
+            self.proc.wait()
+        for s in (self.serial, self.qmp):
+            if s:
+                try:
+                    s.close()
+                except OSError:
+                    pass
+
+
+def main():
+    argv = sys.argv[1:]
+    extra = []
+    if "--" in argv:
+        extra = argv[argv.index("--") + 1:]
+        argv = argv[:argv.index("--")]
+    ap = argparse.ArgumentParser(description="run Torch in QEMU", epilog="anything after -- goes to QEMU")
+    ap.add_argument("--arch", default="x86_64")
+    ap.add_argument("--fw", choices=["bios", "uefi"], default="bios")
+    ap.add_argument("--image", help="default: build/ARCH/torch.img")
+    ap.add_argument("--cmdline", help="boot with this kernel command line instead of the image's")
+    ap.add_argument("--smp", type=int, default=4)
+    ap.add_argument("--mem", default="1G")
+    ap.add_argument("--headless", action="store_true", help="no window; print the serial log when it ends")
+    ap.add_argument("--timeout", type=float, default=30, help="headless: seconds before giving up")
+    ap.add_argument("--shot", metavar="PNG", help="headless: save the screen at the end (or at the timeout)")
+    ap.add_argument("--debug", action="store_true", help="stop at reset and wait for a debugger on port 1234")
+    ap.add_argument("--log-int", action="store_true", help="log interrupts and resets to build/qemu.log")
+    a = ap.parse_args(argv)
+
+    build = os.path.join(ROOT, "build", a.arch)
+    image = a.image or os.path.join(build, "torch.img")
+    if a.cmdline is not None:
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import mkimage
+        image = os.path.join(build, "run.img")
+        mkimage.build(image, os.path.join(build, "torch"), [os.path.join(build, "root.tar")], a.cmdline,
+                      limine_dir=os.path.join(ROOT, "third_party", "limine"))
+    if not os.path.exists(image):
+        sys.exit(f"qemu.py: no {image}: build first")
+
+    q = Qemu(image, a.arch, a.fw, a.smp, a.mem, extra, log_int=a.log_int, debug=a.debug)
+    if not a.headless:
+        args = q.machine_args("run") + ["-serial", "stdio"]
+        sys.exit(subprocess.call(args))
+
+    q.start()
+    status = q.wait(a.timeout)
+    if a.shot and q.running():
+        os.makedirs(os.path.dirname(os.path.abspath(a.shot)), exist_ok=True)
+        if not q.screenshot(a.shot):
+            print("[qemu.py: screenshot failed]", file=sys.stderr)
+    elif a.shot:
+        print("[qemu.py: no screenshot: QEMU had already ended; run without test=exit]", file=sys.stderr)
+    q.kill()
+    sys.stdout.write(q.text().replace("\r", ""))
+    if status is None:
+        print(f"[qemu.py: still running after {a.timeout:g} s, killed]", file=sys.stderr)
+        sys.exit(EXIT_TIMEOUT)
+    print(f"[qemu.py: QEMU ended with status {status}]", file=sys.stderr)
+    sys.exit(status)
+
+
+if __name__ == "__main__":
+    main()

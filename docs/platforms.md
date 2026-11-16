@@ -1,0 +1,211 @@
+# Torch: platforms and drivers
+
+Which machines Torch runs on, how it boots on each, how it finds the hardware, and which drivers it needs in what
+order. Getting it onto the real laptop and phone is [bringup.md](bringup.md); building and the VM command lines are
+[build.md](build.md).
+
+## Tiers
+
+| Tier | Platform | Role |
+|-|-|-|
+| 1 | QEMU `q35`, x86-64, BIOS (SeaBIOS) and UEFI (OVMF) | Where everything is developed and every test runs (D16) |
+| 1 | VirtualBox, x86-64, BIOS and EFI, ICH9 chipset | Every hardware milestone is checked here: a second, more PC-like machine |
+| 2 | x86-64 laptops and PCs | The old laptop first, then whatever else is around |
+| 2 | QEMU `virt`, AArch64, UEFI (EDK2) | The second architecture, all tests passing as on x86-64 |
+| 3 | An Android phone with an unlockable boot loader | Booted from RAM with `fastboot boot`; the goal is a working console, then input, then Lantern |
+| 3 | Raspberry Pi 4 (optional) | Real AArch64 hardware with a UART and public documentation, as a step before the phone |
+| Later | QEMU `virt`, RISC-V 64 | A third architecture, once two are done (D1) |
+
+## What Torch needs from a CPU
+
+**x86-64**: long mode, SSE2 (both part of every x86-64 CPU), the local APIC, and the `syscall` instruction (on every
+64-bit Intel and AMD CPU). Used when present: NX, SMEP and SMAP (user memory can't be executed or touched by the kernel
+by accident; `validaddr` copies open a window with `stac`/`clac`), PCID, x2APIC, invariant TSC, `rdrand` (mixed into
+`/dev/random`), XSAVE. So the oldest machine is a 2004–2006 64-bit Athlon 64 or Core 2; a 32-bit-only CPU can't run
+Torch (D1).
+
+**AArch64**: ARMv8.0-A, 4 KB pages, 48-bit virtual addresses (or 39, on CPUs that offer only that; the layout shrinks to
+fit), EL1 for the kernel (dropping from EL2 if entered there), the generic timer, a GICv2 or GICv3, PSCI for starting
+CPUs and powering off where the firmware has it.
+
+**Memory**: at least 128 MB; comfortable from 512 MB. Tested up to 16 GB.
+
+## Boot
+
+Two ways in, one `Bootinfo` out (D3):
+
+```c
+struct Bootinfo {
+	Memrange *mem;  int nmem;        /* usable, reserved, ACPI, the loader's own (reclaimable) */
+	uintptr  hhdm;                   /* the direct map's offset, or 0 if the kernel must make one */
+	Fbinfo   fb;                     /* address, width, height, stride, format; or none */
+	uintptr  rsdp;                   /* ACPI, or 0 */
+	uintptr  dtb;                    /* the device tree, or 0 */
+	Module   *mods; int nmods;       /* root.tar, at least */
+	char     *cmdline;
+	vlong    boottime;               /* seconds since 1970 if the loader knows */
+	Cpuinfo  *cpus; int ncpus;       /* CPUs the loader can start, and how */
+};
+```
+
+### Limine (x86-64 BIOS and UEFI, AArch64 UEFI)
+
+The kernel is an ELF64 executable linked in the top 2 GB, with Limine protocol requests in a section the loader scans:
+the memory map, the direct map, the framebuffer, the RSDP or device tree, CPUs (Limine starts each at a function of the
+kernel's, with its own stack), modules (`root.tar`), the command line, and the boot time. `limine.conf` on the boot
+medium names them:
+
+```
+timeout: 3
+
+/Torch
+    protocol: limine
+    path: boot():/boot/torch
+    module_path: boot():/boot/root.tar
+    cmdline: root=rom
+
+/Torch (installed)
+    protocol: limine
+    path: boot():/boot/torch
+    module_path: boot():/boot/root.tar
+    cmdline: root=hearth:5b2f...
+```
+
+(Key names follow the Limine version pinned in `third_party/limine/`; its `CONFIG.md` is the reference when they move.)
+
+The same files make a hybrid ISO that boots by BIOS and UEFI from a CD image in a VM or `dd`'d to a USB stick, and a
+raw disk image with an ESP ([build.md](build.md)). Secure Boot must be off: Limine and Torch aren't signed.
+
+### The Linux arm64 boot protocol (phones, and any boot loader that boots Linux)
+
+Android boot loaders load a Linux kernel image and a device tree, so Torch's AArch64 kernel also starts with the 64-byte
+Linux `Image` header (`code0` a branch to the entry, the image size, the flags saying 4 KB pages and anywhere in
+memory, and the magic `ARM\x64`). The loader jumps to it with the MMU and data cache off, `x0` the device tree's physical
+address, at EL1 or EL2. The entry code:
+
+1. Drops to EL1 if at EL2 (setting `HCR_EL2` and the timer access bits), cleans and invalidates as the protocol requires.
+2. Builds page tables for the kernel image (at the link address) and a direct map of the memory the device tree lists,
+   then turns the MMU on and jumps to the high address.
+3. Fills `Bootinfo` from the device tree: memory and reserved regions (the boot loader's splash buffer among them),
+   `/chosen` (`bootargs` as the command line; `linux,initrd-start` and `-end`, where the loader put the ramdisk, which
+   for Torch is `root.tar`), the `simple-framebuffer` node if there is one.
+
+On Android the kernel and `root.tar` are packed into a boot image with `mkbootimg` (the kernel, the ramdisk, the device
+tree, the command line, the header version the phone's loader expects) and started with `fastboot boot`, which loads it
+into RAM without writing anything to the phone's storage ([bringup.md](bringup.md)).
+
+## Finding the hardware
+
+### x86-64: ACPI tables and PCI
+
+Torch reads ACPI's **static tables** itself: the RSDP, the XSDT, the **MADT** (CPUs, IOAPICs, interrupt overrides), the
+**HPET** table, the **MCFG** (PCI Express configuration space, memory-mapped), the **FADT** (the reset register, the PM
+timer, whether there's an i8042). That's enough to boot, use every CPU, and find every PCI device.
+
+Everything else in ACPI is **AML**, bytecode in the DSDT and SSDTs: turning the machine off (`\_S5`), the battery, the AC
+adapter, the lid, the backlight, thermal zones, sleep, and the routing of PCI's legacy interrupt lines (`_PRT`). Torch
+ports **uACPI** (MIT-licensed, written to be embedded in hobby kernels) for that, at milestone N10. Until then:
+
+| Need | Without AML |
+|-|-|
+| PCI interrupts | MSI and MSI-X, which every PCI Express device and most PCI 2.3+ devices have; polling for the rest |
+| Reboot | The FADT reset register, then the keyboard controller's reset line, then a triple fault |
+| Power off | QEMU and VirtualBox: their documented ports. Real hardware: `\_S5` needs AML, so Torch syncs the disks and says "it's safe to switch off" |
+| Battery, lid, backlight | Not available |
+
+**PCI**: configuration space through ECAM (from the MCFG) or, on machines without it, the legacy `0xCF8`/`0xCFC` ports.
+Each function found is matched against the drivers' tables (vendor and device, or class), and `#P/pci` lists them all
+with what drove each:
+
+```
+% cat /dev/pci
+0.2.0 03.00.00 1234/1111  bar0 fd000000 16M  fb
+0.3.0 02.00.00 8086/100e  irq msi  bar0 feb80000 128K  ether0
+0.31.2 01.06.01 8086/2922  irq msi  bar5 febd1000 4K  sdC
+```
+
+### AArch64: the device tree
+
+Every AArch64 target here has a device tree (QEMU `virt` builds one; phones' loaders pass one). Drivers match its
+nodes' `compatible` strings; the tree gives their registers, interrupts (through the GIC's bindings), clocks and power
+domains. For PCI on QEMU `virt`, the tree names the ECAM window, and enumeration is as on x86-64.
+
+Real phones need **clocks, regulators and power domains** turned on in the right order before most devices work, and
+the boot loader has only done that for what it used (the display, sometimes the UART). Torch drives only what the boot
+loader left running, or what a mainline Linux device tree documents completely ([bringup.md](bringup.md)).
+
+## Interrupts and timers
+
+| | x86-64 | AArch64 |
+|-|-|-|
+| Controller | Local APIC per CPU (xAPIC or x2APIC); IOAPICs for legacy lines; MSI/MSI-X to the local APICs directly. The 8259 PICs are masked at boot | GICv2 or GICv3 (distributor, redistributors, CPU interface); MSIs through the GICv3 ITS later |
+| Tick and timers | The local APIC timer, calibrated against the HPET or PIT | The generic timer (`CNTV`) |
+| Clock | TSC (invariant) or HPET | `CNTVCT_EL0` |
+| Wall time at boot | CMOS RTC | Device tree RTC (PL031 on QEMU); otherwise `timesync` |
+| Starting CPUs | Limine starts them; Torch's own INIT-SIPI later only if needed | Limine, or PSCI `CPU_ON` |
+
+## Drivers
+
+The order is the order of need: first what QEMU and VirtualBox present, then what the laptop presents, then the phone.
+"N" numbers are milestones in [roadmap.md](roadmap.md).
+
+| Driver | QEMU | VirtualBox | Old laptop | Phone | Milestone | Size (estimate) |
+|-|-|-|-|-|-|-|
+| 16550 UART | ✓ | ✓ | rarely | | N0 | 200 |
+| Framebuffer (GOP/VESA via the loader) | ✓ | ✓ | ✓ | splash | N0 | 300 |
+| i8042 PS/2 keyboard and mouse | ✓ | ✓ | ✓ (and touchpad as a mouse) | | N2 | 600 |
+| virtio core (PCI and MMIO transports) | ✓ | | | | N5 | 500 |
+| virtio-blk | ✓ | | | | N5 | 300 |
+| AHCI | ✓ (`q35`) | ✓ | ✓ | | N5 | 1,000 |
+| IDE (legacy) | ✓ | ✓ (PIIX) | ✓ if set to IDE mode | | N10 | 600 |
+| NVMe | ✓ | ✓ | newer ones | | N10 | 900 |
+| virtio-net | ✓ | ✓ (optional) | | | N7 | 400 |
+| Intel e1000 (8254x) | ✓ | ✓ (default) | | | N7 | 800 |
+| Intel e1000e (8257x and later) | ✓ | | ✓ often | | N10 | +400 |
+| Realtek RTL8169/8111 | | | ✓ often | | N10 | 800 |
+| xHCI (USB 3) | ✓ | ✓ | newer ones | (gadget is different) | N9 | 2,500 |
+| EHCI (USB 2) | ✓ | ✓ | ✓ older ones | | N10 | 1,500 |
+| USB HID, mass storage, CDC Ethernet (user mode) | ✓ | ✓ | ✓ | | N9 | 2,000 together |
+| virtio-gpu | ✓ | | | | N8 | 600 |
+| Bochs/VirtualBox VGA (mode setting) | ✓ (`-vga std`) | ✓ (VBoxVGA, VMSVGA in its compatible mode) | | | N8 | 200 |
+| virtio-input (tablet) | ✓ | | | | N8 | 200 |
+| Intel HD Audio | ✓ | ✓ | ✓ | | N13 | 1,500 |
+| AC'97 | ✓ | ✓ | ✓ older ones | | N13 | 500 |
+| uACPI glue (power, battery, lid, `_PRT`) | ✓ | ✓ | ✓ | | N10 | 800 + the library |
+| PL011 UART, GIC, generic timer, PL031 RTC | ✓ (`virt`) | | | GIC, timer | N11 | 1,500 |
+| simple-framebuffer | ✓ | | | ✓ | N11 | 100 |
+| Phone: buttons, touch, USB gadget | | | | ✓ | N12 | device-specific |
+
+Each driver lives in one file in `kernel/drivers/` where it can (USB class drivers in `cmd/usb/`), implements its
+subsystem's interface (the `#S` unit interface, the `#l` Ethernet interface, the `#v` framebuffer interface, the `#A`
+audio interface), and has a manual page in section 3.
+
+### USB
+
+The host controller drivers (xHCI, EHCI; OHCI and UHCI only if a target needs them) are in the kernel and serve `#u`:
+each device as a directory with its descriptors and an endpoint file per endpoint, with `ctl` files for configuration
+and transfers. The **class drivers are programs** (Plan 9's design): `usb/start` watches `#u` for devices and starts
+`usb/kb` (keyboards: events into `#c/kbd`'s layer through `/dev/kbdin`), `usb/mouse` (into `#m`), `usb/disk` (posting
+an `sdU` unit into `#S`), `usb/ether` (an `etherU0` into `#l`). A bad USB device crashes a program, not the kernel.
+
+Modern laptops' keyboards are still i8042 (PS/2) underneath, so the console works before USB; a desktop with only a USB
+keyboard needs N9 for input (until then, the firmware's "legacy USB" emulation of a PS/2 keyboard often works, and the
+i8042 driver takes it).
+
+## VM configurations
+
+The machines tests run on, chosen to match what real PCs have:
+
+| | QEMU (default) | VirtualBox (default) |
+|-|-|-|
+| Chipset | `q35` | ICH9 |
+| Firmware | SeaBIOS and OVMF, each tested | BIOS and EFI, each tested |
+| CPUs, memory | 4, 1 GB (tests also at 1 CPU, 128 MB) | 2, 1 GB |
+| Disk | virtio-blk; AHCI in the hardware runs | AHCI (SATA) |
+| Network | virtio-net, user networking; e1000 in the hardware runs | Intel PRO/1000 MT Desktop (82540EM), NAT |
+| Display | `-vga std` (Bochs) | VMSVGA |
+| Serial | COM1 to the test harness | COM1 to a file |
+| Input | PS/2; `usb-tablet` and `usb-kbd` on xHCI from N9 | PS/2 |
+| Audio | `intel-hda` with `hda-duplex` from N13 | HDA from N13 |
+
+The full command lines are in [build.md](build.md).

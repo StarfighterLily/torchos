@@ -1,0 +1,270 @@
+# Torch: design
+
+Why Torch is shaped the way it is. [pitch.md](pitch.md) says what it's like to use; this says what it believes, where
+each part comes from, and the decisions made so far, with what was given up for each. The technical documents
+([kernel.md](kernel.md) onwards) refer back to the decisions here by number (D1, D2...).
+
+## 1. What Torch believes
+
+**1. A personal computer has one owner.** Unix's users and groups, and its `root`, were made for a machine shared
+by many people who didn't trust each other. A laptop or a phone has one person. Torch has one owner per machine,
+no superuser, and no logins at the console (a passphrase can unlock the machine's keys at boot). Programs are
+still kept apart, but by namespace, not by user (principle 2).
+
+**2. What you can name is what you can touch.** Each process has its own namespace: a table that says which device
+or file server appears at which path. A process can reach nothing it can't name. So a sandbox is a namespace with
+less in it, plus a mask of the kernel devices (`#x` names) it may still attach. There is one mechanism for both
+organising files and confining programs, and it is the one Plan 9 built everything on.
+
+**3. Everything is a file, and every file can travel.** Devices, processes, network connections, windows, the
+battery: all of them are file trees served by the kernel or by ordinary programs, and all of them speak 9P. 9P goes
+over a pipe on one machine and over TCP between machines, so any tree can be exported to another of your machines.
+Links between machines are sealed with keys the machines exchanged when you paired them.
+
+**4. State reads as the commands that make it.** Every control file, read, gives back the text that, written to
+it, recreates the current state. `/proc/n/ns` reads as `bind` commands; `/net/ipifc/0/ctl` reads as the `bind` and
+`add` lines that configured it; `/dev/audioctl` as `rate 44100` and `volume 70`. Saving a configuration is `cat`;
+restoring it is `cat` the other way. Torch on Flare's `ns` worked like this already. Torch makes it a rule for
+every `ctl` file ([files.md](files.md), "The ctl grammar").
+
+**5. Failure is an answer, not a surprise.** The system says no at the moment you ask, in words, rather than
+failing later somewhere else. Memory is never overcommitted, so there is no out-of-memory killer. Every call that
+fails sets a text error (`errstr`). Every fixed resource has a limit that fails cleanly when reached, and each
+limit is tested ([build.md](build.md), "torture"). Disks are journaled, and Ash keeps every day's files.
+
+**6. Small enough to read.** The portable kernel has a line budget (§6), as Torch on Flare's had a byte budget.
+There is one way to do each thing: no `ioctl` next to `ctl` files, no signals next to notes, no symbolic links
+next to `bind`, no dynamic libraries next to static ones. Each feature is a file tree or a program before it is a
+new system call. There are 38 system calls, and new ones need a reason recorded here.
+
+## 2. Where each part comes from
+
+Torch is a blend. The rule for choosing which parent to follow: take Plan 9's **interfaces** (namespaces, 9P,
+devices as file trees, notes, `rfork`, `errstr`, UTF-8) and V6's **plainness** (one simple kernel, a buffer cache, a
+text table, inodes, `/etc/rc`-style startup, the manual), and add Torch's own where neither had an answer for a
+personal machine with several boxes.
+
+### From Sixth Edition Unix
+
+| V6 | In Torch |
+|-|-|
+| A kernel you can read in full (about 9,000 lines) | The line budget (§6) |
+| `fork`, `exec`, `wait`, `exit` | Kept as library calls on `rfork`, `exec`, `await`, `exits` |
+| The `u` area: per-process kernel state and stack | `up`, the current process, and a kernel stack per process; Plan 9's `up` is V6's `u` grown up |
+| `sleep(chan)` / `wakeup(chan)` | `sleep(rendez, cond, arg)` / `wakeup(rendez)`, Plan 9's form, which can't lose a wakeup |
+| The buffer cache (`bread`, `bwrite`, `brelse`) | Hearth's block cache, the same shape |
+| The text table: processes running the same program share its code | The image cache ([kernel.md](kernel.md), "Images"): on Flare this was always "Later"; now it's from the start |
+| Inodes, i-numbers, directories as files of entries | Hearth's layout ([storage.md](storage.md)): the inode table is itself a file |
+| `/etc/rc` run by `init` at boot | `/lib/startup`, an rc script run by `init` |
+| The manual in sections, `man` | Kept: `man 1 ls`, sections 1 (commands), 2 (library), 3 (devices), 4 (file servers), 6 (formats), 8 (administration) |
+| `ed` | Kept, as on Torch on Flare |
+
+### From Plan 9
+
+| Plan 9 | In Torch |
+|-|-|
+| Per-process namespaces, `bind`, `mount`, unions | Kept as they are; the only permission mechanism for programs (principle 2) |
+| Kernel devices named `#x`, each a small file system | Kept; the catalogue is in [files.md](files.md) |
+| 9P2000 | Kept exactly, so Torch talks to Plan 9, 9front, plan9port and Linux's v9fs |
+| `rfork` with flags; `exits(msg)`; text exit status | Kept |
+| Notes instead of signals | Kept |
+| `errstr`, `waserror()`/`poperror()` in the kernel | Kept |
+| UTF-8 everywhere, runes | Kept |
+| `/proc`, `/srv`, `/env`, `/net` with clone files and dial strings | Kept |
+| rio: windows as file servers | Lantern ([graphics.md](graphics.md)) |
+| `cpu`, `import`, `exportfs` | `carry`, `import`, `export`, over sealed links |
+| Venti and fossil's daily dump, `yesterday` | Ash ([storage.md](storage.md)): a content-addressed archive of daily snapshots |
+| factotum (the key agent) | Tinderbox, simpler: keys between your own machines only |
+| `hostowner`, terminals as single-user machines | One owner, no other users at all |
+| Segments, `segattach`, `rendezvous`, semaphores, libthread | Kept |
+| rc | Kept, Torch's dialect ([userland.md](userland.md)) |
+| Static linking only | Kept |
+
+### From Torch on Flare
+
+Native Torch is a rewrite, not a port: Flare's kernel and programs are Ember for a 16-bit machine, and their sizes,
+addresses and tricks don't carry over. What does carry over is the behaviour, which was tested in detail.
+
+| Torch on Flare | In Torch |
+|-|-|
+| The design: V6 shape with Plan 9's ideas, single user | Kept, and the single user made a principle |
+| `#R`: the whole system on a cartridge, no disk needed | `#R` is the boot image, a tar archive the boot loader loads; boot with no disk at all |
+| Memory never overcommitted (hardening, 2026-11-14) | Principle 5 |
+| `ns` printing the commands that rebuild a namespace | Principle 4, for every `ctl` file |
+| Text control files, `kill` through `/proc/n/ctl` | Kept |
+| init respawning a shell that was killed; init unkillable | Kept |
+| The interrupt key posting `interrupt` to the reader's note group | Kept |
+| `rc` refusing recursion that would overrun its stack, once-only "too many arguments" | Kept as limits that fail cleanly |
+| A union stopping at a busy file instead of serving the next directory's (the `/lib/motd` bug) | Kept as the rule for unions |
+| Minimum slice before a wakeup preempts (the `cat /dev/random` freeze on two CPUs) | The scheduler's rule ([kernel.md](kernel.md), "Scheduling") |
+| Tests as typed sessions compared with recorded transcripts | The test method ([build.md](build.md)) |
+| `torture`: every table filled, every limit reached, a system-call fuzzer | Ported first, kept running |
+| `wm` as a file server with per-window namespaces | Lantern |
+| `ramfs`, `/srv`, `mount` over a pipe | Kept, but speaking 9P2000 (D5) |
+| The programs: `rc ed tar grep sed sort as lisp...` and their tests | Their behaviour and test transcripts are the specification for the native versions |
+
+### What Flare couldn't afford, and Torch now has
+
+Each of Torch on Flare's "Not yet" lists, and what happens to it:
+
+| On Flare | In Torch |
+|-|-|
+| Swapping | Not planned (D11): today's smallest targets have 1 GB or more; commit accounting covers the rest |
+| Sharing text between processes that `exec` the same program | The image cache, from the first process milestone |
+| A fork bomb filled the process table until it burned out; no way to kill a tree of note groups | `/proc/n/ctl` takes `killtree`; each process tree can have a process limit (`limit procs 256`) |
+| 16 processes, 48 channels, 40 mount entries, 8 posts, 4 mounted servers, unions of 4 | Tables grow as needed, with limits per process for what a runaway could exhaust |
+| `#R` flat, 23-character paths; disk names 16 characters, case folded | Paths up to 1,023 bytes, names up to 255, UTF-8, case kept |
+| No error redirection in rc (`2>`) | rc has `>[2]` and `>[2=1]` |
+| No `$PATH`, no `export` | Still no `$PATH` (`/bin` is a union); environment variables are `/env`, shared or copied by `rfork` |
+| Path-based mount protocol, not 9P | 9P2000 |
+| No networking | TCP/IP in the kernel, `/net`, sealed 9P between machines |
+| A kernel in one 52 KB space with no locks | Many cores, locks, a kernel of any size within the line budget |
+| No history or line editing | The console's line discipline has both, for every program that reads lines |
+
+## 3. Torch's own ideas
+
+These are what makes Torch more than a blend:
+
+1. **No root.** One owner; confinement by namespace and device mask; nothing on the machine can become more
+   powerful than the process that started it. (Plan 9 had `hostowner` and users; Torch drops users entirely.)
+2. **Replayable state** (principle 4), as a rule for every control file, checked by a test that reads each one and
+   writes it back ([build.md](build.md)).
+3. **Never overcommit** (principle 5), with commit accounting that covers copy-on-write, stacks and shared
+   segments ([kernel.md](kernel.md), "Commit").
+4. **Your machines as one system.** Pairing gives each pair of your machines shared keys; `import`, `export` and
+   `carry` use them; Ash can archive one machine's files on another ([network.md](network.md)).
+5. **Hearth and Ash together.** A plain journaled file system for today, and a deduplicated archive for every day
+   before, with `yesterday` and `/n/ash/YYYY/MMDD/` as the way back.
+6. **Line editing in the terminal, not the program.** The console and Lantern's windows edit lines and keep
+   history for every program that reads lines, so no program needs a readline of its own.
+7. **Disks are read-only until told otherwise.** A storage device refuses writes until its `ctl` is written
+   `writable`, which only the boot configuration and the installer do. A Torch test boot on a laptop with Windows on
+   it can't damage Windows by accident ([storage.md](storage.md), "Write protection").
+
+## 4. Decisions
+
+Each decision gives what was chosen, what else was considered, and why. Changing one means editing it here first.
+
+**D1. 64-bit only: x86-64 and AArch64.** Not i386, not 32-bit ARM. Every phone from 2015 on and every PC from
+about 2006 on is 64-bit, and a single pointer size keeps the kernel simple. RISC-V 64 is a candidate third
+architecture, in QEMU only, once two are done, since a third port is cheap when two exist. *Open*: if the old laptop
+turns out to be 32-bit only (a Core Duo, an Atom N270), it can't run Torch ([bringup.md](bringup.md) says how to
+check).
+
+**D2. The kernel and the system are written in C (C17, freestanding), compiled by clang.** Considered: Rust (safer,
+but its abstractions fight a Plan 9-shaped kernel, and the build is heavier on a Windows host), Zig (young), Ember
+(no native compiler exists). C is what V6 and Plan 9 were written in, so their designs translate directly; clang
+cross-compiles to both architectures from one install, on Windows too; and C's small size matches principle 6.
+Style is Plan 9's: short functions, few macros, no clever preprocessor tricks, `waserror()` for errors in the
+kernel. Sanitisers (UBSan in the kernel, ASan on the host for libraries) make up some of what Rust would have given.
+Ember returns as Torch's own language with a native compiler (D14).
+
+**D3. Boot through Limine first; a native loader later, if ever.** Limine boots x86-64 by BIOS and UEFI, and AArch64
+by UEFI, with one protocol: it hands over a memory map, a direct map of physical memory, the framebuffer, the ACPI
+or device tree pointer, started CPUs, and loaded modules. Writing that ourselves for two firmware types and two
+architectures would be months before the first line of kernel. Phones don't have UEFI, so the kernel also accepts
+the **Linux arm64 boot protocol** (an Image header, the device tree in `x0`), which Android boot loaders use. Both
+entries fill one `struct Bootinfo` before anything else runs ([platforms.md](platforms.md), "Boot").
+
+**D4. A monolithic kernel with file servers in user mode, as Plan 9.** Device drivers, the IP stack and Hearth are in
+the kernel; Ash, Lantern, FAT, USB class drivers, DNS, the key agent and anything else that can be a file server is
+a program. Considered: a microkernel (every driver a process), which would cost a context switch per disk block
+and a lot of protocol for no gain on a single-owner machine.
+
+**D5. 9P2000 is the only file protocol.** Torch on Flare used its own path-based protocol to save kernel bytes.
+Native Torch speaks 9P2000 for every mount, local or remote, so a Torch file server works with Plan 9 tools and the
+reverse. Internally the kernel uses Plan 9's model too: channels walked a name element at a time, identified by
+`qid`s, which is also what makes mount points exact rather than textual.
+
+**D6. Static executables in ELF64; no dynamic linking.** The toolchain (clang, lld) makes ELF; static linking keeps
+`exec` simple and programs self-contained; the image cache shares the code of programs run many times, which was
+dynamic linking's main gain. Programs are linked at a fixed address; no ASLR in the first versions, so tests are
+repeatable (later: position-independent executables and randomised placement, as a hardening step).
+
+**D7. One owner, no users.** Files keep 9P's owner fields for compatibility, filled with the owner's name; only the
+owner's permission bits mean anything locally (`chmod +w`). Confinement is by namespace (principle 2).
+
+**D8. A big kernel lock first, then finer locks.** The first SMP kernel holds one lock while in the kernel, released
+while a process sleeps: correct from day one, as Torch on Flare's single-kernel-CPU design was. Then the scheduler,
+memory, and the busiest paths (pipes, Hearth reads, the network) get their own locks, measured with
+`/dev/sysstat` and `#k/prof` ([kernel.md](kernel.md), "Locks").
+
+**D9. TCP/IP in the kernel, written for Torch.** *Proposed, open.* The `/net` interface is Plan 9's, and ARP, IPv4,
+ICMP and UDP are small. TCP is the large part (about 4,000 lines done properly). The alternative is lwIP's TCP behind
+Torch's `/net` interface, which is mature and BSD-licensed but brings its own threading model. Recommendation: write
+Torch's own, since TCP is well specified, test it against QEMU's and VirtualBox's NAT and a Linux host, and fall back
+to lwIP if it stalls the roadmap ([network.md](network.md)).
+
+**D10. Crypto from small audited libraries.** Monocypher (X25519, ChaCha20-Poly1305, BLAKE2b, Argon2) for pairing,
+sealed links, Ash's hashes and the key store; BearSSL for TLS to the outside world. Both are small, C, permissively
+licensed, and need no allocator. No crypto of our own invention beyond putting these together (and that, as the
+Noise protocol's patterns, not new ones).
+
+**D11. No swapping.** The smallest target has far more memory than Torch needs; with no overcommit, a full machine
+says `out of memory` rather than thrashing. Reconsider only if a target proves too small.
+
+**D12. A framebuffer and software drawing; no GPU drivers.** UEFI's GOP, the BIOS's VESA modes through Limine, the
+phone's boot splash buffer, and virtio-gpu in QEMU all give a linear framebuffer. Lantern draws in software. GPU
+drivers are each larger than the kernel.
+
+**D13. Hearth is a journaled inode file system, not copy-on-write.** A copy-on-write tree (as ZFS, btrfs, fossil,
+gefs) gives snapshots for free but is several times the code and hard to make crash-safe. Hearth is ext2's shape with
+a metadata journal, and Ash gives the history ([storage.md](storage.md)). Snapshots are per file consistent, not
+instant across the tree, in the first version.
+
+**D14. Ember comes back as Torch's native language.** Ember was Flare's C-like systems language. On Torch, the system
+is written in C (D2) and Ember gets a native compiler later (roadmap N14), built on QBE as its back end, to make Torch
+self-hosting. Until then Torch's programs are built on the host.
+
+**D15. No Wi-Fi, Bluetooth or GPU acceleration in scope.** Each is a project the size of Torch itself (firmware
+blobs, 802.11 state machines, vendor GPUs). Wired Ethernet, including USB Ethernet adapters, is the network.
+
+**D16. QEMU is the main development machine; VirtualBox the second.** QEMU runs on Windows, is scriptable, has a GDB
+stub, virtio devices and an exit device for tests, and emulates AArch64. VirtualBox behaves more like a real PC (AHCI,
+Intel Ethernet, HDA, its own firmware), so every milestone that touches hardware is checked there too before real
+hardware ([build.md](build.md)).
+
+## 5. Left out on purpose
+
+| Not in Torch | Instead |
+|-|-|
+| Users, groups, `root`, `sudo`, setuid | One owner; namespaces and device masks |
+| `ioctl` | Text written to `ctl` files |
+| Signals | Notes |
+| Symbolic and hard links | `bind` |
+| Dynamic linking | Static executables, shared text through the image cache |
+| `mmap` of files | Segments (`segattach`) for shared memory and device memory; files are read |
+| An out-of-memory killer | No overcommit |
+| `$PATH` | `/bin` is a union directory |
+| `fork` copying everything at once | Copy-on-write `rfork` |
+| POSIX as the native interface | A small compatibility library for ports (`ape`, [userland.md](userland.md)) |
+| Swap | Not needed (D11) |
+| Terminals as serial-line emulations with escape codes | `cons` is text; programs that want a screen use Lantern's files |
+
+## 6. Budgets
+
+Torch on Flare lived inside a byte budget; the 4 bytes left at the end of hardening were a measurement, not a
+joke. Native Torch's budget is in lines of C (counted without comments or blank lines), checked by `make
+budget`:
+
+| Part | Budget |
+|-|-|
+| `kernel/port/` (portable kernel: processes, memory, namespaces, channels, 9P client, pipes, `/proc`, Hearth, IP) | 30,000 |
+| `kernel/x86_64/`, `kernel/arm64/` (each) | 8,000 |
+| `kernel/drivers/` | No budget, but each driver is one file where it can be, and a driver over 3,000 lines needs a note here |
+| `third_party/` | Not counted, but each library is listed with its version and licence in `third_party/README` |
+
+Exceeding a budget means taking something out or recording here why the budget changed.
+
+## 7. Open questions
+
+These need the owner's answer; the docs carry a default for each meanwhile.
+
+| | Default meanwhile |
+|-|-|
+| Which laptop exactly? 64-bit CPU? BIOS or UEFI? Its disk controller, network chip, touchpad? | Assume a 64-bit Intel laptop of about 2010 with AHCI, PS/2 keyboard and touchpad, Intel or Realtek Ethernet ([bringup.md](bringup.md)) |
+| Which phone? Does its boot loader unlock? Is it supported by mainline Linux (postmarketOS)? | Assume a Qualcomm phone with fastboot and a mainline device tree |
+| C (D2) or another language? | C17 |
+| Torch's own TCP or lwIP (D9)? | Torch's own |
+| Licence for Torch's code | MIT or ISC, compatible with every library listed |
+| How early does self-hosting (D14) matter? | Last (N14) |

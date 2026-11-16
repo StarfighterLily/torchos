@@ -1,0 +1,275 @@
+# Torch: storage
+
+Disks and what's on them: the storage device `#S` and its write protection, partitions, the block cache, Hearth
+(the native file system), Ash (the archive of daily snapshots), the boot image `#R`, FAT for the EFI partition and
+USB sticks, and how a disk is chosen at boot and installed. Decision D13 in [design.md](design.md) is the reason
+Hearth is shaped as it is.
+
+## The storage device, `#S`
+
+Each disk is a directory, named by controller type, controller letter and unit (Plan 9's convention):
+
+| Prefix | Controller | Driver |
+|-|-|-|
+| `sdV` | virtio-blk (QEMU) | `drivers/virtio-blk.c` |
+| `sdC` | AHCI SATA (VirtualBox, most laptops 2008–2018) | `drivers/ahci.c` |
+| `sdN` | NVMe (laptops from about 2016) | `drivers/nvme.c` |
+| `sdD` | IDE/PATA in legacy mode (old laptops, VirtualBox's PIIX) | `drivers/ide.c` |
+| `sdU` | USB mass storage, served by `usb/disk` in user mode and posted into `#S` | [platforms.md](platforms.md) |
+| `sdM` | eMMC/UFS (phones), if ever | Device-specific |
+
+`/dev/sdC0/` holds `ctl`, `data` (the whole disk as one file, read and written at any byte offset; the driver splits
+and aligns), and one file per partition. Partitions come from the GPT (or an MBR, read-only) and are named by their
+GPT names where they're unique and short (`esp`, `hearth`, `ash`), otherwise `p1`, `p2`...
+
+### Write protection
+
+**A disk is read-only until its `ctl` says otherwise.** Every `#S` unit starts `readonly`; writing `writable` to its
+`ctl` allows writes, `readonly` stops them. `init` makes writable only the disks the boot configuration names (the
+root's disk, the Ash disk), and the installer asks before making any other writable. The reason: Torch will be tried
+on a laptop that has another OS on its internal disk, from a USB stick, and nothing Torch does by accident (a bug in
+Hearth, a mistaken `cp` to `/dev/sdC0/data`) can reach that disk unless someone wrote `writable` to it.
+
+```
+% cat /dev/sdN0/ctl
+# model Samsung SSD 970 EVO 500GB
+# sectors 976773168 512
+# partitions esp p2 p3 p4
+readonly
+```
+
+## The block cache
+
+V6's buffer cache, the same shape: `bread(dev, blockno)` returns a locked `Block` with the 4 KB block's contents,
+reading it if it isn't cached; `bwrite` writes it now, `bdwrite` marks it dirty for later; `brelse` gives it back.
+Clean blocks are dropped least-recently-used when memory is wanted; dirty ones are written by the `kflush` kproc
+every 5 seconds, or when the journal requires (below). The cache holds both metadata and file data for Hearth; the
+image cache ([kernel.md](kernel.md)) holds program text separately.
+
+## Hearth
+
+Hearth is Torch's disk file system: V6's inodes and directories, ext2's practical choices, a metadata journal for
+crash safety, and the rule that everything but the superblock and the journal is a file.
+
+### Layout
+
+Blocks are 4 KB. Block numbers are 64-bit. All integers are little-endian.
+
+| Block | Contents |
+|-|-|
+| 0 | Unused (room for a boot sector) |
+| 1 | The superblock |
+| 2 – 2+J−1 | The journal (J blocks; 8,192 = 32 MB by default, less on small disks) |
+| the rest | Every other block belongs to some file, or is free per the bitmap file |
+| last | A copy of the superblock, written when the file system is made and when it's cleanly unmounted |
+
+**The superblock**: the magic `HEARTH1\0`, the version, the block size, the block count, the file system's 128-bit
+UUID and its name, where the journal is and how long, the inode numbers of the special files, the next free inode
+number, the count of free blocks, a clean/dirty flag, the time of the last mount and check, and a CRC32C over it all.
+
+**Special files** (inodes below 16, not visible in any directory):
+
+| Inode | |
+|-|-|
+| 1 | The inode table: inode n is at byte offset n × 256 of this file. It grows as inodes are allocated |
+| 2 | The root directory |
+| 3 | The block bitmap: one bit per block, 1 for in use |
+| 4 | The inode bitmap: one bit per inode |
+| 5 | The name table: owner names used in inodes, so an inode stores a 32-bit index (one owner, but 9P wants names, and files copied from other machines keep theirs) |
+| 6 | Lost and found, for the checker |
+
+Because the inode table and bitmaps are files, the file system grows (onto a larger partition) by growing those
+files and the bitmap's range, not by moving fixed regions.
+
+**An inode** (256 bytes): mode (type, permission bits, `DMAPPEND`, `DMEXCL`), flags, the qid version, length,
+times (access, modify, change, create; nanoseconds since 1970), owner and last modifier (name-table indexes), the
+parent directory's inode (for `..` and the checker), a CRC32C, and the data map:
+
+- **Inline data**: a file of 160 bytes or fewer is kept in the inode itself (configuration files, scripts, directories
+  with a few entries).
+- **Otherwise extents**: 20 inline extents, each 8 bytes: a 48-bit starting block and a 16-bit length (up to
+  65,535 blocks, 256 MB). Then one pointer to an **extent block** (511 more extents and a pointer to the next extent
+  block). A file written in one go on a disk with free space is a handful of extents whatever its size.
+
+**Directories** are files of records: inode number (64-bit), record length (16), name length (8), file type (8),
+and the name (1–255 bytes of UTF-8, not NUL-terminated, case kept and significant). A removed entry's space joins
+the record before it. A directory larger than one block gets an in-memory hash index when it's first searched, built
+from its blocks; no index is stored, so there's nothing to keep consistent.
+
+No hard links (each inode has exactly one name, so `..` and Ash are simple) and no symbolic links ([design.md](design.md),
+§5): `bind` does their work.
+
+### Crash safety: the journal
+
+The journal is a circular log of **transactions**, each a descriptor block (the list of block numbers that
+follow), the new contents of those metadata blocks, and a commit block holding a sequence number and a CRC32C of
+the whole transaction.
+
+- **Metadata** (inodes, directories, bitmaps, extent blocks, the name table, the superblock) is written to the journal
+  first, and to its home location only after the transaction is committed (**checkpointing**).
+- **File data** is written to its home location **before** the transaction that points to it commits ("ordered"
+  mode), so a crash can lose the last few seconds of writes but never leaves a file pointing at garbage.
+- A transaction commits every 5 seconds, when the journal is a quarter full, or when a program asks (`fsync`, which
+  is a write of `sync` to the file system's `ctl`, or the library's `fsync(fd)`).
+- **At mount**, if the superblock says dirty, committed transactions newer than the last checkpoint are replayed in
+  order; a transaction whose CRC doesn't match ends the replay.
+- Every metadata block carries a CRC32C and its own block number, checked on read, so a misdirected or torn write is
+  an error (`hearth: bad block 1234`), not silent corruption.
+
+Free space is reclaimed only after the transaction that freed it commits, so a crash can't leave a block both free
+and in use.
+
+### In the kernel: `#H`
+
+`#H/ctl` attaches and detaches file systems, and reads back as the commands for what's attached (principle 4):
+
+```
+% cat '#H/ctl'
+attach main /dev/sdC0/hearth
+attach ash /dev/sdC1/ash
+% echo sync main > '#H/ctl'
+% echo attach usb /dev/sdU0/p1 > '#H/ctl'     # then '#H/usb' is its tree
+```
+
+Each attached tree is `#H/name/`, with a `ctl` of its own (`sync`, `readonly`, `stats`) at `#H/name.ctl` so it doesn't
+take a name in the tree. Opening a file holds its inode in memory; reads go through the block cache, with read-ahead
+for files read in order; writes allocate blocks near the file's last extent.
+
+Hearth's code is shared between the kernel and the host tools (`tools/mkhearth`, `tools/hearthck`), as Flare's
+`disk.em` and `--disk-tool` read each other's disks: `hearth/*.c` compiles in both, with a small interface for block I/O
+and memory.
+
+### Tools
+
+| | |
+|-|-|
+| `mkhearth [-s size] [-n name] [-r dir] image\|device` | Makes a file system, optionally filled from a directory (on the host, the system image; on Torch, the installer) |
+| `hearthck [-f] device` | Checks everything: superblock, journal, every inode's CRC and extents, no block used twice or both used and free, every directory entry pointing at a live inode whose parent is that directory, link from each inode to exactly one entry. `-f` fixes what it can and puts the unreachable in lost and found |
+| `hearthdump device` | Prints the superblock, the special files and any inode or block, for debugging |
+
+`hearthck` runs after every test that writes a disk (`run.sh` does it, as Flare's `--disk-tool check`).
+
+## Ash: every day's files
+
+Ash keeps snapshots of a file tree, sharing every block that didn't change. It's Plan 9's Venti and dump file
+system, made simpler: a **store** of blocks addressed by their hash, and **snapshots** that are trees of hashes.
+
+### The store
+
+An append-only **arena**: a file or partition into which blocks are written once and never changed. A block is up
+to 64 KB of data with a header (type, length, compression, the BLAKE2b-256 hash of the data). An **index** maps each
+hash to its place in the arena; it's a hash table in its own file, rebuilt from the arena by a scan if it's lost.
+Writing a block whose hash is already stored writes nothing: that's the deduplication.
+
+Blocks are typed: data, a pointer block (a list of hashes, for a large file's blocks, as a tree), a directory (a
+list of entries: name, qid, mode, times, length, owner, the hash of its contents), and a root (the date, the source,
+the hash of the top directory, the hash of the previous root).
+
+### Snapshots
+
+`ash snap [-t tree] [-n name]` walks a tree (by default `/`, less `/tmp`, `/n` and the bindings) and stores it:
+
+1. For each file, if its qid path, qid version and modification time match the previous snapshot's entry, its hash
+   is reused without reading it. Otherwise it's read, cut into blocks (a 64 KB fixed size at first; content-defined
+   chunking later, so an insertion in a big file doesn't change every block after it), and each block stored.
+2. Each directory's entries are stored as a directory block once its children are done.
+3. The root block is written and the snapshot named by date: `2026/1116`, then `2026/1116.1` for a second that day.
+
+The snapshot of a day where little changed costs a walk of the tree's inodes and a few blocks. **Consistency**: each
+file is stored as it was when read, and a file being written while it's read is read again until its qid version
+holds still; the tree as a whole is not an instant (D13). Programs that need a consistent pair of files (a database)
+should keep them in one file or snapshot themselves.
+
+### Reading the past
+
+`ash serve` is a file server, posted as `/srv/ash` and mounted at `/n/ash` by `/lib/startup` when an arena is
+configured. Its tree is `/n/ash/YYYY/MMDD/` followed by the snapshot's paths, read-only.
+
+```
+% ls /n/ash/2026
+1101
+1102
+...
+1116
+% yesterday -d /home/notes/torch.txt        # diff today's against the last snapshot's
+% yesterday -c -n 7 /home/notes/torch.txt   # copy last week's back over it
+```
+
+`yesterday` (Plan 9's) prints the path of a file in the most recent snapshot, or in the one `-n` days back; `-d`
+diffs, `-c` copies back.
+
+### Where the arena lives
+
+| | |
+|-|-|
+| A partition of its own on the same disk | `ash` in the GPT; protects against mistakes, not against the disk dying |
+| A second disk or a USB disk | `#H` isn't used: the arena partition is raw, written by `ash` through `/dev/sdU0/ash` |
+| Another of your machines | `ash snap -r laptop` sends blocks over a sealed 9P link to the laptop's `ash serve`, which stores them in its arena; the phone's history lives on the laptop ([network.md](network.md)) |
+
+`/lib/startup` runs `ash snap` once a day through `cron` when an arena is configured (`/adm/ash`, a ctl-style file:
+`arena /dev/sdC0/ash`, `daily 03:00`, `keep all`).
+
+**Removing** old snapshots is `ash prune -keep 'daily 30, weekly 52, monthly all'`, which writes a new arena with
+only the blocks still reachable and swaps it in: the arena itself is never edited in place.
+
+## The boot image, `#R`
+
+The boot loader loads, next to the kernel, a module called `root.tar`: a ustar archive of `/bin`, `/lib` and enough to
+start the system. `#R` serves it as a read-only file tree, straight from the memory it was loaded into (no copy).
+Torch on Flare's `#R` served the cartridge's ROM the same way, so the whole system ran from one cartridge with no
+disk; now it runs from one USB stick, CD image or `fastboot boot` image with no disk.
+
+- At boot, `#R` builds an index of the archive (path → offset, length, mode, time) in kernel memory: about 64 bytes a
+  file.
+- A program run from `#R` is shared through the image cache like any other.
+- `root=rom` on the kernel's command line makes `#R` the root, with a `ramfs` at `/tmp` and `/home`: the live
+  system. That's what the ISO boots by default, and what the phone boots first.
+- With a disk root, `#R` is bound after it at `/` and `/bin`, so a program missing from the disk comes from the boot
+  image, as on Flare.
+
+## FAT: the EFI partition and USB sticks
+
+`fatfs` (after Plan 9's `dossrv`) is a file server in user mode for FAT12, FAT16 and FAT32 with long names. It serves
+the EFI system partition at `/n/boot` (where the kernel, `root.tar` and `limine.conf` live, so updating Torch is
+copying files there), and any USB stick formatted elsewhere:
+
+```
+% fatfs /dev/sdU0/p1 /n/stick          # posts /srv/fat.sdU0p1 and mounts it
+% cp /n/stick/photos/*.jpg /home/photos/
+% unmount /n/stick
+```
+
+`mkfat` formats a partition. Being a user program, `fatfs` can't take the kernel down with a bad FAT image; it gets
+the fuzzing a parser of foreign data deserves ([build.md](build.md)).
+
+## Choosing the root at boot
+
+The kernel's command line (from `limine.conf`, or the Android boot image) says where the root is:
+
+| | |
+|-|-|
+| `root=rom` | `#R` alone: the live system |
+| `root=hearth:UUID` | The Hearth file system with that UUID, on whichever disk has it (found by reading each disk's partitions' superblocks) |
+| `root=hearth:sdC0/hearth` | That partition |
+| `root=ask` | `init` lists the Hearth file systems it found and asks on the console |
+
+`init` makes the root's disk writable, attaches it (`attach main ...` to `#H/ctl`), binds it at `/` with `-c`, binds
+`#R` after it, and goes on with `/lib/namespace`.
+
+## Installing
+
+`inst` (a program on the boot image, run from the live system) installs Torch on a disk:
+
+1. Lists the disks and their partitions; the owner picks one and either free space on it or the whole disk. Taking the
+   whole disk, or any disk that has partitions of another system, needs the disk's name typed back.
+2. Writes `writable` to that disk's `ctl`, and only that one.
+3. Writes the GPT (adding to an existing one in free space, or a new one), making `esp` (FAT32, 256 MB) if there's none,
+   `hearth` (the rest, or what was chosen) and optionally `ash`.
+4. `mkfat` (if new), `mkhearth`, then copies the boot image's tree to Hearth and the kernel, `root.tar` and Limine to the
+   ESP, and writes `limine.conf` with `root=hearth:UUID`.
+5. For BIOS machines, writes Limine's boot sector to the disk (the port of `limine bios-install`); for UEFI, adds
+   `\EFI\BOOT\BOOTX64.EFI` if the ESP has none, and otherwise leaves the firmware's boot entries alone and says how
+   to choose Torch from the firmware's boot menu.
+
+On the first real laptop, Torch is installed to a USB stick or a second disk only, never to the internal disk
+([bringup.md](bringup.md)).

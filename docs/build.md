@@ -1,0 +1,244 @@
+# Torch: building, running and testing
+
+How the source is laid out, what the host needs, how images are made, how Torch runs in QEMU and VirtualBox, how to
+debug it, and how it's tested. The host is the owner's Windows 10 PC; everything also works on Linux.
+
+## The host
+
+| Tool | For | On Windows |
+|-|-|-|
+| clang, lld, llvm-objcopy, llvm-nm | Compiling and linking for x86-64 and AArch64 (one install targets both) | MSYS2 UCRT64: `pacman -S mingw-w64-ucrt-x86_64-clang mingw-w64-ucrt-x86_64-lld mingw-w64-ucrt-x86_64-llvm` |
+| GNU make | The build | MSYS2: `pacman -S make` |
+| QEMU | Running and testing (`qemu-system-x86_64`, `qemu-system-aarch64`, with EDK2 firmware) | MSYS2: `mingw-w64-ucrt-x86_64-qemu`, or the installer from qemu.org |
+| xorriso, mtools | The ISO, and FAT images for the ESP | MSYS2: `xorriso`, `mtools` |
+| Python 3 | The test harness, `u9srv.py`, `netlog.py`, generators of test data | python.org or MSYS2 |
+| VirtualBox | The second VM (D16) | virtualbox.org; `VBoxManage` on the `PATH` |
+| GDB (multiarch) | Debugging the kernel in QEMU | MSYS2: `mingw-w64-ucrt-x86_64-gdb-multiarch` |
+| git | History | Already installed. The project directory isn't a repository yet: `git init` before the first code |
+| Android platform tools, `mkbootimg` | The phone (N12) | Google's platform-tools (`fastboot`, `adb`); `mkbootimg.py` from AOSP |
+
+Limine is kept in `third_party/limine/` as a binary release (the BIOS and UEFI loaders) plus its host utility built
+from source by `make` on first use. Everything else third-party is source in `third_party/`, built by the same
+`make`.
+
+MSYS2's UCRT64 shell or Git Bash both work for running `make`; WSL2 works too (and gives ASan for host tests, below),
+but VirtualBox and WSL2 then share the Hyper-V hypervisor, which slows VirtualBox down.
+
+### The host as it is (2026-11-16)
+
+The table above is the full set. What the owner's PC has today is less, and the build is arranged to need only that:
+
+| Have | Where |
+|-|-|
+| clang 22, lld, llvm-objcopy, llvm-nm, llvm-symbolizer, lldb, and `mingw32-make` | LLVM-MinGW in `E:\LLVM\bin` |
+| QEMU 11.1 with EDK2 firmware | `E:\qemu` (`tools/qemu.py` finds it there, on the `PATH`, or in `QEMU_DIR`) |
+| Python 3.13, git | |
+
+- **`make` is `mingw32-make`.** The Makefile's recipes are plain program invocations with no shell syntax, so they
+  run the same from Git Bash, PowerShell and cmd; anything needing more is a `tools/*.py`.
+- **No xorriso or mtools**, so the boot medium is **`torch.img`**, a raw disk image made by `tools/mkimage.py` (below),
+  not yet `torch.iso`. It boots by BIOS and UEFI and can be written whole to a USB stick, which covers what the ISO was
+  for until xorriso is installed.
+- **Limine's host utility isn't built or run**: `mkimage.py` writes Limine's BIOS stages into the image itself.
+- **No VirtualBox yet**, so `make vbox` and `tools/vbox.sh` don't exist yet and VirtualBox runs are owed
+  ([log.md](log.md)).
+- **Debugging uses lldb**: the MinGW gdb on this PC can't read ELF files.
+
+## The source
+
+```
+torchos/
+  docs/            these documents; docs/hw/ per-machine bring-up logs
+  original docs/   Flare's documents, for reference
+  kernel/          port/ x86_64/ arm64/ drivers/ include/ ([kernel.md](kernel.md))
+  lib/             libc libbio libregexp libthread lib9p libgfx libip libsec libflate ape
+  cmd/             one directory or file per program: rc/ init/ ls.c ... lantern/ ip/ usb/ ash/
+  root/            files for the system image as they are: lib/namespace lib/startup lib/motd lib/ndb/ lib/font/ sys/man/
+  tools/           host programs: mkhearth hearthck mkroot mksyms u9srv.py netlog.py torchrun.py vbox.sh
+  tests/           cases/ expected/ host/ (unit tests built for the host) data/
+  third_party/     limine/ monocypher/ bearssl/ uacpi/ lodepng/ fonts/ (each with VERSION and LICENSE)
+  Makefile         top level; mk/*.mk per architecture and per part
+```
+
+## Building
+
+```
+make                       # ARCH=x86_64 by default: kernel, libraries, programs, root.tar, torch.iso, disk.img
+make ARCH=arm64            # the same for AArch64: torch.img (UEFI disk), torch-phone.img (Android boot image)
+make kernel                # just the kernel
+make cmd/ls                # one program
+make budget                # line counts against design.md §6
+make clean
+```
+
+Everything goes under `build/ARCH/`:
+
+| | |
+|-|-|
+| `torch` | The kernel (ELF), with its symbol table appended by `mksyms` for panic backtraces |
+| `root/` | The system's tree, assembled from `root/` and the built programs |
+| `root.tar` | That tree as the boot image (`#R`) |
+| `torch.img` | What's built today in place of the ISO: a raw disk, MBR with one FAT32 partition holding Limine (BIOS and UEFI), the kernel, `root.tar` and `limine.conf` with `root=rom`. Made by `tools/mkimage.py` alone |
+| `torch.iso` | (Not built yet: needs xorriso.) Hybrid BIOS/UEFI ISO: Limine, the kernel, `root.tar`, `limine.conf` with `root=rom` |
+| `disk.img` | A GPT disk: ESP (FAT32: Limine, the kernel, `root.tar`, `limine.conf` with `root=hearth:UUID`) and a Hearth partition made by `mkhearth` from `root/` |
+| `torch-phone.img` | (arm64) The kernel with its Linux Image header, `root.tar` as the ramdisk, through `mkbootimg` with the settings in `docs/hw/phone.md` |
+
+**Compiler flags**: `-std=c17 -ffreestanding -fno-builtin -nostdlib -fno-stack-protector -fno-pic -O2 -g`, plus for the
+kernel `-mcmodel=kernel -mno-red-zone -mgeneral-regs-only` (x86-64; the kernel saves the FPU only around marked
+sections) or `-mgeneral-regs-only` (AArch64). Warnings: `-Wall -Wextra -Werror` with a short list of exceptions. Debug
+builds add `-fsanitize=undefined` with Torch's own handlers, and `-O1`.
+
+The ISO, for the record (`mk/iso.mk` does it):
+
+```
+xorriso -as mkisofs -R -J -b boot/limine/limine-bios-cd.bin -no-emul-boot -boot-load-size 4 \
+    -boot-info-table --efi-boot boot/limine/limine-uefi-cd.bin -efi-boot-part --efi-boot-image \
+    --protective-msdos-label build/x86_64/iso -o build/x86_64/torch.iso
+limine bios-install build/x86_64/torch.iso
+```
+
+## Running
+
+```
+make run                   # QEMU, x86-64, BIOS, the ISO, a window and the serial line in the terminal
+make run-uefi              # the same with OVMF
+make run-disk              # disk.img instead of the ISO (root=hearth)
+make run ARCH=arm64        # QEMU virt, AArch64, EDK2
+make vbox                  # VirtualBox (below)
+```
+
+Today `run`, `run-uefi` and `debug` exist, booting `torch.img` as a disk (`-drive format=raw,file=...`) with the
+machine below but no network device yet. They go through `tools/qemu.py`, which is also how to run without a window:
+`python tools/qemu.py --headless --timeout 20 --shot build/shot.png` prints the serial log and saves the screen as a
+PNG; `--cmdline "..."` boots with another kernel command line; `--log-int` logs every interrupt and reset to
+`build/qemu.log`; `--help` lists the rest.
+
+What `make run` is to run (QEMU's options are in `tools/qemu.py`):
+
+```
+qemu-system-x86_64 -M q35 -m 1G -smp 4 -cdrom build/x86_64/torch.iso \
+    -serial stdio -vga std \
+    -netdev user,id=n0,hostfwd=tcp::17019-:17019 -device virtio-net-pci,netdev=n0 \
+    -device isa-debug-exit,iobase=0xf4,iosize=0x04 -no-reboot
+```
+
+- UEFI adds `-drive if=pflash,format=raw,readonly=on,file=$(QEMU_SHARE)/edk2-x86_64-code.fd`.
+- AArch64: `qemu-system-aarch64 -M virt,gic-version=3 -cpu cortex-a72 -m 1G -smp 4 -bios
+  $(QEMU_SHARE)/edk2-aarch64-code.fd -device ramfb -drive if=none,id=d0,file=build/arm64/torch.img,format=raw
+  -device virtio-blk-pci,drive=d0 -serial stdio -device qemu-xhci -device usb-kbd -device usb-tablet`.
+- Acceleration on Windows: `-accel whpx` uses the Windows Hypervisor Platform where enabled; tests use the default
+  (TCG), which is slower but the same everywhere.
+- **Host files**: `make run DEVHOST=1` adds `devhost=10.0.2.2!5640` to the command line and starts `tools/u9srv.py
+  build/share` on the host, so Torch mounts `build/share/` at `/n/host` ([network.md](network.md)). Build a program,
+  `cp build/x86_64/cmd/foo build/share/`, and run `/n/host/foo` on Torch without rebuilding the image.
+
+### VirtualBox
+
+`tools/vbox.sh` does it with `VBoxManage`, so it can run headless in tests:
+
+```
+VBoxManage createvm --name torch --ostype Other_64 --register
+VBoxManage modifyvm torch --memory 1024 --cpus 2 --chipset ich9 --ioapic on --firmware efi \
+    --graphicscontroller vmsvga --nic1 nat --nictype1 82540EM \
+    --uart1 0x3F8 4 --uartmode1 file "$PWD/build/vbox-serial.log"
+VBoxManage storagectl torch --name SATA --add sata --controller IntelAhci
+VBoxManage storageattach torch --storagectl SATA --port 0 --device 0 --type dvddrive \
+    --medium build/x86_64/torch.iso
+VBoxManage startvm torch --type headless
+VBoxManage controlvm torch keyboardputstring "ls /dev"      # typing, for tests
+VBoxManage controlvm torch screenshotpng build/vbox.png
+VBoxManage controlvm torch poweroff
+```
+
+`--firmware bios` for the BIOS run; `VBoxManage convertfromraw build/x86_64/disk.img build/disk.vdi --format VDI` and a
+second `storageattach` for a disk boot. VirtualBox locks the ISO while the VM exists: `vbox.sh` removes the VM after each
+run.
+
+## Debugging
+
+| | |
+|-|-|
+| Source-level, the kernel | `make debug` starts QEMU with `-s -S` (a GDB server on port 1234, stopped at reset); `gdb-multiarch build/x86_64/torch -ex 'target remote :1234'`, or with lldb: `lldb build/x86_64/torch -o 'gdb-remote 1234'`. Breakpoints on kernel functions work from the first instruction |
+| An address from a panic | `llvm-symbolizer -e build/x86_64/torch -f -p 0xffffffff80001bfb` gives the function, file and line |
+| QEMU's view | `-d int,cpu_reset -D build/qemu.log` logs every interrupt and reset (triple faults show here); the monitor's `info registers`, `info mem`, `info tlb`, `info pic` |
+| Torch's view | `kmesg`, `lastlog`, the panic screen, `#k/prof`, `#k/trace`, `/dev/sysstat`, `/proc/n/` ([kernel.md](kernel.md), "Debugging the kernel") |
+| A user program | `/proc/n/ctl` `stop`, then `/proc/n/regs` and `/proc/n/mem`; a small `db` debugger (later) |
+
+## Testing
+
+### Transcript tests
+
+Torch on Flare was tested by typing sessions at it and comparing everything it printed with a recorded transcript.
+Native Torch keeps the method, because it caught the bugs that mattered (timing changes exposing races, limits, notes)
+and because a transcript is also documentation of what Torch does.
+
+A case is a file in `tests/cases/`:
+
+```
+# os_rc: rc's syntax, as typed at the console
+qemu: -smp 2 -m 512M
+cmdline: root=rom
+---
+x=(a b c); echo $#x $x(2)
+for(i in `{seq 3}) echo $i
+fn f { echo $1 $* }
+f one two
+ls /bin | grep '^r' | sort
+^D
+```
+
+`tools/torchrun.py` boots it with the serial line on a pipe, waits for the first `% ` prompt, sends each line, and
+**waits for the next prompt before sending the next** (where Flare had to count frames, a prompt is a better clock on
+machines that aren't deterministic). `\w500;` waits 500 ms (for `^C` while a command runs), `^C` and `^D` are the
+control keys, `\e` sends a line without waiting for a prompt (for typing at a program). At the end, the transcript from
+the serial line is compared with `tests/expected/os_rc.out`; a difference fails the case and prints the diff.
+
+The header's keys: `qemu:` (more QEMU options; the default machine is 1 CPU and 512 MB), `cmdline:` (the kernel's
+command line; default `root=rom test=exit`), `exit:` (the status QEMU must end with: 33, the default, is the kernel
+leaving through `isa-debug-exit` content with how things went; 35 is a panic), `fw:` (`bios` or `uefi` only), `timeout:` (seconds), and
+`expect:` (a regular expression the raw log must match; may repeat).
+
+**Diagnostics are not transcript.** Lines the kernel prints beginning `torch: ` (the boot stages, the memory map, a
+panic's registers and backtrace) differ between firmwares, machines and builds, so the harness leaves them out of the
+transcript. A case checks the ones it cares about with `expect:`. The transcript starts at the banner (`Torch
+x86_64`), wherever the firmware left the cursor.
+
+Before there are processes, what can only be tested inside the kernel is a self-test in `kernel/port/test.c`, chosen
+with `test=NAME` on the command line (`test=null` writes through a nil pointer and must panic).
+
+```
+make test                  # every case on x86-64 in QEMU (BIOS), in parallel
+make test ONLY=os_rc       # one, or a prefix
+make test UPDATE=1         # re-record expected output for cases that already have it, after looking at the diff
+make test-all              # x86-64 BIOS and UEFI, arm64, VirtualBox BIOS and EFI: the full matrix, before a milestone is done
+```
+
+Cases that write a disk get a fresh copy of `disk.img`, and `hearthck` of it is appended to their output, as Flare's
+`--disk-tool check` was.
+
+**Rules from Flare's tests**, which held there and will again:
+
+- Output that varies run to run (times, sizes, addresses, pids of background jobs, the order of two background jobs'
+  lines) doesn't go in a transcript. The banner prints no build sizes.
+- Test well inside a limit, not on its edge: a case that fits 712 lines into a 720-line room breaks when something
+  unrelated grows.
+- When a case that has nothing to do with a change starts failing, look for a real bug before re-recording: on Flare, a
+  timing shift exposed a lost serial echo, and CPU 2's counter landing on a pipe's open count showed up as a server
+  that never ended.
+- A test that interrupts a command must wait until the command has started.
+- Re-record only after reading the diff, and say in the commit what changed and why.
+
+### Other tests
+
+| | |
+|-|-|
+| **Host unit tests** (`make hosttest`) | Libraries and Hearth built for the host: `libregexp` against Python's `re` (`retest`'s generator, from Flare), 9P message packing and unpacking, the ctl parsers, `print`'s verbs, Hearth under random operations with `hearthck` after each batch and after simulated crashes (writes dropped at a random point, then replay). With ASan and UBSan where the host supports them (Linux, WSL) |
+| **Replay test** | Boots, reads every control file in the namespace, writes each back, reads again: the reads must match ([files.md](files.md), principle 4) |
+| **torture** | On Torch: every table and limit filled and checked to fail cleanly and recover, as on Flare (fds, channels, pipes, processes, mount entries, memory, commit and copy-on-write, stacks, zombies and orphans, posts, mounts, exec with bad files, notes); `torture fuzz` makes random system calls with hostile arguments in sandboxed children |
+| **Parser fuzzing** | `fatfs`, `#R`'s tar reader, the ELF loader, the 9P server library, PNG, the DHCP and DNS clients, fed mutated inputs on the host (libFuzzer where available, a simple mutator otherwise) |
+| **Network tests** | `tcptest` against a host peer: transfers with checksums, with `#l`'s drop, reorder and duplicate faults turned on |
+| **Crash tests** | A disk case that kills QEMU at a random moment during writes, then boots again: `hearthck` must be clean and every file either old or new, never mixed |
+| **Hardware runs** | Before a hardware milestone is done, the cases marked `hw` run on VirtualBox and then by hand on the laptop, from the stick, with the transcript saved to `docs/hw/` |
+
+A milestone is done when its cases pass on the whole matrix, `torture all` passes, the replay test passes, and `make
+budget` is within budget.

@@ -1,0 +1,100 @@
+# Torch: the build. docs/build.md is the manual for this file.
+#
+#	make                kernel, root.tar, torch.img
+#	make test           the transcript tests in QEMU (BIOS)    ONLY=name  UPDATE=1
+#	make test-all       the same on BIOS and UEFI
+#	make run            QEMU with a window; run-uefi for OVMF; debug to wait for a debugger
+#	make budget         line counts against docs/design.md §6
+#
+# On Windows this is run as mingw32-make. Recipes are plain program
+# invocations with no shell syntax, so it works the same from Git Bash,
+# PowerShell and cmd; anything more than that belongs in a tools/*.py.
+
+ARCH	?= x86_64
+PYTHON	?= python
+CC	:= clang
+LD	:= ld.lld
+B	:= build/$(ARCH)
+
+# sets TARGET, ARCHCFLAGS, ARCHLDFLAGS, DRIVERS
+include mk/$(ARCH).mk
+
+CFLAGS	:= --target=$(TARGET) -std=c17 -ffreestanding -fno-builtin -nostdlib -fno-stack-protector -fno-pic \
+	-fno-omit-frame-pointer -fno-optimize-sibling-calls -fno-asynchronous-unwind-tables -O2 -g \
+	-Wall -Wextra -Werror $(ARCHCFLAGS) \
+	-Ikernel/include -Ikernel/$(ARCH) -isystem third_party/limine -MMD -MP
+
+ASFLAGS	:= --target=$(TARGET) -g -Wall -Werror -Ikernel/include -Ikernel/$(ARCH) -MMD -MP
+
+KSRC	:= $(wildcard kernel/port/*.c) $(wildcard kernel/$(ARCH)/*.c) $(wildcard kernel/$(ARCH)/*.S) \
+	$(addprefix kernel/drivers/,$(DRIVERS))
+KOBJ	:= $(patsubst %,$(B)/%.o,$(basename $(KSRC))) $(B)/gen/font.o
+
+ROOTFILES := $(wildcard root/* root/*/* root/*/*/* root/*/*/*/*)
+
+# The output directories are made here, once, so no recipe needs mkdir.
+$(shell $(PYTHON) -c "import os,sys;[os.makedirs(d,exist_ok=True) for d in sys.argv[1:]]" $(sort $(dir $(KOBJ))) $(B)/test)
+
+.PHONY: all kernel run run-uefi debug test test-all budget clean
+
+all: $(B)/torch.img
+
+kernel: $(B)/torch
+
+LINK	= $(LD) $(ARCHLDFLAGS) -nostdlib -static --build-id=none -T kernel/$(ARCH)/kernel.ld -o $@ $(KOBJ)
+
+# Linked twice: once to fix the addresses, again with the symbol table made from them (tools/mksyms.py).
+$(B)/torch.nosyms: $(KOBJ) $(B)/gen/nosyms.o kernel/$(ARCH)/kernel.ld
+	$(LINK) $(B)/gen/nosyms.o
+
+$(B)/gen/nosyms.c: tools/mksyms.py
+	$(PYTHON) tools/mksyms.py --empty $@
+
+$(B)/gen/syms.c: $(B)/torch.nosyms tools/mksyms.py
+	$(PYTHON) tools/mksyms.py $(B)/torch.nosyms $@
+
+$(B)/torch: $(KOBJ) $(B)/gen/syms.o kernel/$(ARCH)/kernel.ld
+	$(LINK) $(B)/gen/syms.o
+
+$(B)/%.o: %.c
+	$(CC) $(CFLAGS) -c -o $@ $<
+
+$(B)/%.o: %.S
+	$(CC) $(ASFLAGS) -c -o $@ $<
+
+$(B)/gen/font.c: tools/mkfont.py third_party/fonts/spleen-8x16.bdf third_party/fonts/spleen-16x32.bdf
+	$(PYTHON) tools/mkfont.py $@ font8x16=third_party/fonts/spleen-8x16.bdf font16x32=third_party/fonts/spleen-16x32.bdf
+
+$(B)/gen/%.o: $(B)/gen/%.c
+	$(CC) $(CFLAGS) -c -o $@ $<
+
+.SECONDARY: $(B)/gen/syms.c $(B)/gen/nosyms.c
+
+$(B)/root.tar: tools/mkroot.py $(ROOTFILES)
+	$(PYTHON) tools/mkroot.py $@ root
+
+$(B)/torch.img: tools/mkimage.py $(B)/torch $(B)/root.tar
+	$(PYTHON) tools/mkimage.py --out $@ --kernel $(B)/torch --module $(B)/root.tar --cmdline "root=rom"
+
+run: all
+	$(PYTHON) tools/qemu.py --arch $(ARCH)
+
+run-uefi: all
+	$(PYTHON) tools/qemu.py --arch $(ARCH) --fw uefi
+
+debug: all
+	$(PYTHON) tools/qemu.py --arch $(ARCH) --debug
+
+test: all
+	$(PYTHON) tools/torchrun.py --arch $(ARCH) $(if $(ONLY),--only $(ONLY)) $(if $(UPDATE),--update)
+
+test-all: all
+	$(PYTHON) tools/torchrun.py --arch $(ARCH) --fw all $(if $(ONLY),--only $(ONLY))
+
+budget:
+	$(PYTHON) tools/budget.py
+
+clean:
+	$(PYTHON) -c "import shutil;shutil.rmtree('build',True)"
+
+-include $(KOBJ:.o=.d)

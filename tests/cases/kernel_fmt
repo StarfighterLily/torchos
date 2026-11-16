@@ -1,0 +1,3 @@
+# kernel_fmt: print's verbs, flags and widths, and snprint cutting at the buffer's end (N1).
+cmdline: root=rom test=fmt
+---

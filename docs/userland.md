@@ -1,0 +1,166 @@
+# Torch: the userland
+
+The libraries, the shell, the programs, how the system starts, and the path to building Torch on Torch. Programs are
+C (D2), statically linked (D6), built on the host until Ember's native compiler exists (D14).
+
+## Startup
+
+1. **The kernel** starts process 1 with `#R` at `/` and runs `/bin/init` ([kernel.md](kernel.md)).
+2. **`init`** reads the kernel's command line from `/dev/bootargs`, finds and attaches the root
+   ([storage.md](storage.md), "Choosing the root"), binds it at `/` with `#R` behind it, builds the namespace from
+   `/lib/namespace`, opens `/dev/cons` as fds 0, 1 and 2, and runs `/lib/startup` with rc.
+3. **`/lib/startup`** (V6's `/etc/rc`) is an rc script that starts the services. Each step can be disabled by a word
+   on the command line (`nonet`, `nolantern`):
+
+```
+#!/bin/rc
+# /lib/startup: run once by init, before the first shell.
+ramfs -s tmp                                  # /tmp, mounted by /lib/namespace
+usb/start                                     # USB keyboards, mice, disks, Ethernet adapters
+if(! ~ $nonet 1){
+    for(e in /net/ether*) ip/ipconfig $e &
+    ndb/cs; ndb/dns
+    timesync &
+    tinderbox
+    listen -t /lib/export tcp!*!torch &       # sealed calls from paired machines only
+}
+if(test -e /adm/ash) ash serve
+cron &
+cat /lib/motd
+```
+
+4. **`init`** then runs `rc -i` on the console (or Lantern, if `/adm/lantern` says so, which runs rc in its first
+   window), and a `login` on each serial line that `/adm/serial` names. As on Flare, a shell that dies of a note
+   (killed, a fault) is replaced; one that ends of itself (`exit`, Ctrl+D) shuts the system down cleanly (Hearth
+   synced, disks flushed, `power off` written to `/dev/power`). init can't be killed and ignores notes.
+
+There's no login at the console (one owner, [design.md](design.md) principle 1). If `/adm/keys/machine` is encrypted,
+`tinderbox` asks for the passphrase on the console at startup; without it, the machine runs but can't make sealed
+links.
+
+## Libraries
+
+| Library | What | From |
+|-|-|-|
+| `libc` | System call stubs; `print`, `fprint`, `sprint`, `smprint` with Plan 9's verbs (`%r` the error string, `%q` rc-quoted); strings; `utf`/rune functions; `malloc` (size classes per process, an arena per thread later); `exits`, `sysfatal`, `werrstr`; `dirstat` and friends; `dial`, `announce`, `listen`; `nsec`, `tm` (time and timezones from `/adm/timezone`); `getenv`/`putenv` on `/env`; `fork`, `wait`, `postnote`, `privalloc`, `stackcommit`; `qsort`, `strtol`, `atof`... | Plan 9's libc, rewritten; Flare's `stdio.em`, `malloc.em`, `date.em` behaviour |
+| `libbio` | Buffered I/O: `Bopen`, `Brdline`, `Brdstr`, `Bprint`, `Bgetrune` | Plan 9's bio; Flare's `bio.em` |
+| `libregexp` | `regcomp`, `regexec`, `regsub`: Plan 9's syntax, with UTF-8 | Flare's `regexp.em` semantics, still checked against Python's `re` by `retest` |
+| `libthread` | CSP: `proccreate`, `threadcreate` (coroutines within a process), `Channel`, `send`, `recv`, `alt` | Plan 9's libthread |
+| `lib9p` | Writing 9P file servers: a `Srv` of operations, fids and tags handled, requests answered later, flush | Plan 9's lib9p; Flare's `fsrv.em` |
+| `libgfx` | Images, drawing, blits, text, fonts, PNG ([graphics.md](graphics.md)) | Torch's |
+| `libip` | Address parsing and formatting, checksums, `ndb` lookups | Plan 9's libip and libndb |
+| `libsec` | Hashes, AEAD, X25519, Argon2 (Monocypher); TLS client (BearSSL); Noise handshakes for `seal` | Ports (D10) |
+| `libflate` | Deflate and inflate, for `gzip`, PNG and `tar.gz` | Torch's or a port of a small inflate |
+| `ape` | A POSIX subset over libc for ports: `open`/`read` with `errno`, `stdio`, `fork` on `rfork`, `dirent`, `time.h`; no signals beyond mapping notes, no `mmap` | Plan 9's APE, smaller |
+
+## rc
+
+The shell is Plan 9's rc as Torch on Flare had it ([torch-guide.md](../original%20docs/torch-guide.md), section 5),
+with what Flare couldn't fit:
+
+| | |
+|-|-|
+| Lists | Every variable is a list: `x=(a b c)`, `$#x` its length, `$x(2)` an element, `$"x` joined by spaces |
+| Concatenation | `^` joins words pairwise (`a^(b c)` is `ab ac`); free carets as Plan 9's |
+| Redirection | `>`, `>>`, `<`, `>[2] file`, `>[2=1]` (fd 2 into fd 1), `>[2=]` (closed), `<>` (read and write) |
+| Pipes | `|`, `|[2]` (pipe fd 2) |
+| Process substitution | `<{cmd}` and `>{cmd}`: a pipe's name as an argument (`cmp <{ls a} <{ls b}`) |
+| Command output | `` `{cmd} ``, split on `$ifs`; no 512-byte limit |
+| Control | `if`, `if not`, `while`, `for`, `switch`/`case`, `!`, `~` (pattern match), `&&`, `||` |
+| Functions | `fn name { ... }`; `$*`, `$1`...; functions can be exported to children through `/env` (`fn#name`) |
+| Subshell | `@{ cmd }` runs in a forked rc, so `cd` and binds inside don't affect the caller |
+| Interrupts | As on Flare: at a prompt, `^C` ends the command running, rc waits for it and reprompts; `&` jobs get their own note group |
+| No `$PATH` | A name without `/` runs from `/bin`, which is a union; `bind -a $home/bin /bin` adds a personal one |
+
+`rc -i` is interactive (the console's and each window's). Line editing and history come from the terminal
+([graphics.md](graphics.md)), not from rc.
+
+## Programs
+
+The programs Torch on Flare had, with the same behaviour and its test transcripts as the specification, rewritten in
+C; then what native Torch adds. Each has a manual page (`man 1 name`).
+
+| Group | Programs |
+|-|-|
+| Files | `ls`, `cat`, `cp`, `mv`, `rm`, `mkdir`, `chmod`, `touch`, `cmp`, `diff`, `du`, `df`, `xd`, `tar`, `gzip`, `gunzip`, `walk` (find), `mtime`, `test` |
+| Text | `echo`, `wc`, `grep`, `sed`, `sort`, `uniq`, `tail`, `head`, `tee`, `seq`, `tr`, `awk` (port of the one true awk), `fmt`, `cut`, `join` |
+| Editing | `ed` (as on Flare, plus `libregexp`); a mouse-driven editor in the sam/acme tradition, under Lantern (later; name open) |
+| Processes | `ps`, `kill`, `slay` (prints the kill commands, Plan 9's), `sleep`, `time`, `date`, `cal`, `cron`, `sandbox` |
+| Names | `bind`, `unmount`, `mount`, `ns`, `ramfs`, `srv`, `rofs`, `newns` |
+| Storage | `fatfs`, `mkfat`, `mkhearth`, `hearthck`, `ash`, `yesterday`, `inst`, `disk/part` (GPT editing), `disk/sd` (SMART and identify) |
+| Network | `ip/ipconfig`, `ip/ping`, `ndb/cs`, `ndb/dns`, `timesync`, `listen`, `dial`, `con` (a raw TCP terminal), `hget` (HTTP/HTTPS client), `netstat`, `snoopy` (packet capture as text) |
+| Machines | `pair`, `import`, `export`, `carry`, `seal`, `tinderbox` |
+| Screen | `lantern`, `play`, `screenshot` (writes the framebuffer as PNG), `img` (shows an image in a window), `clock` |
+| Devices | `usb/start` and the USB class drivers (`usb/kb`, `usb/mouse`, `usb/disk`, `usb/ether`), `pci`, `cpuinfo`, `power` |
+| Programming | `lisp` (from Flare), `man`, and later `ec` (Ember), `as`, `ld` (N14) |
+| System | `init`, `login`, `rc`, `inst`, `sysinfo` |
+| Tests | `torture` (every limit, every table, a system-call fuzzer: Flare's, extended), `retest`, `tcptest`, `fstest`, `replay` (the ctl replay test), and the per-call checkers (`calls`, `fcalls`, `mcalls`, `heap`, `notes`) as on Flare |
+
+### Writing a program
+
+```c
+#include <u.h>
+#include <libc.h>
+
+void
+main(int argc, char *argv[])
+{
+	int fd;
+
+	ARGBEGIN{
+	default:
+		fprint(2, "usage: %s file\n", argv0);
+		exits("usage");
+	}ARGEND
+	if(argc != 1)
+		sysfatal("usage: %s file", argv0);
+	if((fd = open(argv[0], OREAD)) < 0)
+		sysfatal("open %s: %r", argv[0]);
+	print("%s is open as %d\n", argv[0], fd);
+	exits(nil);
+}
+```
+
+That's Plan 9's style: `u.h` and `libc.h`, `ARGBEGIN` for options, `%r` for the error string, `exits(nil)` for success.
+Built on the host with `make cmd/hello` (or by the `mkfile` in its directory), installed into the boot image or, while
+developing, copied to `/n/host` and run from there ([build.md](build.md)).
+
+## Ports
+
+Third-party code is ported when it's small, permissively licensed, and fills a need better than writing it would.
+Each lives in `third_party/` with its version and licence, and builds against `ape` or libc:
+
+| | For |
+|-|-|
+| Monocypher | Crypto (D10) |
+| BearSSL | TLS client |
+| uACPI | ACPI's AML: power, battery, lid, PCI interrupt routing, sleep ([platforms.md](platforms.md)); in the kernel |
+| lodepng | PNG |
+| Spleen, GNU Unifont | Fonts |
+| the one true awk | `awk` |
+| Lua | A scripting language for those who want one |
+| cproc and QBE | The C compiler on Torch (N14) |
+
+## Ember and building Torch on Torch
+
+Torch on Flare could build programs on itself in assembly (`as`, M9) but not compile Ember, whose compiler is LPC on
+the PC. Native Torch aims higher, last (roadmap N14):
+
+1. **A C compiler on Torch**: cproc (a C11 front end) with QBE (a small compiler back end that targets x86-64 and
+   AArch64), ported through `ape`. QBE writes assembly, so Torch also needs:
+2. **`as` and `ld`**: an assembler for the subset of GNU syntax QBE and Torch's own assembly use, and a static ELF
+   linker. Torch on Flare's `as` is the model: two passes, streaming, the same bytes as the host's tools (checked byte
+   for byte, as M9 checked `as` against `flare -o`).
+3. **`ec`, the Ember compiler**: Ember's front end (types, structs by value, bit-fields, `naked`, `asm`, the
+   preprocessor, as [ember.md](../original%20docs/ember.md) describes) rewritten in C and emitting QBE's
+   intermediate language. Native Ember drops Flare's 16-bit `int` and 32-bit `long`: `int` is 32 bits, `long` 64,
+   pointers 64, as C on the same targets. Ember becomes the language of Torch's own new programs; the system can be
+   moved to it piece by piece, or stay in C, as the owner prefers.
+4. **The proof**: Torch's userland rebuilt on Torch, byte for byte the same as the host's build of it (with the same
+   compiler), and then Torch's kernel.
+
+## Manual
+
+`/sys/man/N/name`, plain text with a few markup lines (`.TH`, `.SH`, `.B`, `.I`), formatted by `man` for the terminal
+or a window. Section 1 commands, 2 library, 3 kernel devices, 4 file servers, 6 file formats, 8 administration.
+Every program, library function, device and file server has a page before its milestone is called done.

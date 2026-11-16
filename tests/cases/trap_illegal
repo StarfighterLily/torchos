@@ -1,0 +1,5 @@
+# trap_illegal: an undefined instruction in the kernel is a panic (N1).
+cmdline: root=rom test=illegal
+exit: 35
+expect: torch:   [0-9a-f]{16} archillegal\+0x
+---

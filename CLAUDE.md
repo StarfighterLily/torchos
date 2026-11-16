@@ -1,0 +1,70 @@
+# Torch
+
+A 64-bit operating system for real hardware: Sixth Edition Unix's plainness with Plan 9's interfaces, in C17, booted by
+Limine. `docs/` is the specification; the code implements it milestone by milestone (`docs/roadmap.md`, N0–N14).
+`docs/log.md` says what is actually built so far and what was learned. Read its last entry before starting work.
+
+## Commands
+
+The host is Windows; `make` is `mingw32-make`. Run everything from the repository root.
+
+```
+mingw32-make                    build: build/x86_64/torch (kernel), root.tar, torch.img
+mingw32-make test               transcript tests in QEMU, BIOS        ONLY=name-or-prefix   UPDATE=1 to record
+mingw32-make test-all           the same on BIOS and UEFI: run before calling anything done
+mingw32-make budget             line counts against docs/design.md §6
+python tools/qemu.py --headless --timeout 20 --shot build/shot.png      boot, print the serial log, save the screen
+python tools/qemu.py --headless --smp 1 --cmdline "root=rom test=null"  boot with another kernel command line
+```
+
+Skills in `.claude/skills/` have the detail: `torch-build` (build, test, writing cases), `torch-run` (booting and
+looking), `torch-debug` (faults, hangs, lldb), `torch-milestone` (how a milestone is done). Use the `kernel-reviewer`
+agent to review kernel changes against the design.
+
+## Layout
+
+```
+docs/            the specification. design.md first (decisions D1–D16), then kernel.md, files.md, abi.md...
+kernel/port/     portable kernel. Never includes an architecture's headers
+kernel/x86_64/   one architecture (arm64/ comes at N11): boot path, traps, MMU
+kernel/drivers/  one file per driver; listed per architecture in mk/ARCH.mk
+kernel/include/  u.h (types) lib.h (print, mem*, str*) port.h (portable data and functions) archfns.h (what an
+                 architecture must provide)
+tools/           host tools, all Python: mkimage (boot image) mkroot mkfont mksyms qemu torchrun budget
+tests/cases/     transcript tests; tests/expected/ their recorded output
+root/            files that go into root.tar as they are
+third_party/     limine/ (binary release) fonts/ (Spleen). Not ours: don't edit
+build/           everything generated
+```
+
+## Rules that aren't obvious from the code
+
+- **The docs lead.** Changing a decision means editing `docs/design.md` first, then the code. If the code must differ
+  from a doc, fix the doc in the same change and say so in `docs/log.md`.
+- **`port/` is portable.** Anything that touches a register, a port or a page-table bit goes in `kernel/x86_64/`
+  behind a function declared in `archfns.h`.
+- **Transcripts compare behaviour, not addresses.** Lines beginning `torch: ` are boot diagnostics (they vary by
+  machine, firmware and build) and the harness drops them; everything else printed is compared exactly. Put anything
+  with an address, size or time on a `torch: ` line, and check it in a case with `expect:` (a regex) instead.
+- **Never re-record a transcript without reading the diff.** A case that fails after an unrelated change usually means
+  a real bug (docs/build.md, "Rules from Flare's tests").
+- **A kernel fault is a panic with a backtrace**; if QEMU just resets or hangs with no output, see `torch-debug`.
+- **Types**: `u8 u16 u32 u64`, `uintptr` (addresses), `usize` (sizes), `vlong`/`uvlong`; there is no `ulong`.
+  `print` takes C's printf verbs and the compiler checks them: `%llu`/`%llx` for `u64`, `%lx`/`%p` for `uintptr`.
+- **Style** is Plan 9's: tabs, `if(x)` with no space, the return type on its own line above the function name, short
+  functions, `nil`, enums for constants, no clever macros. Comments say why, and what hardware expects; each file
+  starts with a comment saying what it is.
+- **Warnings are errors** (`-Wall -Wextra -Werror`). Don't silence one with a cast you can't explain.
+- **Makefile recipes are plain program invocations** (no shell syntax), so the build works from Git Bash, PowerShell
+  and cmd alike. Anything more goes in a `tools/*.py`.
+- **The budget is real**: `kernel/port/` 30,000 lines, each architecture 8,000 (`mingw32-make budget`).
+
+## Host quirks (Windows)
+
+- Tools: clang/lld/llvm-* and `mingw32-make` are in `E:\LLVM\bin`; QEMU is in `E:\qemu` (`tools/qemu.py` finds it;
+  `QEMU_DIR` overrides). There is no `xorriso`, `mtools` or VirtualBox installed, which is why the image is a raw disk
+  made by `tools/mkimage.py` and why VirtualBox runs are still owed (docs/log.md). Correction: VirtualBox located at `E:\VirtualBox`
+- In the Bash tool, `\\` inside a command (heredocs included) arrives as a single `\`. Don't patch source that
+  contains backslashes with a shell heredoc or `sed`: use the Edit tool.
+- Don't run binaries from `third_party/` on the host (`limine.exe` is unused: `mkimage.py` does its job).
+- A QEMU left running holds its image open. `tasklist | grep qemu` and `taskkill //F //IM qemu-system-x86_64.exe`.
