@@ -37,7 +37,8 @@ Two ways in, one `Bootinfo` out (D3):
 ```c
 struct Bootinfo {
 	Memrange *mem;  int nmem;        /* usable, reserved, ACPI, the loader's own (reclaimable) */
-	uintptr  hhdm;                   /* the direct map's offset, or 0 if the kernel must make one */
+	uintptr  hhdm;                   /* the direct map's offset: must be KZERO */
+	u64      kpa;                    /* where the kernel image is in physical memory */
 	Fbinfo   fb;                     /* address, width, height, stride, format; or none */
 	uintptr  rsdp;                   /* ACPI, or 0 */
 	uintptr  dtb;                    /* the device tree, or 0 */

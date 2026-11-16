@@ -58,7 +58,11 @@ No output at all, or output that stops early, is a fault before or during boot: 
 
 ## Other machines
 
-VirtualBox, the laptop and the phone are in `docs/build.md` and `docs/bringup.md`. `torch.img` is a raw disk that
-boots by BIOS and UEFI; for VirtualBox convert it (`VBoxManage convertfromraw build/x86_64/torch.img build/torch.vdi
---format VDI`); for a USB stick write it whole (Rufus "DD image" mode). Writing a stick destroys what's on it: that is
+**VirtualBox**: `mingw32-make vbox`, or `python tools/vbox.py --fw bios|efi --cmdline "..." --expect REGEX
+--timeout N`. It boots without a window, prints the serial log, and leaves `build/vbox/bios.png` and `efi.png` to
+Read. The kernel can't end the machine there, so the script waits for `torch: halted` or a panic's backtrace; a
+kernel that prints neither runs to the timeout. Everything VirtualBox keeps is under `build/vbox`.
+
+The laptop and the phone are in `docs/build.md` and `docs/bringup.md`. `torch.img` is a raw disk that
+boots by BIOS and UEFI; for a USB stick write it whole (Rufus "DD image" mode). Writing a stick destroys what's on it: that is
 the owner's to do, not an agent's.

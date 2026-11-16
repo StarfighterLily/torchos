@@ -54,6 +54,7 @@ SECTIONS
 	.syms : {
 		KEEP(*(.syms))
 	} :syms
+	esyms = .;
 
 	/DISCARD/ : {
 		*(.eh_frame*)

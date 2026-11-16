@@ -40,6 +40,7 @@ REQ static volatile struct limine_module_request modreq = { .id = LIMINE_MODULE_
 REQ static volatile struct limine_executable_cmdline_request cmdreq = { .id = LIMINE_EXECUTABLE_CMDLINE_REQUEST };
 REQ static volatile struct limine_firmware_type_request fwreq = { .id = LIMINE_FIRMWARE_TYPE_REQUEST };
 REQ static volatile struct limine_date_at_boot_request datereq = { .id = LIMINE_DATE_AT_BOOT_REQUEST };
+REQ static volatile struct limine_executable_address_request addrreq = { .id = LIMINE_EXECUTABLE_ADDRESS_REQUEST };
 REQ static volatile struct limine_mp_request mpreq = { .id = LIMINE_MP_REQUEST };
 
 __attribute__((used, section(".limine_requests_end")))
@@ -166,6 +167,8 @@ _start(void)
 		bi.loader = fwreq.response->firmware_type == LIMINE_FIRMWARE_TYPE_X86BIOS ? "limine bios" : "limine uefi";
 	if(hhdmreq.response != nil)
 		bi.hhdm = hhdmreq.response->offset;
+	if(addrreq.response != nil)
+		bi.kpa = addrreq.response->physical_base + ((uintptr)text - addrreq.response->virtual_base);
 	memory();
 	framebuffer();
 	modules();

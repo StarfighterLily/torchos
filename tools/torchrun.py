@@ -14,6 +14,8 @@ A case is tests/cases/NAME: a header, a line of ---, then what to type.
     fw: bios                    only this firmware (default: whichever is asked for)
     timeout: 60                 seconds for the whole case (default 60)
     exit: 35                    the status QEMU must end with (default 33; 35 is a panic)
+    reboot: yes                 a reset restarts the machine instead of ending QEMU; the
+                                transcript is then the last boot's
     expect: torch: cpus \\d+     a regular expression the raw log must match; may repeat
     ---
     echo hello                  typed after the next "% " prompt
@@ -55,6 +57,7 @@ class Case:
         self.fw = None
         self.timeout = 60.0
         self.exit = qemu.EXIT_OK
+        self.reboot = False
         self.expect = []
         self.script = []
         with open(path, encoding="utf-8") as f:
@@ -83,16 +86,19 @@ class Case:
                     self.timeout = float(value)
                 elif key == "exit":
                     self.exit = int(value)
+                elif key == "reboot":
+                    self.reboot = value == "yes"
                 elif key == "expect":
                     self.expect.append(value)
                 else:
                     sys.exit(f"{path}: unknown header {key}")
 
 
-def transcript(raw):
+def transcript(raw, last=False):
     """The part of a serial log that's compared: from the banner on, without diagnostics."""
     text = raw.replace("\r", "")
-    at = text.find(BANNER)          # firmware may leave escape codes on the banner's line, before it
+    # firmware may leave escape codes on the banner's line, before it
+    at = text.rfind(BANNER) if last else text.find(BANNER)
     if at < 0:
         return ""
     return "\n".join(line for line in text[at:].split("\n") if not line.startswith("torch: "))
@@ -128,16 +134,26 @@ def run(case, fw, arch, update):
     mkimage.build(image, os.path.join(build, "torch"), [os.path.join(build, "root.tar")], case.cmdline,
                   limine_dir=os.path.join(ROOT, "third_party", "limine"))
 
-    q = qemu.Qemu(image, arch, fw, smp=1, mem="512M", extra=case.qemu, workdir=work)
+    q = qemu.Qemu(image, arch, fw, smp=1, mem="512M", extra=case.qemu, workdir=work, reboot=case.reboot)
     deadline = time.time() + case.timeout
-    q.start()
+    try:
+        q.start()
+    except OSError:
+        # QEMU died as it started: on this host, usually no memory for a large guest beside the other cases
+        q.kill()
+        os.remove(image)
+        why = ""
+        if os.path.exists(q.errlog):
+            with open(q.errlog, errors="replace") as f:
+                why = "".join("    " + line for line in f)
+        return label, "QEMU didn't start", why
     try:
         problem = type_script(q, case, deadline)
         status = q.wait(max(deadline - time.time(), 0.1))
     finally:
         q.kill()
     raw = q.text()
-    got = transcript(raw)
+    got = transcript(raw, case.reboot)
     with open(os.path.join(work, tag + ".log"), "w", encoding="utf-8", newline="\n") as f:
         f.write(raw.replace("\r", ""))
     with open(os.path.join(work, tag + ".out"), "w", encoding="utf-8", newline="\n") as f:

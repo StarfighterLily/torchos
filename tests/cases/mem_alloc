@@ -1,0 +1,7 @@
+# mem_alloc: every page, block size, heap object and kernel stack can be allocated, holds what's written,
+# and frees back to the same free lists; each allocator answers nil when memory runs out (N1).
+cmdline: root=rom test=mem
+expect: torch: pages \d+ free of \d+
+expect: torch: mmu (2 MB|1 GB) pages in the direct map
+expect: torch: mem: \d+ stacks
+---

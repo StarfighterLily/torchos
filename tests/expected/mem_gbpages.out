@@ -1,0 +1,10 @@
+Torch x86_64
+mem: every stack: ok
+mem: every page: ok
+mem: every size: ok
+mem: freed in another order: ok
+mem: and single pages: ok
+mem: nothing left is nil: ok
+mem: heap: ok
+mem: heap until there is none: ok
+mem: stacks until there is none: ok

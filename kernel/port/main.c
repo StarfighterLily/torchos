@@ -5,8 +5,8 @@
 
 /*
  * main: from the boot path's Bootinfo to process 1.
- * The steps are docs/kernel.md's "From boot to process 1"; so far only
- * the first exists.
+ * The steps are docs/kernel.md's "From boot to process 1"; so far the
+ * console, traps and memory exist.
  *
  * Lines that begin "torch: " are boot diagnostics. They may differ from one
  * machine or firmware to the next, and the test harness leaves them out of
@@ -83,10 +83,25 @@ printmem(Bootinfo *bi)
 		print("torch:   %012llx %012llx %s\n", r->base, r->base + r->len, memname[r->type]);
 }
 
+/* the rest of main, on a stack of the kernel's own */
+static void
+main2(void)
+{
+	char buf[32];
+
+	/* test=NAME: run that self-test (test.c), then end the machine; test=exit just ends it */
+	if(bootarg("test", buf, sizeof buf) != nil){
+		kerneltest(buf);
+		archexit(0);
+	}
+	print("torch: halted\n");
+	archhalt();
+}
+
 void
 main(Bootinfo *bi)
 {
-	char buf[32];
+	void *stack;
 
 	bootinfo = bi;
 
@@ -112,11 +127,17 @@ main(Bootinfo *bi)
 		print("torch: dtb %#llx\n", bi->dtb);
 	print("torch: cpus %d\n", bi->ncpus);
 
-	/* test=NAME: run that self-test (test.c), then end the machine; test=exit just ends it */
-	if(bootarg("test", buf, sizeof buf) != nil){
-		kerneltest(buf);
-		archexit(0);
-	}
-	print("torch: halted\n");
-	archhalt();
+	/*
+	 * 2. memory. Until mmuinit the kernel runs on the loader's page
+	 * tables, and until archstack on the loader's stack.
+	 */
+	if(bi->hhdm != KZERO)
+		panic("the loader's direct map is at %#lx, not KZERO", bi->hhdm);
+	pageinit();
+	mmuinit();
+	lastloginit();
+	stack = stackalloc();
+	if(stack == nil)
+		panic("no memory for the first stack");
+	archstack(stack, main2);
 }

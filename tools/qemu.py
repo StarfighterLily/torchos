@@ -92,7 +92,7 @@ class Qemu:
     """
 
     def __init__(self, image, arch="x86_64", fw="bios", smp=1, mem="512M", extra=(), workdir=None,
-                 log_int=False, debug=False):
+                 log_int=False, debug=False, reboot=False):
         self.image = image
         self.arch = arch
         self.fw = fw
@@ -102,6 +102,7 @@ class Qemu:
         self.workdir = workdir or os.path.dirname(os.path.abspath(image))
         self.log_int = log_int
         self.debug = debug
+        self.reboot = reboot        # let a reset restart the machine instead of ending QEMU
         self.output = bytearray()
         self.lock = threading.Lock()
         self.proc = None
@@ -115,7 +116,9 @@ class Qemu:
         args = [exe, "-M", "q35", "-m", self.mem, "-smp", str(self.smp),
                 "-drive", f"format=raw,file={self.image}",
                 "-vga", "std",
-                "-device", "isa-debug-exit,iobase=0xf4,iosize=0x04", "-no-reboot"]
+                "-device", "isa-debug-exit,iobase=0xf4,iosize=0x04"]
+        if not self.reboot:
+            args += ["-no-reboot"]
         if self.fw == "uefi":
             if share is None:
                 sys.exit("qemu.py: can't find QEMU's edk2-x86_64-code.fd for --fw uefi")

@@ -1,0 +1,240 @@
+#include "u.h"
+#include "lib.h"
+#include "port.h"
+#include "archfns.h"
+
+/*
+ * Physical memory: a buddy allocator over the usable ranges of the memory
+ * map (docs/kernel.md, "Physical memory").
+ *
+ * A block is 1<<order pages, starting at a frame number that is a multiple
+ * of its size. Its buddy is the block of the same size beside it, the two
+ * making one block of the next order: freeing a block whose buddy is free
+ * joins them, and allocating from a larger block splits it.
+ *
+ * Only a block's first Page says anything about the block: its order, and
+ * through owner whether it's free. Every other page in a block has order
+ * Nohead, so a page in the middle of something is never mistaken for a
+ * free buddy.
+ *
+ * No lock yet: there is one CPU and no interrupts until N2. The lock, and
+ * the per-CPU cache of single pages, come with them.
+ */
+
+Page *pages;
+usize npage;
+uintptr kmesgpa;
+
+static Page freelist[Maxorder+1];	/* list heads: next and prev only */
+static usize nfreeorder[Maxorder+1];
+static usize nfree, ntotal;
+
+static void
+listadd(int order, Page *p)
+{
+	Page *h;
+
+	h = &freelist[order];
+	p->next = h->next;
+	p->prev = h;
+	h->next->prev = p;
+	h->next = p;
+	p->owner = Ofree;
+	p->order = order;
+	nfreeorder[order]++;
+}
+
+static void
+listdel(Page *p)
+{
+	p->prev->next = p->next;
+	p->next->prev = p->prev;
+	p->next = p->prev = nil;
+	nfreeorder[p->order]--;
+}
+
+/* hand the allocator the frames [pfn, end), as the largest blocks that fit */
+static void
+addrange(usize pfn, usize end)
+{
+	int order;
+
+	while(pfn < end){
+		for(order = Maxorder; order > 0; order--)
+			if((pfn & ((1UL<<order)-1)) == 0 && pfn + (1UL<<order) <= end)
+				break;
+		listadd(order, &pages[pfn]);
+		nfree += 1UL<<order;
+		pfn += 1UL<<order;
+	}
+}
+
+static int
+isram(int type)
+{
+	return type == Musable || type == Mloader || type == Mkernel || type == Macpireclaim;
+}
+
+/* the part of a usable range the kernel may use: whole pages, above archlowmem */
+static u64
+rbase(Memrange *r)
+{
+	u64 base;
+
+	base = PGROUND(r->base);
+	return base < archlowmem ? archlowmem : base;
+}
+
+static u64
+rlen(Memrange *r)
+{
+	u64 base, lim;
+
+	base = rbase(r);
+	lim = PGTRUNC(r->base + r->len);
+	return r->type == Musable && lim > base ? lim - base : 0;
+}
+
+/*
+ * Two things come off the front of usable ranges before there is an
+ * allocator to ask.
+ *
+ * kmesg's memory (cons.c, lastlog) is the start of the first range with
+ * room: the lowest memory the kernel may use, which is the same address on
+ * every boot of a machine whatever the kernel's size, as it must be for
+ * the next boot to find this one's log.
+ *
+ * The Page array is the start of the largest range. It has an entry for
+ * every frame up to the top of RAM, holes too, so finding a frame's Page
+ * is an index.
+ */
+void
+pageinit(void)
+{
+	Memrange *r, *big, *log;
+	u64 top, base, lim;
+	usize size;
+
+	top = 0;
+	big = log = nil;
+	for(r = bootinfo->mem; r < bootinfo->mem + bootinfo->nmem; r++){
+		if(isram(r->type) && r->base + r->len > top)
+			top = r->base + r->len;
+		if(log == nil && rlen(r) >= Kmesgspace)
+			log = r;
+		if(big == nil || rlen(r) > rlen(big))
+			big = r;
+	}
+	if(log != nil)
+		kmesgpa = rbase(log);
+	npage = top >> PGSHIFT;
+	size = PGROUND(npage * sizeof(Page));
+	if(big == nil || rlen(big) < size + Kmesgspace + PGSIZE)
+		panic("no room for the page array: %lu bytes", size);
+	pages = KADDR(rbase(big) + (big == log ? Kmesgspace : 0));
+	memset(pages, 0, size);
+	for(usize i = 0; i < npage; i++)
+		pages[i].order = Nohead;
+	for(int i = 0; i <= Maxorder; i++)
+		freelist[i].next = freelist[i].prev = &freelist[i];
+
+	for(r = bootinfo->mem; r < bootinfo->mem + bootinfo->nmem; r++){
+		if(r->type != Musable)
+			continue;
+		base = rbase(r);
+		lim = PGTRUNC(r->base + r->len);
+		if(r == log)
+			base += Kmesgspace;
+		if(r == big)
+			base += size;
+		if(base < lim)
+			addrange(base >> PGSHIFT, lim >> PGSHIFT);
+	}
+	ntotal = nfree;
+	print("torch: pages %lu free of %lu, page array %lu KB\n", nfree, npage, size >> 10);
+}
+
+Page*
+pagealloc(int order, int owner)
+{
+	Page *p, *b;
+	int o;
+
+	if(order < 0 || order > Maxorder)
+		return nil;
+	for(o = order; o <= Maxorder; o++)
+		if(freelist[o].next != &freelist[o])
+			break;
+	if(o > Maxorder)
+		return nil;
+	p = freelist[o].next;
+	listdel(p);
+	/* split: keep the lower half each time, free the upper */
+	while(o > order){
+		o--;
+		b = p + (1UL<<o);
+		listadd(o, b);
+	}
+	p->order = order;
+	p->owner = owner;
+	p->ref = 1;
+	p->free = nil;
+	p->class = 0;
+	nfree -= 1UL<<order;
+	return p;
+}
+
+void
+pagefree(Page *p)
+{
+	Page *b;
+	usize pfn, bpfn;
+	int order;
+
+	if(p == nil)
+		return;
+	if(p < pages || p >= pages + npage || p->owner == Ofree || p->owner == Onone || p->order > Maxorder)
+		panic("pagefree: not an allocated page: frame %ld owner %d order %d", (long)(p - pages), p->owner, p->order);
+	order = p->order;
+	pfn = p - pages;
+	nfree += 1UL<<order;
+	p->ref = 0;
+	while(order < Maxorder){
+		bpfn = pfn ^ (1UL<<order);
+		if(bpfn >= npage)
+			break;
+		b = &pages[bpfn];
+		if(b->owner != Ofree || b->order != order)
+			break;
+		listdel(b);
+		/* the joined block starts at the lower of the two; the other is no longer a head */
+		if(bpfn < pfn){
+			pages[pfn].order = Nohead;
+			pages[pfn].owner = Onone;
+			pfn = bpfn;
+		}else{
+			b->order = Nohead;
+			b->owner = Onone;
+		}
+		order++;
+	}
+	listadd(order, &pages[pfn]);
+}
+
+usize
+pagesfree(void)
+{
+	return nfree;
+}
+
+usize
+pagestotal(void)
+{
+	return ntotal;
+}
+
+usize
+pagesfreeorder(int order)
+{
+	return nfreeorder[order];
+}

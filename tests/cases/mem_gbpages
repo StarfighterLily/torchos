@@ -1,0 +1,7 @@
+# mem_gbpages: the same memory test on a CPU with 1 GB pages, with memory above the 4 GB line (N1).
+# 3 GB: q35 puts 2 GB below 4 GB and the rest above, which is a whole 1 GB page's worth.
+cmdline: root=rom test=mem
+qemu: -cpu max -m 3G
+timeout: 180
+expect: torch: mmu 1 GB pages in the direct map
+---

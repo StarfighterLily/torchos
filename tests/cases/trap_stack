@@ -1,0 +1,5 @@
+# trap_stack: a kernel stack that overflows hits its guard page and panics by name (N1).
+cmdline: root=rom test=stack
+exit: 35
+expect: torch:   [0-9a-f]{16} deep\+0x
+---

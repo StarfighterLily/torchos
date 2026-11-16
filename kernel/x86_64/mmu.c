@@ -1,0 +1,227 @@
+#include "u.h"
+#include "lib.h"
+#include "port.h"
+#include "archfns.h"
+#include "dat.h"
+#include "io.h"
+
+/*
+ * The kernel's page tables.
+ *
+ * Four levels of 512 entries, each level indexed by nine more bits of the
+ * address, the last by bits 12 to 20 (Intel SDM volume 3, chapter 4,
+ * "4-level paging"). An entry at the second or third level with PS set maps
+ * 2 MB or 1 GB itself instead of pointing at a lower table.
+ *
+ * mmuinit builds the kernel's half from nothing and leaves the boot
+ * loader's tables behind:
+ *	KZERO	every range in the memory map, read+write, in the largest
+ *		pages that fit (the image's frames too: its text is
+ *		read-only at its link address, not through this alias);
+ *	the image at its link address, 4 KB pages: text read+execute,
+ *		read-only data and the symbol table read, data read+write;
+ *	VMAP	empty: vmap.c fills it through kmap.
+ * Nothing but text can be executed, where the CPU can say so (NX).
+ *
+ * Tables for the kernel's half are never freed. From N3 each process's top
+ * level shares them, which also needs all 256 upper entries of pml4 filled
+ * in before the first process is made.
+ */
+
+enum {
+	/* page-table entry bits (SDM vol. 3, table 4-20) */
+	PTEP	= 1<<0,		/* present */
+	PTEW	= 1<<1,		/* writable */
+	PTEU	= 1<<2,		/* user mode may use it */
+	PTEPWT	= 1<<3,		/* with PCD, picks the memory type: PCD alone is uncached */
+	PTEPCD	= 1<<4,
+	PTEPS	= 1<<7,		/* this entry maps a large page */
+
+	Efer	= 0xc0000080,	/* the MSR with long mode's switches (SDM vol. 4) */
+	Efernxe	= 1<<11,	/* honour PTENX */
+	Cr0wp	= 1<<16,	/* read-only pages are read-only to the kernel too */
+
+	Cpuidext = 0x80000001,	/* extended features, in edx: */
+	Extnx	= 1<<20,
+	Ext1gb	= 1<<26,
+};
+
+#define PTENX	(1ULL<<63)			/* not executable */
+#define PTEADDR	0x000ffffffffff000ULL		/* the frame, or the next table */
+#define LVLSIZE(l)	(PGSIZE << (9*(l)))	/* what an entry at level l maps: 4 KB, 2 MB, 1 GB */
+
+static u64 *pml4;
+static u64 nx;		/* PTENX if this CPU has it */
+static int gbpages;
+
+/* the entry for va at a level (0: a 4 KB page), making tables on the way if asked; nil if it can't be reached */
+static u64*
+walk(uintptr va, int level, int alloc)
+{
+	u64 *t, *e;
+	Page *p;
+
+	t = pml4;
+	for(int l = 3;; l--){
+		e = &t[(va >> (PGSHIFT + 9*l)) & 0x1ff];
+		if(l == level)
+			return e;
+		if(!(*e & PTEP)){
+			if(!alloc || (p = pagealloc(0, Okernel)) == nil)
+				return nil;
+			memset(pageva(p), 0, PGSIZE);
+			*e = pagepa(p) | PTEP | PTEW;
+		}else if(*e & PTEPS)
+			return nil;
+		t = KADDR(*e & PTEADDR);
+	}
+}
+
+static u64
+pteflags(int prot)
+{
+	u64 f;
+
+	f = PTEP;
+	if(prot & Mapwrite)
+		f |= PTEW;
+	if(!(prot & Mapexec))
+		f |= nx;
+	if(prot & Mapuncached)
+		f |= PTEPCD;
+	return f;
+}
+
+void
+kunmap(uintptr va, usize size)
+{
+	u64 *e;
+
+	for(uintptr a = va; a < va + size; a += PGSIZE){
+		e = walk(a, 0, 0);
+		if(e == nil)
+			continue;
+		*e = 0;
+		invlpg(a);
+	}
+}
+
+int
+kmap(uintptr va, uintptr pa, usize size, int prot)
+{
+	u64 *e, f;
+
+	f = pteflags(prot);
+	for(usize off = 0; off < size; off += PGSIZE){
+		e = walk(va + off, 0, 1);
+		if(e == nil){
+			kunmap(va, off);
+			return -1;
+		}
+		*e = (pa + off) | f;
+		invlpg(va + off);
+	}
+	return 0;
+}
+
+uintptr
+kmappa(uintptr va)
+{
+	u64 *t, e;
+
+	t = pml4;
+	for(int l = 3;; l--){
+		e = t[(va >> (PGSHIFT + 9*l)) & 0x1ff];
+		if(!(e & PTEP))
+			return ~0UL;
+		if(l == 0 || (e & PTEPS))
+			return (e & PTEADDR & ~(LVLSIZE(l)-1)) | (va & (LVLSIZE(l)-1));
+		t = KADDR(e & PTEADDR);
+	}
+}
+
+/* the direct map of [pa, end): large pages wherever the addresses and what's left allow */
+static void
+mapdirect(u64 pa, u64 end)
+{
+	u64 *e;
+	int l;
+
+	while(pa < end){
+		if(gbpages && (pa & (LVLSIZE(2)-1)) == 0 && end - pa >= LVLSIZE(2))
+			l = 2;
+		else if((pa & (LVLSIZE(1)-1)) == 0 && end - pa >= LVLSIZE(1))
+			l = 1;
+		else
+			l = 0;
+		e = walk((uintptr)KADDR(pa), l, 1);
+		if(e == nil)
+			panic("mmuinit: no memory for the direct map");
+		*e = pa | PTEP | PTEW | nx | (l > 0 ? PTEPS : 0);
+		pa += LVLSIZE(l);
+	}
+}
+
+static void
+mapimage(char *from, char *to, int prot)
+{
+	uintptr va;
+
+	va = PGTRUNC(from);
+	if(kmap(va, bootinfo->kpa + (va - (uintptr)text), PGROUND(to) - va, prot) < 0)
+		panic("mmuinit: no memory to map the kernel");
+}
+
+void
+mmuinit(void)
+{
+	Memrange *r, *last;
+	u32 ax, bx, cx, dx;
+	u64 base, lim, fb;
+	Page *p;
+
+	if(bootinfo->kpa == 0)
+		panic("mmuinit: the loader didn't say where the kernel is");
+
+	cpuid(Cpuidext, 0, &ax, &bx, &cx, &dx);
+	if(dx & Extnx){
+		wrmsr(Efer, rdmsr(Efer) | Efernxe);
+		nx = PTENX;
+	}
+	gbpages = (dx & Ext1gb) != 0;
+
+	p = pagealloc(0, Okernel);
+	if(p == nil)
+		panic("mmuinit: no memory");
+	pml4 = pageva(p);
+	memset(pml4, 0, PGSIZE);
+
+	/* ranges that touch once rounded to pages are mapped as one, so large pages can span them */
+	last = bootinfo->mem + bootinfo->nmem;
+	for(r = bootinfo->mem; r < last; r++){
+		if(r->type == Mbad)
+			continue;
+		base = PGTRUNC(r->base);
+		lim = PGROUND(r->base + r->len);
+		while(r+1 < last && r[1].type != Mbad && PGTRUNC(r[1].base) <= lim){
+			r++;
+			if(PGROUND(r->base + r->len) > lim)
+				lim = PGROUND(r->base + r->len);
+		}
+		mapdirect(base, lim);
+	}
+
+	/* the console is about to print through this: don't count on the map having listed it */
+	fb = bootinfo->fb.pa;
+	if(bootinfo->fb.va != nil && kmappa((uintptr)KADDR(fb)) == ~0UL)
+		mapdirect(PGTRUNC(fb), PGROUND(fb + (u64)bootinfo->fb.stride * bootinfo->fb.height));
+
+	mapimage(text, etext, Mapexec);
+	mapimage((char*)PGROUND(etext), erodata, 0);
+	mapimage((char*)PGROUND(erodata), end, Mapwrite);
+	mapimage((char*)PGROUND(end), esyms, 0);
+
+	putcr0(getcr0() | Cr0wp);
+	putcr3(PADDR(pml4));
+	print("torch: mmu %s pages in the direct map%s\n", gbpages ? "1 GB" : "2 MB", nx ? "" : ", no NX");
+}

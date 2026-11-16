@@ -40,8 +40,8 @@ The table above is the full set. What the owner's PC has today is less, and the 
   not yet `torch.iso`. It boots by BIOS and UEFI and can be written whole to a USB stick, which covers what the ISO was
   for until xorriso is installed.
 - **Limine's host utility isn't built or run**: `mkimage.py` writes Limine's BIOS stages into the image itself.
-- **No VirtualBox yet**, so `make vbox` and `tools/vbox.sh` don't exist yet and VirtualBox runs are owed
-  ([log.md](log.md)).
+- **VirtualBox is in `E:\VirtualBox`** (7.2), not on the `PATH`: `tools/vbox.py` finds it there (`VBOX_DIR`
+  overrides). It is a Python program like the other tools, not the `vbox.sh` first planned.
 - **Debugging uses lldb**: the MinGW gdb on this PC can't read ELF files.
 
 ## The source
@@ -54,7 +54,7 @@ torchos/
   lib/             libc libbio libregexp libthread lib9p libgfx libip libsec libflate ape
   cmd/             one directory or file per program: rc/ init/ ls.c ... lantern/ ip/ usb/ ash/
   root/            files for the system image as they are: lib/namespace lib/startup lib/motd lib/ndb/ lib/font/ sys/man/
-  tools/           host programs: mkhearth hearthck mkroot mksyms u9srv.py netlog.py torchrun.py vbox.sh
+  tools/           host programs: mkhearth hearthck mkroot mksyms u9srv.py netlog.py torchrun.py vbox.py
   tests/           cases/ expected/ host/ (unit tests built for the host) data/
   third_party/     limine/ monocypher/ bearssl/ uacpi/ lodepng/ fonts/ (each with VERSION and LICENSE)
   Makefile         top level; mk/*.mk per architecture and per part
@@ -134,7 +134,17 @@ qemu-system-x86_64 -M q35 -m 1G -smp 4 -cdrom build/x86_64/torch.iso \
 
 ### VirtualBox
 
-`tools/vbox.sh` does it with `VBoxManage`, so it can run headless in tests:
+`make vbox` (`tools/vbox.py`) boots `torch.img` under VirtualBox's BIOS and then its EFI with no window, prints
+each serial log, and saves the screens as `build/vbox/bios.png` and `efi.png`. `python tools/vbox.py --cmdline
+"root=rom test=mem" --expect "heap: ok"` runs a kernel self-test there. VirtualBox has no `isa-debug-exit`, so the
+script watches the serial log for the kernel's last line (`torch: halted`, or a panic's backtrace) instead of
+waiting for the machine to end. Its settings, the VM and the converted disk all live under `build/vbox`
+(`VBOX_USER_HOME`), and the VM is removed after each run. It isn't part of `make test-all` yet: the cases are
+run by hand before a milestone is called done ([log.md](log.md)).
+
+VirtualBox clears memory when a machine is reset, so `lastlog` never has anything to show there.
+
+What it does with `VBoxManage` (today with the raw image converted to a VDI in place of the ISO):
 
 ```
 VBoxManage createvm --name torch --ostype Other_64 --register
@@ -151,8 +161,8 @@ VBoxManage controlvm torch poweroff
 ```
 
 `--firmware bios` for the BIOS run; `VBoxManage convertfromraw build/x86_64/disk.img build/disk.vdi --format VDI` and a
-second `storageattach` for a disk boot. VirtualBox locks the ISO while the VM exists: `vbox.sh` removes the VM after each
-run.
+second `storageattach` for a disk boot. VirtualBox locks the medium while the VM exists: `vbox.py` removes the VM after
+each run.
 
 ## Debugging
 
@@ -196,7 +206,15 @@ the serial line is compared with `tests/expected/os_rc.out`; a difference fails 
 The header's keys: `qemu:` (more QEMU options; the default machine is 1 CPU and 512 MB), `cmdline:` (the kernel's
 command line; default `root=rom test=exit`), `exit:` (the status QEMU must end with: 33, the default, is the kernel
 leaving through `isa-debug-exit` content with how things went; 35 is a panic), `fw:` (`bios` or `uefi` only), `timeout:` (seconds), and
-`expect:` (a regular expression the raw log must match; may repeat).
+`expect:` (a regular expression the raw log must match; may repeat), and `reboot: yes` (a reset restarts the machine
+instead of ending QEMU, and the transcript is the last boot's: `boot_lastlog` resets on purpose).
+
+A QEMU that dies as it starts fails its case with QEMU's own message. On this PC that has meant too little free
+memory for a large guest beside three others: keep `-m` in a case small (`mem_gbpages` uses 3 GB).
+
+**Debug builds.** `make` builds the kernel with UBSan (`DEBUG=1`, the default; [kernel.md](kernel.md), "Debugging
+the kernel"). `make DEBUG=0` leaves it out; `make clean` first, since objects of both kinds share `build/`.
+`trap_ubsan` passes only on a debug build.
 
 **Diagnostics are not transcript.** Lines the kernel prints beginning `torch: ` (the boot stages, the memory map, a
 panic's registers and backtrace) differ between firmwares, machines and builds, so the harness leaves them out of the

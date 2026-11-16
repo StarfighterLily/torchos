@@ -1,0 +1,5 @@
+# trap_nxdata: memory outside the kernel's text can't be executed (N1).
+# The address jumped to is kmesg's, through the direct map: physical 1 MB on every PC.
+cmdline: root=rom test=nxdata
+exit: 35
+---

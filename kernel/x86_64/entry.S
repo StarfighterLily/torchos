@@ -81,3 +81,15 @@ gdtload:
 	pushq	%rsi
 	pushq	%rax
 	lretq
+
+/*
+ * noreturn void archstack(void *top, void (*fn)(void))
+ * Call fn on a new stack. The zero frame pointer and return address are
+ * where a backtrace stops.
+ */
+.globl archstack
+archstack:
+	movq	%rdi, %rsp
+	xorl	%ebp, %ebp
+	pushq	$0
+	jmp	*%rsi

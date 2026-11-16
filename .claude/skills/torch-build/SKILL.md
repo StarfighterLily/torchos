@@ -15,6 +15,7 @@ mingw32-make test                   # every case in tests/cases, QEMU, BIOS, 4 a
 mingw32-make test ONLY=trap_        # one case, or every case with that prefix
 mingw32-make test-all               # BIOS and UEFI: required before a change is called done
 mingw32-make budget                 # line budget (docs/design.md §6)
+mingw32-make vbox                   # boot in VirtualBox, BIOS and EFI (tools/vbox.py; not part of test-all)
 ```
 
 Build output is long because every compile line is echoed; pipe through `grep -v "^clang --target"` or `tail` to see
@@ -49,6 +50,7 @@ A case is `tests/cases/NAME` (no extension); its expected transcript is `tests/e
 cmdline: root=rom test=null         kernel command line (default: root=rom test=exit)
 qemu: -smp 2 -m 256M                extra QEMU options (default 1 CPU, 512M)
 exit: 35                            status QEMU must end with (default 33)
+reboot: yes                         a reset restarts the machine; the transcript is the last boot's
 fw: bios                            only on this firmware (default: both)
 timeout: 60
 expect: torch:   [0-9a-f]{16} nullwrite\+0x      regex the raw log must match; may repeat
@@ -69,7 +71,14 @@ Rules (from docs/build.md, learned on Flare):
 Until there are processes (N3), what can only be tested inside the kernel is a branch in `kerneltest()` in
 `kernel/port/test.c`, chosen by `test=NAME` on the command line. It either returns (status 33) or brings the kernel
 down on purpose (status 35). Add the branch, add a case whose `cmdline:` selects it, record, read the result.
-Use `volatile` and `__attribute__((noinline))` so the compiler can't optimise the deliberate mistake away.
+Use `volatile` and `__attribute__((noinline))` so the compiler can't optimise the deliberate mistake away, and
+`no_sanitize("undefined")` when the mistake is for the CPU to catch: the kernel is built with UBSan (`DEBUG=1`, the
+default; `mingw32-make clean` before building with `DEBUG=0`), which otherwise reports it first.
+
+A memory test that compares "free pages before and after" must first reach a steady state: page tables for the vmap
+region are made on demand and never freed (see `memtest()`).
+
+To run one self-test in VirtualBox: `python tools/vbox.py --cmdline "root=rom test=mem" --expect "heap: ok"`.
 
 ## Adding source files
 

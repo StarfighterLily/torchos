@@ -54,12 +54,16 @@ or times, so test transcripts don't change with every edit (a Flare lesson).
 ### Physical memory
 
 The **direct map**: all of physical memory is mapped at a fixed offset in the kernel's half of the address space
-(Limine provides one; the Linux arm64 path builds it), so the kernel reaches any frame through a pointer. This
+(`KZERO`; Limine provides one there, the Linux arm64 path builds it), so the kernel reaches any frame through a
+pointer. The page allocator starts on the loader's map, so a loader that puts it anywhere but `KZERO` (Limine asked
+to randomise it) is refused with a panic; the kernel's own tables then map every range of the memory map there,
+reserved and ACPI ranges included, in 2 MB and 1 GB pages where they fit. This
 replaces Torch on Flare's window page and its `kmap` translations: DMA addresses are physical addresses, and a
 kernel pointer converts with `PADDR(p)` and back with `KADDR(pa)`.
 
 **The page allocator** is a buddy allocator over the usable ranges, orders 0 (4 KB) to 10 (4 MB), with a per-CPU
-cache of single pages so most allocations take no lock. Each frame has a `Page` structure (an array indexed by frame
+cache of single pages so most allocations take no lock (the cache and the lock arrive with interrupts and the other
+CPUs; until then there is one CPU and nothing to lock against). Memory below 1 MB on a PC is never handed out. Each frame has a `Page` structure (an array indexed by frame
 number, in the direct map) with its reference count, its owner (free, kernel, user, image cache, block cache) and
 links for the image cache.
 
@@ -70,7 +74,13 @@ uses it and turns nil into the error `out of memory`.
 
 **The vmap region** holds what must be virtually contiguous but needn't be physically: kernel stacks (each 16 KB
 with an unmapped guard page below, so an overflow faults instead of corrupting the neighbour), and device memory
-(`vmap(pa, size)` for MMIO, uncached).
+(`vmap(pa, size)` for MMIO, uncached). A stack that overflows faults on its guard page; on x86 that arrives as a
+double fault on a stack of its own and is reported as `panic: kernel stack overflow`. One guard page catches
+frames up to 4 KB, so kernel functions keep large buffers off the stack.
+
+**The kernel image** is mapped at its link address with its text read-only and executable, its read-only data and
+symbol table read-only, and its data writable; nothing but text can be executed (NX). The direct map's alias of
+the same frames stays writable.
 
 ### The address spaces
 
@@ -303,9 +313,9 @@ names in `ps` start with `k`), can sleep, and are killed only at shutdown.
 | Tool | What it gives |
 |-|-|
 | `kmesg` | A ring of 64 KB of everything printed; `/dev/kmesg` reads it |
-| `lastlog` | The previous boot's `kmesg`, from a reserved range of RAM that survives a warm reset (pstore's idea); `/dev/kmesg.last`. On real hardware without a serial port this is how a panic is read after rebooting ([bringup.md](bringup.md)) |
+| `lastlog` | The previous boot's `kmesg`, from a reserved range of RAM that survives a warm reset (pstore's idea); `/dev/kmesg.last`. `kmesg` itself lives in that range: the lowest usable memory above 1 MB, which is the same address on every boot of a machine whatever the kernel's size. A mark and a count say whether what's found there at boot is a log; firmware may have written on it, and a machine that clears memory on reset (VirtualBox) has none. On real hardware without a serial port this is how a panic is read after rebooting ([bringup.md](bringup.md)) |
 | `panic` | Stops the other CPUs, prints the registers, a backtrace with function names (the kernel carries its own symbol table, made by `tools/mksyms.py` and linked in as its last section, as Flare's `.flr` carried its `FSY1` trailer), and the last lines of `kmesg`, on the screen and the serial line; then waits, or reboots if `panic=reboot` is on the command line |
-| UBSan | The kernel is built with `-fsanitize=undefined` in debug builds; each report is a `kmesg` line with file and line |
+| UBSan | The kernel is built with `-fsanitize=undefined` in debug builds (`DEBUG=1`, the default); each report is two `kmesg` lines, `ubsan: what` and `torch:   file:line:column`, and the kernel carries on. After 32 reports it says so and stops reporting |
 | `#k/prof` | Sampling profiler: the pc on each tick on every CPU, kernel and user, read as `function count` lines; `prof start`, `prof stop` written to `#k/profctl` (Flare's `--profile`, inside the machine) |
 | `#k/trace` | Tracepoints in the scheduler, system calls and drivers, streamed as text lines while open |
 | `/dev/sysstat` | Per CPU: context switches, interrupts, system calls, faults, TLB shootdowns, ticks busy and idle, `biglock` waits; plus commit and memory lines. Writing zeroes the counts |

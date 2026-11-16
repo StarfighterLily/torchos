@@ -1,0 +1,5 @@
+# trap_ubsan: undefined behaviour is reported with its place, and the kernel carries on (N1).
+# Needs the default DEBUG=1 build.
+cmdline: root=rom test=ubsan
+expect: torch:   kernel/port/test.c:\d+:\d+
+---

@@ -1,0 +1,7 @@
+# boot_lastlog: after a warm reset, the kernel has what the boot before printed (N1).
+# The first boot finds no log, says so and resets; the second finds that line in lastlog.
+cmdline: root=rom test=lastlog
+reboot: yes
+expect: lastlog: none; restarting
+expect: torch: lastlog [1-9]\d* bytes from the boot before
+---

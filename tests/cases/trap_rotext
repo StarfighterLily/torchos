@@ -1,0 +1,5 @@
+# trap_rotext: the kernel's text is mapped read-only; a write to it faults (N1).
+cmdline: root=rom test=rotext
+exit: 35
+expect: torch:   [0-9a-f]{16} kerneltest\+0x
+---

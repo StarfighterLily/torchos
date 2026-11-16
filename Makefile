@@ -4,6 +4,7 @@
 #	make test           the transcript tests in QEMU (BIOS)    ONLY=name  UPDATE=1
 #	make test-all       the same on BIOS and UEFI
 #	make run            QEMU with a window; run-uefi for OVMF; debug to wait for a debugger
+#	make vbox           boot in VirtualBox, BIOS and EFI: serial log and screen in build/vbox
 #	make budget         line counts against docs/design.md §6
 #
 # On Windows this is run as mingw32-make. Recipes are plain program
@@ -19,9 +20,13 @@ B	:= build/$(ARCH)
 # sets TARGET, ARCHCFLAGS, ARCHLDFLAGS, DRIVERS
 include mk/$(ARCH).mk
 
+# DEBUG=1 (the default) builds the kernel with UBSan (kernel/port/ubsan.c). After changing it: make clean.
+DEBUG	?= 1
+DEBUGCFLAGS := $(if $(filter 1,$(DEBUG)),-fsanitize=undefined)
+
 CFLAGS	:= --target=$(TARGET) -std=c17 -ffreestanding -fno-builtin -nostdlib -fno-stack-protector -fno-pic \
 	-fno-omit-frame-pointer -fno-optimize-sibling-calls -fno-asynchronous-unwind-tables -O2 -g \
-	-Wall -Wextra -Werror $(ARCHCFLAGS) \
+	-Wall -Wextra -Werror $(ARCHCFLAGS) $(DEBUGCFLAGS) \
 	-Ikernel/include -Ikernel/$(ARCH) -isystem third_party/limine -MMD -MP
 
 ASFLAGS	:= --target=$(TARGET) -g -Wall -Werror -Ikernel/include -Ikernel/$(ARCH) -MMD -MP
@@ -35,7 +40,7 @@ ROOTFILES := $(wildcard root/* root/*/* root/*/*/* root/*/*/*/*)
 # The output directories are made here, once, so no recipe needs mkdir.
 $(shell $(PYTHON) -c "import os,sys;[os.makedirs(d,exist_ok=True) for d in sys.argv[1:]]" $(sort $(dir $(KOBJ))) $(B)/test)
 
-.PHONY: all kernel run run-uefi debug test test-all budget clean
+.PHONY: all kernel run run-uefi debug test test-all vbox budget clean
 
 all: $(B)/torch.img
 
@@ -90,6 +95,9 @@ test: all
 
 test-all: all
 	$(PYTHON) tools/torchrun.py --arch $(ARCH) --fw all $(if $(ONLY),--only $(ONLY))
+
+vbox: all
+	$(PYTHON) tools/vbox.py --arch $(ARCH)
 
 budget:
 	$(PYTHON) tools/budget.py

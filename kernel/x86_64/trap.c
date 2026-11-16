@@ -83,15 +83,6 @@ static char *excname[Nexception] = {
 	[21] = "control protection",
 };
 
-static u64
-getcr2(void)
-{
-	u64 v;
-
-	__asm__ volatile("movq %%cr2, %0" : "=r"(v));
-	return v;
-}
-
 void
 trapinit(void)
 {
@@ -146,6 +137,17 @@ trap(Ureg *u)
 	case Vbreak:
 		print("trap: breakpoint\n");
 		return;
+	case Vdouble:
+		/*
+		 * A kernel stack that runs into its guard page faults, and the
+		 * CPU, with no stack to report that on, double faults instead;
+		 * this handler has a stack of its own (Istdouble). cr2 still
+		 * holds the address that couldn't be written.
+		 */
+		addr = getcr2();
+		if(addr >= VMAP && addr < VMAP + VMAPSIZE && u->sp - addr < 2*PGSIZE)
+			panicureg(u, "kernel stack overflow");
+		break;
 	case Vpage:
 		addr = getcr2();
 		panicureg(u, "fault %s addr=%#llx", (u->error & 0x10) ? "exec" : (u->error & 2) ? "write" : "read", addr);

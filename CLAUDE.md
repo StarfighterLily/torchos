@@ -13,6 +13,7 @@ mingw32-make                    build: build/x86_64/torch (kernel), root.tar, to
 mingw32-make test               transcript tests in QEMU, BIOS        ONLY=name-or-prefix   UPDATE=1 to record
 mingw32-make test-all           the same on BIOS and UEFI: run before calling anything done
 mingw32-make budget             line counts against docs/design.md §6
+mingw32-make vbox               boot in VirtualBox (BIOS, EFI): serial logs and screens in build/vbox
 python tools/qemu.py --headless --timeout 20 --shot build/shot.png      boot, print the serial log, save the screen
 python tools/qemu.py --headless --smp 1 --cmdline "root=rom test=null"  boot with another kernel command line
 ```
@@ -54,6 +55,9 @@ build/           everything generated
 - **Style** is Plan 9's: tabs, `if(x)` with no space, the return type on its own line above the function name, short
   functions, `nil`, enums for constants, no clever macros. Comments say why, and what hardware expects; each file
   starts with a comment saying what it is.
+- **The kernel is built with UBSan** by default (`DEBUG=1`): a report is `ubsan: what` and a `torch:` line with the
+  place, and it is a bug to fix, not noise. A self-test that makes a mistake on purpose for the CPU to catch
+  marks its function `no_sanitize("undefined")`.
 - **Warnings are errors** (`-Wall -Wextra -Werror`). Don't silence one with a cast you can't explain.
 - **Makefile recipes are plain program invocations** (no shell syntax), so the build works from Git Bash, PowerShell
   and cmd alike. Anything more goes in a `tools/*.py`.
@@ -62,9 +66,12 @@ build/           everything generated
 ## Host quirks (Windows)
 
 - Tools: clang/lld/llvm-* and `mingw32-make` are in `E:\LLVM\bin`; QEMU is in `E:\qemu` (`tools/qemu.py` finds it;
-  `QEMU_DIR` overrides). There is no `xorriso`, `mtools` or VirtualBox installed, which is why the image is a raw disk
-  made by `tools/mkimage.py` and why VirtualBox runs are still owed (docs/log.md). Correction: VirtualBox located at `E:\VirtualBox`
+  `QEMU_DIR` overrides). VirtualBox is in `E:\VirtualBox` (`tools/vbox.py` finds it; `VBOX_DIR`
+  overrides). There is no `xorriso` or `mtools`, which is why the image is a raw disk made by `tools/mkimage.py`.
 - In the Bash tool, `\\` inside a command (heredocs included) arrives as a single `\`. Don't patch source that
   contains backslashes with a shell heredoc or `sed`: use the Edit tool.
+- Python on Windows writes `\r\n` unless told not to: a script that rewrites a source file opens it with
+  `newline=''`. The Edit and Write tools are safer than a script for anything small.
+- At most about 6 GB of host memory is free: four QEMUs with large `-m` at once don't all start.
 - Don't run binaries from `third_party/` on the host (`limine.exe` is unused: `mkimage.py` does its job).
 - A QEMU left running holds its image open. `tasklist | grep qemu` and `taskkill //F //IM qemu-system-x86_64.exe`.
