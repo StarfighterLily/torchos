@@ -3,5 +3,6 @@
 cmdline: root=rom test=lastlog
 reboot: yes
 expect: lastlog: none; restarting
+expect: torch: reset through the FADT's register
 expect: torch: lastlog [1-9]\d* bytes from the boot before
 ---

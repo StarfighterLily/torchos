@@ -1,0 +1,4 @@
+Torch x86_64
+clock: a second is a second: ok
+clock: and about 100 ticks: ok
+clock: nsec is the date: ok

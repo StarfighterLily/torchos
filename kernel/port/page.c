@@ -17,8 +17,8 @@
  * Nohead, so a page in the middle of something is never mistaken for a
  * free buddy.
  *
- * No lock yet: there is one CPU and no interrupts until N2. The lock, and
- * the per-CPU cache of single pages, come with them.
+ * One lock around it all, taken with interrupts off so a handler may
+ * allocate. The per-CPU cache of single pages comes with the CPUs (N6).
  */
 
 Page *pages;
@@ -28,6 +28,7 @@ uintptr kmesgpa;
 static Page freelist[Maxorder+1];	/* list heads: next and prev only */
 static usize nfreeorder[Maxorder+1];
 static usize nfree, ntotal;
+static Lock pagelock;
 
 static void
 listadd(int order, Page *p)
@@ -162,11 +163,14 @@ pagealloc(int order, int owner)
 
 	if(order < 0 || order > Maxorder)
 		return nil;
+	ilock(&pagelock);
 	for(o = order; o <= Maxorder; o++)
 		if(freelist[o].next != &freelist[o])
 			break;
-	if(o > Maxorder)
+	if(o > Maxorder){
+		iunlock(&pagelock);
 		return nil;
+	}
 	p = freelist[o].next;
 	listdel(p);
 	/* split: keep the lower half each time, free the upper */
@@ -181,6 +185,7 @@ pagealloc(int order, int owner)
 	p->free = nil;
 	p->class = 0;
 	nfree -= 1UL<<order;
+	iunlock(&pagelock);
 	return p;
 }
 
@@ -195,6 +200,7 @@ pagefree(Page *p)
 		return;
 	if(p < pages || p >= pages + npage || p->owner == Ofree || p->owner == Onone || p->order > Maxorder)
 		panic("pagefree: not an allocated page: frame %ld owner %d order %d", (long)(p - pages), p->owner, p->order);
+	ilock(&pagelock);
 	order = p->order;
 	pfn = p - pages;
 	nfree += 1UL<<order;
@@ -219,6 +225,7 @@ pagefree(Page *p)
 		order++;
 	}
 	listadd(order, &pages[pfn]);
+	iunlock(&pagelock);
 }
 
 usize

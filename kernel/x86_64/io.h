@@ -95,3 +95,25 @@ putcr3(u64 v)
 {
 	__asm__ volatile("movq %0, %%cr3" : : "r"(v) : "memory");
 }
+
+static inline u64
+rdtsc(void)
+{
+	u32 lo, hi;
+
+	__asm__ volatile("rdtsc" : "=a"(lo), "=d"(hi));
+	return (u64)hi << 32 | lo;
+}
+
+/* device registers in memory: one access of exactly this width, never merged or repeated by the compiler */
+static inline u32
+mmio32(void *base, usize off)
+{
+	return *(volatile u32*)((uchar*)base + off);
+}
+
+static inline void
+mmiow32(void *base, usize off, u32 v)
+{
+	*(volatile u32*)((uchar*)base + off) = v;
+}

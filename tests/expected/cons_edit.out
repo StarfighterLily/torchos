@@ -1,0 +1,20 @@
+Torch x86_64
+% echo abc
+abc
+% echo one deux
+one deux
+% echo right
+right
+% echo abc
+abc
+% echo home and end
+home and end
+% echo xbyc
+xbyc
+% echo a        B
+a B
+% echo wöorld ✓
+wöorld ✓
+% echo still echo
+still echo
+% exit

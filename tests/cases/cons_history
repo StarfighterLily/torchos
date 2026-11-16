@@ -1,0 +1,17 @@
+# cons_history: earlier lines come back with Up and Down, and Ctrl+R finds one by what's in it (N2).
+# \x1b[A is up, \x1b[B down, \x12 ^R, \x15 ^U.
+cmdline: root=rom
+---
+echo first
+echo second
+echo third
+\x1b[A
+\x1b[A\x1b[A\x1b[A\x1b[A\x1b[A
+\x1b[A\x1b[A\x1b[B and again
+echo draft\x1b[A\x1b[B kept
+sec\x12
+echo\x12\x12\x12 twice
+nothing has this\x12\x15echo not found
+echo third
+\x1b[A\x1b[A
+exit

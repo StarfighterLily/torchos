@@ -1,0 +1,21 @@
+# cons_ctl: consctl's settings, Ctrl+D and Ctrl+C (N2).
+cmdline: root=rom
+---
+consctl
+consctl echo off
+echo typed unseen
+consctl
+consctl echo on
+consctl history off
+echo not remembered
+consctl history on
+\x1b[A
+consctl bogus
+raw
+\eaZ\x1b[A\x03é
+\w300;
+\eq
+echo no newline\x04
+echo dropped\x03
+\x04
+exit

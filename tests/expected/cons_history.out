@@ -1,0 +1,26 @@
+Torch x86_64
+% echo first
+first
+% echo second
+second
+% echo third
+third
+% echo third
+third
+% echo first
+first
+% echo first and again
+first and again
+% echo draft kept
+draft kept
+% echo second
+second
+% echo first and again twice
+first and again twice
+% echo not found
+not found
+% echo third
+third
+% echo not found
+not found
+% exit

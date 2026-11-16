@@ -1,6 +1,7 @@
 #include "u.h"
 #include "lib.h"
 #include "port.h"
+#include "archfns.h"
 
 /*
  * The kernel's console: everything printed goes to kmesg and to each
@@ -15,10 +16,14 @@
  * takes the place over. Firmware is free to have written on it in between:
  * the mark and the count are all that's checked, so a damaged log shows as
  * damaged text, and a cold boot as no log.
+ *
+ * Output is made with interrupts off, so a handler that prints can't land
+ * in the middle of the framebuffer console's own work.
  */
 
 enum {
 	Ncons	= 4,
+	Tab	= 8,
 };
 
 #define Kmesgmagic	0x676f6c206863726fULL	/* "orch log", little-endian */
@@ -41,6 +46,9 @@ static Kmesg *kmesg = &early;
 static char *last;
 static usize nlast;
 
+static int col;			/* where on its line the next character goes: the line discipline asks */
+void (*consscrollfn)(int);
+
 void
 consadd(void (*puts)(char*, int))
 {
@@ -48,13 +56,84 @@ consadd(void (*puts)(char*, int))
 		consout[ncons++] = puts;
 }
 
+static void
+output(char *s, int n)
+{
+	for(int i = 0; i < n; i++){
+		switch(s[i]){
+		case '\n':
+		case '\r':
+			col = 0;
+			break;
+		case '\b':
+			if(col > 0)
+				col--;
+			break;
+		case '\t':
+			col = (col + Tab) & ~(Tab-1);
+			break;
+		default:
+			if((s[i] & 0xc0) != 0x80)	/* not the middle of a rune */
+				col++;
+		}
+	}
+	for(int i = 0; i < ncons; i++)
+		consout[i](s, n);
+}
+
 void
 consputs(char *s, int n)
 {
+	int x;
+
+	x = splhi();
 	for(int i = 0; i < n; i++)
 		kmesg->buf[kmesg->w++ % Kmesgsize] = s[i];
-	for(int i = 0; i < ncons; i++)
-		consout[i](s, n);
+	output(s, n);
+	splx(x);
+}
+
+void
+conswrite(char *s, int n)
+{
+	int x;
+
+	x = splhi();
+	output(s, n);
+	splx(x);
+}
+
+int
+conscol(void)
+{
+	return col;
+}
+
+void
+consscroll(int dir)
+{
+	int x;
+
+	x = splhi();
+	if(consscrollfn != nil)
+		consscrollfn(dir);
+	splx(x);
+}
+
+/* kmesg as a file: up to n bytes from off, where 0 is the oldest byte still kept */
+long
+kmesgread(char *buf, long n, u64 off)
+{
+	u64 start;
+	long i;
+	int x;
+
+	x = splhi();
+	start = kmesg->w > Kmesgsize ? kmesg->w - Kmesgsize : 0;
+	for(i = 0; i < n && start + off + i < kmesg->w; i++)
+		buf[i] = kmesg->buf[(start + off + i) % Kmesgsize];
+	splx(x);
+	return i;
 }
 
 void

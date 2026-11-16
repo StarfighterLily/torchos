@@ -113,7 +113,9 @@ class Qemu:
     def machine_args(self, tag):
         """The machine, as docs/build.md has it."""
         exe, share = find_qemu(self.arch)
-        args = [exe, "-M", "q35", "-m", self.mem, "-smp", str(self.smp),
+        # tb-size: QEMU otherwise commits 1 GB per machine for translated code, and four at once
+        # then need more than this host has to give (seen as "allocate ... for jit buffer")
+        args = [exe, "-M", "q35", "-accel", "tcg,tb-size=128", "-m", self.mem, "-smp", str(self.smp),
                 "-drive", f"format=raw,file={self.image}",
                 "-vga", "std",
                 "-device", "isa-debug-exit,iobase=0xf4,iosize=0x04"]

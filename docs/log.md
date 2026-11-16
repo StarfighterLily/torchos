@@ -8,8 +8,9 @@ What was done, what was found, and what moved, milestone by milestone, newest la
 | Milestone | State |
 |-|-|
 | N0 Toolchain and "hello" | Done: QEMU and VirtualBox, BIOS and UEFI. **Owed**: the ISO (needs xorriso; `torch.img` stands in) |
-| N1 Memory and traps | Done: QEMU and VirtualBox, BIOS and UEFI. **Owed**: `lastlog` on a machine that keeps memory over a reset other than QEMU (VirtualBox clears it); the per-CPU page cache and the allocator's lock (with N2's interrupts and N6's CPUs); `smalloc` (N3) |
-| N2 onwards | Not started |
+| N1 Memory and traps | Done: QEMU and VirtualBox, BIOS and UEFI. **Owed**: `lastlog` on a machine that keeps memory over a reset other than QEMU (VirtualBox clears it); the per-CPU page cache (N6); `smalloc` (N3) |
+| N2 Interrupts, time, keyboard, console | Done: QEMU and VirtualBox, BIOS and UEFI. **Owed**: `#c` as files, keymaps loaded through `kbmap`, and `^C` as a note (all N3, with processes and files); the keyboard's lights; the PS/2 mouse and Shift+PageUp on VirtualBox (seen only in QEMU) |
+| N3 onwards | Not started |
 
 ## 2026-11-16: N0, and the first part of N1
 
@@ -156,3 +157,105 @@ with a guard page and the overflow test; UBSan handlers; `lastlog`.
 N2: ACPI's static tables (the RSDP is in a reserved range, which the direct map now covers), the local APIC and
 IOAPIC, the tick and the clock, the i8042 keyboard, the console's line discipline, and the kernel monitor. The
 page allocator's lock and per-CPU cache go in with the first interrupt handler.
+
+## 2026-11-16: N2, interrupts, time, the keyboard and the console
+
+### Done
+
+- `x86_64/acpi.c`: the RSDP, the XSDT or RSDT, and four tables: the MADT (local APIC, IOAPICs, where the ISA
+  interrupts are wired), HPET, MCFG (kept for N5) and the FADT (reset register, whether there is an i8042, the
+  century register).
+- `x86_64/apic.c`, `ioapic.c`, `trap.c`: the 8259s initialised and masked, the local APIC (xAPIC, or x2APIC where
+  firmware left it on), the IOAPIC's redirection entries, a handler list per vector, `intrenable` for the ISA lines,
+  `splhi`/`spllo`/`splx`. `port/lock.c`: `ilock`, now around the page allocator and the heap.
+- `x86_64/hpet.c`, `tsc.c`, `rtc.c`, `port/timer.c`: the clock (HPET or TSC), the 100 Hz tick from the local APIC's
+  timer, the CMOS clock read once at boot, `nsec()`.
+- `drivers/i8042.c`: the keyboard (scan code set 1) and the PS/2 mouse. `drivers/uart16550.c` takes input.
+  `port/kbd.c`: modifiers, the US keymap, key events for `#c/kbd`. `port/mouse.c`: the pointer's position.
+- `drivers/fb.c`, rewritten: the text is kept (2,000 lines), the screen is a view of it, Shift+PageUp and
+  PageDown look back, and there is a cursor.
+- `port/tty.c`: the line discipline: editing, 500 lines of history, Ctrl+R, raw mode, `consctl`. Keys from a serial
+  terminal are understood too, so the tests type as a terminal does.
+- `port/monitor.c`: the kernel monitor, in process 1's place until N3.
+- Reset goes through the FADT's register (`reboot`).
+- Ten new cases (`cons_echo`, `cons_edit`, `cons_history`, `cons_ctl`, `kbd_keys`, `kbd_mouse`, `time_clock`,
+  `time_tsc`, `time_idle`, and `boot_lastlog` now expecting the FADT reset): 46 runs on QEMU, BIOS and UEFI, all
+  passing. `kernel/port/` is at 2,500 lines of 30,000, `kernel/x86_64/` at 1,560 of 8,000.
+- The harness: keys on the PS/2 keyboard and mouse movement through QEMU's monitor (`\k`, `\K`, `\m`), `\xHH`
+  bytes in typed lines, `clock:`, edited lines compared as a terminal shows them. `vbox.py --type` types at the
+  monitor in VirtualBox.
+- By hand in VirtualBox, BIOS and EFI: lines typed on its keyboard echoed, edited (backspace, arrows, Home, End)
+  and recalled with Up; `date` within seconds of the host's; `reboot` through the FADT's register and a second
+  boot; `test=clock` and `test=idle`. N2's "done when" is met.
+
+### Found
+
+- **VirtualBox on this PC runs on Hyper-V** ("HMR3Init: Attempting fall back to NEM: VT-x is not available" in its
+  log), and time there is not what it is in QEMU. Everything below under VirtualBox was found because of it, and
+  each was a real weakness:
+  - **A halted CPU never woke** while the loader's other CPU was left spinning in its loop: the monitor printed
+    its prompt and the machine was dead, ticks included. Busy-waiting worked, one CPU worked. The other CPUs are
+    now parked halted from the first moment (`boot-limine.c`), which is also kinder to a laptop. `time_idle`
+    tests waking from `hlt` with four CPUs.
+  - **Its HPET doesn't answer a 64-bit read properly**: the TSC came out at 7 MHz. The HPET is read 32 bits at
+    a time now, which the specification allows everywhere.
+  - **Its TSC is called invariant and isn't steady**: calibrated at 3,468 MHz, it then ran at a seventh of that
+    while the kernel was doing port I/O. The TSC is trusted only on a real CPU whose calibration windows agree,
+    and is watched against the HPET once a second ([kernel.md](kernel.md), "Time").
+  - **One 50 ms calibration window isn't enough**: the local APIC timer measured anything from 64 to 187 MHz
+    (it is 62.5), giving 33 to 97 ticks a second. Seven windows of 10 ms and their median give 98 to 100.
+  - **Its keyboard acknowledges a reset and never sends the self-test result.** The keyboard isn't reset any
+    more (Linux doesn't either).
+  - VirtualBox does not set CPUID's "hypervisor" bit here; QEMU's emulator does.
+- **A busy host loses the guest ticks**: with four QEMUs running, 86 ticks in a second were seen where alone
+  there are 99 or 100 (QEMU delivers late ticks as one). The clock is not the tick, so time stays right; a test
+  that counts ticks allows for it.
+- **QEMU commits 1 GB per machine for translated code.** With the host down to 3.5 GB free, four at once failed
+  with "allocate ... for jit buffer" and a crash (status 0xC0000005). `tb-size=128` in `qemu.py`; and a case
+  whose QEMU can't start for want of memory is run again alone.
+- **Interrupt lines here are edge triggered**: a device whose line is already up when it is routed is never
+  heard. The UART and the i8042 are routed first, emptied, and only then allowed to interrupt.
+- An enum with one constant above `INT_MAX` (`0x80000007`, `1U<<31`) makes all its constants unsigned, and
+  `-Wsign-compare` then fails every `int` compared with another of them. Such constants are `#define`s.
+- The RTC counts whole seconds: the time of day starts up to a second behind it.
+- Heredocs bit again: a Python script in a heredoc had its `\n` turned into newlines inside C strings, and one
+  with an apostrophe didn't parse. Scripts that touch source are written with the Write tool and then run.
+- A case that presses keys at a command must wait for the command to start: `kbd_keys` failed one run in four
+  until it did.
+
+- The watchdog has already acted for real: one VirtualBox boot chose the TSC (seven steady windows) and a
+  moment later printed "the tsc is 45 ms ahead of the hpet after 0 s: the hpet is the clock now".
+- **The review (the `kernel-reviewer` agent) found thirteen things, all fixed**: the clock could step back when
+  the watchdog handed over (the HPET now carries on from where the TSC had got to); a byte arriving at the i8042
+  just before its interrupts were allowed would have blocked the keyboard for good on real hardware (the buffer
+  is emptied once more afterwards); Caps Lock toggled on every repeat of a held key; a MADT cut short could be
+  read past its end; the PIT's calibration window began before the PIT was started; a framebuffer with more than
+  eight bits a colour shifted by a negative count; tabs at the screen's edge; CPUs past the 64th left spinning;
+  and smaller ones.
+
+### Moved (differences from the documents, now recorded in them)
+
+- [kernel.md](kernel.md): the kernel monitor and the parked CPUs; how the clock is chosen and calibrated; the
+  allocator's lock; the files N2 added.
+- [graphics.md](graphics.md): how editing is echoed without cursor addressing; what Ctrl+R does (no search mode);
+  Ctrl+D on a line that isn't empty; `echo off`; scrollback by half screens and how the screen is repainted; key
+  numbers; what waits for N3.
+- [platforms.md](platforms.md): the FADT's 8042 flag and `i8042=force`; the keyboard isn't reset.
+- [build.md](build.md): the new script lines and headers, the monitor in cases, `vbox.py --type`.
+
+### Accepted for now
+
+- The monitor's commands are the kernel's side of `#c` only: there are no files, so nothing can open `cons`.
+  `^C` drops the line being typed; it can't interrupt a command.
+- x2APIC is used if the firmware turned it on, never turned on by Torch.
+- The real-time clock is taken to be UTC.
+- Backspacing over a line that has wrapped works on the framebuffer; a serial terminal that doesn't wrap
+  backwards shows it wrongly (the line read is still right).
+- A tab in a line being edited is measured from the column the line began in, which is wrong once the line has
+  wrapped on a screen whose width isn't a multiple of eight.
+- VirtualBox still isn't in `make test-all`.
+
+### Next
+
+N3: `Proc`, the context switch and the scheduler, `sleep`/`wakeup` in place of `waitfor`, user mode and the first
+system calls, `#c` and `#R` as files, then `init` and rc in the monitor's place.

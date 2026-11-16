@@ -1,0 +1,5 @@
+# time_idle: a halted CPU is woken by each tick (N2). With other CPUs present: under VirtualBox it once never woke.
+cmdline: root=rom test=idle
+qemu: -smp 4
+expect: torch: cpus 4
+---

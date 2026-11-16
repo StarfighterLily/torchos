@@ -6,7 +6,8 @@
 /*
  * main: from the boot path's Bootinfo to process 1.
  * The steps are docs/kernel.md's "From boot to process 1"; so far the
- * console, traps and memory exist.
+ * console, traps, memory, interrupts, the clock and the keyboard exist,
+ * and in place of process 1 there is the kernel monitor.
  *
  * Lines that begin "torch: " are boot diagnostics. They may differ from one
  * machine or firmware to the next, and the test harness leaves them out of
@@ -89,13 +90,23 @@ main2(void)
 {
 	char buf[32];
 
+	fbconsinit2();
+
+	/* 4. platform, 5. time, and 6. devices, as far as there are any */
+	platforminit();
+	timeinit();
+	archdevices();
+	spllo();
+
 	/* test=NAME: run that self-test (test.c), then end the machine; test=exit just ends it */
 	if(bootarg("test", buf, sizeof buf) != nil){
 		kerneltest(buf);
 		archexit(0);
+		print("torch: halted\n");
+		archhalt();
 	}
-	print("torch: halted\n");
-	archhalt();
+	/* 8. process 1, one day. Until then, a command line of the kernel's own */
+	monitor();
 }
 
 void

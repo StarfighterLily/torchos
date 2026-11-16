@@ -4,6 +4,7 @@
 #include "archfns.h"
 #include "dat.h"
 #include "io.h"
+#include "fns.h"
 
 /*
  * Segments, the task state, and traps.
@@ -13,6 +14,10 @@
  * which stack to take when a trap arrives: the kernel stack of the process
  * that was in user mode (rsp0, from N3), or one of the spare stacks below
  * for the traps that mustn't trust the stack they interrupt.
+ *
+ * Vectors from 32 up are interrupts: each has a list of handlers
+ * (vectorenable; for a device's line, intrenable), called with interrupts
+ * off, after which the local APIC is told the interrupt is over.
  *
  * One CPU so far: the GDT and TSS become per-CPU (in Mach) at N6.
  */
@@ -52,6 +57,16 @@ enum {
 
 	Intgate	= 0x8e,		/* present, ring 0, interrupt gate: interrupts off on entry */
 };
+
+typedef struct Vctl Vctl;
+struct Vctl {
+	Vctl	*next;
+	void	(*f)(Ureg*, void*);
+	void	*arg;
+	char	*name;
+};
+
+static Vctl *vctl[256];
 
 extern uchar trapstubs[];
 void gdtload(Tabptr*, u64 cs, u64 ds);
@@ -121,6 +136,57 @@ trapinit(void)
 	__asm__ volatile("lidt %0" : : "m"(p));
 }
 
+int
+vectorenable(int v, void (*f)(Ureg*, void*), void *arg, char *name)
+{
+	Vctl *c;
+	int s;
+
+	c = malloc(sizeof *c);
+	if(c == nil)
+		return -1;
+	c->f = f;
+	c->arg = arg;
+	c->name = name;
+	s = splhi();
+	c->next = vctl[v];
+	vctl[v] = c;
+	splx(s);
+	return 0;
+}
+
+int
+intrenable(int irq, void (*f)(Ureg*, void*), void *arg, char *name)
+{
+	if(irq < 0 || irq >= Nisa || vectorenable(Virq + irq, f, arg, name) < 0)
+		return -1;
+	return ioapicenable(irq, Virq + irq);
+}
+
+static void
+intr(Ureg *u)
+{
+	static int complained;
+	Vctl *c;
+	int v;
+
+	v = u->type;
+	nintr++;
+	/*
+	 * Spurious interrupts: a controller raised its line to the CPU and
+	 * the cause went away first. The 8259s (all masked) deliver theirs
+	 * on their lines 7 and 15; the local APIC has a vector for its own
+	 * and wants no end-of-interrupt for it (SDM vol. 3, 11.9).
+	 */
+	if((v >= Vpic && v < Vpic + 16) || v == Vspurious)
+		return;
+	for(c = vctl[v]; c != nil; c = c->next)
+		c->f(u, c->arg);
+	if(vctl[v] == nil && complained++ < 8)
+		print("torch: interrupt on vector %d, which nothing asked for\n", v);
+	lapiceoi();
+}
+
 /*
  * Every trap arrives here from entry.S with the interrupted registers in u.
  * Returning resumes what was interrupted.
@@ -133,6 +199,10 @@ trap(Ureg *u)
 {
 	u64 addr;
 
+	if(u->type >= Nexception){
+		intr(u);
+		return;
+	}
 	switch(u->type){
 	case Vbreak:
 		print("trap: breakpoint\n");

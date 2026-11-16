@@ -1,0 +1,6 @@
+# time_tsc: the same with the TSC as the clock, whatever the CPU says of it (N2).
+cmdline: root=rom test=clock clock=tsc
+clock: 60
+timeout: 90
+expect: torch: clock tsc, timed by
+---

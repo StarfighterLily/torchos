@@ -93,3 +93,28 @@ strchr(const char *s, int c)
 			return nil;
 	}
 }
+
+int
+runetochar(char *s, Rune r)
+{
+	if(r < 0x80){
+		s[0] = r;
+		return 1;
+	}
+	if(r < 0x800){
+		s[0] = 0xc0 | r >> 6;
+		s[1] = 0x80 | (r & 0x3f);
+		return 2;
+	}
+	if(r < 0x10000){
+		s[0] = 0xe0 | r >> 12;
+		s[1] = 0x80 | (r >> 6 & 0x3f);
+		s[2] = 0x80 | (r & 0x3f);
+		return 3;
+	}
+	s[0] = 0xf0 | (r >> 18 & 0x07);
+	s[1] = 0x80 | (r >> 12 & 0x3f);
+	s[2] = 0x80 | (r >> 6 & 0x3f);
+	s[3] = 0x80 | (r & 0x3f);
+	return 4;
+}

@@ -2,7 +2,9 @@
 #include "lib.h"
 #include "port.h"
 #include "archfns.h"
+#include "dat.h"
 #include "io.h"
+#include "fns.h"
 
 char archname[] = "x86_64";
 
@@ -22,10 +24,12 @@ enum {
 	/*
 	 * The keyboard controller's command port: command 0xfe pulses the
 	 * CPU's reset line (the PC AT's way to restart, kept by every chipset
-	 * since). N2 uses ACPI's reset register where the FADT has one.
+	 * since): what's tried where the FADT has no reset register.
 	 */
 	Kbdcmd		= 0x64,
 	Kbdreset	= 0xfe,
+
+	Flagsif		= 1<<9,		/* rflags: interrupts are on */
 };
 
 void trapinit(void);
@@ -34,6 +38,50 @@ void
 archinit(void)
 {
 	trapinit();
+}
+
+/* docs/kernel.md, "From boot to process 1", steps 4 and 5 */
+void
+platforminit(void)
+{
+	acpiinit();
+	apicinit();
+	ioapicinit();
+	clockinit();
+}
+
+void
+archdevices(void)
+{
+	uartintr();
+	if(acpi.no8042 && !bootflag("i8042", "force"))
+		print("torch: i8042: the firmware says there is none (i8042=force to look anyway)\n");
+	else
+		i8042init();
+}
+
+int
+splhi(void)
+{
+	u64 flags;
+
+	__asm__ volatile("pushfq; popq %0; cli" : "=r"(flags));
+	return (flags & Flagsif) != 0;
+}
+
+void
+spllo(void)
+{
+	__asm__ volatile("sti");
+}
+
+void
+splx(int on)
+{
+	if(on)
+		__asm__ volatile("sti");
+	else
+		__asm__ volatile("cli");
 }
 
 void
@@ -78,6 +126,11 @@ archreset(void)
 {
 	static struct { u16 limit; u64 base; } __attribute__((packed)) noidt;
 
+	splhi();
+	if(acpi.hasreset){
+		print("torch: reset through the FADT's register\n");
+		acpireset();
+	}
 	outb(Kbdcmd, Kbdreset);
 	for(int i = 0; i < 100000; i++)
 		pause();

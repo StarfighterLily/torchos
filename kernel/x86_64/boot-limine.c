@@ -131,6 +131,21 @@ modules(void)
 	bi.mods = mods;
 }
 
+/*
+ * Where the other CPUs wait until N6 gives them work. The loader leaves
+ * them spinning in a loop of its own, which keeps a core of a laptop (or of
+ * a virtual machine's host) busy doing nothing, and under VirtualBox on
+ * Hyper-V stops the first CPU's timer from waking it out of a halt. Halted,
+ * with interrupts off, they cost nothing. They are on the loader's stacks
+ * and page tables, which stay (Mloader is never reused).
+ */
+static void
+park(struct limine_mp_info *info)
+{
+	USED(info);
+	archhalt();
+}
+
 static void
 processors(void)
 {
@@ -148,6 +163,10 @@ processors(void)
 		cpus[bi.ncpus].how = r->cpus[i];
 		bi.ncpus++;
 	}
+	/* every one of them, the ones past Maxcpu too */
+	for(u64 i = 0; i < r->cpu_count; i++)
+		if(r->cpus[i]->lapic_id != r->bsp_lapic_id)
+			__atomic_store_n(&r->cpus[i]->goto_address, park, __ATOMIC_SEQ_CST);
 	bi.cpus = cpus;
 }
 

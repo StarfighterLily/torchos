@@ -16,6 +16,8 @@ usize	strlen(const char*);
 int	strcmp(const char*, const char*);
 int	strncmp(const char*, const char*, usize);
 char*	strchr(const char*, int);
+int	runetochar(char*, Rune);	/* UTF-8 for a rune, up to UTFmax bytes; returns how many */
+enum { UTFmax = 4 };
 
 int	print(const char*, ...) __attribute__((format(printf, 1, 2)));
 int	snprint(char*, usize, const char*, ...) __attribute__((format(printf, 3, 4)));

@@ -142,6 +142,13 @@ waiting for the machine to end. Its settings, the VM and the converted disk all 
 (`VBOX_USER_HOME`), and the VM is removed after each run. It isn't part of `make test-all` yet: the cases are
 run by hand before a milestone is called done ([log.md](log.md)).
 
+`--type "echo hello" --type "{up}" --type exit` types each line at the monitor's next prompt on the PS/2 keyboard
+(`{up} {down} {left} {right} {home} {end} {bs} {del}` are those keys). The VM's clock is set to UTC, and
+VirtualBox's own log of each run is kept as `build/vbox/bios-vbox.log` and `efi-vbox.log`.
+
+On this PC VirtualBox has no VT-x to itself: it runs on the Windows Hypervisor Platform (its log says "Attempting
+fall back to NEM"), where time is unsteady ([log.md](log.md), N2).
+
 VirtualBox clears memory when a machine is reset, so `lastlog` never has anything to show there.
 
 What it does with `VBoxManage` (today with the raw image converted to a VDI in place of the ISO):
@@ -200,17 +207,26 @@ ls /bin | grep '^r' | sort
 `tools/torchrun.py` boots it with the serial line on a pipe, waits for the first `% ` prompt, sends each line, and
 **waits for the next prompt before sending the next** (where Flare had to count frames, a prompt is a better clock on
 machines that aren't deterministic). `\w500;` waits 500 ms (for `^C` while a command runs), `^C` and `^D` are the
-control keys, `\e` sends a line without waiting for a prompt (for typing at a program). At the end, the transcript from
-the serial line is compared with `tests/expected/os_rc.out`; a difference fails the case and prints the diff.
+control keys, `\e` sends a line without waiting for a prompt (for typing at a program). `\xHH` anywhere in a typed
+line is that byte, which is how editing keys are typed as a terminal sends them (`\x08`, `\x1b[A`). Three more
+reach the machine's own devices through QEMU's monitor instead of the serial line: `\k e c h o spc shift-a ret`
+presses keys on the PS/2 keyboard after the next prompt (QEMU's key names; `-` joins keys held together), `\K` does
+the same without waiting, and `\m 30 20 left` moves the mouse with those buttons down. At the end, the transcript from
+the serial line is compared with `tests/expected/os_rc.out`; a difference fails the case and prints the diff. A line
+in which the console edited what was typed (it does so with backspaces) is compared as a terminal would show it;
+every other line byte for byte.
 
 The header's keys: `qemu:` (more QEMU options; the default machine is 1 CPU and 512 MB), `cmdline:` (the kernel's
 command line; default `root=rom test=exit`), `exit:` (the status QEMU must end with: 33, the default, is the kernel
 leaving through `isa-debug-exit` content with how things went; 35 is a panic), `fw:` (`bios` or `uefi` only), `timeout:` (seconds), and
-`expect:` (a regular expression the raw log must match; may repeat), and `reboot: yes` (a reset restarts the machine
+`expect:` (a regular expression the raw log must match; may repeat), `clock:` (the kernel's `torch: time N` must be
+within that many seconds of the host's clock), and `reboot: yes` (a reset restarts the machine
 instead of ending QEMU, and the transcript is the last boot's: `boot_lastlog` resets on purpose).
 
-A QEMU that dies as it starts fails its case with QEMU's own message. On this PC that has meant too little free
-memory for a large guest beside three others: keep `-m` in a case small (`mem_gbpages` uses 3 GB).
+A QEMU that dies as it starts for want of host memory (a large guest beside three others) has its case run again,
+alone, once the rest are done; only if that fails too does the case fail, with QEMU's own message. Keep `-m` in a
+case small all the same (`mem_gbpages` uses 3 GB). Each QEMU is given 128 MB for translated code (`tb-size`): by
+default it commits 1 GB, and four of those were more than this PC had.
 
 **Debug builds.** `make` builds the kernel with UBSan (`DEBUG=1`, the default; [kernel.md](kernel.md), "Debugging
 the kernel"). `make DEBUG=0` leaves it out; `make clean` first, since objects of both kinds share `build/`.
@@ -222,7 +238,9 @@ transcript. A case checks the ones it cares about with `expect:`. The transcript
 x86_64`), wherever the firmware left the cursor.
 
 Before there are processes, what can only be tested inside the kernel is a self-test in `kernel/port/test.c`, chosen
-with `test=NAME` on the command line (`test=null` writes through a nil pointer and must panic).
+with `test=NAME` on the command line (`test=null` writes through a nil pointer and must panic). With no `test=`
+the kernel monitor gives its `% ` prompt ([kernel.md](kernel.md)), and a case's script is typed at it; `exit` ends
+the machine. The default command line has `test=exit`, so such a case sets `cmdline: root=rom`.
 
 ```
 make test                  # every case on x86-64 in QEMU (BIOS), in parallel

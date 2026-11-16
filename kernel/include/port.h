@@ -8,6 +8,7 @@ typedef struct Bootinfo	Bootinfo;
 typedef struct Cpuinfo	Cpuinfo;
 typedef struct Fbinfo	Fbinfo;
 typedef struct Font	Font;
+typedef struct Lock	Lock;
 typedef struct Memrange	Memrange;
 typedef struct Module	Module;
 typedef struct Page	Page;
@@ -165,6 +166,31 @@ void	stackfree(void *top);
 
 /* ubsan.c has no functions to call: the compiler calls its handlers */
 
+/*
+ * lock.c. A Lock is a spin lock for data an interrupt handler touches too:
+ * ilock turns interrupts off until iunlock. Never held across a wait.
+ */
+struct Lock {
+	u32	key;
+	int	spl;		/* what splx gets back at iunlock */
+};
+void	ilock(Lock*);
+void	iunlock(Lock*);
+void	waitfor(int (*cond)(void*), void *arg);	/* idle until an interrupt handler makes cond true; sleep(), from N3 */
+
+/*
+ * timer.c: time. The architecture's clock interrupt calls tick() HZ times a
+ * second; nsec() is nanoseconds since 1970.
+ */
+enum {
+	HZ	= 100,
+};
+extern u64 ticks;		/* since boot */
+extern u64 nintr;		/* interrupts taken, for sysstat (per CPU from N6) */
+void	timeinit(void);
+void	tick(Ureg*);
+vlong	nsec(void);
+
 /* test.c */
 void	kerneltest(char *name);
 
@@ -177,7 +203,55 @@ extern uintptr kmesgpa;			/* page.c: where kmesg lives in physical memory; 0 if 
 void	lastloginit(void);
 char*	lastlog(usize *n);		/* the boot before this one's kmesg, or nil */
 void	consadd(void (*puts)(char*, int));
-void	consputs(char*, int);
+void	consputs(char*, int);		/* the kernel's own words: to kmesg and the console */
+void	conswrite(char*, int);		/* a program's (so far the monitor's): to the console only */
+int	conscol(void);			/* the column the next character goes in, counting from 0 */
+long	kmesgread(char *buf, long n, u64 off);
+extern void (*consscrollfn)(int);	/* set by a console that keeps scrollback */
+void	consscroll(int dir);		/* back (-1) or forward (1) half a screen; 0: to the newest */
+
+/*
+ * tty.c: the line discipline (docs/graphics.md). Keys arrive at interrupt
+ * level through ttyinput (runes) or ttyserial (a serial line's bytes) and
+ * are edited and echoed by whoever reads.
+ */
+enum {
+	/* keys that aren't characters, as runes in Unicode's private use area */
+	KF	= 0xf000,		/* KF|1 to KF|12 are F1 to F12 */
+	Khome	= KF|0x20,
+	Kend,
+	Kup,
+	Kdown,
+	Kleft,
+	Kright,
+	Kpgup,
+	Kpgdown,
+	Kins,
+	Kdel	= 0x7f,
+	Kesc	= 0x1b,
+};
+void	ttyinput(Rune);
+void	ttyserial(uchar);
+long	ttyread(char *buf, long n);	/* a line, or part of one; 0 at end of input; -1 if interrupted */
+char*	ttyctl(char *cmd);		/* consctl: rawon, rawoff, echo on|off, history on|off; nil, or what's wrong */
+int	ttyctlread(char *buf, int n);
+
+/*
+ * kbd.c: the keyboard layer. A driver reports each key going down or up;
+ * a key's number is its PC scan code (set 1), with 0x80 added for the keys
+ * that send an 0xE0 prefix.
+ */
+void	kbdkey(int key, int down);
+void	kbdopen(void);			/* #c/kbd: take the keyboard from the console */
+void	kbdclose(void);
+int	kbdread(char *buf, int n);	/* the next event as a line: "d a A", "u a" */
+
+/* mouse.c: the pointer, which #m will serve (N8) */
+void	mousetrack(int dx, int dy, int buttons);
+int	mouseread(char *buf, int n);	/* "m x y buttons", waiting for a change */
+
+/* monitor.c: the kernel's own command line, until there are processes */
+noreturn void	monitor(void);
 
 /* a bitmap font: one cell size, glyphs sorted by rune (build/ARCH/gen/font.c) */
 struct Font {
@@ -191,3 +265,5 @@ extern Font font8x16, font16x32;
 /* drivers */
 void	uartinit(void);			/* drivers/uart16550.c */
 void	fbconsinit(Fbinfo*);		/* drivers/fb.c */
+void	fbconsinit2(void);		/* once there's a heap: scrollback */
+void	fbsize(int *w, int *h);		/* the screen in pixels; 0 by 0 if there is none */

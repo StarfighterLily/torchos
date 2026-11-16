@@ -26,7 +26,15 @@ exits with QEMU's status (124 at the timeout, which is normal for a kernel that 
 | Extra QEMU devices | after `--`, e.g. `-- -device qemu-xhci -device usb-kbd` |
 | An interrupt/reset log | `--log-int`, then read `build/qemu.log` |
 
-Command-line words the kernel knows so far: `root=rom`, `test=NAME`, `debug=mem` (print the whole memory map).
+Command-line words the kernel knows so far: `root=rom`, `test=NAME`, `debug=mem` (print the whole memory map),
+`clock=tsc` or `clock=hpet` (which counter is the clock), `i8042=force` (look for a keyboard controller the
+firmware denies).
+
+With no `test=` the kernel ends in its **monitor**: a `% ` prompt on the screen and the serial line (`help`,
+`echo`, `time`, `date`, `sysstat`, `kmesg`, `lastlog`, `consctl`, `raw`, `kbd`, `mouse`, `test NAME`, `reboot`,
+`exit`). `qemu.py --headless` can't type at it: to drive it, write a case (the `torch-build` skill) or a few lines
+of Python around `tools/qemu.py`'s `Qemu` class (`send()` types on the serial line, `command("send-key", ...)`
+presses keys, `screenshot()` saves the screen).
 
 Serial output is the kernel's `print` to COM1. Lines starting `torch: ` are boot diagnostics; the framebuffer shows
 the same text in the Spleen font.
@@ -51,7 +59,16 @@ torch: fb 1280x800 32bpp at 0xfd000000
 torch: module /boot/root.tar 10240 bytes
 torch: rsdp 0xf52e0
 torch: cpus 4
-torch: halted
+torch: pages 259437 free of 262111, page array 8192 KB
+torch: mmu 2 MB pages in the direct map
+torch: lastlog 0 bytes from the boot before, kmesg at 0x100000
+torch: acpi 0: 5 tables, 4 cpus, 1 ioapics, hpet 0xfed00000, ecam 0xb0000000, reset port
+torch: apic 0 version 0x14
+torch: ioapic at 0xfec00000, lines 0 to 23
+torch: clock hpet, timed by the hpet: tsc 3398 MHz in a virtual machine, apic timer 62783620 Hz
+torch: time 1794848841 from the real-time clock
+torch: i8042: keyboard mouse
+%
 ```
 
 No output at all, or output that stops early, is a fault before or during boot: use the `torch-debug` skill.
@@ -61,7 +78,9 @@ No output at all, or output that stops early, is a fault before or during boot: 
 **VirtualBox**: `mingw32-make vbox`, or `python tools/vbox.py --fw bios|efi --cmdline "..." --expect REGEX
 --timeout N`. It boots without a window, prints the serial log, and leaves `build/vbox/bios.png` and `efi.png` to
 Read. The kernel can't end the machine there, so the script waits for `torch: halted` or a panic's backtrace; a
-kernel that prints neither runs to the timeout. Everything VirtualBox keeps is under `build/vbox`.
+kernel that prints neither runs to the timeout. `--type "echo hi" --type "{up}" --type exit` types lines at the
+monitor (with `--cmdline root=rom`); `exit` prints `torch: halted`. VirtualBox's own log of the run is
+`build/vbox/bios-vbox.log`. Everything VirtualBox keeps is under `build/vbox`.
 
 The laptop and the phone are in `docs/build.md` and `docs/bringup.md`. `torch.img` is a raw disk that
 boots by BIOS and UEFI; for a USB stick write it whole (Rufus "DD image" mode). Writing a stick destroys what's on it: that is

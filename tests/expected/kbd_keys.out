@@ -1,0 +1,20 @@
+Torch x86_64
+% echo Hello, !@# -_=+
+Hello, !@# -_=+
+% echo ABcD /?;'"
+ABcD /?;'"
+% echo xbAc
+% echo 12+3
+12+3
+% echo 12+3
+12+3
+% echo kept
+kept
+% kbd 6
+d lshift
+d a A
+u a
+u lshift
+d lctl
+d c
+% exit

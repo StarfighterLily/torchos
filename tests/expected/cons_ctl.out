@@ -1,0 +1,33 @@
+Torch x86_64
+% consctl
+rawoff
+echo on
+history on
+% consctl echo off
+% typed unseen
+% rawoff
+echo off
+history on
+% % consctl history off
+% echo not remembered
+not remembered
+% consctl history on
+% consctl history off
+% consctl bogus
+consctl: bad consctl command
+% raw
+61
+5a
+ef 80 a2
+03
+c3 a9
+0a
+% 
+% echo no newline
+no newline
+% 
+% echo dropped
+% 
+% 
+% 
+% exit

@@ -6,6 +6,10 @@
     python tools/vbox.py --cmdline "root=rom test=mem"
                                                  with another kernel command line
     python tools/vbox.py --timeout 60 --expect "mem: heap: ok"
+    python tools/vbox.py --cmdline root=rom --type "echo hello" --type "{up}" --type exit
+                                                 type each line at the monitor's next prompt, on the
+                                                 PS/2 keyboard; {up} {down} {left} {right} {home} {end}
+                                                 {bs} {del} are those keys
 
 Each run makes a VM, boots build/ARCH/torch.img (converted to a VDI) without
 a window, waits for the kernel's last line ("torch: halted", or a panic's
@@ -37,6 +41,11 @@ import mkimage  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 END = ("torch: halted", "torch: backtrace:")
+PROMPT = "% "
+
+# scan codes (set 1, press then release) for the keys --type names in braces
+KEYS = {"up": "e0 48 e0 c8", "down": "e0 50 e0 d0", "left": "e0 4b e0 cb", "right": "e0 4d e0 cd",
+        "home": "e0 47 e0 c7", "end": "e0 4f e0 cf", "bs": "0e 8e", "del": "e0 53 e0 d3", "enter": "1c 9c"}
 
 
 def find_vboxmanage():
@@ -62,7 +71,11 @@ class Vbox:
 
     def remove(self, name):
         self.manage("controlvm", name, "poweroff", check=False)
-        for _ in range(20):         # the VM's session takes a moment to let go of it
+        # VirtualBox's own log of the run says how it ran the machine: kept beside the serial log
+        vmlog = os.path.join(self.work, name, "Logs", "VBox.log")
+        if os.path.exists(vmlog):
+            shutil.copyfile(vmlog, os.path.join(self.work, name.replace("torch-", "") + "-vbox.log"))
+        for _ in range(20):        # the VM's session takes a moment to let go of it
             if self.manage("unregistervm", name, "--delete", check=False).returncode == 0:
                 break
             if "Could not find a registered machine" in self.manage("showvminfo", name, check=False).stderr:
@@ -70,7 +83,15 @@ class Vbox:
             time.sleep(0.5)
         shutil.rmtree(os.path.join(self.work, name), ignore_errors=True)    # its logs
 
-    def run(self, image, fw, cpus, mem, timeout):
+    def type(self, name, line):
+        """Type a line and Enter: text as it is, {name} as that key."""
+        for part in re.split(r"(\{[a-z]+\})", line + "{enter}"):
+            if part.startswith("{") and part[1:-1] in KEYS:
+                self.manage("controlvm", name, "keyboardputscancode", *KEYS[part[1:-1]].split())
+            elif part:
+                self.manage("controlvm", name, "keyboardputstring", part)
+
+    def run(self, image, fw, cpus, mem, timeout, lines=()):
         """Boot image; returns (serial log, whether the kernel reached its end)."""
         name = f"torch-{fw}"
         serial = os.path.join(self.work, f"{fw}.log")
@@ -86,6 +107,7 @@ class Vbox:
             self.manage("modifyvm", name, "--memory", str(mem), "--cpus", str(cpus), "--chipset", "ich9",
                         "--ioapic", "on", "--firmware", fw, "--graphicscontroller", "vmsvga", "--vram", "32",
                         "--nic1", "nat", "--nictype1", "82540EM", "--audio-enabled", "off",
+                        "--rtcuseutc", "on",
                         "--uart1", "0x3F8", "4", "--uartmode1", "file", serial)
             self.manage("storagectl", name, "--name", "SATA", "--add", "sata", "--controller", "IntelAhci")
             self.manage("storageattach", name, "--storagectl", "SATA", "--port", "0", "--device", "0",
@@ -93,12 +115,17 @@ class Vbox:
             self.manage("startvm", name, "--type", "headless")
             deadline = time.time() + timeout
             log, done = "", False
+            lines, seen = list(lines), 0
             while time.time() < deadline and not done:
                 time.sleep(0.5)
                 if os.path.exists(serial):
                     with open(serial, errors="replace") as f:
                         log = f.read()
                     done = any(e in log for e in END)
+                    at = log.find(PROMPT, seen)
+                    if lines and not done and at >= 0:
+                        seen = at + len(PROMPT)
+                        self.type(name, lines.pop(0))
             time.sleep(1)           # let the last lines reach the file and the screen
             self.manage("controlvm", name, "screenshotpng", shot, check=False)
             if os.path.exists(serial):
@@ -119,6 +146,7 @@ def main():
     ap.add_argument("--mem", type=int, default=1024, help="MB")
     ap.add_argument("--timeout", type=float, default=90)
     ap.add_argument("--expect", action="append", default=[], help="a regular expression the log must match")
+    ap.add_argument("--type", action="append", default=[], help="a line to type at the next prompt; may repeat")
     a = ap.parse_args()
 
     build = os.path.join(ROOT, "build", a.arch)
@@ -131,7 +159,7 @@ def main():
     failed = 0
     for fw in (["bios", "efi"] if a.fw == "all" else [a.fw]):
         try:
-            log, done = vbox.run(image, fw, a.cpus, a.mem, a.timeout)
+            log, done = vbox.run(image, fw, a.cpus, a.mem, a.timeout, a.type)
         except RuntimeError as e:
             print(f"FAIL  vbox {fw}: {e}")
             failed += 1

@@ -29,7 +29,11 @@ Before Lantern, and whenever it isn't running, `/dev/cons` is a text console dra
 
 - **Text**: UTF-8 decoded to runes; a bitmap font (Spleen, BSD-licensed, at 8×16 or, on screens 2,000 pixels wide or
   more, 16×32), with box drawing and Latin, Greek and Cyrillic; runes the font lacks show as a box.
-- **Scrollback**: 2,000 lines in memory; Shift+PageUp and Shift+PageDown.
+- **Scrollback**: 2,000 lines in memory; Shift+PageUp and Shift+PageDown move half a screen, and anything printed
+  brings the view back to the newest line. The text is what's kept; the screen is a view of it, repainted cell by
+  cell where it differs from what is already shown, so nothing reads video memory. (Before the kernel has a heap the
+  console draws straight to the framebuffer; what it printed by then is put through again from `kmesg`, so the
+  scrollback starts at the banner.) The cursor is a cell with its colours exchanged.
 - **No escape sequences.** `cons` is a stream of text: `\n`, `\t`, `\b` and `\r` do what they say, and nothing else
   moves the cursor. Programs that want a screen use Lantern's files ([design.md](design.md), §5).
 
@@ -46,16 +50,21 @@ Lantern's windows:
 | Ctrl+W | Erases a word |
 | Left, Right, Home, End | Move within the line |
 | Up, Down | **History**: earlier lines read on this terminal (500 kept) |
-| Ctrl+R | Search history |
+| Ctrl+R | Search history: the newest remembered line containing what has been typed replaces it; again, the one before that. There is no search mode: any other key just carries on editing the line found |
 | Tab | Inserted as text: no completion in the terminal (rc may complete through `/dev/consctl` later) |
 | Ctrl+C, Delete | **Interrupt**: drops what's typed, posts `interrupt` to the note group of the last reader, as on Flare |
-| Ctrl+D | End of input on an empty line |
+| Ctrl+D | End of input on an empty line; on any other, the line so far is read with no newline |
+
+Editing is echoed with what every terminal understands, since `cons` has no cursor addressing: backspace moves left
+and printing moves right, so a change in the middle of a line is "go back, print the new tail, blank what was
+longer, go back again". A serial terminal's keys arrive as its escape sequences (`ESC [ A` for Up and so on) and
+are turned into the same keys; its Backspace key (DEL) erases. A line is at most 1,023 runes.
 
 Editing and history happen in the terminal, so every program that reads lines gets them, with no readline linked in
 (Torch's idea 6 in [design.md](design.md)). As on Flare, keys are echoed and edited only while a process reads, so
 typed-ahead input appears in order with the output before it; that keeps test transcripts readable. `consctl` takes
-`rawon` and `rawoff` (each key as it comes, unechoed), `history off`, `echo off` (for passphrases), and reads back
-the current settings.
+`rawon` and `rawoff` (each key as it comes, unechoed), `history off`, `echo off` (for passphrases: nothing typed is
+shown, the newline included, or remembered), and reads back the current settings as those commands.
 
 ## Input
 
@@ -64,6 +73,8 @@ the current settings.
 Drivers (i8042 for PS/2 keyboards, which nearly every laptop's built-in keyboard still is; USB HID in user mode;
 virtio-input; phone buttons) report key events to the kernel's keyboard layer, which:
 
+- knows each key by its PC scan code (set 1, with 0x80 added for the keys that send an `E0` prefix), to which
+  other drivers translate;
 - tracks modifiers and applies the **keymap** (`/lib/keyboard/us`, `gb`, `de`... loaded by writing to
   `/dev/kbmap`, which reads back as the map), turning keys into runes;
 - feeds runes to the console's line discipline;
@@ -76,7 +87,11 @@ u a
 u lshift
 ```
 
-`d` for down and `u` for up, the key's name, and for downs the rune it gives under the current modifiers.
+`d` for down and `u` for up, the key's name, and for downs the rune it gives under the current modifiers, where
+that is a character to print (not for Enter, an arrow, or Ctrl+C).
+
+Until there are files (N3) the US map is built in, `kbmap` waits, and the keyboard's lights are not set (Num Lock
+starts on, as PC firmware leaves it).
 Opening `kbd` takes the keyboard from the console as `fb` takes the screen.
 
 ### Pointer, `#m`

@@ -289,6 +289,70 @@ lastlogtest(void)
 	print("lastlog: %lu bytes, without the line looked for\n", n);
 }
 
+/* the real-time clock's next change of second, or 0 if three seconds pass without one */
+static vlong
+rtcedge(void)
+{
+	vlong s, t0;
+
+	s = archrtc();
+	t0 = nsec();
+	while(archrtc() == s)
+		if(nsec() - t0 > 3000000000LL)
+			return 0;
+	return s + 1;
+}
+
+/*
+ * The clock against the real-time clock, which nothing of ours calibrated:
+ * a second of the one must be a second of the other, and HZ ticks.
+ */
+static void
+clocktest(void)
+{
+	vlong s, n0, n1, d, off;
+	u64 t0, t1;
+
+	if(rtcedge() == 0){
+		print("clock: the real-time clock isn't running\n");
+		return;
+	}
+	n0 = nsec();
+	t0 = ticks;
+	s = rtcedge();
+	n1 = nsec();
+	t1 = ticks;
+	d = n1 - n0;
+	off = n1 / 1000000000 - s;
+	print("torch: clock: a second of the real-time clock took %lld ns and %llu ticks; the date is %lld s from it\n",
+		d, t1 - t0, off);
+	print("clock: a second is a second: %s\n", d > 950000000 && d < 1050000000 ? "ok" : "bad");
+	/* an emulator on a busy host delivers late ticks as one, so fewer is allowed (86 seen); more never is */
+	print("clock: and about %d ticks: %s\n", HZ, t1 - t0 >= HZ/2 && t1 - t0 <= HZ + 5 ? "ok" : "bad");
+	print("clock: nsec is the date: %s\n", off >= -1 && off <= 1 ? "ok" : "bad");
+}
+
+static int
+later(void *v)
+{
+	return ticks >= *(u64*)v;
+}
+
+/* waiting, halted, for interrupts: the tick must wake the CPU each time */
+static void
+idletest(void)
+{
+	u64 until;
+	vlong t0, d;
+
+	t0 = nsec();
+	until = ticks + HZ/2;
+	waitfor(later, &until);
+	d = nsec() - t0;
+	print("torch: idle: %d ticks took %lld ns\n", HZ/2, d);
+	print("idle: half a second of ticks, asleep between them: %s\n", d > 400000000 && d < 1000000000 ? "ok" : "bad");
+}
+
 void
 kerneltest(char *name)
 {
@@ -319,6 +383,10 @@ kerneltest(char *name)
 		ubsantest();
 	else if(strcmp(name, "lastlog") == 0)
 		lastlogtest();
+	else if(strcmp(name, "clock") == 0)
+		clocktest();
+	else if(strcmp(name, "idle") == 0)
+		idletest();
 	else
 		panic("no test named %s", name);
 }

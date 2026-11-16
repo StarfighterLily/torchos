@@ -54,9 +54,20 @@ reboot: yes                         a reset restarts the machine; the transcript
 fw: bios                            only on this firmware (default: both)
 timeout: 60
 expect: torch:   [0-9a-f]{16} nullwrite\+0x      regex the raw log must match; may repeat
+clock: 60                           the kernel's "torch: time N" must be within 60 s of the host's clock
 ---
-lines typed at the "% " prompt, once there is a shell (N3)
+echo hello                          typed on the serial line at the monitor's next "% " prompt (cmdline: root=rom)
+echo abd\x08c                       \xHH is that byte: \x08 backspace, \x1b[A up, \x15 ^U, \x12 ^R
+\w500;                              wait 500 ms
+\eq                                 typed without waiting for a prompt (at a command that is reading)
+\k e c h o spc shift-a ret          keys on the PS/2 keyboard, after the next prompt (QEMU's key names)
+\K q                                the same without waiting
+\m 30 20 left                       move the mouse, with these buttons down
+exit                                the monitor's way to end the machine
 ```
+
+A case typed at the monitor needs `cmdline: root=rom` (the default has `test=exit`) and ends with `exit`. Lines
+the console edited are compared as a terminal shows them (backspaces applied).
 
 Rules (from docs/build.md, learned on Flare):
 
@@ -64,7 +75,9 @@ Rules (from docs/build.md, learned on Flare):
   runs, machines or builds (addresses, sizes, times, counts of ranges) must be on a `torch: ` line, and is checked with
   `expect:` if it matters.
 - Test well inside a limit, never on its edge.
-- A case that interrupts something must first wait until it has started.
+- A case that interrupts something must first wait until it has started (`kbd 6`, then `\w500;`, then the keys).
+- Counts of ticks, or anything else a busy host can stretch, get a wide margin or a `torch: ` line: four QEMUs
+  share this PC and an emulator delivers late ticks as one.
 
 ## Kernel self-tests
 

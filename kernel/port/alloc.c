@@ -28,6 +28,7 @@ enum {
 
 /* per class, the slabs with at least one object free */
 static Page *partial[Nclass];
+static Lock heaplock;		/* partial[] and every slab's free list; taken before page.c's lock */
 
 static void
 partialadd(int c, Page *p)
@@ -94,14 +95,18 @@ malloc(usize n)
 	}
 	for(c = 0; (1UL << (c + Minshift)) < n; c++)
 		;
+	ilock(&heaplock);
 	p = partial[c];
-	if(p == nil && (p = newslab(c)) == nil)
+	if(p == nil && (p = newslab(c)) == nil){
+		iunlock(&heaplock);
 		return nil;
+	}
 	v = p->free;
 	p->free = *(void**)v;
 	p->ref++;
 	if(p->free == nil)
 		partialdel(c, p);
+	iunlock(&heaplock);
 	memset(v, 0, 1UL << (c + Minshift));
 	return v;
 }
@@ -127,6 +132,7 @@ free(void *v)
 	c = p->class - 1;
 	if(((uintptr)v & ((1UL << (c + Minshift)) - 1)) != 0 || p->ref == 0)
 		panic("free: %p is not an object of its slab", v);
+	ilock(&heaplock);
 	if(p->free == nil)
 		partialadd(c, p);
 	*(void**)v = p->free;
@@ -137,4 +143,5 @@ free(void *v)
 		p->free = nil;
 		pagefree(p);
 	}
+	iunlock(&heaplock);
 }

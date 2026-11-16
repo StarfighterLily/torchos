@@ -100,8 +100,8 @@ into RAM without writing anything to the phone's storage ([bringup.md](bringup.m
 ### x86-64: ACPI tables and PCI
 
 Torch reads ACPI's **static tables** itself: the RSDP, the XSDT, the **MADT** (CPUs, IOAPICs, interrupt overrides), the
-**HPET** table, the **MCFG** (PCI Express configuration space, memory-mapped), the **FADT** (the reset register, the PM
-timer, whether there's an i8042). That's enough to boot, use every CPU, and find every PCI device.
+**HPET** table, the **MCFG** (PCI Express configuration space, memory-mapped), the **FADT** (the reset register, whether
+there's an i8042, which CMOS register holds the century). That's enough to boot, use every CPU, and find every PCI device.
 
 Everything else in ACPI is **AML**, bytecode in the DSDT and SSDTs: turning the machine off (`\_S5`), the battery, the AC
 adapter, the lid, the backlight, thermal zones, sleep, and the routing of PCI's legacy interrupt lines (`_PRT`). Torch
@@ -113,6 +113,12 @@ ports **uACPI** (MIT-licensed, written to be embedded in hobby kernels) for that
 | Reboot | The FADT reset register, then the keyboard controller's reset line, then a triple fault |
 | Power off | QEMU and VirtualBox: their documented ports. Real hardware: `\_S5` needs AML, so Torch syncs the disks and says "it's safe to switch off" |
 | Battery, lid, backlight | Not available |
+
+The FADT's flag for "there is an 8042" is believed when the table is new enough to have it (revision 3): where
+it says no, the i8042 driver isn't started (`i8042=force` on the command line starts it anyway). The keyboard is
+not reset by the driver, only asked to scan: firmware has reset it, laptops' embedded controllers can take a reset
+badly, and VirtualBox's keyboard acknowledges one and never reports its self-test. The mouse is reset, as its
+protocol needs.
 
 **PCI**: configuration space through ECAM (from the MCFG) or, on machines without it, the legacy `0xCF8`/`0xCFC` ports.
 Each function found is matched against the drivers' tables (vendor and device, or class), and `#P/pci` lists them all
@@ -141,9 +147,9 @@ loader left running, or what a mainline Linux device tree documents completely (
 |-|-|-|
 | Controller | Local APIC per CPU (xAPIC or x2APIC); IOAPICs for legacy lines; MSI/MSI-X to the local APICs directly. The 8259 PICs are masked at boot | GICv2 or GICv3 (distributor, redistributors, CPU interface); MSIs through the GICv3 ITS later |
 | Tick and timers | The local APIC timer, calibrated against the HPET or PIT | The generic timer (`CNTV`) |
-| Clock | TSC (invariant) or HPET | `CNTVCT_EL0` |
+| Clock | TSC (invariant, on real hardware, and watched against the HPET) or HPET ([kernel.md](kernel.md), "Time") | `CNTVCT_EL0` |
 | Wall time at boot | CMOS RTC | Device tree RTC (PL031 on QEMU); otherwise `timesync` |
-| Starting CPUs | Limine starts them; Torch's own INIT-SIPI later only if needed | Limine, or PSCI `CPU_ON` |
+| Starting CPUs | Limine starts them (until N6 they are parked, halted); Torch's own INIT-SIPI later only if needed | Limine, or PSCI `CPU_ON` |
 
 ## Drivers
 

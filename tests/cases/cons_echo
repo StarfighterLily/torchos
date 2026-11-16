@@ -1,0 +1,12 @@
+# cons_echo: the kernel monitor reads lines typed on the serial line and echoes them (N2).
+cmdline: root=rom
+expect: torch: acpi \d: \d+ tables, 1 cpus, [1-9]\d* ioapics
+expect: torch: clock (tsc|hpet), timed by the (hpet|pit)
+expect: torch: i8042: keyboard
+---
+echo hello, world
+echo   blanks   between   words
+nonesuch
+
+help
+exit

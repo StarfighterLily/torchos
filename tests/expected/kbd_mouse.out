@@ -1,0 +1,10 @@
+Torch x86_64
+% mouse 1
+m         30          20           0
+% mouse 1
+m         20          25           1
+% mouse 1
+m          0           0           6
+% mouse 1
+m          0           0           0
+% exit

@@ -13,11 +13,12 @@ The kernel's vocabulary is Plan 9's where Plan 9 had a word for it (`Proc`, `Mac
 kernel/
   port/        portable: proc.c sched.c sysproc.c sysfile.c chan.c ns.c mnt.c (9P client) dev*.c
                page.c segment.c commit.c image.c alloc.c error.c rendez.c timer.c hearth/*.c ip/*.c
-  x86_64/      entry.S trap.c mmu.c apic.c ioapic.c acpi.c pci.c hpet.c tsc.c smp.c fpu.c boot-limine.c
+               lock.c cons.c tty.c (the line discipline) kbd.c mouse.c monitor.c (until N3)
+  x86_64/      entry.S trap.c mmu.c apic.c ioapic.c acpi.c pci.c hpet.c tsc.c rtc.c smp.c fpu.c boot-limine.c
   arm64/       entry.S trap.c mmu.c gic.c timer.c dtb.c smp.c fpu.c boot-limine.c boot-linux.c
   drivers/     virtio.c ahci.c nvme.c ide.c e1000.c rtl8169.c xhci.c ehci.c i8042.c uart16550.c pl011.c
                hda.c ac97.c fb.c simplefb.c ...
-  include/     u.h (types), lib.h, port.h (Proc, Mach, Chan...), fns.h, error.h, dat.h per arch
+  include/     u.h (types), lib.h, port.h (Proc, Mach, Chan...), archfns.h, error.h; dat.h and fns.h per arch
 ```
 
 `port/` never includes an architecture's headers; each architecture provides the functions listed in
@@ -38,6 +39,16 @@ privilege level, interrupts off, on a boot stack, with the kernel mapped high. `
 | 6. Devices | Each `Dev`'s `reset()`, then PCI or device-tree enumeration and driver attach, then each `Dev`'s `init()` |
 | 7. Other CPUs | Started, each to `schedinit()` on its own idle stack |
 | 8. Process 1 | Made by hand: an empty address space, a namespace with `#R` at `/` and `#c` at `/dev`, then `exec("/bin/init")`. `init` does the rest ([userland.md](userland.md), "Startup") |
+
+Until there are processes (N3), step 8 is the **kernel monitor** (`port/monitor.c`): a command line inside the
+kernel that reads the console through the line discipline as a program would, with a command for each thing `#c`
+will serve as a file (`time`, `kmesg`, `lastlog`, `sysstat`, `consctl`, `kbd`, `mouse`), `echo`, `test NAME`,
+`reboot` and `exit`. It waits for input halted, woken by interrupts (`waitfor`, which `sleep` replaces). It goes when
+rc arrives.
+
+Until step 7 exists (N6), the other CPUs are **parked**: the Limine boot path sends each to a halt with interrupts
+off, instead of leaving it spinning in the loader's loop. A spinning CPU wastes a core, and under VirtualBox on
+Hyper-V it kept the first CPU's timer from waking it out of `hlt`.
 
 One part of step 3 runs early: the trap vectors are installed straight after the early console, before memory, so
 a fault in any later step is a panic with a backtrace rather than a reset.
@@ -62,8 +73,8 @@ replaces Torch on Flare's window page and its `kmap` translations: DMA addresses
 kernel pointer converts with `PADDR(p)` and back with `KADDR(pa)`.
 
 **The page allocator** is a buddy allocator over the usable ranges, orders 0 (4 KB) to 10 (4 MB), with a per-CPU
-cache of single pages so most allocations take no lock (the cache and the lock arrive with interrupts and the other
-CPUs; until then there is one CPU and nothing to lock against). Memory below 1 MB on a PC is never handed out. Each frame has a `Page` structure (an array indexed by frame
+cache of single pages so most allocations take no lock (the cache arrives with the other CPUs, at N6; until then
+one lock, taken with interrupts off, guards the allocator, and another the heap). Memory below 1 MB on a PC is never handed out. Each frame has a `Page` structure (an array indexed by frame
 number, in the direct map) with its reference count, its owner (free, kernel, user, image cache, block cache) and
 links for the image cache.
 
@@ -296,8 +307,14 @@ constants in `error.h` (`Enonexist "file does not exist"`, `Eperm "permission de
 
 - **The cycle counter**: TSC on x86 (calibrated at boot against the HPET, or the PIT if there's no HPET; invariant
   TSC is required for SMP-consistent time, otherwise the HPET is the clock), `CNTVCT_EL0` on ARM (its frequency is in
-  `CNTFRQ_EL0`). `nsec()` is nanoseconds since 1970, from the counter plus the boot time read from the real-time clock
-  (CMOS on PCs, the device tree's RTC or the network on phones) and adjusted by writes to `#c/time`.
+  `CNTFRQ_EL0`). Calibration takes seven windows of 10 ms and the middle rate of them, for the TSC and for the local
+  APIC's timer alike: in a virtual machine single windows are wrong in both directions. The TSC is the clock only
+  if the CPU calls it invariant, the windows agreed to within a hundredth, and CPUID doesn't say the machine is
+  virtual; and while it is the clock it is compared with the HPET once a second, which takes over if the two part
+  by more than a hundredth (VirtualBox calls its TSC invariant, and it has run at a seventh of its rate).
+  `clock=tsc` and `clock=hpet` on the command line choose, for testing. `nsec()` is nanoseconds since 1970, from the counter plus the boot time read from the real-time clock
+  (CMOS on PCs, the device tree's RTC or the network on phones) and adjusted by writes to `#c/time`. The real-time
+  clock counts whole seconds and is read once, so the time of day starts up to a second behind it.
 - **Timers**: each CPU keeps a sorted list of `Timer`s (sleep timeouts, alarms, driver timeouts); the tick runs the
   ones due. `alarm(ms)` posts the note `alarm`.
 - **The tick** (100 Hz) also does accounting and the slice.
