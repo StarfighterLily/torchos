@@ -40,11 +40,16 @@ privilege level, interrupts off, on a boot stack, with the kernel mapped high. `
 | 7. Other CPUs | Started, each to `schedinit()` on its own idle stack |
 | 8. Process 1 | Made by hand: an empty address space, a namespace with `#R` at `/` and `#c` at `/dev`, then `exec("/bin/init")`. `init` does the rest ([userland.md](userland.md), "Startup") |
 
-Until there are processes (N3), step 8 is the **kernel monitor** (`port/monitor.c`): a command line inside the
-kernel that reads the console through the line discipline as a program would, with a command for each thing `#c`
-will serve as a file (`time`, `kmesg`, `lastlog`, `sysstat`, `consctl`, `kbd`, `mouse`), `echo`, `test NAME`,
-`reboot` and `exit`. It waits for input halted, woken by interrupts (`waitfor`, which `sleep` replaces). It goes when
-rc arrives.
+Until rc can be process 1's shell (N3), step 8 is the **kernel monitor** (`port/monitor.c`), a kernel process
+(`kmonitor`): a command line inside the kernel that reads the console through the line discipline as a program would,
+with a command for each thing `#c` serves as a file (`time`, `kmesg`, `lastlog`, `sysstat`, `consctl`, `kbd`,
+`mouse`), `ps`, `echo`, `test NAME`, `reboot` and `exit`. It goes when rc arrives. Meanwhile `init=PATH` on the command
+line makes process 1 that program instead, which is how the user-mode tests run (`init=/bin/calls`); and
+`test=NAME` runs a kernel self-test in a kernel process (`ktest`) in its place.
+
+Process 1 starts with `/dev/cons` open as file descriptors 0 (to read), 1 and 2, in a note group of its own, so any
+program can be process 1 for a test; `init` may close and reopen them. When process 1 ends, the machine does (QEMU's
+exit device, or a halt).
 
 Until step 7 exists (N6), the other CPUs are **parked**: the Limine boot path sends each to a halt with interrupts
 off, instead of leaving it spinning in the loader's loop. A spinning CPU wastes a core, and under VirtualBox on
@@ -202,6 +207,14 @@ with Plan 9's limits raised:
 - `/proc/n/ctl` takes `kill` (the process), `killgrp` (its note group), and `killtree` (it and every descendant, the
   answer to Flare's fork bombs).
 - Process 1 can't be killed and ignores notes other than its own faults.
+- **Interrupting from the console** (Ctrl+C, or Delete, when not in raw mode): the note `interrupt` goes to the
+  console's note group as the key is typed, whether or not anyone is reading. That group is the note group of the
+  process that last opened `/dev/cons` for reading (init's child that runs rc). The key also keeps its place in
+  what was typed, and the line discipline acts on it there: the line being edited is dropped and the read ends with
+  `interrupted`. A Ctrl+C typed while nobody reads is still there for the next read, which it ends; rc, which takes
+  the note while it waits for the command, expects that read. Deciding at the moment of typing whether a key
+  "belonged" to the read in progress was tried and dropped: it races with the prompt being printed, and transcripts
+  stopped repeating.
 
 **Limits** per process tree, written to `/proc/n/ctl` and inherited (and lowerable, never raisable, by a child):
 `limit procs N` (descendants alive at once), `limit fds N` (open files), `limit mem N` (committed bytes). The
@@ -213,6 +226,9 @@ would pass it, with an error naming the limit.
 - **Per-CPU run queues** with 16 priorities. User processes start at 8. A process that uses its whole slice drops a
   level (to 4 at most); one that sleeps for I/O before its slice is out rises back to its base. Kernel processes
   (`kproc`s, below) run at 12 to 14. `/proc/n/ctl` takes `pri N`, from 0 to 11 (12 to 15 are the kernel's).
+- **So far (N3)**: one queue for the machine, priorities fixed (user processes 8, kernel processes 13); a user
+  process is switched out at the end of its slice on its way back to user mode, if another is ready; a kernel
+  process runs until it waits.
 - **The slice** is 10 ms. The tick is 100 Hz on every CPU at first (as Flare's timer 0); a tickless idle
   (programming the timer for the next event only) is a later saving, mostly for the laptop's battery.
 - **Wakeup preemption**: a process woken at a higher priority than the one running preempts it only if that one has
@@ -272,8 +288,11 @@ if asked, and restores the `Ureg`.
 `validaddr` (the range is in a segment, and writable if written) before touching them, and copies strings in with a
 length limit. A call returns a value or, after `error()`, -1 with the process's error string set.
 
-**Floating point and SIMD** state is saved lazily per process (the first use after a switch traps and loads it) at
-first, as Plan 9 did; eagerly if measurement prefers. The kernel itself uses no FPU or SIMD except in marked sections
+**Floating point and SIMD** state is saved eagerly: a user process's registers are saved (`fxsave` on x86) when it
+leaves the CPU and restored when it comes back; kernel processes have none. A new process and every `exec` start from
+the default state (all exceptions masked, round to nearest); `rfork`'s child starts with the parent's registers;
+a note handler's use of them is undone by `noted`. Lazy saving (trap on first use after a switch, as Plan 9 did) is
+for when measurement says it's worth it. The kernel itself uses no FPU or SIMD except in marked sections
 (`fpukenter`/`fpukexit`) for `memmove` and checksum loops.
 
 **Interrupts.** A driver calls `intrenable(source, handler, arg, name)`, where the source is an IOAPIC line, an MSI or

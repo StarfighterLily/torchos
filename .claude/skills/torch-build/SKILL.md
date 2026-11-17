@@ -63,11 +63,17 @@ echo abd\x08c                       \xHH is that byte: \x08 backspace, \x1b[A up
 \k e c h o spc shift-a ret          keys on the PS/2 keyboard, after the next prompt (QEMU's key names)
 \K q                                the same without waiting
 \m 30 20 left                       move the mouse, with these buttons down
+\u waiting for ^C                   wait until a program has printed this (then ^C, \e... can be typed at it)
 exit                                the monitor's way to end the machine
 ```
 
 A case typed at the monitor needs `cmdline: root=rom` (the default has `test=exit`) and ends with `exit`. Lines
 the console edited are compared as a terminal shows them (backspaces applied).
+
+A case that runs a user program has `cmdline: root=rom init=/bin/NAME`: that program is process 1, with `/dev/cons`
+as fds 0, 1 and 2, and the machine ends when it does (`expect: torch: init ended: ok` checks it ended well). The test
+programs (`cmd/calls.c`, `cmd/notes.c`) print only what's the same on every run: a fault's note loses its `pc=`
+(and its `addr=` where the address is in the program), an await message its pid and times.
 
 Rules (from docs/build.md, learned on Flare):
 
@@ -75,14 +81,26 @@ Rules (from docs/build.md, learned on Flare):
   runs, machines or builds (addresses, sizes, times, counts of ranges) must be on a `torch: ` line, and is checked with
   `expect:` if it matters.
 - Test well inside a limit, never on its edge.
-- A case that interrupts something must first wait until it has started (`kbd 6`, then `\w500;`, then the keys).
+- A case that interrupts something must first wait until it has started (`kbd 6`, then `\w500;`, then the keys;
+  or `\u` a line the program prints when it's ready).
+- A key pressed on the PS/2 keyboard is released 40 ms later, which a busy host can make later still: wait (`\w300;`)
+  before something that would see the release.
 - Counts of ticks, or anything else a busy host can stretch, get a wide margin or a `torch: ` line: four QEMUs
   share this PC and an emulator delivers late ticks as one.
 
+## User programs
+
+`lib/libc/` is the C library (`include/u.h`, `include/libc.h`, `x86_64/start.S` and `syscall.S`, a stub per call);
+each `cmd/NAME.c` becomes `/bin/NAME` in `root.tar`, linked static at 0x400000 by `lib/libc/x86_64/user.ld`. A new
+system call needs its stub in `syscall.S` and its prototype in `libc.h`. Files in `root/` go into `root.tar` as they
+are (`root/bin/script` is a `#!` test). User code is built with the kernel's warnings, plus `%r` allowed in print
+formats; it may use SSE (the kernel saves the registers). After changing compiler flags, delete `build/x86_64/cmd`
+and `build/x86_64/lib`: make doesn't notice flags.
+
 ## Kernel self-tests
 
-Until there are processes (N3), what can only be tested inside the kernel is a branch in `kerneltest()` in
-`kernel/port/test.c`, chosen by `test=NAME` on the command line. It either returns (status 33) or brings the kernel
+What can only be tested inside the kernel is a branch in `kerneltest()` in `kernel/port/test.c`, chosen by
+`test=NAME` on the command line; it runs in a kernel process (`ktest`), so it may sleep and use files. It either returns (status 33) or brings the kernel
 down on purpose (status 35). Add the branch, add a case whose `cmdline:` selects it, record, read the result.
 Use `volatile` and `__attribute__((noinline))` so the compiler can't optimise the deliberate mistake away, and
 `no_sanitize("undefined")` when the mistake is for the CPU to catch: the kernel is built with UBSan (`DEBUG=1`, the

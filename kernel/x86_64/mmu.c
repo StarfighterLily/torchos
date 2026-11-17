@@ -4,6 +4,7 @@
 #include "archfns.h"
 #include "dat.h"
 #include "io.h"
+#include "fns.h"
 
 /*
  * The kernel's page tables.
@@ -23,9 +24,15 @@
  *	VMAP	empty: vmap.c fills it through kmap.
  * Nothing but text can be executed, where the CPU can say so (NX).
  *
- * Tables for the kernel's half are never freed. From N3 each process's top
- * level shares them, which also needs all 256 upper entries of pml4 filled
- * in before the first process is made.
+ * Tables for the kernel's half are never freed. Each process's top level
+ * copies the kernel's upper half and so shares every table below it; for
+ * that to stay true the kernel's top level must gain no entries once
+ * processes exist, so mmuinit makes the one the vmap region needs, and
+ * walk refuses to add another.
+ *
+ * The user's half of a process's tables is only a cache of its segments
+ * (docs/kernel.md, "Segments"): putmmu adds a page as a fault finds it;
+ * flushmmu throws the lot away and they are found again.
  */
 
 enum {
@@ -40,6 +47,12 @@ enum {
 	Efer	= 0xc0000080,	/* the MSR with long mode's switches (SDM vol. 4) */
 	Efernxe	= 1<<11,	/* honour PTENX */
 	Cr0wp	= 1<<16,	/* read-only pages are read-only to the kernel too */
+	Cr4smap	= 1<<21,	/* the kernel may not touch user pages: off, since system calls do */
+	Cr4smep	= 1<<20,	/* the kernel may not run user pages: on where the CPU has it */
+	Cpuidext7 = 7,		/* structured extended features, in ebx: */
+	Ext7smep = 1<<7,
+
+	Nkernel	= 256,		/* pml4 entries 256 to 511 are the kernel's half */
 
 	Cpuidext = 0x80000001,	/* extended features, in edx: */
 	Extnx	= 1<<20,
@@ -53,28 +66,47 @@ enum {
 static u64 *pml4;
 static u64 nx;		/* PTENX if this CPU has it */
 static int gbpages;
+static int frozen;	/* processes share the kernel's top level: it may not grow */
 
-/* the entry for va at a level (0: a 4 KB page), making tables on the way if asked; nil if it can't be reached */
+/*
+ * The entry for va at a level (0: a 4 KB page) in the tables under root,
+ * making tables on the way if asked, with flags tf, chained on *list if
+ * there's one; nil if it can't be reached.
+ */
 static u64*
-walk(uintptr va, int level, int alloc)
+walkpt(u64 *root, uintptr va, int level, int alloc, u64 tf, Page **list)
 {
 	u64 *t, *e;
 	Page *p;
 
-	t = pml4;
+	t = root;
 	for(int l = 3;; l--){
 		e = &t[(va >> (PGSHIFT + 9*l)) & 0x1ff];
 		if(l == level)
 			return e;
 		if(!(*e & PTEP)){
-			if(!alloc || (p = pagealloc(0, Okernel)) == nil)
+			if(!alloc)
+				return nil;
+			if(l == 3 && root == pml4 && frozen)
+				panic("mmu: a new top-level entry for %#lx after processes began", va);
+			if((p = pagealloc(0, list != nil ? Ouser : Okernel)) == nil)
 				return nil;
 			memset(pageva(p), 0, PGSIZE);
-			*e = pagepa(p) | PTEP | PTEW;
+			if(list != nil){
+				p->next = *list;
+				*list = p;
+			}
+			*e = pagepa(p) | tf;
 		}else if(*e & PTEPS)
 			return nil;
 		t = KADDR(*e & PTEADDR);
 	}
+}
+
+static u64*
+walk(uintptr va, int level, int alloc)
+{
+	return walkpt(pml4, va, level, alloc, PTEP|PTEW, nil);
 }
 
 static u64
@@ -221,7 +253,105 @@ mmuinit(void)
 	mapimage((char*)PGROUND(erodata), end, Mapwrite);
 	mapimage((char*)PGROUND(end), esyms, 0);
 
+	/* the vmap region's top-level entry, now, so every process's copy has it */
+	if(walk(VMAP, 2, 1) == nil)
+		panic("mmuinit: no memory for the vmap region's tables");
+	frozen = 1;
+
 	putcr0(getcr0() | Cr0wp);
+	putcr4(getcr4() & ~Cr4smap);
+	cpuid(0, 0, &ax, &bx, &cx, &dx);
+	if(ax >= Cpuidext7){
+		cpuid(Cpuidext7, 0, &ax, &bx, &cx, &dx);
+		if(bx & Ext7smep)
+			putcr4(getcr4() | Cr4smep);
+	}
 	putcr3(PADDR(pml4));
 	print("torch: mmu %s pages in the direct map%s\n", gbpages ? "1 GB" : "2 MB", nx ? "" : ", no NX");
+}
+
+/*
+ * Processes' address spaces. A root is made at the first putmmu: the
+ * kernel's upper half copied, the user's half empty.
+ */
+static int
+mkroot(Proc *p)
+{
+	Page *r;
+	u64 *t;
+
+	r = pagealloc(0, Ouser);
+	if(r == nil)
+		return -1;
+	t = pageva(r);
+	memset(t, 0, PGSIZE/2);
+	memmove(t + Nkernel, pml4 + Nkernel, PGSIZE/2);
+	p->mmuroot = r;
+	return 0;
+}
+
+void
+mmuswitch(Proc *p)
+{
+	putcr3(p->mmuroot != nil ? pagepa(p->mmuroot) : PADDR(pml4));
+	tssrsp0((uintptr)p->kstack);
+	m->kstack = (uintptr)p->kstack;
+}
+
+int
+putmmu(uintptr va, uintptr pa, int prot)
+{
+	u64 *e, f;
+
+	if(va >= USTKTOP)
+		panic("putmmu: %#lx is not a user address", va);
+	if(up->mmuroot == nil){
+		if(mkroot(up) < 0)
+			return -1;
+		putcr3(pagepa(up->mmuroot));
+	}
+	e = walkpt(pageva(up->mmuroot), va, 0, 1, PTEP|PTEW|PTEU, &up->mmutables);
+	if(e == nil)
+		return -1;
+	f = PTEP | PTEU;
+	if(prot & Mapwrite)
+		f |= PTEW;
+	if(!(prot & Mapexec))
+		f |= nx;
+	*e = pa | f;
+	invlpg(va);
+	return 0;
+}
+
+static void
+freetables(Proc *p)
+{
+	Page *t;
+
+	while((t = p->mmutables) != nil){
+		p->mmutables = t->next;
+		pagefree(t);
+	}
+}
+
+void
+flushmmu(void)
+{
+	if(up->mmuroot == nil)
+		return;
+	memset(pageva(up->mmuroot), 0, PGSIZE/2);
+	putcr3(pagepa(up->mmuroot));		/* every user translation forgotten */
+	freetables(up);
+}
+
+void
+mmurelease(Proc *p)
+{
+	if(p == up)
+		putcr3(PADDR(pml4));
+	freetables(p);
+	if(p->mmuroot != nil){
+		pagefree(p->mmuroot);
+		p->mmuroot = nil;
+	}
 }

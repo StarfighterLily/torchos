@@ -2,5 +2,5 @@
 cmdline: root=rom test=panic
 exit: 35
 expect: torch:   [0-9a-f]{16} kerneltest\+0x
-expect: torch:   [0-9a-f]{16} main2\+0x
+expect: torch:   [0-9a-f]{16} testproc\+0x
 ---

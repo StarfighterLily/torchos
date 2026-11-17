@@ -1,0 +1,306 @@
+#include "u.h"
+#include "lib.h"
+#include "port.h"
+#include "archfns.h"
+#include "error.h"
+
+/*
+ * #c, the console device (docs/files.md, "Devices"): the console's text
+ * and its settings, the raw keyboard, and the small facts about the
+ * machine that programs read as files.
+ *
+ * Owed: kbdin, kbmap and random (with the programs that need them).
+ */
+
+enum {
+	Qdir,
+	Qcons,
+	Qconsctl,
+	Qkbd,
+	Qnull,
+	Qzero,
+	Qtime,
+	Qnsec,
+	Qsysname,
+	Qowner,
+	Qbootargs,
+	Qsysstat,
+	Qkmesg,
+	Qkmesglast,
+	Qdrivers,
+	Qpid,
+	Qppid,
+
+	Numsize	= 12,		/* /dev/pid's width, as Plan 9's */
+	Ctlmax	= 256,		/* a write to a ctl file */
+};
+
+static Dirtab consdir[] = {
+	{".",		{Qdir, 0, QTDIR},	0,	DMDIR|0555},
+	{"cons",	{Qcons, 0, QTFILE},	0,	0660},
+	{"consctl",	{Qconsctl, 0, QTFILE},	0,	0660},
+	{"kbd",		{Qkbd, 0, QTFILE},	0,	0440},
+	{"null",	{Qnull, 0, QTFILE},	0,	0666},
+	{"zero",	{Qzero, 0, QTFILE},	0,	0444},
+	{"time",	{Qtime, 0, QTFILE},	0,	0664},
+	{"nsec",	{Qnsec, 0, QTFILE},	0,	0444},
+	{"sysname",	{Qsysname, 0, QTFILE},	0,	0664},
+	{"owner",	{Qowner, 0, QTFILE},	0,	0444},
+	{"bootargs",	{Qbootargs, 0, QTFILE},	0,	0444},
+	{"sysstat",	{Qsysstat, 0, QTFILE},	0,	0664},
+	{"kmesg",	{Qkmesg, 0, QTFILE},	0,	0444},
+	{"kmesg.last",	{Qkmesglast, 0, QTFILE},	0,	0444},
+	{"drivers",	{Qdrivers, 0, QTFILE},	0,	0444},
+	{"pid",		{Qpid, 0, QTFILE},	0,	0444},
+	{"ppid",	{Qppid, 0, QTFILE},	0,	0444},
+};
+
+static char sysname[64] = "torch";
+static int consnoteid;		/* ^C goes to this note group: of the last process to open cons to read */
+static QLock consrl;		/* one reader of cons at a time: the line discipline has one line */
+static QLock kbdrl;
+static int kbdopened;
+static Lock kbdlock;
+
+/* at interrupt level, from the line discipline */
+void
+consinterrupt(void)
+{
+	if(consnoteid != 0)
+		postnotepg(consnoteid, "interrupt");
+}
+
+static Chan*
+consattach(char *spec)
+{
+	return devattach('c', spec);
+}
+
+static Chan*
+conswalk(Chan *c, char *name)
+{
+	return devwalk(c, name, consdir, nelem(consdir), devgen);
+}
+
+static int
+consstat(Chan *c, uchar *db, int n)
+{
+	return devstat(c, db, n, consdir, nelem(consdir), devgen);
+}
+
+static Chan*
+consopen(Chan *c, int omode)
+{
+	c = devopen(c, omode, consdir, nelem(consdir), devgen);
+	if(c->qid.path == Qcons && c->mode != OWRITE && up->noteid != 0)
+		consnoteid = up->noteid;
+	if(c->qid.path == Qkbd){
+		ilock(&kbdlock);
+		if(kbdopened){
+			iunlock(&kbdlock);
+			c->flag &= ~COPEN;
+			error(Einuse);
+		}
+		kbdopened = 1;
+		iunlock(&kbdlock);
+		kbdopen();
+	}
+	return c;
+}
+
+static void
+consclose(Chan *c)
+{
+	if(c->qid.path == Qkbd && (c->flag & COPEN)){
+		kbdclose();
+		ilock(&kbdlock);
+		kbdopened = 0;
+		iunlock(&kbdlock);
+	}
+}
+
+static long
+sysstatread(char *buf, long n, vlong off)
+{
+	char tmp[512];
+	int k;
+
+	k = 0;
+	for(int i = 0; i < Maxmach; i++){
+		if(machs[i] == nil)
+			continue;
+		k += snprint(tmp + k, sizeof tmp - k, "cpu %d switches %llu interrupts %llu ticks %llu idle %llu\n",
+			i, machs[i]->cs, machs[i]->intr, machs[i]->ticks, machs[i]->idle);
+	}
+	snprint(tmp + k, sizeof tmp - k, "memory pages %lu free %lu\n", pagestotal(), pagesfree());
+	return readstr(off, buf, n, tmp);
+}
+
+static long
+consread(Chan *c, void *buf, long n, vlong off)
+{
+	char tmp[256], *s;
+	usize len;
+	vlong ns;
+	long r;
+	int k;
+
+	switch((int)c->qid.path){
+	case Qdir:
+		return devdirread(c, buf, n, consdir, nelem(consdir), devgen);
+	case Qcons:
+		qlock(&consrl);
+		if(waserror()){
+			qunlock(&consrl);
+			nexterror();
+		}
+		r = ttyread(buf, n);
+		poperror();
+		qunlock(&consrl);
+		if(r < 0)
+			error(Eintr);
+		return r;
+	case Qconsctl:
+		ttyctlread(tmp, sizeof tmp);
+		return readstr(off, buf, n, tmp);
+	case Qkbd:
+		qlock(&kbdrl);
+		if(waserror()){
+			qunlock(&kbdrl);
+			nexterror();
+		}
+		r = kbdread(buf, n);
+		poperror();
+		qunlock(&kbdrl);
+		return r;
+	case Qnull:
+		return 0;
+	case Qzero:
+		memset(buf, 0, n);
+		return n;
+	case Qtime:
+		ns = nsec();
+		snprint(tmp, sizeof tmp, "%lld %lld %llu %d\n", ns / 1000000000, ns, ticks, HZ);
+		return readstr(off, buf, n, tmp);
+	case Qnsec:
+		return readnum(off, buf, n, nsec(), 21);
+	case Qsysname:
+		return readstr(off, buf, n, sysname);
+	case Qowner:
+		return readstr(off, buf, n, eve);
+	case Qbootargs:
+		return readstr(off, buf, n, bootinfo->cmdline != nil ? bootinfo->cmdline : "");
+	case Qsysstat:
+		return sysstatread(buf, n, off);
+	case Qkmesg:
+		return kmesgread(buf, n, off);
+	case Qkmesglast:
+		s = lastlog(&len);
+		if(s == nil || off < 0 || (usize)off >= len)
+			return 0;
+		if((usize)(off + n) > len)
+			n = len - off;
+		memmove(buf, s + off, n);
+		return n;
+	case Qdrivers:
+		k = 0;
+		for(int i = 0; devtab[i] != nil; i++)
+			k += snprint(tmp + k, sizeof tmp - k, "#%c %s\n", devtab[i]->dc, devtab[i]->name);
+		return readstr(off, buf, n, tmp);
+	case Qpid:
+		return readnum(off, buf, n, up->pid, Numsize);
+	case Qppid:
+		return readnum(off, buf, n, up->parentpid, Numsize);
+	}
+	error(Egreg);
+}
+
+/* a short write to a control file, as a string */
+static char*
+ctlstring(char *tmp, void *buf, long n)
+{
+	if(n >= Ctlmax)
+		error(Etoobig);
+	memmove(tmp, buf, n);
+	tmp[n] = 0;
+	return tmp;
+}
+
+static long
+conswrite1(Chan *c, void *buf, long n, vlong off)
+{
+	char tmp[Ctlmax], *p, *e, *err;
+	vlong v;
+
+	USED(off);
+	switch((int)c->qid.path){
+	case Qcons:
+		for(long k = 0; k < n; k += 64*1024)
+			conswrite((char*)buf + k, n - k < 64*1024 ? n - k : 64*1024);
+		return n;
+	case Qconsctl:
+		/* one command a line, in order; the first that fails stops the rest (docs/files.md, "The ctl grammar") */
+		ctlstring(tmp, buf, n);
+		for(p = tmp; *p != 0; p = e){
+			e = strchr(p, '\n');
+			if(e != nil)
+				*e++ = 0;
+			else
+				e = p + strlen(p);
+			if(*p == 0 || *p == '#')
+				continue;
+			err = ttyctl(p);
+			if(err != nil)
+				error(err);
+		}
+		return n;
+	case Qnull:
+		return n;
+	case Qtime:
+		ctlstring(tmp, buf, n);
+		v = 0;
+		p = tmp;
+		if(*p < '0' || *p > '9')
+			error(Ebadarg);
+		while(*p >= '0' && *p <= '9'){
+			if(p - tmp >= 12)
+				error(Ebadarg);		/* past the year 33000: and seconds*1e9 must fit */
+			v = v*10 + (*p++ - '0');
+		}
+		settime(v);
+		return n;
+	case Qsysname:
+		ctlstring(tmp, buf, n);
+		if((p = strchr(tmp, '\n')) != nil)
+			*p = 0;
+		if(tmp[0] == 0 || strlen(tmp) >= sizeof sysname)
+			error(Ebadarg);
+		kstrcpy(sysname, tmp, sizeof sysname);
+		return n;
+	case Qsysstat:
+		for(int i = 0; i < Maxmach; i++)
+			if(machs[i] != nil){
+				machs[i]->cs = 0;
+				machs[i]->intr = 0;
+				machs[i]->ticks = 0;
+				machs[i]->idle = 0;
+			}
+		return n;
+	}
+	error(Eperm);
+}
+
+Dev consdevtab = {
+	.dc = 'c',
+	.name = "cons",
+	.attach = consattach,
+	.walk = conswalk,
+	.stat = consstat,
+	.open = consopen,
+	.create = devcreate,
+	.close = consclose,
+	.read = consread,
+	.write = conswrite1,
+	.remove = devremove,
+	.wstat = devwstat,
+};

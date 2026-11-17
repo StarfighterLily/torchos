@@ -1,0 +1,38 @@
+Torch x86_64
+files: /lib/motd: Torch: light it and see.
+files: fd 0 is /lib/motd
+files: seek to the end: 25, read there: 0
+files: 5 bytes at 7: light
+files: dup gives 1; dup to 9 gives 9
+files: /: adm/ bin/ dev/ env/ home/ lib/ n/ net/ proc/ srv/ sys/ tmp/
+files: /dev: cons consctl kbd null zero time nsec sysname owner bootargs sysstat kmesg kmesg.last drivers pid ppid
+files: #c/..: cons consctl kbd null zero time nsec sysname owner bootargs sysstat kmesg kmesg.last drivers pid ppid
+files: stat /: 65 bytes, name /, mode 020000000555, uid torch
+files: stat /dev: 67 bytes, name dev, mode 020000000555, uid torch
+files: stat /dev/..: 65 bytes, name /, mode 020000000555, uid torch
+files: stat /lib/motd: 68 bytes, name motd, mode 0444, uid torch
+files: stat /dev/cons: 68 bytes, name cons, mode 0660, uid torch
+files: /dev/../lib/../dev/../lib/motd is /lib/motd
+files: from /dev, ../lib/motd is /lib/motd
+files: written to /dev/cons
+files: consctl: rawoff
+echo on
+history on
+files: /dev/time reads 4 numbers: ok
+files: open /nonesuch: file does not exist
+files: open /lib/motd/x: not a directory
+files: open /lib/motd to write: file system read-only
+files: open /dev/kmesg to write: permission denied
+files: open /dev to write: file is a directory
+files: open #Z: file does not exist
+files: open with mode 0x100: bad arg in system call
+files: open a name of 1038 bytes: name too long
+files: open an element of 256 bytes: name too long
+files: read fd 7: fd out of range or not open
+files: read fd -1: fd out of range or not open
+files: read a file open to write: inappropriate use of fd
+files: create /tmp/x: permission denied
+files: remove /lib/motd: permission denied
+files: opening /dev/null until it fails: limit fds 1024 reached
+files: opening /dev/null until it fails: limit fds 1024 reached
+files: and closing them all leaves nothing behind: ok

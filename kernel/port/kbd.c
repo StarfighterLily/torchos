@@ -168,6 +168,7 @@ static struct {
 	uchar	held[256];	/* keys now down: a held key repeats its "down", and a lock must toggle once */
 	Event	ev[Nevent];
 	uint	er, ew;
+	Rendez	r;		/* kbdread, waiting for an event */
 } kbd = {
 	.num = 1,
 };
@@ -222,6 +223,8 @@ kbdkey(int key, int down)
 	}
 	shift = kbd.mods & Mshift;
 	iunlock(&kbd.l);
+	if(kbd.open)
+		wakeup(&kbd.r);
 	if(r == 0)
 		return;
 	if(shift && (r == Kpgup || r == Kpgdown))
@@ -264,21 +267,21 @@ kbdread(char *buf, int n)
 	char line[32];
 	Event e;
 	Key *k;
-	int m;
+	int nl;
 
-	waitfor(haveevent, nil);
+	sleep(&kbd.r, haveevent, nil);
 	ilock(&kbd.l);
 	e = kbd.ev[kbd.er++ % Nevent];
 	iunlock(&kbd.l);
 	k = &keys[e.key];
-	m = snprint(line, sizeof line - UTFmax - 2, "%c %s", e.down ? 'd' : 'u', k->name);
+	nl = snprint(line, sizeof line - UTFmax - 2, "%c %s", e.down ? 'd' : 'u', k->name);
 	if(e.r > ' ' && e.r != 0x7f && (e.r < KF || e.r > KF + 0xff)){
-		line[m++] = ' ';
-		m += runetochar(line + m, e.r);
+		line[nl++] = ' ';
+		nl += runetochar(line + nl, e.r);
 	}
-	line[m++] = '\n';
-	if(m > n)
-		m = n;
-	memmove(buf, line, m);
-	return m;
+	line[nl++] = '\n';
+	if(nl > n)
+		nl = n;
+	memmove(buf, line, nl);
+	return nl;
 }

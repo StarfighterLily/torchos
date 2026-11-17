@@ -1,0 +1,17 @@
+#include "u.h"
+#include "lib.h"
+#include "port.h"
+
+/*
+ * The kernel's devices, by letter (docs/files.md, "Devices"). Each is a
+ * Dev in its own file; reset and init are called in this order.
+ */
+
+extern Dev consdevtab, rootdevtab, pipedevtab;
+
+Dev *devtab[] = {
+	&rootdevtab,
+	&consdevtab,
+	&pipedevtab,
+	nil,
+};

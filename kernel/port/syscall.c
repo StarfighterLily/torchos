@@ -1,0 +1,476 @@
+#include "u.h"
+#include "lib.h"
+#include "port.h"
+#include "archfns.h"
+#include "error.h"
+
+/*
+ * System calls (docs/abi.md, "The calls"): the table by number, and each
+ * call's checking of what the program passed before the work is done by
+ * the k* functions the kernel uses itself. Arguments arrive as six 64-bit
+ * words; one the library declares int is cast, since the calling
+ * convention leaves a 32-bit argument's upper half undefined.
+ *
+ * Calls not built yet fail with Enotyet: wstat with Hearth (N5); bind, mount, segments and rendezvous N4.
+ */
+
+typedef long Syscall(u64*);
+
+enum {
+	Maxexecargs = 1*MB,
+};
+
+static long
+sysopen(u64 *a)
+{
+	return kopen(validname(a[0]), (int)a[1]);
+}
+
+static long
+syscreate(u64 *a)
+{
+	return kcreate(validname(a[0]), (int)a[1], (u32)a[2]);
+}
+
+static long
+sysclose(u64 *a)
+{
+	return kclose((int)a[0]);
+}
+
+static long
+syspread(u64 *a)
+{
+	if((long)a[2] < 0)
+		error(Ebadarg);
+	validaddr(a[1], a[2], 1);
+	return kpread((int)a[0], (void*)a[1], a[2], a[3]);
+}
+
+static long
+syspwrite(u64 *a)
+{
+	if((long)a[2] < 0)
+		error(Ebadarg);
+	validaddr(a[1], a[2], 0);
+	return kpwrite((int)a[0], (void*)a[1], a[2], a[3]);
+}
+
+static long
+sysseek(u64 *a)
+{
+	return kseek((int)a[0], a[1], (int)a[2]);
+}
+
+static long
+sysremove(u64 *a)
+{
+	return kremove(validname(a[0]));
+}
+
+static long
+sysstat(u64 *a)
+{
+	if((int)a[2] < 0)
+		error(Ebadarg);
+	validaddr(a[1], (int)a[2], 1);
+	return kstat(validname(a[0]), (uchar*)a[1], (int)a[2]);
+}
+
+static long
+sysfstat(u64 *a)
+{
+	if((int)a[2] < 0)
+		error(Ebadarg);
+	validaddr(a[1], (int)a[2], 1);
+	return kfstat((int)a[0], (uchar*)a[1], (int)a[2]);
+}
+
+static long
+sysdup(u64 *a)
+{
+	return kdup((int)a[0], (int)a[1]);
+}
+
+static long
+syschdir(u64 *a)
+{
+	return kchdir(validname(a[0]));
+}
+
+static long
+sysfd2path(u64 *a)
+{
+	if((int)a[2] <= 0)
+		error(Ebadarg);
+	validaddr(a[1], (int)a[2], 1);
+	return kfd2path((int)a[0], (char*)a[1], (int)a[2]);
+}
+
+static long
+syspipe(u64 *a)
+{
+	int fd[2];
+
+	validaddr(a[0], sizeof fd, 1);
+	kpipe(fd);
+	memmove((void*)a[0], fd, sizeof fd);
+	return 0;
+}
+
+static long
+sysrfork(u64 *a)
+{
+	return krfork((int)a[0]);
+}
+
+/*
+ * exec: the name and arguments copied in before anything else, since the
+ * memory they're in is about to go.
+ */
+static long
+sysexec(u64 *a)
+{
+	char *volatile buf, **volatile argv;
+	char *p, *s, **uargv;
+	usize n, used;
+	int argc;
+
+	buf = nil;
+	argv = nil;
+	if(waserror()){
+		free(buf);
+		free(argv);
+		nexterror();
+	}
+	buf = malloc(Maxexecargs + Maxpath + 1);
+	if(buf == nil)
+		error(Enomem);
+	s = validname(a[0]);
+	n = strlen(s) + 1;
+	memmove(buf, s, n);
+	used = n;
+	argc = 0;
+	uargv = (char**)a[1];
+	for(;;){
+		validaddr((uintptr)(uargv + argc), sizeof(char*), 0);
+		if(uargv[argc] == nil)
+			break;
+		argc++;
+		if((argc+1) * sizeof(char*) > Maxexecargs)
+			error(Etoobig);
+	}
+	argv = malloc((argc+1) * sizeof argv[0]);
+	if(argv == nil)
+		error(Enomem);
+	for(int i = 0; i < argc; i++){
+		s = (char*)uargv[i];
+		validaddr((uintptr)s, 1, 0);
+		p = buf + used;
+		for(;;){
+			if(((uintptr)s & (PGSIZE-1)) == 0)
+				validaddr((uintptr)s, 1, 0);	/* into the next page */
+			if(used >= Maxexecargs + Maxpath)
+				error(Etoobig);
+			if((buf[used++] = *s++) == 0)
+				break;
+		}
+		argv[i] = p;
+	}
+	argv[argc] = nil;
+	kexec(buf, argv, argc);
+	poperror();
+	free(buf);
+	free(argv);
+	return 0;
+}
+
+static long
+sysexits(u64 *a)
+{
+	char msg[ERRMAX];
+	char *s;
+
+	msg[0] = 0;
+	if(a[0] != 0 && !waserror()){
+		s = validname(a[0]);
+		kstrcpy(msg, s, sizeof msg);
+		poperror();
+	}
+	pexit(msg);
+}
+
+static long
+sysawait(u64 *a)
+{
+	if((int)a[1] < 0)
+		error(Ebadarg);
+	validaddr(a[0], (int)a[1], 1);
+	return kawait((char*)a[0], (int)a[1]);
+}
+
+/* swap the caller's buffer with the error string, as Plan 9's errstr does */
+static long
+syserrstr(u64 *a)
+{
+	char tmp[ERRMAX], *buf;
+	uint n;
+
+	n = (uint)a[1];
+	if(n == 0)
+		return 0;
+	if(n > ERRMAX)
+		n = ERRMAX;
+	validaddr(a[0], n, 1);
+	buf = (char*)a[0];
+	memmove(tmp, up->errstr, ERRMAX);
+	for(uint i = 0; i < n && i < ERRMAX-1; i++){
+		up->errstr[i] = buf[i];
+		if(buf[i] == 0)
+			break;
+	}
+	up->errstr[n < ERRMAX ? n : ERRMAX-1] = 0;
+	up->errstr[ERRMAX-1] = 0;
+	kstrcpy(buf, tmp, n);
+	return 0;
+}
+
+static long
+syssleep(u64 *a)
+{
+	long ms;
+
+	ms = (long)a[0];
+	if(ms <= 0){
+		yield();
+		return 0;
+	}
+	up->psstate = "Sleep";
+	if(waserror()){
+		up->psstate = nil;
+		nexterror();
+	}
+	tsleep(&up->sleepr, return0, nil, ms);
+	poperror();
+	up->psstate = nil;
+	return 0;
+}
+
+static long
+sysnsec(u64 *a)
+{
+	USED(a);
+	return nsec();
+}
+
+/* move the end of BSS; Plan 9's brk takes the new end and returns 0 */
+static long
+sysbrk(u64 *a)
+{
+	Segment *s, *t;
+	uintptr top;
+
+	s = up->seg[Sbss];
+	if(s == nil || a[0] < s->base)
+		error(Ebadarg);
+	top = PGROUND(a[0]);
+	if(top < a[0] || top > USEGTOP)
+		error(Enomem);
+	for(int i = 0; i < Nseg; i++)
+		if((t = up->seg[i]) != nil && t != s && t->base < top && t->top > s->base)
+			error(Enomem);		/* would run into another segment */
+	if(top < s->top){
+		segresize(s, top);
+		flushmmu();
+	}else
+		segresize(s, top);
+	return 0;
+}
+
+static long
+sysnotify(u64 *a)
+{
+	if(a[0] != 0)
+		validaddr(a[0], 1, 0);
+	up->notify = a[0];
+	return 0;
+}
+
+static long
+sysnoted(u64 *a)
+{
+	char note[NOTEMAX];
+
+	if(!up->notified)
+		error(Enotnoted);
+	switch((int)a[0]){
+	case NCONT:
+		popnote(up->ureg, up->noteureg);
+		fpurestore(up->fpnote);		/* as they were when the note came */
+		up->notified = 0;
+		return uregresult(up->ureg);	/* what the call returns becomes the result register: keep the restored one */
+	case NDFLT:
+		kstrcpy(note, up->lastnote, sizeof note);
+		pexit(note);
+	}
+	error(Ebadarg);
+}
+
+static void
+alarmed(void *v)
+{
+	postnote(v, "alarm");
+}
+
+/* post the note alarm in ms; 0 cancels. What was left of the one before */
+static long
+sysalarm(u64 *a)
+{
+	u64 now, left;
+	long ms;
+
+	ms = (long)a[0];
+	now = archns();
+	left = 0;
+	if(up->alarm.queued && up->alarm.when > now)
+		left = (up->alarm.when - now + 999999) / 1000000;
+	timerdel(&up->alarm);
+	if(ms > 0){
+		up->alarm.when = now + (u64)ms*1000000;
+		up->alarm.f = alarmed;
+		up->alarm.arg = up;
+		timeradd(&up->alarm);
+	}
+	return left;
+}
+
+static long
+sysnotyet(u64 *a)
+{
+	USED(a);
+	error(Enotyet);
+}
+
+static Syscall *systab[] = {
+	[1] = sysopen,
+	[2] = syscreate,
+	[3] = sysclose,
+	[4] = syspread,
+	[5] = syspwrite,
+	[6] = sysseek,
+	[7] = sysremove,
+	[8] = sysstat,
+	[9] = sysfstat,
+	[10] = sysnotyet,	/* wstat */
+	[11] = sysnotyet,	/* fwstat */
+	[12] = sysdup,
+	[13] = syspipe,
+	[14] = syschdir,
+	[15] = sysfd2path,
+	[16] = sysnotyet,	/* bind */
+	[17] = sysnotyet,	/* mount */
+	[18] = sysnotyet,	/* unmount */
+	[19] = sysnotyet,	/* fversion */
+	[20] = sysnotyet,	/* fauth */
+	[21] = sysrfork,
+	[22] = sysexec,
+	[23] = sysexits,
+	[24] = sysawait,
+	[25] = syserrstr,
+	[26] = sysnotify,
+	[27] = sysnoted,
+	[28] = syssleep,
+	[29] = sysalarm,
+	[30] = sysnsec,
+	[31] = sysbrk,
+	[32] = sysnotyet,	/* segattach */
+	[33] = sysnotyet,	/* segdetach */
+	[34] = sysnotyet,	/* segfree */
+	[35] = sysnotyet,	/* rendezvous */
+	[36] = sysnotyet,	/* semacquire */
+	[37] = sysnotyet,	/* tsemacquire */
+	[38] = sysnotyet,	/* semrelease */
+};
+
+long
+dosyscall(u64 n, u64 *a)
+{
+	long r;
+
+	if(waserror())
+		return -1;
+	if(n == 0 || n >= nelem(systab) || systab[n] == nil){
+		postnote(up, "sys: bad sys call");
+		error(Ebadsys);
+	}
+	r = systab[n](a);
+	poperror();
+	return r;
+}
+
+/* take the oldest note off the queue */
+static void
+popnote1(char *note)
+{
+	int s;
+
+	s = splhi();
+	ilock(&up->rlock);
+	kstrcpy(note, up->note[0], NOTEMAX);
+	up->nnote--;
+	memmove(up->note[0], up->note[1], up->nnote * NOTEMAX);
+	if(up->nnote == 0)
+		up->notepending = 0;
+	iunlock(&up->rlock);
+	splx(s);
+}
+
+/*
+ * The way back to user mode, after every system call and every trap from
+ * user mode. A note is taken: by the process's handler if it has one and
+ * isn't in it already, else by the end of the process; kill can't be
+ * caught. A slice that's over lets the next process run. Tos is brought
+ * up to date.
+ */
+static int
+killed(void)
+{
+	for(int i = 0; i < up->nnote; i++)
+		if(strcmp(up->note[i], "kill") == 0)
+			return 1;
+	return 0;
+}
+
+void
+uret(Ureg *u)
+{
+	char note[NOTEMAX];
+	Tos *t;
+
+	spllo();
+	if(up->nnote > 0 && up->notified && killed())
+		pexit("kill");
+	if(up->nnote > 0 && !up->notified){
+		popnote1(note);
+		if(up->notify == 0 || strcmp(note, "kill") == 0)
+			pexit(note);
+		kstrcpy(up->lastnote, note, NOTEMAX);
+		if(waserror())
+			pexit(note);		/* a stack the handler can't run on */
+		up->noteureg = pushnote(u, up->lastnote, up->notify);
+		poperror();
+		fpusave(up->fpnote);
+		up->notified = 1;
+	}
+	if(m->needsched){
+		m->needsched = 0;
+		sched();
+	}
+	if(up->tos != 0 && !waserror()){
+		t = (Tos*)up->tos;
+		t->pid = up->pid;
+		t->kcycles = up->kticks * (cyclefreq / HZ);
+		t->ucycles = (up->cputicks - up->kticks) * (cyclefreq / HZ);
+		poperror();
+	}
+}

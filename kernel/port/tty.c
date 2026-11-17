@@ -40,6 +40,7 @@ static struct {
 	Lock	qlock;
 	Rune	q[Nq];
 	uint	qr, qw;
+	Rendez	r;		/* the reader, waiting for a key */
 
 	Rune	line[Linemax];	/* being edited */
 	int	len;
@@ -70,6 +71,14 @@ static struct {
 	int	escarg;
 } t;
 
+/*
+ * ^C and Delete (not in raw mode) also interrupt as they're typed: the
+ * console's note group gets the note interrupt at once, whether or not
+ * anyone is reading. In the queue they keep their place, and the reader
+ * acts on them there, in order (dropping the line, ending the read), so a
+ * session's transcript is the same however fast it was typed. One typed
+ * while nobody reads is still there for the next read, which it ends.
+ */
 void
 ttyinput(Rune r)
 {
@@ -77,6 +86,9 @@ ttyinput(Rune r)
 	if(t.qw - t.qr < Nq)
 		t.q[t.qw++ % Nq] = r;
 	iunlock(&t.qlock);
+	wakeup(&t.r);
+	if(!t.raw && (r == 0x03 || r == Kdel))
+		consinterrupt();
 }
 
 /* the key an ANSI terminal means by ESC [ arg final (or ESC O final); 0 for the ones we don't know */
@@ -182,7 +194,8 @@ getrune(void)
 {
 	Rune r;
 
-	waitfor(havekey, nil);
+	while(!havekey(nil))
+		sleep(&t.r, havekey, nil);
 	ilock(&t.qlock);
 	r = t.q[t.qr++ % Nq];
 	iunlock(&t.qlock);
@@ -193,19 +206,19 @@ static void
 echo(Rune *r, int n)
 {
 	char buf[64];
-	int m;
+	int nb;
 
 	if(t.noecho)
 		return;
-	m = 0;
+	nb = 0;
 	for(int i = 0; i < n; i++){
-		m += runetochar(buf + m, r[i]);
-		if(m > (int)sizeof buf - UTFmax){
-			conswrite(buf, m);
-			m = 0;
+		nb += runetochar(buf + nb, r[i]);
+		if(nb > (int)sizeof buf - UTFmax){
+			conswrite(buf, nb);
+			nb = 0;
 		}
 	}
-	conswrite(buf, m);
+	conswrite(buf, nb);
 }
 
 static void

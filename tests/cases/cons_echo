@@ -9,4 +9,5 @@ echo   blanks   between   words
 nonesuch
 
 help
+ps
 exit

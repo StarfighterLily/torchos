@@ -1,0 +1,5 @@
+# os_calls: the first user programs (N3): calls, as process 1, tries each system call as it should be used and as it
+# shouldn't; forks children, execs hello with arguments, and reports the ends of children that fault on purpose.
+cmdline: root=rom init=/bin/calls
+expect: torch: init ended: ok
+---

@@ -16,6 +16,7 @@ usize	strlen(const char*);
 int	strcmp(const char*, const char*);
 int	strncmp(const char*, const char*, usize);
 char*	strchr(const char*, int);
+void*	memchr(const void*, int, usize);
 int	runetochar(char*, Rune);	/* UTF-8 for a rune, up to UTFmax bytes; returns how many */
 enum { UTFmax = 4 };
 

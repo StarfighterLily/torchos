@@ -1,0 +1,14 @@
+Torch x86_64
+noted outside a handler: -1 not in a note handler
+sleep after the alarm: -1 interrupted; caught 1: alarm
+alarm with none set: 0
+alarm cancelled with about 10 s left: ok
+caught: ''
+noted NDFLT: alarm
+no handler: alarm
+a fault in the handler: 'sys: trap: fault write addr=0x0'
+a handler that returns: 'sys: trap: fault exec addr=0x0 pc=0x0'
+a fault with a handler: 'sys: trap: fault write addr=0x0'
+waiting for ^C
+read: -1 interrupted; caught 1: interrupt
+^C: ''

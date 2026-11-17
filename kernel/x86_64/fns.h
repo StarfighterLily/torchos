@@ -81,6 +81,7 @@ u64	hpetns(void);
 void	clockinit(void);
 
 /* trap.c */
+void	tssrsp0(uintptr);
 int	vectorenable(int v, void (*f)(Ureg*, void*), void *arg, char *name);
 
 /* drivers the PC always has, started by archdevices */

@@ -5,6 +5,7 @@
 #include "dat.h"
 #include "io.h"
 #include "fns.h"
+#include "error.h"
 
 /*
  * Segments, the task state, and traps.
@@ -12,8 +13,8 @@
  * Long mode uses segments for almost nothing, but the CPU still wants a GDT
  * with code and data descriptors for each privilege level, and a TSS to say
  * which stack to take when a trap arrives: the kernel stack of the process
- * that was in user mode (rsp0, from N3), or one of the spare stacks below
- * for the traps that mustn't trust the stack they interrupt.
+ * that was in user mode (rsp0), or one of the spare stacks below for the
+ * traps that mustn't trust the stack they interrupt.
  *
  * Vectors from 32 up are interrupts: each has a list of handlers
  * (vectorenable; for a device's line, intrenable), called with interrupts
@@ -56,6 +57,7 @@ enum {
 	Iststack = 8*KB,
 
 	Intgate	= 0x8e,		/* present, ring 0, interrupt gate: interrupts off on entry */
+	Flagsif	= 1<<9,
 };
 
 typedef struct Vctl Vctl;
@@ -67,6 +69,7 @@ struct Vctl {
 };
 
 static Vctl *vctl[256];
+static int intrlevel;		/* in an interrupt handler: per CPU at N6 */
 
 extern uchar trapstubs[];
 void gdtload(Tabptr*, u64 cs, u64 ds);
@@ -131,6 +134,7 @@ trapinit(void)
 	}
 	idt[Vdouble].ist = Istdouble;
 	idt[Vnmi].ist = Istnmi;
+	idt[Vbreak].type = Intgate | 0x60;	/* int3 may be used from user mode (DPL 3) */
 	p.limit = sizeof idt - 1;
 	p.base = (uintptr)idt;
 	__asm__ volatile("lidt %0" : : "m"(p));
@@ -171,7 +175,7 @@ intr(Ureg *u)
 	int v;
 
 	v = u->type;
-	nintr++;
+	m->intr++;
 	/*
 	 * Spurious interrupts: a controller raised its line to the CPU and
 	 * the cause went away first. The 8259s (all masked) deliver theirs
@@ -180,27 +184,98 @@ intr(Ureg *u)
 	 */
 	if((v >= Vpic && v < Vpic + 16) || v == Vspurious)
 		return;
+	intrlevel++;
 	for(c = vctl[v]; c != nil; c = c->next)
 		c->f(u, c->arg);
+	intrlevel--;
 	if(vctl[v] == nil && complained++ < 8)
 		print("torch: interrupt on vector %d, which nothing asked for\n", v);
 	lapiceoi();
 }
 
+void
+tssrsp0(uintptr sp)
+{
+	tss.rsp[0] = sp;
+}
+
+/*
+ * A page fault at a user address: from user mode, or from the kernel
+ * touching user memory for a system call (validaddr has checked that it's
+ * in a segment). 0 if it was made good.
+ */
+static int
+userfault(Ureg *u, u64 addr)
+{
+	int r;
+
+	if(up == nil || up->kp || addr >= USTKTOP)
+		return -1;
+	if(u->flags & Flagsif)
+		spllo();		/* fault may sleep for memory */
+	m->faults++;
+	r = fault(addr, (u->error & 2) != 0, (u->error & 0x10) != 0);
+	splhi();
+	return r;
+}
+
+/*
+ * A trap from user mode that isn't an interrupt or a fault made good: the
+ * process is told with a note (docs/abi.md, "Notes").
+ */
+static void
+usertrap(Ureg *u)
+{
+	char note[ERRMAX];
+	u64 addr;
+
+	switch(u->type){
+	case Vpage:
+		addr = getcr2();
+		if(userfault(u, addr) == 0)
+			return;
+		snprint(note, sizeof note, "sys: trap: fault %s addr=%#llx pc=%#llx",
+			(u->error & 0x10) ? "exec" : (u->error & 2) ? "write" : "read", addr, u->pc);
+		break;
+	default:
+		if(excname[u->type] != nil)
+			snprint(note, sizeof note, "sys: trap: %s", excname[u->type]);
+		else
+			snprint(note, sizeof note, "sys: trap: vector %llu", u->type);
+	}
+	spllo();
+	if(up->notified)
+		pexit(note);		/* a fault in the handler: no second chance */
+	postnote(up, note);
+}
+
 /*
  * Every trap arrives here from entry.S with the interrupted registers in u.
- * Returning resumes what was interrupted.
- *
- * So far a fault in the kernel is a panic. From N3 a fault from user mode
- * becomes a note to the process (docs/kernel.md, "Killing and notes").
+ * Returning resumes what was interrupted, by way of uret if that is user
+ * mode. A fault in the kernel is a panic, except one at a user address
+ * that the process's segments make good.
  */
 void
 trap(Ureg *u)
 {
 	u64 addr;
+	int user;
 
+	user = (u->cs & 3) != 0;
+	if(user)
+		up->ureg = u;
 	if(u->type >= Nexception){
 		intr(u);
+		if(user){
+			uret(u);
+			splhi();	/* from here to iretq the GS swap must not be interrupted */
+		}
+		return;
+	}
+	if(user){
+		usertrap(u);
+		uret(u);
+		splhi();
 		return;
 	}
 	switch(u->type){
@@ -219,12 +294,158 @@ trap(Ureg *u)
 			panicureg(u, "kernel stack overflow");
 		break;
 	case Vpage:
+		/*
+		 * The kernel touching user memory for a system call: a data
+		 * access, not at interrupt level, in one of the process's
+		 * segments (which validaddr checked). If the page can't be had
+		 * the call fails. Anything else is the kernel's own mistake.
+		 */
 		addr = getcr2();
+		if(addr < USTKTOP && up != nil && !up->kp && !(u->error & 0x10) && intrlevel == 0
+		&& up->nerrlab > 0 && seg(up, addr) != nil){
+			if(userfault(u, addr) == 0)
+				return;
+			spllo();
+			error(Enomem);
+		}
 		panicureg(u, "fault %s addr=%#llx", (u->error & 0x10) ? "exec" : (u->error & 2) ? "write" : "read", addr);
 	}
 	if(u->type < Nexception && excname[u->type] != nil)
 		panicureg(u, "trap: %s", excname[u->type]);
 	panicureg(u, "trap: unexpected vector %llu", u->type);
+}
+
+/*
+ * A system call, from entry.S's syscallentry: the number in ax, the
+ * arguments in di si dx r10 r8 r9 (docs/abi.md, "Making a call").
+ */
+void
+syscall(Ureg *u)
+{
+	u64 a[6];
+
+	up->ureg = u;
+	m->syscalls++;
+	spllo();
+	a[0] = u->di;
+	a[1] = u->si;
+	a[2] = u->dx;
+	a[3] = u->r10;
+	a[4] = u->r8;
+	a[5] = u->r9;
+	u->ax = dosyscall(u->ax, a);	/* the whole of rax: 0x100000001 is not open */
+	uret(u);
+	splhi();
+}
+
+void
+uregexec(Ureg *u, uintptr entry, uintptr sp, uintptr argc, uintptr argv, uintptr tos)
+{
+	memset(u, 0, sizeof *u);
+	u->pc = entry;
+	u->sp = sp;
+	u->di = argc;
+	u->si = argv;
+	u->dx = tos;
+	u->cs = Ucs;
+	u->ss = Uds;
+	u->flags = Flagsif;
+}
+
+void
+uregret(Ureg *u, long r)
+{
+	u->ax = r;
+}
+
+long
+uregresult(Ureg *u)
+{
+	return u->ax;
+}
+
+int
+uregkernel(Ureg *u)
+{
+	return (u->cs & 3) == 0;
+}
+
+/*
+ * Notes (docs/abi.md, "Notes"): the user's registers and the note's text
+ * go on the user's stack, past the 128 bytes below sp that compiled code
+ * may be using, and the handler is called with a return address of 0.
+ */
+uintptr
+pushnote(Ureg *u, char *note, uintptr fn)
+{
+	uintptr sp, ureg, n;
+
+	if(fn >= USTKTOP)
+		error(Ebadaddr);
+	sp = u->sp - 128;
+	sp = (sp - sizeof(Ureg)) & ~(uintptr)15;
+	ureg = sp;
+	sp -= NOTEMAX;
+	n = sp;
+	sp = (sp & ~(uintptr)15) - 8;
+	if(sp > u->sp)
+		error(Ebadaddr);		/* wrapped round */
+	validaddr(sp, u->sp - sp, 1);
+	memmove((void*)ureg, u, sizeof(Ureg));
+	kstrcpy((char*)n, note, NOTEMAX);
+	*(u64*)sp = 0;
+	u->di = ureg;
+	u->si = n;
+	u->pc = fn;
+	u->sp = sp;
+	return ureg;
+}
+
+enum {
+	Flagsuser = 0xcd5,	/* carry, parity, adjust, zero, sign, direction, overflow: the handler may change these */
+};
+
+void
+popnote(Ureg *u, uintptr saved)
+{
+	Ureg nu;
+
+	validaddr(saved, sizeof(Ureg), 0);
+	memmove(&nu, (void*)saved, sizeof nu);
+	/* an address iretq can't return to would fault in the kernel: refuse it here */
+	if(nu.pc >= USTKTOP || nu.sp >= USTKTOP + PGSIZE)
+		error(Ebadaddr);
+	nu.flags = (u->flags & ~Flagsuser) | (nu.flags & Flagsuser);
+	nu.cs = u->cs;
+	nu.ss = u->ss;
+	nu.type = u->type;
+	nu.error = u->error;
+	*u = nu;
+}
+
+Ureg*
+kstackureg(void *top)
+{
+	return (Ureg*)((uintptr)top - sizeof(Ureg));
+}
+
+static void
+forkret(void)
+{
+	touser(up->ureg);
+}
+
+/* the child's registers at the top of its kernel stack, and its first switch going straight to them */
+void
+forkchild(Proc *p, Ureg *u)
+{
+	Ureg *cu;
+
+	cu = (Ureg*)((uintptr)p->kstack - sizeof(Ureg));
+	*cu = *u;
+	cu->ax = 0;
+	p->ureg = cu;
+	labelinit(&p->sched, cu, forkret);
 }
 
 uintptr

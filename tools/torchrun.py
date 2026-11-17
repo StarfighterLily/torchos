@@ -28,6 +28,7 @@ A case is tests/cases/NAME: a header, a line of ---, then what to type.
                                 names for them (qcodes); - joins keys held together
     \\K q                        the same without waiting for a prompt
     \\m 30 20 left               the mouse moved by 30, 20 with these buttons down (left middle right)
+    \\u waiting for ^C           wait until a program has printed this (after what was waited for before)
 
 The transcript is what the serial line carried from the kernel's banner on,
 without the lines beginning "torch: " (boot diagnostics, which differ between
@@ -178,6 +179,11 @@ def type_script(q, case, deadline):
             problem = press(q, line[3:])
         elif line.startswith("\\m "):
             problem = mouse(q, line[3:].split())
+        elif line.startswith("\\u "):
+            # until a program says something: for typing at it once it's ready
+            seen = q.wait_for(line[3:], seen, deadline)
+            if seen < 0:
+                return f"never saw: {line[3:]}"
         else:
             seen = q.wait_for(PROMPT, seen, deadline)
             if seen < 0:

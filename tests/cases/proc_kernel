@@ -1,0 +1,8 @@
+# proc_kernel: kernel processes take turns through sleep and wakeup, queue for a QLock in order, time out of
+# tsleep, unwind errors through waserror; processes are made until memory runs out, and every one ends and
+# gives its memory back (N3).
+cmdline: root=rom test=proc
+timeout: 120
+expect: torch: proc: tsleep 100 ms took \d+ ns
+expect: torch: proc: \d+ and \d+ processes
+---

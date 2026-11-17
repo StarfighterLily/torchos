@@ -23,6 +23,9 @@ struct Vfree {
 
 static Vfree *vfree;
 static uintptr vnext = VMAP;
+static Lock vlock;	/* vfree and vnext. The page tables need none while the kernel runs on one CPU at a time (D8) */
+
+static void vafree1(uintptr, usize);
 
 static uintptr
 vaalloc(usize size)
@@ -30,6 +33,7 @@ vaalloc(usize size)
 	Vfree *f, **l;
 	uintptr va;
 
+	ilock(&vlock);
 	for(l = &vfree; (f = *l) != nil; l = &f->next){
 		if(f->size < size)
 			continue;
@@ -40,17 +44,28 @@ vaalloc(usize size)
 			*l = f->next;
 			free(f);
 		}
+		iunlock(&vlock);
 		return va;
 	}
-	if(size > VMAP + VMAPSIZE - vnext)
-		return 0;
-	va = vnext;
-	vnext += size;
+	va = 0;
+	if(size <= VMAP + VMAPSIZE - vnext){
+		va = vnext;
+		vnext += size;
+	}
+	iunlock(&vlock);
 	return va;
 }
 
 static void
 vafree(uintptr va, usize size)
+{
+	ilock(&vlock);
+	vafree1(va, size);
+	iunlock(&vlock);
+}
+
+static void
+vafree1(uintptr va, usize size)
 {
 	Vfree *f, *n, **l;
 

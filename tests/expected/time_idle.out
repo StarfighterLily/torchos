@@ -1,2 +1,3 @@
 Torch x86_64
-idle: half a second of ticks, asleep between them: ok
+idle: half a second asleep: ok
+idle: woken by the ticks meanwhile: ok

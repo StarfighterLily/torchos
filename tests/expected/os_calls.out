@@ -1,0 +1,76 @@
+Torch x86_64
+calls: files
+read /lib/motd: 25 bytes: Torch: light it and see.
+read at the end: 0
+seek to 7: 7; then 5 bytes: light
+fd2path: /lib/motd
+dup: 4; pread of it at 0: Torch
+stat /lib/motd: 68 bytes, length 25
+stat with 10 bytes of room: 2 (the size it needs: 68)
+chdir /lib, open motd: /lib/motd
+calls: errors
+open /nonesuch: -1 file does not exist
+open /lib/motd to write: -1 file system read-only
+read fd 99: -1 fd out of range or not open
+close fd 99: -1 fd out of range or not open
+read into nil: -1 bad address in system call
+read into the text: -1 bad address in system call
+open of a name at 0x10: -1 bad address in system call
+open of a name in the kernel: -1 bad address in system call
+write a negative count: -1 bad arg in system call
+seek fd 1 to -5: -1 bad arg in system call
+exec /lib/motd: -1 permission denied
+exec /nonesuch: -1 file does not exist
+exec /bin (a directory): -1 permission denied
+exec with argv at 0x10: -1 bad address in system call
+exec with an argument at 0x10: -1 bad address in system call
+await with no children: -1 no living children
+pipe into nil: -1 bad address in system call
+werrstr then %r: set by werrstr
+create /: -1 file already exists
+notify with a handler in the kernel: -1 bad address in system call
+notify with a handler past user memory: -1 bad address in system call
+a call with NT set: back, NT still set
+calls: processes
+in the child
+child ended: bye
+a child's success: ''
+hello, world
+argv[0] hello
+argv[1] one
+argv[2] two words
+hello ended: ''
+hello, world
+argv[0] /bin/hello
+argv[1] -x
+argv[2] /bin/script
+argv[3] a
+script ended: ''
+hello, world
+argv[0] /bin/hello
+argv[1] -x
+argv[2] /bin/script
+script with no arguments ended: ''
+after the child wrote: P
+sleep 100: ok
+pid in Tos and /dev/pid agree: ok
+children leave nothing behind: ok
+brk up a megabyte: 0; written; brk back: 0
+brk below BSS: -1 bad arg in system call
+calls: pipes
+pipe: 0; one way; the other
+pipe's ends: #|/data #|/data1
+100 KB through a pipe: 102400 bytes, the same, then end of file: 0
+write to a pipe with no reader: 'sys: write on closed pipe'
+floating point in two processes at once: the same; the child: ''
+calls: faults
+nil: 'sys: trap: fault read addr=0x0'
+text: 'sys: trap: fault write'
+data exec: 'sys: trap: fault exec'
+divide: 'sys: trap: divide error'
+illegal: 'sys: trap: illegal instruction'
+breakpoint: 'sys: trap: breakpoint'
+kernel: 'sys: trap: fault write addr=0xffffffff80000000'
+bad call: 'sys: bad sys call'
+deep: 'sys: trap: fault write'
+calls: done

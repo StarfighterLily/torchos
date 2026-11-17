@@ -8,7 +8,7 @@
  * handler may take: ilock turns interrupts off on this CPU and then spins
  * for the lock, so the holder is never interrupted by something that wants
  * it too. With one CPU the spin never happens; it's there for N6.
- * QLock, RWlock and Rendez come with processes (N3).
+ * QLock and Rendez are in rendez.c.
  */
 
 void
@@ -32,21 +32,3 @@ iunlock(Lock *l)
 	splx(s);
 }
 
-/*
- * Wait for something an interrupt handler will do. The test is made with
- * interrupts off and archidle turns them on as it halts, so a handler
- * can't make cond true between the test and the halt and be missed.
- * From N3 this is sleep() on a Rendez, and other processes run meanwhile.
- */
-void
-waitfor(int (*cond)(void*), void *arg)
-{
-	int s;
-
-	s = splhi();
-	while(!cond(arg)){
-		archidle();
-		splhi();
-	}
-	splx(s);
-}

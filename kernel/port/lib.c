@@ -4,14 +4,32 @@
 /*
  * The compiler calls memset, memcpy and memmove by name for structure
  * assignments, so these exist even where nothing in the source asks for them.
+ *
+ * They move a word at a time where both ends allow it. Besides being
+ * faster, that matters in QEMU without acceleration: a byte loop that
+ * happens to straddle a page boundary of the kernel's text ran seven times
+ * slower there (docs/log.md, N3), and the heap zeroes everything it gives.
  */
+
+typedef u64 __attribute__((may_alias)) Word;
+
+enum {
+	Wsize = sizeof(Word),
+};
 
 void*
 memset(void *p, int c, usize n)
 {
 	uchar *d;
+	Word w;
 
-	for(d = p; n > 0; n--)
+	d = p;
+	for(; n > 0 && ((uintptr)d & (Wsize-1)) != 0; n--)
+		*d++ = c;
+	w = (uchar)c * 0x0101010101010101ULL;
+	for(; n >= Wsize; n -= Wsize, d += Wsize)
+		*(Word*)d = w;
+	for(; n > 0; n--)
 		*d++ = c;
 	return p;
 }
@@ -21,15 +39,32 @@ memmove(void *dst, const void *src, usize n)
 {
 	uchar *d;
 	const uchar *s;
+	int aligned;
 
 	d = dst;
 	s = src;
+	aligned = (((uintptr)d ^ (uintptr)s) & (Wsize-1)) == 0;
 	if(d <= s || d >= s+n){
+		if(aligned){
+			for(; n > 0 && ((uintptr)d & (Wsize-1)) != 0; n--)
+				*d++ = *s++;
+			for(; n >= Wsize; n -= Wsize, d += Wsize, s += Wsize)
+				*(Word*)d = *(const Word*)s;
+		}
 		while(n-- > 0)
 			*d++ = *s++;
 	}else{
 		d += n;
 		s += n;
+		if(aligned){
+			for(; n > 0 && ((uintptr)d & (Wsize-1)) != 0; n--)
+				*--d = *--s;
+			for(; n >= Wsize; n -= Wsize){
+				d -= Wsize;
+				s -= Wsize;
+				*(Word*)d = *(const Word*)s;
+			}
+		}
 		while(n-- > 0)
 			*--d = *--s;
 	}
@@ -92,6 +127,17 @@ strchr(const char *s, int c)
 		if(*s == 0)
 			return nil;
 	}
+}
+
+void*
+memchr(const void *p, int c, usize n)
+{
+	const uchar *s;
+
+	for(s = p; n > 0; s++, n--)
+		if(*s == (uchar)c)
+			return (void*)s;
+	return nil;
 }
 
 int

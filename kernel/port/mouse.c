@@ -15,6 +15,7 @@ static struct {
 	int	x, y;
 	int	buttons;	/* 1 left, 2 middle, 4 right, as Plan 9 counts them */
 	int	changed;
+	Rendez	r;		/* mouseread, waiting for a change */
 } mouse;
 
 static int
@@ -38,6 +39,7 @@ mousetrack(int dx, int dy, int buttons)
 	mouse.buttons = buttons;
 	mouse.changed = 1;
 	iunlock(&mouse.l);
+	wakeup(&mouse.r);
 }
 
 static int
@@ -53,7 +55,7 @@ mouseread(char *buf, int n)
 {
 	int x, y, b;
 
-	waitfor(changed, nil);
+	sleep(&mouse.r, changed, nil);
 	ilock(&mouse.l);
 	x = mouse.x;
 	y = mouse.y;

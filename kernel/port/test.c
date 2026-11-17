@@ -185,12 +185,39 @@ exhaust(int stacks)
 	return n;
 }
 
+/* memset and memmove at every alignment and length up to 40, overlapping either way, against a byte at a time */
+static int
+libtest(void)
+{
+	uchar a[96], b[96];
+	int ok;
+
+	ok = 1;
+	for(int src = 0; src < 16; src++)
+	for(int dst = 0; dst < 16; dst++)
+	for(int n = 0; n <= 40; n++){
+		for(int i = 0; i < 96; i++)
+			a[i] = b[i] = i * 7 + 1;
+		memmove(a + 20 + dst, a + 20 + src, n);
+		for(int i = 0; i < n; i++)
+			b[20 + dst + i] = (20 + src + i) * 7 + 1;	/* the original bytes, as a forward or backward copy must give */
+		if(memcmp(a, b, sizeof a) != 0)
+			ok = 0;
+		memset(a + dst, src, n);
+		for(int i = 0; i < n; i++)
+			b[dst + i] = src;
+		if(memcmp(a, b, sizeof a) != 0)
+			ok = 0;
+	}
+	return ok;
+}
+
 static void
 memtest(void)
 {
 	usize free0;
 	u64 shape;
-	long n, m;
+	long n, n2;
 
 	/*
 	 * Stacks first, until a round leaves memory as the round before did:
@@ -200,15 +227,15 @@ memtest(void)
 	n = exhaust(1);
 	shape = freeshape();
 	for(int i = 0; i < 4; i++){
-		m = exhaust(1);
+		n2 = exhaust(1);
 		if(freeshape() == shape)
 			break;
 		shape = freeshape();
-		m = -1;
+		n2 = -1;
 	}
 	free0 = pagesfree();
 	print("torch: mem: %ld stacks, %lu pages free\n", n, free0);
-	print("mem: every stack: %s\n", n > 0 && m > 0 ? "ok" : "bad");
+	print("mem: every stack: %s\n", n > 0 && n2 > 0 ? "ok" : "bad");
 
 	n = pagepattern(0, 0);
 	print("mem: every page: %s\n", n == (long)free0 && pagesfree() == free0 ? "ok" : "bad");
@@ -221,11 +248,12 @@ memtest(void)
 	print("mem: nothing left is nil: %s\n", pagealloc(Maxorder+1, Okernel) == nil ? "ok" : "bad");
 
 	print("mem: heap: %s\n", heaptest() && freeshape() == shape ? "ok" : "bad");
+	print("mem: memset and memmove: %s\n", libtest() ? "ok" : "bad");
 	n = exhaust(0);
 	print("torch: mem: %ld objects of 1 KB\n", n);
 	print("mem: heap until there is none: %s\n", n > 0 && freeshape() == shape ? "ok" : "bad");
-	m = exhaust(1);
-	print("mem: stacks until there is none: %s\n", m > 0 && freeshape() == shape ? "ok" : "bad");
+	n2 = exhaust(1);
+	print("mem: stacks until there is none: %s\n", n2 > 0 && freeshape() == shape ? "ok" : "bad");
 }
 
 /* recursion with no end: the stack runs into its guard page */
@@ -332,25 +360,383 @@ clocktest(void)
 	print("clock: nsec is the date: %s\n", off >= -1 && off <= 1 ? "ok" : "bad");
 }
 
-static int
-later(void *v)
-{
-	return ticks >= *(u64*)v;
-}
+static Rendez idler;
 
-/* waiting, halted, for interrupts: the tick must wake the CPU each time */
+/*
+ * Waiting, halted, for interrupts: nothing else is ready, so the CPU
+ * halts, and the tick must wake it each time for the timer to be run.
+ */
 static void
 idletest(void)
 {
-	u64 until;
+	u64 t, idle;
 	vlong t0, d;
 
 	t0 = nsec();
-	until = ticks + HZ/2;
-	waitfor(later, &until);
+	t = ticks;
+	idle = m->idle;
+	tsleep(&idler, return0, nil, 500);
 	d = nsec() - t0;
-	print("torch: idle: %d ticks took %lld ns\n", HZ/2, d);
-	print("idle: half a second of ticks, asleep between them: %s\n", d > 400000000 && d < 1000000000 ? "ok" : "bad");
+	t = ticks - t;
+	idle = m->idle - idle;
+	print("torch: idle: 500 ms took %lld ns, %llu ticks, %llu of them idle\n", d, t, idle);
+	print("idle: half a second asleep: %s\n", d >= 500000000 && d < 1000000000 ? "ok" : "bad");
+	print("idle: woken by the ticks meanwhile: %s\n", t >= HZ/4 && idle + 2 >= t ? "ok" : "bad");
+}
+
+/*
+ * Processes (N3): kernel processes taking turns through sleep and wakeup,
+ * sharing a QLock, timing out, unwinding errors, and being made until
+ * memory runs out, every one of them ending and giving its memory back.
+ */
+static struct {
+	Rendez	r[2];
+	int	turn;
+	char	log[64];
+	int	nlog;
+	Rendez	doner;
+	int	done;
+	QLock	q;
+	int	inside;
+	int	overlap;
+	QLock	gate;
+} pt;
+
+static void
+ptdone(void)
+{
+	ilock(&pt.doner.l);	/* only for its interrupts-off: a wakeup can't come between */
+	pt.done++;
+	iunlock(&pt.doner.l);
+	wakeup(&pt.doner);
+}
+
+static int
+ptalldone(void *n)
+{
+	return pt.done >= *(int*)n;
+}
+
+/* sleep returns at any wakeup, as Plan 9's does, so a waiter whose condition may still be false looks again */
+static void
+ptwait(int n)
+{
+	while(!ptalldone(&n))
+		sleep(&pt.doner, ptalldone, &n);
+	pt.done = 0;
+}
+
+static int
+myturn(void *v)
+{
+	return pt.turn == (int)(uintptr)v;
+}
+
+static void
+pinger(void *v)
+{
+	int me;
+
+	me = (int)(uintptr)v;
+	for(int i = 0; i < 5; i++){
+		sleep(&pt.r[me], myturn, v);
+		pt.log[pt.nlog++] = "ab"[me];
+		pt.turn = !me;
+		wakeup(&pt.r[!me]);
+	}
+	ptdone();
+}
+
+static void
+locker(void *v)
+{
+	for(int i = 0; i < 3; i++){
+		qlock(&pt.q);
+		if(pt.inside++ != 0)
+			pt.overlap++;
+		yield();
+		pt.log[pt.nlog++] = (char)(uintptr)v;
+		pt.inside--;
+		qunlock(&pt.q);
+	}
+	ptdone();
+}
+
+static void
+gated(void *v)
+{
+	USED(v);
+	qlock(&pt.gate);
+	qunlock(&pt.gate);
+	ptdone();
+}
+
+/* as many processes as memory allows, all waiting at the gate; then open it and wait for every one to end */
+static long
+manyprocs(void)
+{
+	long n;
+
+	qlock(&pt.gate);
+	for(n = 0; kproc("gated", gated, nil) != nil; n++)
+		;
+	qunlock(&pt.gate);
+	ptwait(n);
+	return n;
+}
+
+static void
+inner(volatile int *stage)
+{
+	if(waserror()){
+		*stage = 2;
+		nexterror();
+	}
+	*stage = 1;
+	error("deliberate");
+}
+
+static void
+errtest(void)
+{
+	volatile int stage;
+
+	stage = 0;
+	if(waserror()){
+		print("proc: error unwound through the inner handler: %s\n",
+			stage == 2 && strcmp(up->errstr, "deliberate") == 0 && up->nerrlab == 0 ? "ok" : "bad");
+		return;
+	}
+	inner(&stage);
+	poperror();
+	print("proc: error unwound through the inner handler: bad\n");
+}
+
+static void
+proctest(void)
+{
+	vlong t0, d;
+	long n, n2;
+	u64 shape, cs;
+	int nproc0;
+
+	/* two processes taking turns, five times each */
+	pt.nlog = 0;
+	cs = m->cs;
+	if(kproc("ping", pinger, (void*)0) == nil || kproc("pong", pinger, (void*)1) == nil)
+		panic("proctest: no memory");
+	ptwait(2);
+	pt.log[pt.nlog] = 0;
+	print("proc: sleep and wakeup take turns: %s\n", pt.log);
+	print("torch: proc: %llu switches\n", m->cs - cs);
+
+	/* three processes sharing a QLock, each yielding while it holds it: one at a time, in the order they asked */
+	pt.nlog = 0;
+	for(char c = 'a'; c <= 'c'; c++)
+		if(kproc("locker", locker, (void*)(uintptr)c) == nil)
+			panic("proctest: no memory");
+	ptwait(3);
+	pt.log[pt.nlog] = 0;
+	print("proc: qlock in turn: %s, %d overlapping\n", pt.log, pt.overlap);
+
+	errtest();
+
+	t0 = nsec();
+	tsleep(&pt.r[0], return0, nil, 100);
+	d = nsec() - t0;
+	print("torch: proc: tsleep 100 ms took %lld ns\n", d);
+	print("proc: tsleep times out: %s\n", d >= 100000000 && d < 300000000 ? "ok" : "bad");
+
+	/*
+	 * Processes until there is no memory for another: a round to make the
+	 * vmap region's page tables, which are kept; then one that must leave
+	 * the allocator as it found it.
+	 */
+	nproc0 = nproc;
+	n = manyprocs();
+	shape = freeshape();
+	n2 = manyprocs();
+	print("torch: proc: %ld and %ld processes\n", n, n2);
+	print("proc: processes until memory runs out: %s\n", n > 1000 && n2 == n ? "ok" : "bad");
+	print("proc: and every one gone, its memory back: %s\n", nproc == nproc0 && freeshape() == shape ? "ok" : "bad");
+}
+
+/*
+ * Files (N3): names walked through #R and #c with /dev mounted, reading
+ * files and directories, the descriptor calls, and each error a name or
+ * a descriptor can give, the table of descriptors filled to its limit
+ * and emptied with nothing left behind.
+ */
+static char*
+tryopen(char *name, int mode)
+{
+	int fd;
+
+	if(waserror())
+		return up->errstr;
+	fd = kopen(name, mode);
+	poperror();
+	kclose(fd);
+	return "ok";
+}
+
+static char*
+tryread(int fd)
+{
+	char buf[8];
+
+	if(waserror())
+		return up->errstr;
+	kpread(fd, buf, sizeof buf, -1);
+	poperror();
+	return "ok";
+}
+
+/* the names in a directory, read in small pieces to cross the records' edges */
+static void
+lsdir(char *dir)
+{
+	uchar buf[600];
+	long n;
+	int fd, k;
+
+	fd = kopen(dir, OREAD);
+	print("files: %s:", dir);
+	while((n = kpread(fd, buf, sizeof buf, -1)) > 0)
+		for(long i = 0; i < n; i += k){
+			k = (buf[i] | buf[i+1] << 8) + 2;
+			int len = buf[i+41] | buf[i+42] << 8;
+			print(" %.*s%s", len, (char*)buf + i + 43, buf[i+8] & QTDIR ? "/" : "");
+		}
+	print("\n");
+	kclose(fd);
+}
+
+static void
+statname(char *name)
+{
+	uchar buf[128];
+	int n, len;
+
+	n = kstat(name, buf, sizeof buf);
+	len = buf[41] | buf[42] << 8;
+	print("files: stat %s: %d bytes, name %.*s, mode %#o, uid %.*s\n", name, n, len, (char*)buf + 43,
+		buf[21] | buf[22] << 8 | buf[23] << 16 | (u32)buf[24] << 24,
+		buf[43+len] | buf[44+len] << 8, (char*)buf + 45 + len);
+}
+
+static long
+fillfds(void)
+{
+	long n;
+
+	if(waserror()){
+		print("files: opening /dev/null until it fails: %s\n", up->errstr);
+		return 0;
+	}
+	for(n = 0; n < 2*Maxfd; n++)
+		kopen("/dev/null", OREAD);
+	poperror();
+	return n;
+}
+
+static void
+filetest(void)
+{
+	char buf[128], name[Maxpath+16];
+	int fd, fd2;
+	long n;
+	u64 shape;
+
+	fd = kopen("/lib/motd", OREAD);
+	n = kpread(fd, buf, sizeof buf - 1, -1);
+	buf[n] = 0;
+	print("files: /lib/motd: %s", buf);
+	kfd2path(fd, buf, sizeof buf);
+	print("files: fd %d is %s\n", fd, buf);
+	print("files: seek to the end: %lld, read there: %ld\n", kseek(fd, 0, 2), kpread(fd, buf, sizeof buf, -1));
+	n = kpread(fd, buf, 5, 7);
+	print("files: 5 bytes at 7: %.*s\n", (int)n, buf);
+	fd2 = kdup(fd, -1);
+	print("files: dup gives %d; dup to 9 gives %d\n", fd2, kdup(fd, 9));
+	kclose(fd2);
+	kclose(9);
+	kclose(fd);
+
+	lsdir("/");
+	lsdir("/dev");
+	lsdir("#c/..");
+	statname("/");
+	statname("/dev");
+	statname("/dev/..");
+	statname("/lib/motd");
+	statname("/dev/cons");
+	fd = kopen("/dev/../lib/../dev/../lib/motd", OREAD);
+	kfd2path(fd, buf, sizeof buf);
+	print("files: /dev/../lib/../dev/../lib/motd is %s\n", buf);
+	kclose(fd);
+	kchdir("/dev");
+	fd = kopen("../lib/motd", OREAD);
+	kfd2path(fd, buf, sizeof buf);
+	print("files: from /dev, ../lib/motd is %s\n", buf);
+	kclose(fd);
+	kchdir("/");
+
+	fd = kopen("/dev/cons", OWRITE);
+	kpwrite(fd, "files: written to /dev/cons\n", 28, -1);
+	kclose(fd);
+	fd = kopen("#c/consctl", OREAD);
+	n = kpread(fd, buf, sizeof buf - 1, -1);
+	buf[n] = 0;
+	print("files: consctl: %s", buf);
+	kclose(fd);
+	fd = kopen("/dev/time", OREAD);
+	n = kpread(fd, buf, sizeof buf - 1, 0);
+	kclose(fd);
+	buf[n] = 0;
+	print("torch: files: /dev/time %s", buf);
+	print("files: /dev/time reads 4 numbers: %s\n", n > 10 && buf[n-1] == '\n' ? "ok" : "bad");
+
+	print("files: open /nonesuch: %s\n", tryopen("/nonesuch", OREAD));
+	print("files: open /lib/motd/x: %s\n", tryopen("/lib/motd/x", OREAD));
+	print("files: open /lib/motd to write: %s\n", tryopen("/lib/motd", OWRITE));
+	print("files: open /dev/kmesg to write: %s\n", tryopen("/dev/kmesg", OWRITE));
+	print("files: open /dev to write: %s\n", tryopen("/dev", ORDWR));
+	print("files: open #Z: %s\n", tryopen("#Z", OREAD));
+	print("files: open with mode 0x100: %s\n", tryopen("/lib/motd", 0x100));
+	memset(name, 'a', sizeof name - 1);
+	name[0] = '/';
+	name[sizeof name - 1] = 0;
+	print("files: open a name of %d bytes: %s\n", (int)strlen(name), tryopen(name, OREAD));
+	name[Maxelem+2] = 0;
+	print("files: open an element of %d bytes: %s\n", Maxelem+1, tryopen(name, OREAD));
+	print("files: read fd 7: %s\n", tryread(7));
+	print("files: read fd -1: %s\n", tryread(-1));
+	fd = kopen("/dev/cons", OWRITE);
+	print("files: read a file open to write: %s\n", tryread(fd));
+	kclose(fd);
+	if(waserror())
+		print("files: create /tmp/x: %s\n", up->errstr);
+	else{
+		kcreate("/tmp/x", OWRITE, 0666);
+		poperror();
+	}
+	if(waserror())
+		print("files: remove /lib/motd: %s\n", up->errstr);
+	else{
+		kremove("/lib/motd");
+		poperror();
+	}
+
+	/* every descriptor, twice: the first round leaves the table grown, then nothing more may be kept */
+	fillfds();
+	for(int i = 0; i < Maxfd; i++)
+		kclose(i);
+	shape = freeshape();
+	n = fillfds();
+	for(int i = 0; i < Maxfd; i++)
+		kclose(i);
+	print("files: and closing them all leaves nothing behind: %s\n", n == 0 && freeshape() == shape ? "ok" : "bad");
 }
 
 void
@@ -387,6 +773,10 @@ kerneltest(char *name)
 		clocktest();
 	else if(strcmp(name, "idle") == 0)
 		idletest();
+	else if(strcmp(name, "proc") == 0)
+		proctest();
+	else if(strcmp(name, "files") == 0)
+		filetest();
 	else
 		panic("no test named %s", name);
 }

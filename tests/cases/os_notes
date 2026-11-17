@@ -1,0 +1,8 @@
+# os_notes: notes (N3): caught by a handler and continued, ended with noted(NDFLT), uncaught; a fault in the handler,
+# a handler that returns; alarm; ^C typed at the console reaching the note group that has it.
+cmdline: root=rom init=/bin/notes
+expect: torch: init ended: ok
+---
+\u waiting for ^C
+\w200;
+^C

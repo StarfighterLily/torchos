@@ -5,13 +5,32 @@
  */
 
 typedef struct Bootinfo	Bootinfo;
+typedef struct Chan	Chan;
 typedef struct Cpuinfo	Cpuinfo;
+typedef struct Dev	Dev;
+typedef struct Dir	Dir;
+typedef struct Dirtab	Dirtab;
+typedef struct Fgrp	Fgrp;
+typedef struct Mount	Mount;
+typedef struct Pgrp	Pgrp;
+typedef struct Qid	Qid;
+typedef struct Ref	Ref;
 typedef struct Fbinfo	Fbinfo;
 typedef struct Font	Font;
+typedef struct Label	Label;
 typedef struct Lock	Lock;
+typedef struct Mach	Mach;
 typedef struct Memrange	Memrange;
 typedef struct Module	Module;
 typedef struct Page	Page;
+typedef struct Pte	Pte;
+typedef struct Segment	Segment;
+typedef struct Tos	Tos;
+typedef struct Waitq	Waitq;
+typedef struct Proc	Proc;
+typedef struct QLock	QLock;
+typedef struct Rendez	Rendez;
+typedef struct Timer	Timer;
 typedef struct Ureg	Ureg;		/* the registers saved by a trap: each architecture's dat.h */
 
 /*
@@ -176,20 +195,497 @@ struct Lock {
 };
 void	ilock(Lock*);
 void	iunlock(Lock*);
-void	waitfor(int (*cond)(void*), void *arg);	/* idle until an interrupt handler makes cond true; sleep(), from N3 */
+
+/* a count of references, changed atomically (chan.c) */
+struct Ref {
+	long	ref;
+};
+long	incref(Ref*);
+long	decref(Ref*);
 
 /*
  * timer.c: time. The architecture's clock interrupt calls tick() HZ times a
- * second; nsec() is nanoseconds since 1970.
+ * second; nsec() is nanoseconds since 1970. A Timer calls f(arg) at
+ * interrupt level once archns() has reached when.
  */
 enum {
 	HZ	= 100,
 };
+struct Timer {
+	Timer	*next;
+	u64	when;		/* archns() */
+	void	(*f)(void*);
+	void	*arg;
+	int	queued;
+};
 extern u64 ticks;		/* since boot */
-extern u64 nintr;		/* interrupts taken, for sysstat (per CPU from N6) */
 void	timeinit(void);
 void	tick(Ureg*);
 vlong	nsec(void);
+void	settime(vlong sec);	/* the time of day is now sec seconds since 1970 */
+void	timeradd(Timer*);	/* (again, if it is already waiting: it moves) */
+void	timerdel(Timer*);
+
+/*
+ * Processes (docs/kernel.md, "Processes", "Scheduling"). m is this CPU's
+ * Mach and up the process it is running, nil in the scheduler.
+ *
+ * A Label is a place to come back to: setlabel returns 0 when called and 1
+ * when gotolabel goes back to it, as setjmp and longjmp do. It holds what
+ * the C calling convention says a call keeps, on any architecture this
+ * kernel is built for (x86-64 needs 8 words, AArch64 13).
+ */
+struct Label {
+	uintptr	sp;
+	uintptr	pc;
+	uintptr	r[12];
+};
+
+enum {
+	/* Proc.state */
+	Dead	= 0,
+	Ready,			/* on a run queue */
+	Running,
+	Wakeme,			/* asleep on a Rendez */
+	Queueing,		/* waiting for a QLock */
+	Moribund,		/* finished; the scheduler frees it once off its stack */
+
+	Npri	= 16,		/* priorities: 0 to 15, higher runs first */
+	Prinorm	= 8,		/* a user process's */
+	Prikproc = 13,		/* a kernel process's */
+	Nerrlab	= 32,		/* waserror()s outstanding in one process */
+	Nnote	= 32,		/* notes waiting for a process */
+	NOTEMAX	= 128,		/* a note, with its 0 */
+	ERRMAX	= 256,		/* an error string, with its 0 */
+	KNAMELEN = 28,		/* a process's name */
+	Maxmach	= 64,
+};
+
+/*
+ * The user's half of an address space (docs/kernel.md, "The address
+ * spaces", "Segments"). x86-64 and AArch64 alike.
+ */
+#define UTZERO	0x400000UL		/* text starts here; below is never mapped */
+#define USEGTOP	0x700000000000UL	/* what exec's segments must stay under */
+#define USTKTOP	0x7ffffffff000UL	/* the stack's top, where Tos is */
+#define USTKSIZE (16*MB)		/* the stack's reservation */
+
+enum {
+	/* Segment.type, and the index in Proc.seg */
+	Stext	= 0,
+	Sdata,
+	Sbss,
+	Sstack,
+	Nseg,
+
+	Ptesize	= 512,		/* pages in a Pte: 2 MB of address space */
+};
+
+struct Pte {
+	Page	*pages[Ptesize];
+};
+
+/*
+ * A segment: a range of the address space and the pages in it, found by
+ * address through a two-level map. Pages appear as the process touches
+ * them (zeros), or as exec puts them there.
+ */
+struct Segment {
+	Ref	ref;
+	int	type;
+	uintptr	base, top;	/* [base, top), page-aligned */
+	Pte	**map;		/* (top-base)/(Ptesize*PGSIZE) of them, rounded up */
+	int	nmap;
+};
+
+/* the top of a user's stack (docs/abi.md, "What a program starts with") */
+struct Tos {
+	u64	pid;
+	u64	ucycles;	/* in user mode, in units of cyclefreq */
+	u64	kcycles;	/* in the kernel for it */
+	u64	cyclefreq;
+};
+
+/* a child that ended, waiting to be awaited */
+struct Waitq {
+	Waitq	*next;
+	char	msg[ERRMAX + 64];	/* pid utime stime realtime 'msg' */
+};
+
+struct Mach {
+	Mach	*self;		/* first: the architecture finds the rest of Mach through it */
+	uintptr	kstack;		/* second: the top of up's kernel stack, where a system call's Ureg goes */
+	uintptr	usp;		/* third: the user's stack pointer, kept there for a moment by system call entry */
+	int	machno;
+	Proc	*proc;		/* what this CPU is running: up */
+	Label	sched;		/* the scheduler's loop, on this CPU's own stack */
+	u64	cs;		/* for sysstat: context switches */
+	u64	intr;		/* interrupts */
+	u64	idle;		/* ticks that found nothing to run */
+	u64	ticks;
+	u64	syscalls;
+	u64	faults;
+	int	needsched;	/* the slice is over: switch on the way back to user mode */
+};
+
+#define m	(machp())
+#define up	(m->proc)
+
+extern Mach *machs[Maxmach];
+
+struct Rendez {
+	Lock	l;
+	Proc	*p;		/* the one process asleep on it */
+};
+
+struct QLock {
+	Lock	use;
+	Proc	*head, *tail;	/* waiting for it, in order */
+	int	locked;
+};
+
+enum {
+	Fpsize	= 528,		/* the floating point and SIMD registers: x86's fxsave area (512), AArch64's (520) */
+};
+
+struct Proc {
+	uchar	fpstate[Fpsize] __attribute__((aligned(16)));	/* the user's FP/SIMD registers while off the CPU */
+	uchar	fpnote[Fpsize] __attribute__((aligned(16)));	/* and while a note handler runs */
+	Label	sched;		/* where it carries on when switched back in */
+	void	*kstack;	/* the top of its kernel stack */
+	Mach	*mach;		/* the CPU it's on; nil once it's off every one */
+	Proc	*rnext;		/* on a run queue, or a QLock's queue */
+	Proc	*next, *prev;	/* every process: procs */
+	int	pid;
+	int	parentpid;
+	int	state;
+	int	pri;
+	char	*psstate;	/* why it's waiting, for ps: "Sleep", "Qlock"... */
+	char	name[KNAMELEN];
+
+	Lock	rlock;		/* sleep and wakeup: r and state together; the notes */
+	Rendez	*r;		/* asleep on */
+	int	notepending;	/* interrupts a sleep with Eintr */
+	char	(*note)[NOTEMAX];	/* waiting, oldest first; made at the first */
+	int	nnote;
+	int	noteid;		/* the note group */
+	uintptr	notify;		/* the handler, in user memory; 0 for none */
+	int	notified;	/* in the handler: more notes wait, a fault ends it */
+	uintptr	noteureg;	/* where the handler's Ureg is, for noted */
+	char	lastnote[NOTEMAX];	/* the one being handled */
+	Timer	alarm;		/* alarm's */
+
+	Timer	timer;		/* tsleep's */
+	Rendez	*trend;
+	int	(*tfn)(void*);
+
+	Label	errlab[Nerrlab];	/* waserror */
+	int	nerrlab;
+	char	errstr[ERRMAX];
+
+	int	kp;		/* a kernel process */
+	void	(*kpfn)(void*);
+	void	*kparg;
+	u64	cputicks;	/* ticks it was running when the clock struck */
+
+	Fgrp	*fgrp;		/* open files */
+	Pgrp	*pgrp;		/* the namespace */
+	Chan	*slash;		/* its root, where / starts */
+	Chan	*dot;		/* the current directory */
+
+	QLock	seglock;	/* seg[] */
+	Segment	*seg[Nseg];	/* the address space: Stext... */
+	Page	*mmuroot;	/* the architecture's: the page tables' root, and */
+	Page	*mmutables;	/* the tables under it, to be freed with the address space */
+	Ureg	*ureg;		/* the user's registers, at the top of the kernel stack, while in the kernel */
+	uintptr	tos;		/* where the Tos is in user memory */
+
+	Proc	*parent;	/* nil for an orphan, and for a kernel process */
+	Lock	exl;		/* waitq, nwait, nchild, parent of the children */
+	Waitq	*waitq;		/* children that ended, for await */
+	int	nchild;		/* children alive, that will be waited for */
+	Rendez	waitr;		/* await, waiting for one */
+	int	nowait;		/* RFNOWAIT: the parent doesn't wait for this one */
+	Rendez	sleepr;		/* the sleep call's */
+	vlong	starttime;	/* nsec() when made */
+	u64	kticks;		/* ticks it was running in the kernel; cputicks counts all */
+};
+
+/* proc.c */
+extern Proc *procs;		/* every process, newest first */
+extern int nproc;
+Proc*	newproc(char *name);	/* not yet runnable; nil if there's no memory for it */
+Proc*	kproc(char *name, void (*fn)(void*), void *arg);	/* nil if there's no memory for it */
+noreturn void	pexit(char *msg);	/* this process ends; msg is its status, nil or "" for success */
+void	procdump(void);		/* ps, on the console */
+Proc*	pidproc(int pid);	/* nil if there's none */
+extern Proc *initproc;
+int	krfork(int flags);	/* the child's pid, or 0 in the child */
+int	kawait(char *buf, int n);
+int	postnote(Proc*, char*);	/* -1 if it has too many waiting */
+void	postnotepg(int noteid, char*);	/* to every process in a note group */
+
+/* segment.c, fault.c */
+Segment*	newseg(int type, uintptr base, uintptr top);	/* error if there's no memory */
+void	putseg(Segment*);
+Segment*	dupseg(Segment*);	/* a copy of each page (copy-on-write is N4) */
+Page**	segslot(Segment*, uintptr va, int alloc);	/* where va's Page goes; nil if not allocated and !alloc */
+void	segresize(Segment*, uintptr top);	/* move its top; pages beyond it are freed */
+Segment*	seg(Proc*, uintptr va);	/* the segment holding va, or nil */
+int	fault(uintptr va, int write, int exec);	/* make va present for up; -1 if it can't be */
+void	validaddr(uintptr va, usize len, int write);	/* error unless up may use it all */
+char*	validname(uintptr va);		/* a user's string, checked; error if it runs off its memory or Maxpath */
+void	freesegs(Proc*);	/* every segment, and the page tables */
+
+/* exec.c */
+void	kexec(char *path, char **argv, int argc);	/* replace up's program; argv in kernel memory */
+
+/* syscall.c */
+long	dosyscall(u64 n, u64 *arg);	/* call n with its six arguments: the result, or -1 and up->errstr */
+void	uret(Ureg*);		/* on the way back to user mode: switch if asked, end if killed */
+
+/* sched.c */
+noreturn void	schedinit(void);	/* this CPU's scheduler: run processes from now on */
+void	sched(void);		/* give up the CPU; ready again first if it's to come back without a wakeup */
+void	ready(Proc*);
+void	yield(void);		/* let anything else ready run first */
+int	anyready(void);
+
+/* rendez.c */
+void	sleep(Rendez*, int (*cond)(void*), void *arg);	/* until cond(arg); error(Eintr) on a note */
+void	tsleep(Rendez*, int (*cond)(void*), void *arg, u64 ms);	/* or until ms have passed */
+Proc*	wakeup(Rendez*);	/* the process woken, or nil */
+int	return0(void*);
+void	qlock(QLock*);
+void	qunlock(QLock*);
+int	canqlock(QLock*);
+
+/*
+ * error.c: errors (docs/kernel.md, "Errors in the kernel").
+ *	if(waserror()){ undo; nexterror(); }  ...  poperror();
+ * error(e) goes back to the newest waserror with up->errstr set to e.
+ */
+#define waserror()	setlabel(errlab())
+#define poperror()	(up->nerrlab--)
+Label*	errlab(void);
+noreturn void	error(char*);
+noreturn void	nexterror(void);
+noreturn void	errorf(char *fmt, ...) __attribute__((format(printf, 1, 2)));
+void	kstrcpy(char *to, char *from, int n);
+
+/*
+ * Files (docs/files.md). A Chan is a file the kernel has hold of: a place
+ * in some device's tree, open or not. A Dev is a device: a small file
+ * system in the kernel, named by a letter (#c, #R...).
+ */
+
+struct Qid {
+	u64	path;		/* unique within the device */
+	u32	vers;		/* changed by each write */
+	u8	type;		/* QTDIR... */
+};
+
+enum {
+	QTDIR	= 0x80,
+	QTAPPEND = 0x40,
+	QTEXCL	= 0x20,
+	QTMOUNT	= 0x10,
+	QTAUTH	= 0x08,
+	QTFILE	= 0x00,
+
+	/* open modes (docs/abi.md) */
+	OREAD	= 0,
+	OWRITE	= 1,
+	ORDWR	= 2,
+	OEXEC	= 3,
+	OTRUNC	= 0x10,
+	OCEXEC	= 0x20,
+	ORCLOSE	= 0x40,
+	OEXCL	= 0x1000,
+
+	/* noted's argument */
+	NCONT	= 0,
+	NDFLT	= 1,
+
+	/* rfork's flags (docs/abi.md) */
+	RFNAMEG	= 1<<0,
+	RFENVG	= 1<<1,
+	RFFDG	= 1<<2,
+	RFNOTEG	= 1<<3,
+	RFPROC	= 1<<4,
+	RFMEM	= 1<<5,
+	RFNOWAIT = 1<<6,
+	RFCNAMEG = 1<<10,
+	RFCENVG	= 1<<11,
+	RFCFDG	= 1<<12,
+	RFREND	= 1<<13,
+	RFNOMNT	= 1<<14,
+
+	/* Chan.flag */
+	COPEN	= 1<<0,		/* open: read and write may be called */
+	CRCLOSE	= 1<<1,		/* removed when the last reference goes */
+	CCEXEC	= 1<<2,		/* closed by exec */
+
+	/* what namec is asked to do with the name */
+	Aaccess	= 0,		/* walk to it: stat, chdir, exec */
+	Aopen,
+	Acreate,
+	Aremove,
+
+	Maxpath	= 1023,		/* bytes in a path */
+	Maxelem	= 255,		/* in one element of it */
+	Maxfd	= 1024,		/* open files a process may have (limit fds) */
+	STATFIXLEN = 49,	/* a stat record with every string empty, its size included (9P2000) */
+	DEVDOTDOT = -1,		/* Devgen's index for the parent directory */
+};
+
+/* permission bits beyond 0777: above INT_MAX, so not an enum (see docs/log.md, N2) */
+#define DMDIR		0x80000000U
+#define DMAPPEND	0x40000000U
+#define DMEXCL		0x20000000U
+#define DMTMP		0x04000000U
+
+/* a stat record, unpacked: 9P2000's fields */
+struct Dir {
+	u16	type;
+	u32	dev;
+	Qid	qid;
+	u32	mode;
+	u32	atime;
+	u32	mtime;
+	vlong	length;
+	char	*name;
+	char	*uid;
+	char	*gid;
+	char	*muid;
+};
+
+struct Chan {
+	Ref	ref;
+	int	type;		/* its Dev: an index in devtab */
+	u32	dev;		/* which of the device's trees, for a device that has several */
+	Qid	qid;
+	int	mode;		/* OREAD... once open */
+	int	flag;		/* COPEN... */
+	vlong	offset;		/* where read and write go when not told */
+	char	*name;		/* the name it was reached by, for fd2path */
+	Chan	*mtpt;		/* in a mounted tree: what it's mounted on, so .. can climb out */
+	int	dri;		/* reading a directory: the next entry */
+	void	*aux;		/* the device's */
+};
+
+/*
+ * A device's functions. walk returns a new Chan for the file name in
+ * directory c, or nil if there's no such file; walk(c, nil) is a copy of c,
+ * and walk(c, "..") its parent (itself at the device's root).
+ */
+struct Dev {
+	Rune	dc;
+	char	*name;
+	void	(*reset)(void);		/* at boot, before processes */
+	void	(*init)(void);		/* at boot, in process context */
+	Chan*	(*attach)(char *spec);
+	Chan*	(*walk)(Chan*, char *name);
+	int	(*stat)(Chan*, uchar*, int);
+	Chan*	(*open)(Chan*, int mode);
+	void	(*create)(Chan*, char *name, int mode, u32 perm);
+	void	(*close)(Chan*);
+	long	(*read)(Chan*, void*, long, vlong);
+	long	(*write)(Chan*, void*, long, vlong);
+	void	(*remove)(Chan*);
+	int	(*wstat)(Chan*, uchar*, int);
+};
+
+extern Dev *devtab[];		/* devtab.c: every device, ending with nil */
+extern char eve[];		/* the owner (D7): what every file's uid is */
+
+/* a device's table of files in a directory, for the dev* functions below */
+struct Dirtab {
+	char	name[KNAMELEN];
+	Qid	qid;
+	vlong	length;
+	u32	perm;
+};
+typedef int Devgen(Chan*, char *name, Dirtab*, int ntab, int i, Dir*);	/* -1 past the end, 0 nothing at i, 1 *dp filled */
+
+/* dev.c: what most devices do the same way */
+void	devreset(void);		/* each device's reset, at boot */
+void	devinit(void);		/* each device's init, from the first process */
+int	devno(Rune dc);		/* devtab index, or -1 */
+Chan*	devattach(Rune dc, char *spec);
+Chan*	devclone(Chan*);
+Chan*	devwalk(Chan*, char*, Dirtab*, int, Devgen*);
+int	devstat(Chan*, uchar*, int, Dirtab*, int, Devgen*);
+long	devdirread(Chan*, char*, long, Dirtab*, int, Devgen*);
+Chan*	devopen(Chan*, int, Dirtab*, int, Devgen*);
+void	devcreate(Chan*, char*, int, u32);
+void	devremove(Chan*);
+int	devwstat(Chan*, uchar*, int);
+void	devdir(Chan*, Qid, char*, vlong, char*, u32, Dir*);
+Devgen	devgen;
+long	readstr(vlong off, char *buf, long n, char *str);
+long	readnum(vlong off, char *buf, long n, vlong val, int width);
+uint	convD2M(Dir*, uchar*, uint);	/* a stat record; 0 if it won't fit (BIT16SZ if not even its size) */
+uint	sizeD2M(Dir*);
+int	openmode(int);		/* OREAD... from what open was given; error if it's nonsense */
+
+/*
+ * The namespace (docs/files.md, "Namespaces"). So far: mounts that
+ * replace what they cover, made by the kernel for the first process.
+ * bind, mount, unions and the rest are N4.
+ */
+struct Mount {
+	Mount	*next;
+	Chan	*from;		/* covered: matched by device and qid */
+	Chan	*to;
+};
+
+struct Pgrp {
+	Ref	ref;
+	Lock	l;
+	Mount	*mnt;
+};
+
+struct Fgrp {
+	Ref	ref;
+	Lock	l;
+	Chan	**fd;
+	int	nfd;		/* fd's size */
+	int	maxfd;		/* the highest in use, or -1 */
+};
+
+/* chan.c */
+Chan*	newchan(void);
+void	cclose(Chan*);
+char*	kstrdup(char*);		/* a copy in the heap; error if there's no memory */
+void	chanfree(Chan*);
+Chan*	cclone(Chan*);
+Chan*	namec(char *name, int amode, int omode, u32 perm);
+int	eqchan(Chan*, Chan*);	/* the same file: device, tree and qid path */
+Pgrp*	newpgrp(void);
+Pgrp*	duppgrp(Pgrp*);
+void	closepgrp(Pgrp*);
+void	cmount(Chan *to, Chan *from);	/* the kernel's bind: to now appears at from */
+
+/* sysfile.c: the file calls, on kernel or checked user pointers */
+Fgrp*	newfgrp(void);
+Fgrp*	dupfgrp(Fgrp*);
+void	closefgrp(Fgrp*);
+int	newfd(Chan*);
+Chan*	fdtochan(int fd, int mode);
+int	kopen(char*, int);
+int	kcreate(char*, int, u32);
+int	kclose(int);
+long	kpread(int, void*, long, vlong);
+long	kpwrite(int, void*, long, vlong);
+vlong	kseek(int, vlong, int);
+int	kstat(char*, uchar*, int);
+int	kfstat(int, uchar*, int);
+int	kdup(int, int);
+int	kchdir(char*);
+int	kfd2path(int, char*, int);
+int	kremove(char*);
+void	kpipe(int fd[2]);
 
 /* test.c */
 void	kerneltest(char *name);
@@ -235,6 +731,7 @@ void	ttyserial(uchar);
 long	ttyread(char *buf, long n);	/* a line, or part of one; 0 at end of input; -1 if interrupted */
 char*	ttyctl(char *cmd);		/* consctl: rawon, rawoff, echo on|off, history on|off; nil, or what's wrong */
 int	ttyctlread(char *buf, int n);
+void	consinterrupt(void);		/* devcons.c: ^C typed; post interrupt to the console's note group */
 
 /*
  * kbd.c: the keyboard layer. A driver reports each key going down or up;

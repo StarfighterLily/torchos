@@ -86,7 +86,7 @@ static struct {
 
 /* wait for the controller to take what was written; 0 if it never does */
 static int
-ready(void)
+outready(void)
 {
 	u64 t0;
 
@@ -130,16 +130,16 @@ flush(void)
 static int
 cmd(int c)
 {
-	if(!ready())
+	if(!outready())
 		return -1;
 	outb(Cmd, c);
-	return ready() ? 0 : -1;
+	return outready() ? 0 : -1;
 }
 
 static int
 put(int b)
 {
-	if(!ready())
+	if(!outready())
 		return -1;
 	outb(Data, b);
 	return 0;

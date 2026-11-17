@@ -100,7 +100,7 @@ date(int argc, char **argv)
 	static char *wday[] = {"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"};
 	static char *mon[] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
 	vlong s, days, z, era, doe, yoe, doy, mp, y;
-	int d, m, sec;
+	int d, mo, sec;
 
 	USED(argc);
 	USED(argv);
@@ -114,9 +114,9 @@ date(int argc, char **argv)
 	doy = doe - (365*yoe + yoe/4 - yoe/100);
 	mp = (5*doy + 2) / 153;
 	d = doy - (153*mp + 2)/5 + 1;
-	m = mp < 10 ? mp + 3 : mp - 9;
-	y = yoe + era*400 + (m <= 2);
-	mprint("%s %s %d %02d:%02d:%02d UTC %lld\n", wday[(days + 4) % 7], mon[m-1], d,
+	mo = mp < 10 ? mp + 3 : mp - 9;
+	y = yoe + era*400 + (mo <= 2);
+	mprint("%s %s %d %02d:%02d:%02d UTC %lld\n", wday[(days + 4) % 7], mon[mo-1], d,
 		sec / 3600, sec / 60 % 60, sec % 60, y);
 }
 
@@ -125,7 +125,7 @@ sysstat(int argc, char **argv)
 {
 	USED(argc);
 	USED(argv);
-	mprint("cpu 0 interrupts %llu ticks %llu\n", nintr, ticks);
+	mprint("cpu 0 interrupts %llu ticks %llu idle %llu switches %llu\n", m->intr, m->ticks, m->idle, m->cs);
 	mprint("memory %lu pages %lu free\n", pagestotal(), pagesfree());
 }
 
@@ -207,6 +207,14 @@ test(int argc, char **argv)
 }
 
 static void
+ps(int argc, char **argv)
+{
+	USED(argc);
+	USED(argv);
+	procdump();
+}
+
+static void
 reboot(int argc, char **argv)
 {
 	USED(argc);
@@ -231,7 +239,8 @@ static Cmd cmds[] = {
 	{"echo",	echo,	"print its arguments"},
 	{"time",	time,	"seconds and nanoseconds since 1970, ticks since boot, ticks a second"},
 	{"date",	date,	"the time, for people"},
-	{"sysstat",	sysstat, "interrupts, ticks and memory"},
+	{"sysstat",	sysstat, "interrupts, ticks, switches and memory"},
+	{"ps",		ps,	"the processes"},
 	{"kmesg",	kmesg,	"what the kernel has printed"},
 	{"lastlog",	last,	"what it printed the boot before, if memory kept it"},
 	{"consctl",	consctl, "read the console's settings, or set one: rawon rawoff, echo on|off, history on|off"},

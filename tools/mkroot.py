@@ -6,17 +6,25 @@
 Later directories overlay earlier ones. The archive is the same bytes for the
 same input: entries sorted, times zero, owner "torch", so builds repeat and
 tests don't change with the clock.
+
+The standard directories (docs/files.md, "Standard directories") are always
+there, so the namespace has somewhere to bind devices and servers even where
+the source tree has nothing in them.
 """
 import io
 import os
 import sys
 import tarfile
 
+STANDARD = ["adm", "bin", "dev", "env", "home", "lib", "n", "net", "proc", "srv", "sys", "tmp"]
+
 
 def main():
     if len(sys.argv) < 3:
         sys.exit(__doc__)
     entries = {}  # path in the archive -> host path, or None for a directory
+    for d in STANDARD:
+        entries[d] = None
     for top in sys.argv[2:]:
         for dirpath, dirnames, filenames in os.walk(top):
             rel = os.path.relpath(dirpath, top).replace("\\", "/")

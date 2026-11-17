@@ -6,5 +6,6 @@ mem: freed in another order: ok
 mem: and single pages: ok
 mem: nothing left is nil: ok
 mem: heap: ok
+mem: memset and memmove: ok
 mem: heap until there is none: ok
 mem: stacks until there is none: ok

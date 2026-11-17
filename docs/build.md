@@ -68,6 +68,10 @@ torchos/
 
 ## Building
 
+The userland so far: `lib/libc/` and a program per `cmd/*.c`, linked static at `0x400000` by
+`lib/libc/$(ARCH)/user.ld` into `build/ARCH/root/bin/`, which `root.tar` adds to `root/`. `tools/mkar.py` makes
+`libc.a` afresh each time.
+
 ```
 make                       # ARCH=x86_64 by default: kernel, libraries, programs, root.tar, torch.iso, disk.img
 make ARCH=arm64            # the same for AArch64: torch.img (UEFI disk), torch-phone.img (Android boot image)
@@ -251,10 +255,13 @@ panic's registers and backtrace) differ between firmwares, machines and builds, 
 transcript. A case checks the ones it cares about with `expect:`. The transcript starts at the banner (`Torch
 x86_64`), wherever the firmware left the cursor.
 
-Before there are processes, what can only be tested inside the kernel is a self-test in `kernel/port/test.c`, chosen
-with `test=NAME` on the command line (`test=null` writes through a nil pointer and must panic). With no `test=`
-the kernel monitor gives its `% ` prompt ([kernel.md](kernel.md)), and a case's script is typed at it; `exit` ends
-the machine. The default command line has `test=exit`, so such a case sets `cmdline: root=rom`.
+What can only be tested inside the kernel is a self-test in `kernel/port/test.c`, chosen with `test=NAME` on the
+command line (`test=null` writes through a nil pointer and must panic). `init=/bin/NAME` makes a program process 1
+instead, which is how user-mode cases run (`os_calls`, `os_notes`): the machine ends when it does. With neither,
+until rc is process 1's shell, the kernel monitor gives its `% ` prompt ([kernel.md](kernel.md)), and a case's
+script is typed at it; `exit` ends the machine. The default command line has `test=exit`, so such a case sets
+`cmdline: root=rom`. `\u text` in a script waits until a program has printed `text`, for typing at a program once
+it's ready (`os_notes` presses ^C so).
 
 ```
 make test                  # every case on x86-64 in QEMU (BIOS), in parallel

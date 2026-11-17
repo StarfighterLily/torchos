@@ -101,9 +101,10 @@ mtime, length, name, uid, gid, muid), so the same bytes pass through 9P unchange
 ELF64, little-endian, statically linked (D6):
 
 - `e_type` `ET_EXEC`; `e_machine` `EM_X86_64` (62) or `EM_AARCH64` (183).
-- `PT_LOAD` segments only (plus an optional `PT_NOTE`): one readable and executable (text and read-only data), at most
-  one readable and writable (data, with BSS as its `p_memsz` past `p_filesz`). Each page-aligned, above `0x400000`, below
-  `0x7000_0000_0000`, not overlapping.
+- `PT_LOAD` segments only (plus an optional `PT_NOTE`, and `PT_PHDR` and `PT_GNU_STACK`, which say nothing exec
+  needs): one readable and executable (text and read-only data), at most one readable and writable (data, with BSS as
+  its `p_memsz` past `p_filesz`), the data above the text. Each at a file offset equal to its address modulo the page
+  size, above `0x400000`, below `0x7000_0000_0000`. `lib/libc/x86_64/user.ld` lays programs out so.
 - Refused: `PT_INTERP`, `PT_DYNAMIC`, `PT_TLS`, a writable and executable segment, an entry point outside the text.
 - The optional note, type `TORCH` (owner `"Torch"`), can ask for a stack commit larger than the default 256 KB.
 

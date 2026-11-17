@@ -42,6 +42,7 @@ enum {
 #define Cpuidpower	0x80000007U	/* the cpuid leaf whose edx has Invariant */
 
 static int usetsc;
+u64 cyclefreq;		/* the TSC's rate, as calibrated: Tos.cyclefreq */
 static u64 tschz;
 static u64 tscmult;	/* nanoseconds per cycle, times 2^32 */
 static u64 tsc0;
@@ -207,6 +208,7 @@ clockinit(void)
 	if(bootflag("clock", "hpet") && hpet)
 		usetsc = 0;
 	tscmult = (1000000000ULL << 32) / tschz;
+	cyclefreq = tschz;
 	tsc0 = rdtsc();
 	if(hpet)
 		hpet0 = hpetns();

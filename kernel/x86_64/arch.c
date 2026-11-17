@@ -30,14 +30,128 @@ enum {
 	Kbdreset	= 0xfe,
 
 	Flagsif		= 1<<9,		/* rflags: interrupts are on */
+
+	Gsbase		= 0xc0000101,	/* MSRs: GS's base now, and the one swapgs exchanges it with (SDM vol. 4) */
+	Kgsbase		= 0xc0000102,
+
+	/* the syscall instruction's MSRs (SDM vol. 3, 5.8.8) */
+	Efer		= 0xc0000080,
+	Efersce		= 1<<0,
+	Star		= 0xc0000081,	/* selectors: the kernel's at 32, the user's base at 48 */
+	Lstar		= 0xc0000082,	/* where syscall goes */
+	Sfmask		= 0xc0000084,	/* rflags bits syscall clears */
 };
 
-void trapinit(void);
+_Static_assert(offsetof(Mach, kstack) == 8 && offsetof(Mach, usp) == 16, "entry.S knows where these are");
 
+void trapinit(void);
+void syscallentry(void);
+static void fpuarchinit(void);
+
+int archelfmachine = 62;	/* EM_X86_64 */
+Mach *machs[Maxmach];
+static Mach mach0;
+
+/*
+ * GS's base is this CPU's Mach while in the kernel (machp reads through
+ * it), and is set after trapinit, which loads GS and so may clear it.
+ */
 void
 archinit(void)
 {
 	trapinit();
+	mach0.self = &mach0;
+	mach0.machno = 0;
+	machs[0] = &mach0;
+	wrmsr(Gsbase, (uintptr)&mach0);
+	wrmsr(Kgsbase, 0);
+
+	/*
+	 * syscall loads CS from STAR[47:32] and SS from that plus 8; sysret
+	 * CS from STAR[63:48] plus 16 and SS plus 8, so the user's base is
+	 * Kds, putting Uds and Ucs where trap.c's GDT has them. Interrupts,
+	 * direction, trap, alignment, nested-task and I/O privilege flags are
+	 * cleared on entry: a user can set NT with popf, and iretq with NT
+	 * set faults in ring 0 (interrupt gates clear it themselves).
+	 */
+	wrmsr(Star, (u64)Kds << 48 | (u64)Kcs << 32);
+	wrmsr(Lstar, (uintptr)syscallentry);
+	wrmsr(Sfmask, Flagsif | 1<<10 | 1<<8 | 1<<18 | 1<<14 | 3<<12);
+	wrmsr(Efer, rdmsr(Efer) | Efersce);
+	fpuarchinit();
+}
+
+u64
+cycles(void)
+{
+	return rdtsc();
+}
+
+/*
+ * FP and SIMD: x87 and SSE through fxsave and fxrstor (SDM vol. 1, 10.5);
+ * AVX's registers (xsave) when something needs them. The default is
+ * fninit's x87 control word, 0x37f, and SSE's MXCSR, 0x1f80: every
+ * exception masked, round to nearest.
+ */
+enum {
+	Cr0mp	= 1<<1,		/* wait/fwait honour TS */
+	Cr0em	= 1<<2,		/* x87 emulated: off */
+	Cr0ts	= 1<<3,
+	Cr4osfxsr = 1<<9,	/* fxsave and SSE */
+	Cr4osxmmexcpt = 1<<10,	/* SIMD exceptions as #XM */
+};
+
+static uchar fpdefault[Fpsize] __attribute__((aligned(16)));
+
+static void
+fpuarchinit(void)
+{
+	putcr0((getcr0() | Cr0mp) & ~(Cr0em | Cr0ts));
+	putcr4(getcr4() | Cr4osfxsr | Cr4osxmmexcpt);
+	__asm__ volatile("fninit");
+	fpdefault[0] = 0x7f;			/* FCW 0x037f */
+	fpdefault[1] = 0x03;
+	fpdefault[24] = 0x80;			/* MXCSR 0x1f80 */
+	fpdefault[25] = 0x1f;
+	fpdefault[28] = 0xff;			/* MXCSR_MASK: what fxrstor allows */
+	fpdefault[29] = 0xff;
+}
+
+void
+fpuinit(Proc *p)
+{
+	memmove(p->fpstate, fpdefault, Fpsize);
+}
+
+void
+fpusave(uchar *s)
+{
+	__asm__ volatile("fxsave64 %0" : "=m"(*(uchar(*)[512])s));
+}
+
+void
+fpurestore(uchar *s)
+{
+	__asm__ volatile("fxrstor64 %0" : : "m"(*(uchar(*)[512])s));
+}
+
+void
+fpureset(void)
+{
+	fpurestore(fpdefault);
+}
+
+/* a Label that enters fn on the stack ending at top, with a return address of 0 where a backtrace stops */
+void
+labelinit(Label *l, void *top, void (*fn)(void))
+{
+	uintptr *sp;
+
+	memset(l, 0, sizeof *l);
+	sp = (uintptr*)top - 1;
+	*sp = 0;
+	l->sp = (uintptr)sp;
+	l->pc = (uintptr)fn;
 }
 
 /* docs/kernel.md, "From boot to process 1", steps 4 and 5 */

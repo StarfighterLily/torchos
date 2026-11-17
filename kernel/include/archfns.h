@@ -14,6 +14,49 @@ noreturn void	archhalt(void);		/* stop this CPU for good */
 void		archexit(int code);	/* leave the virtual machine, if in one that can; else return */
 noreturn void	archreset(void);	/* restart the machine, memory kept (a warm reset) */
 noreturn void	archstack(void *top, void (*fn)(void));	/* call fn on the stack that ends at top; fn doesn't return */
+
+/*
+ * Processes. archinit makes machs[0] this CPU's Mach, which machp returns
+ * from then on. setlabel and gotolabel are setjmp and longjmp (port.h,
+ * Label); labelinit makes a Label that starts fn on the stack ending at
+ * top, as a function that was called and must never return.
+ */
+Mach*		machp(void);
+int		setlabel(Label*) __attribute__((returns_twice));
+noreturn void	gotolabel(Label*);
+void		labelinit(Label*, void *top, void (*fn)(void));
+
+/*
+ * User mode. A process's user registers are a Ureg at the top of its
+ * kernel stack while it's in the kernel (up->ureg). The user's half of the
+ * page tables is a cache of its segments: putmmu fills in one page as a
+ * fault finds it, flushmmu forgets them all, mmurelease frees the tables.
+ */
+void		mmuswitch(Proc*);	/* run p's address space and kernel stack on this CPU */
+int		putmmu(uintptr va, uintptr pa, int prot);	/* for up: Mapwrite, Mapexec; -1 if there's no memory for tables */
+void		flushmmu(void);		/* up's user mappings, all gone */
+void		mmurelease(Proc*);
+noreturn void	touser(Ureg*);		/* to user mode with these registers */
+Ureg*		kstackureg(void *top);	/* where a trap from user mode puts the Ureg, on the stack ending at top */
+void		uregexec(Ureg*, uintptr entry, uintptr sp, uintptr argc, uintptr argv, uintptr tos);	/* registers for a new program */
+void		uregret(Ureg*, long);	/* what a system call returns */
+long		uregresult(Ureg*);	/* the register a call's result goes in */
+void		forkchild(Proc *child, Ureg*);	/* the child will return to user mode with these, the call returning 0 */
+uintptr		pushnote(Ureg*, char *note, uintptr fn);	/* u calls fn(ureg, note) on the user's stack; where the saved Ureg went. error if it can't */
+void		popnote(Ureg*, uintptr saved);	/* back to the registers saved there, as the handler left them; error if they're no good */
+int		uregkernel(Ureg*);	/* the trap came from kernel mode */
+u64		cycles(void);		/* a counter, at cyclefreq */
+
+/*
+ * The user's floating point and SIMD registers (docs/abi.md: kept across
+ * calls, in their default state at exec). The kernel never uses them, so
+ * they're the running process's until it leaves the CPU.
+ */
+void		fpuinit(Proc*);		/* p's saved state: the default */
+void		fpusave(uchar*);	/* the registers, into Fpsize bytes */
+void		fpurestore(uchar*);
+void		fpureset(void);		/* the registers: the default */
+extern u64	cyclefreq;
 void		archbreak(void);	/* execute a breakpoint instruction */
 void		archillegal(void);	/* execute an undefined instruction */
 

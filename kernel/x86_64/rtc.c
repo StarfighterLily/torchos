@@ -65,7 +65,7 @@ bcd(int v)
 vlong
 archrtc(void)
 {
-	int a[7], b[7], statb, pm, y, m, d;
+	int a[7], b[7], statb, pm, y, mo, d;
 	vlong era, yoe, doy, doe;
 
 	/* the clock may tick between two registers: read until two readings agree */
@@ -85,16 +85,16 @@ archrtc(void)
 	if(!(statb & H24))
 		a[2] = a[2] % 12 + (pm ? 12 : 0);
 	y = a[5] + 100 * (a[6] >= 19 && a[6] <= 99 ? a[6] : 20);
-	m = a[4];
+	mo = a[4];
 	d = a[3];
-	if(a[0] > 59 || a[1] > 59 || a[2] > 23 || d < 1 || d > 31 || m < 1 || m > 12 || y < 2020)
+	if(a[0] > 59 || a[1] > 59 || a[2] > 23 || d < 1 || d > 31 || mo < 1 || mo > 12 || y < 2020)
 		return 0;	/* no clock, a flat battery, or a date before this was written */
 
 	/* days since 1970 (Howard Hinnant's days_from_civil): years are counted from March, so a leap day is a year's last */
-	y -= m <= 2;
+	y -= mo <= 2;
 	era = y / 400;
 	yoe = y - era*400;
-	doy = (153 * (m > 2 ? m - 3 : m + 9) + 2) / 5 + d - 1;
+	doy = (153 * (mo > 2 ? mo - 3 : mo + 9) + 2) / 5 + d - 1;
 	doe = yoe*365 + yoe/4 - yoe/100 + doy;
 	return ((era*146097 + doe - 719468) * 24 + a[2]) * 3600 + a[1] * 60 + a[0];
 }

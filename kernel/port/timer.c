@@ -8,12 +8,14 @@
  * calibrated (archns) and an interrupt HZ times a second (tick). The time
  * of day is that counter plus what the real-time clock said once, at boot.
  *
- * Timers (sleep's timeouts, alarms) hang off the tick from N3, when there
- * are processes to wake.
+ * Timers (tsleep's timeouts, alarms) are a list sorted by when they're
+ * due, which the tick runs. So they're as late as a tick at most: 10 ms.
+ * One list for the machine until N6, when each CPU gets its own.
  */
 
 u64 ticks;
-u64 nintr;
+static Timer *timers;
+static Lock timerlock;
 
 static vlong boot;	/* nanoseconds from 1970 to archns() == 0 */
 
@@ -39,10 +41,87 @@ nsec(void)
 	return boot + (vlong)archns();
 }
 
+void
+settime(vlong sec)
+{
+	boot = sec * 1000000000LL - (vlong)archns();
+}
+
+static void
+timerdel1(Timer *t)
+{
+	Timer **l;
+
+	if(!t->queued)
+		return;
+	for(l = &timers; *l != nil; l = &(*l)->next)
+		if(*l == t){
+			*l = t->next;
+			break;
+		}
+	t->queued = 0;
+}
+
+void
+timeradd(Timer *t)
+{
+	Timer **l;
+
+	ilock(&timerlock);
+	timerdel1(t);
+	for(l = &timers; *l != nil && (*l)->when <= t->when; l = &(*l)->next)
+		;
+	t->next = *l;
+	*l = t;
+	t->queued = 1;
+	iunlock(&timerlock);
+}
+
+void
+timerdel(Timer *t)
+{
+	ilock(&timerlock);
+	timerdel1(t);
+	iunlock(&timerlock);
+}
+
+/* call the timers that are due: each is off the list, and the lock not held, while it runs */
+static void
+timersrun(void)
+{
+	Timer *t;
+	u64 now;
+
+	if(timers == nil)
+		return;		/* most ticks: don't read the clock for nothing */
+	now = archns();
+	for(;;){
+		ilock(&timerlock);
+		t = timers;
+		if(t == nil || t->when > now){
+			iunlock(&timerlock);
+			return;
+		}
+		timers = t->next;
+		t->queued = 0;
+		iunlock(&timerlock);
+		t->f(t->arg);
+	}
+}
+
 /* the clock interrupt, HZ times a second on every CPU; u is what it interrupted */
 void
 tick(Ureg *u)
 {
-	USED(u);
 	ticks++;
+	m->ticks++;
+	if(up != nil){
+		up->cputicks++;
+		if(uregkernel(u))
+			up->kticks++;
+		if(!up->kp && anyready())
+			m->needsched = 1;	/* acted on in uret */
+	}else
+		m->idle++;
+	timersrun();
 }

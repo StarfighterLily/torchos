@@ -97,6 +97,30 @@ putcr3(u64 v)
 }
 
 static inline u64
+getcr3(void)
+{
+	u64 v;
+
+	__asm__ volatile("movq %%cr3, %0" : "=r"(v));
+	return v;
+}
+
+static inline u64
+getcr4(void)
+{
+	u64 v;
+
+	__asm__ volatile("movq %%cr4, %0" : "=r"(v));
+	return v;
+}
+
+static inline void
+putcr4(u64 v)
+{
+	__asm__ volatile("movq %0, %%cr4" : : "r"(v));
+}
+
+static inline u64
 rdtsc(void)
 {
 	u32 lo, hi;

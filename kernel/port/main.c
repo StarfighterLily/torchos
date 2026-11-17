@@ -84,11 +84,100 @@ printmem(Bootinfo *bi)
 		print("torch:   %012llx %012llx %s\n", r->base, r->base + r->len, memname[r->type]);
 }
 
-/* the rest of main, on a stack of the kernel's own */
+/*
+ * The first process's surroundings (docs/kernel.md, "From boot to process
+ * 1", step 8): the devices' init, which may want a process, and a
+ * namespace with #R at / and #c at /dev.
+ */
+static void
+firstproc(void)
+{
+	Chan *c, *dev;
+
+	devinit();
+	up->pgrp = newpgrp();
+	up->fgrp = newfgrp();
+	up->slash = namec("#R", Aaccess, 0, 0);
+	free(up->slash->name);
+	up->slash->name = kstrdup("/");
+	incref(&up->slash->ref);
+	up->dot = up->slash;
+	c = namec("#c", Aaccess, 0, 0);
+	dev = namec("/dev", Aaccess, 0, 0);
+	cmount(c, dev);
+	cclose(c);
+	cclose(dev);
+}
+
+/* test=NAME: run that self-test (test.c), then end the machine; test=exit just ends it */
+static void
+testproc(void *name)
+{
+	firstproc();
+	kerneltest(name);
+	archexit(0);
+	print("torch: halted\n");
+	archhalt();
+}
+
+/*
+ * init=PATH on the command line: process 1 is that program, a user
+ * process in the namespace above. (The default is still the monitor, until
+ * there is an rc to run instead.)
+ */
+static char initpath[Maxpath+1];
+
+static void
+init0(void)
+{
+	char *argv[2];
+
+	spllo();
+	firstproc();
+	if(waserror())
+		panic("init: no /dev/cons: %s", up->errstr);
+	for(int fd = 0; fd < 3; fd++)
+		kopen("/dev/cons", fd == 0 ? OREAD : OWRITE);
+	poperror();
+	up->ureg = kstackureg(up->kstack);
+	argv[0] = initpath;
+	argv[1] = nil;
+	if(waserror())
+		panic("init: can't exec %s: %s", initpath, up->errstr);
+	kexec(initpath, argv, 1);
+	poperror();
+	touser(up->ureg);
+}
+
+static Proc*
+userinit(void)
+{
+	Proc *p;
+
+	p = newproc("init");
+	if(p == nil)
+		return nil;
+	p->noteid = p->pid;
+	labelinit(&p->sched, p->ureg = kstackureg(p->kstack), init0);
+	initproc = p;
+	ready(p);
+	return p;
+}
+
+static void
+monitorproc(void *v)
+{
+	USED(v);
+	firstproc();
+	monitor();
+}
+
+/* the rest of main, on a stack of the kernel's own, which becomes this CPU's scheduler's */
 static void
 main2(void)
 {
-	char buf[32];
+	static char test[32];
+	Proc *p;
 
 	fbconsinit2();
 
@@ -96,17 +185,18 @@ main2(void)
 	platforminit();
 	timeinit();
 	archdevices();
-	spllo();
+	devreset();
 
-	/* test=NAME: run that self-test (test.c), then end the machine; test=exit just ends it */
-	if(bootarg("test", buf, sizeof buf) != nil){
-		kerneltest(buf);
-		archexit(0);
-		print("torch: halted\n");
-		archhalt();
-	}
-	/* 8. process 1, one day. Until then, a command line of the kernel's own */
-	monitor();
+	/* 8. process 1, one day. Until then, a self-test or a command line of the kernel's own, in a kernel process */
+	if(bootarg("test", test, sizeof test) != nil)
+		p = kproc("ktest", testproc, test);
+	else if(bootarg("init", initpath, sizeof initpath) != nil)
+		p = userinit();
+	else
+		p = kproc("kmonitor", monitorproc, nil);
+	if(p == nil)
+		panic("no memory for the first process");
+	schedinit();
 }
 
 void

@@ -10,7 +10,8 @@ What was done, what was found, and what moved, milestone by milestone, newest la
 | N0 Toolchain and "hello" | Done: QEMU and VirtualBox, BIOS and UEFI. The ISO is built (`make iso`) and boots in QEMU. **Owed**: the ISO in VirtualBox and on a real stick (`vbox.py` still boots `torch.img`) |
 | N1 Memory and traps | Done: QEMU and VirtualBox, BIOS and UEFI. **Owed**: `lastlog` on a machine that keeps memory over a reset other than QEMU (VirtualBox clears it); the per-CPU page cache (N6); `smalloc` (N3) |
 | N2 Interrupts, time, keyboard, console | Done: QEMU and VirtualBox, BIOS and UEFI. **Owed**: `#c` as files, keymaps loaded through `kbmap`, and `^C` as a note (all N3, with processes and files); the keyboard's lights; the PS/2 mouse and Shift+PageUp on VirtualBox (seen only in QEMU) |
-| N3 onwards | Not started |
+| N3 Processes, the first programs, rc | **Under way**: the kernel's half is mostly there (processes, the scheduler, files, user mode, exec, rfork, await, pipes, notes). **Owed**: `#p`, `#e`, `/proc/n/ctl` kill, limits, libbio, init and rc, the commands, `torture`; Flare's sessions in native form |
+| N4 onwards | Not started |
 
 ## 2026-11-16: N0, and the first part of N1
 
@@ -297,3 +298,88 @@ N0's owed piece. No milestone moved; N3 is still next.
 
 - The ISO is outside `make` and `make test-all`: nothing checks that it still boots after a change.
 - VirtualBox and a real USB stick haven't seen it.
+
+## 2026-11-17: N3, the first half: processes, files, user mode
+
+### Done
+
+- **Processes** (`port/proc.c sched.c rendez.c error.c`): `Proc` and `Mach` (`m` and `up` as Plan 9 has them; `m` is
+  reached through GS), the context switch by `setlabel`/`gotolabel` through a scheduler loop on each CPU's own stack,
+  sixteen priority queues, `sleep`/`wakeup`/`tsleep` on a `Rendez`, `QLock`, `waserror`/`error`, kernel processes.
+  Timers hang off the tick. The monitor and the self-tests are kernel processes now, and `waitfor` is gone.
+- **Files** (`port/chan.c dev.c sysfile.c devcons.c devroot.c devpipe.c devtab.c`): `Chan`, `Dev`, `namec` walking
+  an element at a time with a mount table matched by device and qid, `..` leaving a mounted tree through the mount
+  point it came in by; `#c` (cons, consctl, kbd, null, zero, time, nsec, sysname, owner, bootargs, sysstat, kmesg,
+  kmesg.last, drivers, pid, ppid), `#R` (root.tar indexed in place, with the standard directories `mkroot.py` now
+  always puts in), `#|`; the descriptor calls.
+- **User mode on x86-64**: a page-table root per process sharing the kernel's upper half (whose top level is frozen
+  once processes exist); `swapgs` on every way in and out; `syscall` entry building a `Ureg` as a trap would and
+  leaving by `iretq`; segments (text, data, BSS, stack) with faults made good from them; `exec` of static ELF,
+  checked as `abi.md` says, `#!` scripts; copying `rfork`; `exits`, `await`; `brk`; `sleep`, `nsec`, `errstr`;
+  `pipe`; `notify`, `noted`, `alarm`; ^C posting `interrupt`. FP and SIMD registers saved and restored eagerly.
+  Process 1 is `init=PATH`'s program until rc can be.
+- **The userland begins**: `lib/libc` (start code, call stubs, print with `%r`, strings) and `cmd/hello.c`,
+  `calls.c` (each call used well and badly, faults, pipes, FP in two processes at once, fifty children leaving no
+  memory behind), `notes.c`; the Makefile builds them into `root.tar`'s `/bin`.
+- **Tests**: `proc_kernel`, `files_kernel` (self-tests), `os_calls`, `os_notes` (programs as process 1); 54 runs, BIOS
+  and UEFI, all passing. `torchrun.py` learned `\u text`. `kernel/port/` is at 6,605 lines of 30,000,
+  `kernel/x86_64/` at 2,039 of 8,000.
+
+### Found
+
+- **QEMU without acceleration runs a loop that straddles a page boundary of the kernel's text several times slower**:
+  `mem_alloc` went from 13 s to 48 s with no change to the allocator, because byte-at-a-time `memset`'s loop happened
+  to cross `0x...f000` in the new kernel (a translated block can't be chained across pages). Found by sampling the
+  guest's `rip` through QMP (`info registers` a hundred times a second). `memset` and `memmove` now go a word at a
+  time; `mem_alloc` takes 8 s. Any hot loop can land on such a boundary: a test that suddenly runs slow with nothing
+  changed in what it runs may be this.
+- **The kernel review (the `kernel-reviewer` agent) found that a user program could panic the kernel**: `popf` can set
+  NT, `syscall` didn't clear it, and `iretq` with NT set faults in ring 0. SFMASK clears NT and IOPL now. It also
+  found: `notify` with a handler outside user memory (`iretq` to a non-canonical address faults in ring 0 on Intel);
+  kernel faults at user addresses turned into errors even at interrupt level or for instruction fetches (now a panic
+  unless it's a data access, in a system call, in a segment; SMEP is on where the CPU has it); `exec` kept the old
+  program's note handler; `#!` with no arguments wrote past its array; `create("/")` read an uninitialised name;
+  FP state wasn't kept at all; signed overflow in `seek` and the time write; a 64-bit call number truncated to
+  `int` (`0x100000001` ran `open`); `kill` couldn't reach a process in its handler; notes and exit ran with interrupts
+  off from the interrupt path; three error-path leaks; a child's `Tos` holding its parent's pid until its first
+  fault. All fixed, the first five with a case in `os_calls`.
+- **^C at input time and transcripts**: deciding when a key is typed whether it belongs to the read in progress (a
+  flag set while someone reads; then "has a program printed since") races with a prompt being printed, and
+  `cons_ctl` failed one way or the other depending on timing. ^C now posts the note at input time and otherwise acts
+  in order, as in N2. See [kernel.md](kernel.md), "Killing and notes".
+- `int` arguments arrive in 64-bit registers with their upper halves undefined: every system call casts.
+- clang turns `1/x` into a comparison (it is 0 unless x is ±1), so a divide-by-zero test must divide something else.
+- `git stash` here gives the files back with CRLF endings (`core.autocrlf`); one failed write in a fix-up script
+  truncated `arch.c` (written in the system code page, it met a Cyrillic letter typed by mistake). Scripts that edit
+  source now open files as UTF-8, and `git worktree` replaced stash for comparing with the last commit.
+- QEMU's `send-key` releases a key 40 ms after pressing it; on a busy host the release reached `kbd` after it opened,
+  once (`kbd_keys` on UEFI). The case waits before `kbd` now.
+
+### Moved (differences from the documents, now recorded in them)
+
+- [kernel.md](kernel.md): the monitor is a kernel process and stays until rc; `init=PATH`; process 1 starts with
+  `/dev/cons` on 0, 1 and 2 (init needn't open them); FP and SIMD saved eagerly; how ^C reaches the console's note
+  group; the scheduler as it stands; kernel processes' names begin with `k`.
+- [abi.md](abi.md): segments need a file offset equal to their address modulo the page size, not page alignment;
+  `PT_PHDR` and `PT_GNU_STACK` are allowed.
+- [files.md](files.md): pipes are byte streams.
+- [build.md](build.md): the userland's build; `init=` and `\u` in cases.
+
+### Accepted for now
+
+- Copy-on-write, commit, the image cache, `RFMEM`: N4, as the roadmap has them. `rfork` copies every page; text is
+  shared. `exec` reads the whole program in.
+- The mount table is a list under a spin lock (an RWlock in kernel.md), with whole replacement only; `bind`,
+  `mount`, unions are N4.
+- No `biglock` yet: one CPU runs the kernel. For N6 the review listed: `postnote` takes a process's lock before a
+  Rendez's where `sleep` does the reverse; `timerdel` doesn't wait for a handler that's running; `pidproc` returns an
+  unlocked pointer; an NMI between `swapgs` and `iretq` would see the user's GS.
+- No `limit procs`, `limit fds` other than the fixed 1,024, or `limit mem`.
+- `kbdin`, `kbmap` and `random` aren't in `#c` yet.
+- System calls return by `iretq`, not `sysret`.
+
+### Next
+
+`#p` (`/proc`: status, ctl with kill, note, notepg), `#e`; `libc`'s remaining parts (malloc, dirread, wait) and
+`libbio`; `init`, then rc; the commands; `torture`'s process, fd, pipe and note sections; Flare's `os_boot`, `os_rc`,
+`os_rc2`, `os_proc` sessions in native form.

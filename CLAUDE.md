@@ -21,7 +21,9 @@ python tools/vbox.py --cmdline root=rom --type "echo hi" --type exit     type at
 ```
 
 With no `test=` on its command line the kernel ends in its monitor (a `% ` prompt on the screen and the serial
-line; `help` lists the commands, `exit` ends the machine). It stands in for process 1 until N3.
+line; `help` lists the commands, `exit` ends the machine), which stands in for process 1 until rc does.
+`init=/bin/calls` on the command line makes that program process 1 instead (the machine ends when it does):
+`python tools/qemu.py --headless --cmdline "root=rom init=/bin/calls"` runs the user-mode tests by hand.
 
 Skills in `.claude/skills/` have the detail: `torch-build` (build, test, writing cases), `torch-run` (booting and
 looking), `torch-debug` (faults, hangs, lldb), `torch-milestone` (how a milestone is done). Use the `kernel-reviewer`
@@ -36,7 +38,8 @@ kernel/x86_64/   one architecture (arm64/ comes at N11): boot path, traps, MMU
 kernel/drivers/  one file per driver; listed per architecture in mk/ARCH.mk
 kernel/include/  u.h (types) lib.h (print, mem*, str*) port.h (portable data and functions) archfns.h (what an
                  architecture must provide)
-tools/           host tools, all Python: mkimage (boot image) mkiso mkxorriso mkroot mkfont mksyms qemu torchrun budget
+lib/libc/        the C library for programs; cmd/ a program per file, built into root.tar's /bin
+tools/           host tools, all Python: mkimage (boot image) mkiso mkxorriso mkroot mkar mkfont mksyms qemu torchrun budget
 tests/cases/     transcript tests; tests/expected/ their recorded output
 root/            files that go into root.tar as they are
 third_party/     limine/ (binary release) fonts/ (Spleen). Not ours: don't edit
@@ -78,7 +81,7 @@ build/           everything generated
   run it through `mkxorriso.run()` or with Cygwin's `bin` on the `PATH`, and give it relative paths, not `E:\...`.
   From Git Bash a lone `/` argument is rewritten to Git's directory before xorriso sees it.
 - In the Bash tool, `\\` inside a command (heredocs included) arrives as a single `\`, and a heredoc holding an
-  apostrophe can fail to parse. Don't patch source that contains backslashes (every C string with `\n`) with a
+  apostrophe can fail to parse. A Python script given in a heredoc loses its backslashes too (`'\\''` became `''`). Don't patch source that contains backslashes (every C string with `\n`) with a
   shell heredoc or `sed`: use the Edit tool, or Write a script file and run that.
 - Python on Windows writes `\r\n` unless told not to: a script that rewrites a source file opens it with
   `newline=''`. The Edit and Write tools are safer than a script for anything small.
@@ -88,4 +91,6 @@ build/           everything generated
   what QEMU forgives. `build/vbox/FW-vbox.log` is VirtualBox's own log of a run.
 - Don't run binaries from `third_party/` on the host (`limine.exe` is unused: `mkimage.py` and `mkiso.py` do its
   job).
+- **Never `git stash` here**: `core.autocrlf` is true, and the files stash puts back come back with CRLF endings.
+  To compare with the last commit, `git worktree add` a copy elsewhere and build there.
 - A QEMU left running holds its image open. `tasklist | grep qemu` and `taskkill //F //IM qemu-system-x86_64.exe`.

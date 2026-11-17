@@ -1,0 +1,441 @@
+#include <u.h>
+#include <libc.h>
+
+/*
+ * calls: the system calls, each tried as it should be used and as it
+ * shouldn't, printing what happened (Flare's calls, for the native
+ * kernel). Children that fault on purpose are run and their ends reported.
+ * Everything printed is the same on every run: no pids, times or
+ * addresses that move with the build.
+ */
+
+static char buf[8192];
+static volatile int forever = 1;
+extern char end[];
+void main(int, char**);
+
+/* the next child's end: its status, or "" for success; checks the pid */
+static char*
+waitfor(int pid)
+{
+	static char msg[512];
+	char *p;
+	int n, f;
+
+	n = await(msg, sizeof msg - 1);
+	if(n < 0){
+		snprint(msg, sizeof msg, "await: %r");
+		return msg;
+	}
+	msg[n] = 0;
+	if(atoi(msg) != pid)
+		print("waitfor: wanted %d, got %s\n", pid, msg);
+	/* skip pid utime stime realtime */
+	p = msg;
+	for(f = 0; f < 4 && *p != 0; f++){
+		while(*p != ' ' && *p != 0)
+			p++;
+		while(*p == ' ')
+			p++;
+	}
+	return p;
+}
+
+/* a fault's note from the word starting with field on, which moves with the build, cut off */
+static char*
+cut(char *s, char *field)
+{
+	char *p;
+	int n;
+
+	n = strlen(field);
+	for(p = s; *p != 0; p++)
+		if(*p == ' ' && strncmp(p + 1, field, n) == 0){
+			p[0] = '\'';
+			p[1] = 0;
+			break;
+		}
+	return s;
+}
+
+/* recursion with no end, 64 KB a call: the stack grows to its 16 MB and faults below it */
+static int
+deep(int n)
+{
+	volatile char big[64*1024];
+
+	big[0] = n;
+	if(forever)
+		return deep(n + 1) + big[0];
+	return 0;
+}
+
+static void
+files(void)
+{
+	int fd, fd2;
+	long n;
+
+	fd = open("/lib/motd", OREAD);
+	n = read(fd, buf, sizeof buf);
+	print("read /lib/motd: %ld bytes: %.*s", n, (int)n, buf);
+	print("read at the end: %ld\n", read(fd, buf, sizeof buf));
+	print("seek to 7: %lld; ", seek(fd, 7, 0));
+	n = read(fd, buf, 5);
+	print("then 5 bytes: %.*s\n", (int)n, buf);
+	fd2path(fd, buf, sizeof buf);
+	print("fd2path: %s\n", buf);
+	fd2 = dup(fd, -1);
+	print("dup: %d; pread of it at 0: ", fd2);
+	n = pread(fd2, buf, 5, 0);
+	print("%.*s\n", (int)n, buf);
+	close(fd2);
+	close(fd);
+	n = stat("/lib/motd", (uchar*)buf, sizeof buf);
+	print("stat /lib/motd: %ld bytes, length %d\n", n, (uchar)buf[33] | (uchar)buf[34] << 8);
+	print("stat with 10 bytes of room: %d (the size it needs: %d)\n", stat("/lib/motd", (uchar*)buf, 10),
+		((uchar)buf[0] | (uchar)buf[1] << 8) + 2);
+	chdir("/lib");
+	fd = open("motd", OREAD);
+	fd2path(fd, buf, sizeof buf);
+	print("chdir /lib, open motd: %s\n", buf);
+	close(fd);
+	chdir("/");
+}
+
+static void
+errors(void)
+{
+	char *argv[] = {"x", nil, nil};
+
+	print("open /nonesuch: %d %r\n", open("/nonesuch", OREAD));
+	print("open /lib/motd to write: %d %r\n", open("/lib/motd", OWRITE));
+	print("read fd 99: %ld %r\n", read(99, buf, 1));
+	print("close fd 99: %d %r\n", close(99));
+	print("read into nil: %ld %r\n", pread(0, nil, 10, 0));
+	print("read into the text: %ld %r\n", pread(open("/lib/motd", OREAD), (void*)main, 10, 0));
+	print("open of a name at 0x10: %d %r\n", open((char*)0x10, OREAD));
+	print("open of a name in the kernel: %d %r\n", open((char*)0xffffffff80000000UL, OREAD));
+	print("write a negative count: %ld %r\n", write(1, buf, -1));
+	print("seek fd 1 to -5: %lld %r\n", seek(1, -5, 0));
+	print("exec /lib/motd: %d %r\n", exec("/lib/motd", argv));
+	print("exec /nonesuch: %d %r\n", exec("/nonesuch", argv));
+	print("exec /bin (a directory): %d %r\n", exec("/bin", argv));
+	print("exec with argv at 0x10: %d %r\n", exec("/bin/hello", (char**)0x10));
+	argv[1] = (char*)0x10;
+	print("exec with an argument at 0x10: %d %r\n", exec("/bin/hello", argv));
+	argv[1] = nil;
+	print("await with no children: %d %r\n", await(buf, sizeof buf));
+	print("pipe into nil: %d %r\n", pipe(nil));
+	werrstr("set by %s", "werrstr");
+	print("werrstr then %%r: %r\n");
+
+	/* what the kernel's review found: none of these may hurt the kernel */
+	print("create /: %d %r\n", create("/", OWRITE, 0666));
+	print("notify with a handler in the kernel: %d %r\n", notify((void(*)(void*, char*))0xffffffff80000000UL));
+	print("notify with a handler past user memory: %d %r\n", notify((void(*)(void*, char*))0x800000000000UL));
+	{
+		/* NT set by popf, then a system call: iretq with NT set would fault in the kernel */
+		u64 f;
+		__asm__ volatile("pushfq; popq %0" : "=r"(f));
+		f |= 1<<14;
+		__asm__ volatile("pushq %0; popfq" : : "r"(f) : "cc");
+		nsec();
+		__asm__ volatile("pushfq; popq %0" : "=r"(f));
+		print("a call with NT set: back, NT %s\n", f & (1<<14) ? "still set" : "cleared");
+	}
+}
+
+/* free pages, from /dev/sysstat's memory line, after fifty children have run hello quietly */
+static long
+freeafter(void)
+{
+	char *args[] = {"hello", nil}, *p;
+	int fd, pid;
+	long n;
+
+	for(int i = 0; i < 50; i++){
+		pid = rfork(RFPROC|RFFDG);
+		if(pid == 0){
+			close(1);
+			open("/dev/null", OWRITE);
+			exec("/bin/hello", args);
+			exits("exec");
+		}
+		waitfor(pid);
+	}
+	fd = open("/dev/sysstat", OREAD);
+	n = read(fd, buf, sizeof buf - 1);
+	close(fd);
+	buf[n > 0 ? n : 0] = 0;
+	p = strstr(buf, " free ");
+	return p != nil ? atoi(p + 6) : -1;
+}
+
+static void
+procs(void)
+{
+	char *args[4];
+	int pid;
+	vlong t0, t1;
+	char *top;
+
+	pid = rfork(RFPROC|RFFDG);
+	if(pid == 0){
+		print("in the child\n");
+		exits("bye");
+	}
+	print("child ended: %s\n", waitfor(pid));
+	pid = rfork(RFPROC|RFFDG);
+	if(pid == 0)
+		exits(nil);
+	print("a child's success: %s\n", waitfor(pid));
+
+	pid = rfork(RFPROC|RFFDG);
+	if(pid == 0){
+		args[0] = "hello";
+		args[1] = "one";
+		args[2] = "two words";
+		args[3] = nil;
+		exec("/bin/hello", args);
+		print("exec failed: %r\n");
+		exits("exec");
+	}
+	print("hello ended: %s\n", waitfor(pid));
+
+	/* a #! script: the interpreter, its argument, the script, then the rest; and with no arguments at all */
+	pid = rfork(RFPROC|RFFDG);
+	if(pid == 0){
+		args[0] = "script";
+		args[1] = "a";
+		args[2] = nil;
+		exec("/bin/script", args);
+		print("exec failed: %r\n");
+		exits("exec");
+	}
+	print("script ended: %s\n", waitfor(pid));
+	pid = rfork(RFPROC|RFFDG);
+	if(pid == 0){
+		args[0] = nil;
+		exec("/bin/script", args);
+		print("exec failed: %r\n");
+		exits("exec");
+	}
+	print("script with no arguments ended: %s\n", waitfor(pid));
+
+	/* a child changing its memory doesn't change the parent's */
+	buf[0] = 'P';
+	pid = rfork(RFPROC|RFFDG);
+	if(pid == 0){
+		buf[0] = 'C';
+		exits(buf[0] == 'C' ? nil : "not changed");
+	}
+	waitfor(pid);
+	print("after the child wrote: %c\n", buf[0]);
+
+	t0 = nsec();
+	sleep(100);
+	t1 = nsec();
+	print("sleep 100: %s\n", t1 - t0 >= 100000000 && t1 - t0 < 400000000 ? "ok" : "bad");
+	print("pid in Tos and /dev/pid agree: ");
+	{
+		int fd = open("/dev/pid", OREAD);
+		long n = read(fd, buf, sizeof buf - 1);
+		buf[n > 0 ? n : 0] = 0;
+		close(fd);
+		print("%s\n", atoi(buf) == getpid() ? "ok" : "bad");
+	}
+
+	/*
+	 * Fifty children, each running hello: memory must come back to what
+	 * it was. The first round may keep page tables for kernel stacks, as
+	 * the kernel keeps them; the second must leave nothing.
+	 */
+	print("children leave nothing behind: %s\n", freeafter() == freeafter() ? "ok" : "bad");
+
+	/* brk: a megabyte more, written all through, then given back */
+	top = (char*)((((uintptr)&end) + 4095) & ~4095UL);
+	print("brk up a megabyte: %d; ", brk(top + 1024*1024));
+	memset(top, 'x', 1024*1024);
+	print("written; brk back: %d\n", brk(top));
+	print("brk below BSS: %d %r\n", brk((void*)0x1000));
+}
+
+static void
+pipes(void)
+{
+	int fd[2], pid;
+	long n, total;
+	u32 sum, want;
+
+	print("pipe: %d; ", pipe(fd));
+	write(fd[0], "one way", 7);
+	n = read(fd[1], buf, sizeof buf);
+	print("%.*s; ", (int)n, buf);
+	write(fd[1], "the other", 9);
+	n = read(fd[0], buf, sizeof buf);
+	print("%.*s\n", (int)n, buf);
+	fd2path(fd[0], buf, sizeof buf);
+	print("pipe's ends: %s ", buf);
+	fd2path(fd[1], buf, sizeof buf);
+	print("%s\n", buf);
+
+	/* 100 KB from a child, more than the pipe holds at once */
+	pid = rfork(RFPROC|RFFDG);
+	if(pid == 0){
+		close(fd[1]);
+		for(int i = 0; i < 100*1024; i += n){
+			n = 100*1024 - i;
+			if(n > (long)sizeof buf)
+				n = sizeof buf;
+			for(long j = 0; j < n; j++)
+				buf[j] = (i + j) * 7;
+			write(fd[0], buf, n);
+		}
+		exits(nil);
+	}
+	close(fd[0]);
+	total = 0;
+	sum = want = 0;
+	while((n = read(fd[1], buf, 1000)) > 0){
+		for(long i = 0; i < n; i++)
+			sum = sum*31 + (uchar)buf[i];
+		total += n;
+	}
+	for(int i = 0; i < 100*1024; i++)
+		want = want*31 + (uchar)(i * 7);
+	print("100 KB through a pipe: %ld bytes, %s, then end of file: %ld\n", total, sum == want ? "the same" : "different", n);
+	waitfor(pid);
+	close(fd[1]);
+
+	/* writing with nobody to read: the note, and the write fails */
+	pipe(fd);
+	close(fd[1]);
+	pid = rfork(RFPROC|RFFDG);
+	if(pid == 0){
+		write(fd[0], "x", 1);
+		exits("wrote");
+	}
+	print("write to a pipe with no reader: %s\n", waitfor(pid));
+	close(fd[0]);
+}
+
+/* a sum with its value in SSE registers throughout: no calls in the loop, so a switch can only be preemption */
+static double
+harmonic(int n, double k)
+{
+	double s;
+
+	s = 0;
+	for(int i = 1; i <= n; i++)
+		s += k / i;
+	return s;
+}
+
+static void
+setmxcsr(u32 v)
+{
+	__asm__ volatile("ldmxcsr %0" : : "m"(v));
+}
+
+/*
+ * Two processes doing floating point at once, switched by the clock in
+ * the middle of their loops: each must get what it got alone. The child
+ * rounds toward zero, so its MXCSR reaching the parent would show too.
+ */
+static void
+fpu(void)
+{
+	double want, got, cwant;
+	int pid;
+
+	want = harmonic(3000000, 1.0);
+	pid = rfork(RFPROC|RFFDG);
+	if(pid == 0){
+		setmxcsr(0x7f80);		/* round toward zero, exceptions masked */
+		cwant = harmonic(3000000, 3.0);
+		for(int i = 0; i < 4; i++)
+			if(harmonic(3000000, 3.0) != cwant)
+				exits("child's sums differ");
+		exits(nil);
+	}
+	got = 0;
+	for(int i = 0; i < 4; i++){
+		got = harmonic(3000000, 1.0);
+		if(got != want)
+			break;
+	}
+	print("floating point in two processes at once: %s; the child: %s\n", got == want ? "the same" : "different",
+		waitfor(pid));
+}
+
+/* a child that does something fatal; its end is reported */
+static void
+fatal(char *what)
+{
+	int pid;
+	volatile int zero;
+	char *volatile p;
+
+	pid = rfork(RFPROC|RFFDG);
+	if(pid == 0){
+		zero = 0;
+		p = nil;
+		if(strcmp(what, "nil") == 0)
+			print("%d\n", *(volatile int*)p);
+		else if(strcmp(what, "text") == 0)
+			*(volatile char*)main = 0;
+		else if(strcmp(what, "data exec") == 0)
+			((void(*)(void))buf)();
+		else if(strcmp(what, "divide") == 0)
+			print("%d\n", 100 / zero);	/* not 1/zero, which clang makes a comparison */
+		else if(strcmp(what, "illegal") == 0)
+			__asm__ volatile("ud2");
+		else if(strcmp(what, "breakpoint") == 0)
+			__asm__ volatile("int3");
+		else if(strcmp(what, "kernel") == 0)
+			*(volatile char*)0xffffffff80000000UL = 0;
+		else if(strcmp(what, "bad call") == 0){
+			register long rax __asm__("rax") = 999;
+			__asm__ volatile("syscall" : "+r"(rax) : : "rcx", "r11", "memory");
+		}else if(strcmp(what, "deep") == 0)
+			print("%d\n", deep(0));
+		exits("survived");
+	}
+	/* addresses in this program move with its build: only nil's and the kernel's are kept */
+	print("%s: %s\n", what, cut(waitfor(pid), strcmp(what, "nil") == 0 || strcmp(what, "kernel") == 0 ? "pc=" : "addr="));
+}
+
+static void
+faults(void)
+{
+	fatal("nil");
+	fatal("text");
+	fatal("data exec");
+	fatal("divide");
+	fatal("illegal");
+	fatal("breakpoint");
+	fatal("kernel");
+	fatal("bad call");
+	fatal("deep");
+}
+
+void
+main(int argc, char **argv)
+{
+	USED(argc);
+	USED(argv);
+	print("calls: files\n");
+	files();
+	print("calls: errors\n");
+	errors();
+	print("calls: processes\n");
+	procs();
+	print("calls: pipes\n");
+	pipes();
+	fpu();
+	print("calls: faults\n");
+	faults();
+	print("calls: done\n");
+	exits(nil);
+}

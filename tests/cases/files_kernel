@@ -1,0 +1,6 @@
+# files_kernel: names walked through #R with #c mounted on /dev, .. leaving a mount the way it came; files and
+# directories read; open, read, seek, dup, fd2path; each error a name or descriptor gives; the descriptor table
+# filled to its limit and emptied with nothing left behind (N3).
+cmdline: root=rom test=files
+expect: torch: #R: \d+ files from \S*root.tar
+---

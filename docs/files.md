@@ -35,7 +35,7 @@ manage many units (disks, network interfaces, serial ports) list them as directo
 | `#e` environment | `/env` | One file per variable; shared or copied by `rfork(RFENVG)` |
 | `#p` processes | `/proc` | `N/`: `status ctl ns note notepg noteid segment regs mem text fd args wait` |
 | `#s` posts | `/srv` | Open files posted under names (servers posting their end of a pipe) |
-| `#\|` pipes | (by `pipe()` only) | `data`, `data1`: two-way, 64 KB each way |
+| `#\|` pipes | (by `pipe()` only) | `data`, `data1`: two-way, 64 KB each way. A byte stream: write boundaries aren't kept. Writing with the other end closed fails with `i/o on hungup channel` and posts `sys: write on closed pipe` |
 | `#M` mount driver | (by `mount()` only) | A 9P client per connection |
 | `#R` boot image | `/`, after the disk | The read-only files of the boot image ([storage.md](storage.md)) |
 | `#H` Hearth | `/` | `ctl`; a directory per attached file system |

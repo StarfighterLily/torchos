@@ -1,6 +1,6 @@
 # Torch: the build. docs/build.md is the manual for this file.
 #
-#	make                kernel, root.tar, torch.img
+#	make                kernel, libc, the programs in cmd/, root.tar, torch.img
 #	make iso            torch.iso, the same as a hybrid ISO (builds xorriso first: needs Cygwin on Windows)
 #	make test           the transcript tests in QEMU (BIOS)    ONLY=name  UPDATE=1
 #	make test-all       the same on BIOS and UEFI
@@ -16,6 +16,7 @@ ARCH	?= x86_64
 PYTHON	?= python
 CC	:= clang
 LD	:= ld.lld
+AR	:= llvm-ar
 B	:= build/$(ARCH)
 XORRISO	:= build/host/xorriso.exe
 
@@ -39,8 +40,22 @@ KOBJ	:= $(patsubst %,$(B)/%.o,$(basename $(KSRC))) $(B)/gen/font.o
 
 ROOTFILES := $(wildcard root/* root/*/* root/*/*/* root/*/*/*/*)
 
+# The userland (docs/userland.md): libc, and a program for each cmd/*.c, linked
+# static at 0x400000 (D6) into build/ARCH/root/bin, which root.tar adds to root/.
+# Programs may use C's printf verbs and libc's %r, which takes no argument.
+UCFLAGS	:= --target=$(TARGET) -std=c17 -ffreestanding -fno-builtin -nostdlib -fno-stack-protector -fno-pic \
+	-fno-omit-frame-pointer -fno-asynchronous-unwind-tables -O2 -g \
+	-Wall -Wextra -Werror -Wno-format-invalid-specifier -Ilib/libc/include -MMD -MP
+UASFLAGS := --target=$(TARGET) -g -Wall -Werror -Ilib/libc/include -MMD -MP
+LIBCSRC	:= $(wildcard lib/libc/*.c) $(wildcard lib/libc/$(ARCH)/*.S)
+LIBCOBJ	:= $(patsubst %,$(B)/%.o,$(basename $(filter-out %/start.S,$(LIBCSRC))))
+CRT0	:= $(B)/lib/libc/$(ARCH)/start.o
+CMDS	:= $(basename $(notdir $(wildcard cmd/*.c)))
+CMDBIN	:= $(addprefix $(B)/root/bin/,$(CMDS))
+UOBJ	:= $(LIBCOBJ) $(CRT0) $(patsubst %,$(B)/cmd/%.o,$(CMDS))
+
 # The output directories are made here, once, so no recipe needs mkdir.
-$(shell $(PYTHON) -c "import os,sys;[os.makedirs(d,exist_ok=True) for d in sys.argv[1:]]" $(sort $(dir $(KOBJ))) $(B)/test)
+$(shell $(PYTHON) -c "import os,sys;[os.makedirs(d,exist_ok=True) for d in sys.argv[1:]]" $(sort $(dir $(KOBJ) $(UOBJ))) $(B)/test $(B)/root/bin)
 
 .PHONY: all kernel iso run run-uefi run-iso debug test test-all vbox budget clean
 
@@ -77,10 +92,26 @@ $(B)/gen/font.c: tools/mkfont.py third_party/fonts/spleen-8x16.bdf third_party/f
 $(B)/gen/%.o: $(B)/gen/%.c
 	$(CC) $(CFLAGS) -c -o $@ $<
 
-.SECONDARY: $(B)/gen/syms.c $(B)/gen/nosyms.c
+.SECONDARY: $(B)/gen/syms.c $(B)/gen/nosyms.c $(UOBJ)
 
-$(B)/root.tar: tools/mkroot.py $(ROOTFILES)
-	$(PYTHON) tools/mkroot.py $@ root
+# user code: a more specific pattern than the kernel's, so these win
+$(B)/lib/%.o: lib/%.c
+	$(CC) $(UCFLAGS) -c -o $@ $<
+
+$(B)/lib/%.o: lib/%.S
+	$(CC) $(UASFLAGS) -c -o $@ $<
+
+$(B)/cmd/%.o: cmd/%.c
+	$(CC) $(UCFLAGS) -c -o $@ $<
+
+$(B)/lib/libc.a: $(LIBCOBJ)
+	$(PYTHON) tools/mkar.py $(AR) $@ $(LIBCOBJ)
+
+$(B)/root/bin/%: $(B)/cmd/%.o $(CRT0) $(B)/lib/libc.a lib/libc/$(ARCH)/user.ld
+	$(LD) $(ARCHLDFLAGS) -nostdlib -static --build-id=none -T lib/libc/$(ARCH)/user.ld -o $@ $(CRT0) $< $(B)/lib/libc.a
+
+$(B)/root.tar: tools/mkroot.py $(ROOTFILES) $(CMDBIN)
+	$(PYTHON) tools/mkroot.py $@ root $(B)/root
 
 $(B)/torch.img: tools/mkimage.py $(B)/torch $(B)/root.tar
 	$(PYTHON) tools/mkimage.py --out $@ --kernel $(B)/torch --module $(B)/root.tar --cmdline "root=rom"
@@ -119,4 +150,4 @@ budget:
 clean:
 	$(PYTHON) -c "import os,shutil;[shutil.rmtree(e.path,True) if e.is_dir() else os.remove(e.path) for e in os.scandir('build') if e.name!='host']"
 
--include $(KOBJ:.o=.d)
+-include $(KOBJ:.o=.d) $(UOBJ:.o=.d)
