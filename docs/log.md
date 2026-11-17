@@ -7,7 +7,7 @@ What was done, what was found, and what moved, milestone by milestone, newest la
 
 | Milestone | State |
 |-|-|
-| N0 Toolchain and "hello" | Done: QEMU and VirtualBox, BIOS and UEFI. **Owed**: the ISO (needs xorriso; `torch.img` stands in) |
+| N0 Toolchain and "hello" | Done: QEMU and VirtualBox, BIOS and UEFI. The ISO is built (`make iso`) and boots in QEMU. **Owed**: the ISO in VirtualBox and on a real stick (`vbox.py` still boots `torch.img`) |
 | N1 Memory and traps | Done: QEMU and VirtualBox, BIOS and UEFI. **Owed**: `lastlog` on a machine that keeps memory over a reset other than QEMU (VirtualBox clears it); the per-CPU page cache (N6); `smalloc` (N3) |
 | N2 Interrupts, time, keyboard, console | Done: QEMU and VirtualBox, BIOS and UEFI. **Owed**: `#c` as files, keymaps loaded through `kbmap`, and `^C` as a note (all N3, with processes and files); the keyboard's lights; the PS/2 mouse and Shift+PageUp on VirtualBox (seen only in QEMU) |
 | N3 onwards | Not started |
@@ -259,3 +259,41 @@ page allocator's lock and per-CPU cache go in with the first interrupt handler.
 
 N3: `Proc`, the context switch and the scheduler, `sleep`/`wakeup` in place of `waitfor`, user mode and the first
 system calls, `#c` and `#R` as files, then `init` and rc in the monitor's place.
+
+## 2026-11-16: the ISO
+
+N0's owed piece. No milestone moved; N3 is still next.
+
+### Done
+
+- `make iso` makes `build/x86_64/torch.iso`; `make run-iso` boots it. It holds what `torch.img` holds. In QEMU it
+  reaches the monitor four ways: as a CD and as a disk (which is what a USB stick is), by BIOS and by UEFI.
+- xorriso 1.5.8 is built from `third_party/` by `tools/mkxorriso.py` into `build/host/xorriso.exe`, and
+  `tools/mkiso.py` runs it and then does `limine bios-install`'s work on the result.
+- `tools/qemu.py --image x.iso` puts the image in a CD drive.
+- `make clean` keeps `build/host`.
+
+### Found
+
+- **xorriso doesn't build for Windows itself.** It wants `fork`, `pwd.h`, `regex.h`, `iconv`, `lstat` and inode
+  numbers (libisofs tells files apart by device and inode, and MinGW's `st_ino` is always 0). A port was begun and
+  dropped when Cygwin turned out to be on the PC: there `configure` and `make` work untouched, in two and a half
+  minutes. Cygwin had `make` but no compiler; `gcc-core`, `binutils`, `libiconv-devel` and `zlib-devel` were added
+  with its own setup program. WSL (Debian) is there too but has no compiler and needs a password for one.
+- **xorriso writes a GPT for the EFI partition**, under a protective MBR, in exactly the sectors Limine's stage 2
+  goes into. `limine bios-install` turns such a GPT into an MBR partition table before installing; the first
+  `mkiso.py` didn't, wrote stage 2 over the GPT, and left a protective MBR pointing at nothing (it still booted
+  in QEMU, which is no comfort). `mkiso.py` now converts as `limine.c` does: three partitions, the ESP the second.
+- xorriso takes dates from the clock and from the files; with `SOURCE_DATE_EPOCH` set and the staged files' times
+  set, two builds give the same bytes.
+- From Git Bash, an argument that is just `/` reaches a Cygwin program as `C:/Program Files/Git`.
+
+### Moved (differences from the documents, now recorded in them)
+
+- [build.md](build.md): Cygwin on the host; how xorriso is built; `tools/mkiso.py` in place of `mk/iso.mk` and of
+  running `limine bios-install`; `run-iso`. `make` alone still builds `torch.img` only, and the tests use it.
+
+### Accepted for now
+
+- The ISO is outside `make` and `make test-all`: nothing checks that it still boots after a change.
+- VirtualBox and a real USB stick haven't seen it.

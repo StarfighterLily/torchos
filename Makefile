@@ -1,9 +1,10 @@
 # Torch: the build. docs/build.md is the manual for this file.
 #
 #	make                kernel, root.tar, torch.img
+#	make iso            torch.iso, the same as a hybrid ISO (builds xorriso first: needs Cygwin on Windows)
 #	make test           the transcript tests in QEMU (BIOS)    ONLY=name  UPDATE=1
 #	make test-all       the same on BIOS and UEFI
-#	make run            QEMU with a window; run-uefi for OVMF; debug to wait for a debugger
+#	make run            QEMU with a window; run-uefi for OVMF; run-iso for the ISO; debug to wait for a debugger
 #	make vbox           boot in VirtualBox, BIOS and EFI: serial log and screen in build/vbox
 #	make budget         line counts against docs/design.md §6
 #
@@ -16,6 +17,7 @@ PYTHON	?= python
 CC	:= clang
 LD	:= ld.lld
 B	:= build/$(ARCH)
+XORRISO	:= build/host/xorriso.exe
 
 # sets TARGET, ARCHCFLAGS, ARCHLDFLAGS, DRIVERS
 include mk/$(ARCH).mk
@@ -40,9 +42,11 @@ ROOTFILES := $(wildcard root/* root/*/* root/*/*/* root/*/*/*/*)
 # The output directories are made here, once, so no recipe needs mkdir.
 $(shell $(PYTHON) -c "import os,sys;[os.makedirs(d,exist_ok=True) for d in sys.argv[1:]]" $(sort $(dir $(KOBJ))) $(B)/test)
 
-.PHONY: all kernel run run-uefi debug test test-all vbox budget clean
+.PHONY: all kernel iso run run-uefi run-iso debug test test-all vbox budget clean
 
 all: $(B)/torch.img
+
+iso: $(B)/torch.iso
 
 kernel: $(B)/torch
 
@@ -81,11 +85,21 @@ $(B)/root.tar: tools/mkroot.py $(ROOTFILES)
 $(B)/torch.img: tools/mkimage.py $(B)/torch $(B)/root.tar
 	$(PYTHON) tools/mkimage.py --out $@ --kernel $(B)/torch --module $(B)/root.tar --cmdline "root=rom"
 
+# xorriso is third-party source built for the host, once: make clean leaves build/host alone.
+$(XORRISO):
+	$(PYTHON) tools/mkxorriso.py --out $@
+
+$(B)/torch.iso: tools/mkiso.py tools/mkimage.py $(B)/torch $(B)/root.tar | $(XORRISO)
+	$(PYTHON) tools/mkiso.py --out $@ --kernel $(B)/torch --module $(B)/root.tar --cmdline "root=rom" --xorriso $(XORRISO)
+
 run: all
 	$(PYTHON) tools/qemu.py --arch $(ARCH)
 
 run-uefi: all
 	$(PYTHON) tools/qemu.py --arch $(ARCH) --fw uefi
+
+run-iso: iso
+	$(PYTHON) tools/qemu.py --arch $(ARCH) --image $(B)/torch.iso
 
 debug: all
 	$(PYTHON) tools/qemu.py --arch $(ARCH) --debug
@@ -103,6 +117,6 @@ budget:
 	$(PYTHON) tools/budget.py
 
 clean:
-	$(PYTHON) -c "import shutil;shutil.rmtree('build',True)"
+	$(PYTHON) -c "import os,shutil;[shutil.rmtree(e.path,True) if e.is_dir() else os.remove(e.path) for e in os.scandir('build') if e.name!='host']"
 
 -include $(KOBJ:.o=.d)

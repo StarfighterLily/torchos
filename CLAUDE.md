@@ -10,6 +10,7 @@ The host is Windows; `make` is `mingw32-make`. Run everything from the repositor
 
 ```
 mingw32-make                    build: build/x86_64/torch (kernel), root.tar, torch.img
+mingw32-make iso                build/x86_64/torch.iso (builds xorriso with Cygwin the first time); run-iso boots it
 mingw32-make test               transcript tests in QEMU, BIOS        ONLY=name-or-prefix   UPDATE=1 to record
 mingw32-make test-all           the same on BIOS and UEFI: run before calling anything done
 mingw32-make budget             line counts against docs/design.md §6
@@ -35,7 +36,7 @@ kernel/x86_64/   one architecture (arm64/ comes at N11): boot path, traps, MMU
 kernel/drivers/  one file per driver; listed per architecture in mk/ARCH.mk
 kernel/include/  u.h (types) lib.h (print, mem*, str*) port.h (portable data and functions) archfns.h (what an
                  architecture must provide)
-tools/           host tools, all Python: mkimage (boot image) mkroot mkfont mksyms qemu torchrun budget
+tools/           host tools, all Python: mkimage (boot image) mkiso mkxorriso mkroot mkfont mksyms qemu torchrun budget
 tests/cases/     transcript tests; tests/expected/ their recorded output
 root/            files that go into root.tar as they are
 third_party/     limine/ (binary release) fonts/ (Spleen). Not ours: don't edit
@@ -71,7 +72,11 @@ build/           everything generated
 
 - Tools: clang/lld/llvm-* and `mingw32-make` are in `E:\LLVM\bin`; QEMU is in `E:\qemu` (`tools/qemu.py` finds it;
   `QEMU_DIR` overrides). VirtualBox is in `E:\VirtualBox` (`tools/vbox.py` finds it; `VBOX_DIR`
-  overrides). There is no `xorriso` or `mtools`, which is why the image is a raw disk made by `tools/mkimage.py`.
+  overrides). There is no `mtools`, which is why the image is a raw disk made by `tools/mkimage.py`.
+- xorriso (for `make iso`) is built from `third_party/xorriso-1.5.8` by `tools/mkxorriso.py` with Cygwin's gcc
+  (`C:\cygwin64`; `CYGWIN_DIR` overrides) into `build/host/`, which `make clean` keeps. It is a Cygwin program:
+  run it through `mkxorriso.run()` or with Cygwin's `bin` on the `PATH`, and give it relative paths, not `E:\...`.
+  From Git Bash a lone `/` argument is rewritten to Git's directory before xorriso sees it.
 - In the Bash tool, `\\` inside a command (heredocs included) arrives as a single `\`, and a heredoc holding an
   apostrophe can fail to parse. Don't patch source that contains backslashes (every C string with `\n`) with a
   shell heredoc or `sed`: use the Edit tool, or Write a script file and run that.
@@ -81,5 +86,6 @@ build/           everything generated
   (`torchrun.py` runs such a case again alone).
 - VirtualBox here runs on Hyper-V (no VT-x of its own): time in it is unsteady, and it is the machine that finds
   what QEMU forgives. `build/vbox/FW-vbox.log` is VirtualBox's own log of a run.
-- Don't run binaries from `third_party/` on the host (`limine.exe` is unused: `mkimage.py` does its job).
+- Don't run binaries from `third_party/` on the host (`limine.exe` is unused: `mkimage.py` and `mkiso.py` do its
+  job).
 - A QEMU left running holds its image open. `tasklist | grep qemu` and `taskkill //F //IM qemu-system-x86_64.exe`.

@@ -116,7 +116,8 @@ class Qemu:
         # tb-size: QEMU otherwise commits 1 GB per machine for translated code, and four at once
         # then need more than this host has to give (seen as "allocate ... for jit buffer")
         args = [exe, "-M", "q35", "-accel", "tcg,tb-size=128", "-m", self.mem, "-smp", str(self.smp),
-                "-drive", f"format=raw,file={self.image}",
+                *(["-cdrom", self.image] if self.image.lower().endswith(".iso")      # an ISO is a CD
+                  else ["-drive", f"format=raw,file={self.image}"]),
                 "-vga", "std",
                 "-device", "isa-debug-exit,iobase=0xf4,iosize=0x04"]
         if not self.reboot:
@@ -260,7 +261,7 @@ def main():
     ap = argparse.ArgumentParser(description="run Torch in QEMU", epilog="anything after -- goes to QEMU")
     ap.add_argument("--arch", default="x86_64")
     ap.add_argument("--fw", choices=["bios", "uefi"], default="bios")
-    ap.add_argument("--image", help="default: build/ARCH/torch.img")
+    ap.add_argument("--image", help="default: build/ARCH/torch.img; a name ending .iso is put in a CD drive")
     ap.add_argument("--cmdline", help="boot with this kernel command line instead of the image's")
     ap.add_argument("--smp", type=int, default=4)
     ap.add_argument("--mem", default="1G")

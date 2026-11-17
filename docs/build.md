@@ -33,12 +33,18 @@ The table above is the full set. What the owner's PC has today is less, and the 
 | clang 22, lld, llvm-objcopy, llvm-nm, llvm-symbolizer, lldb, and `mingw32-make` | LLVM-MinGW in `E:\LLVM\bin` |
 | QEMU 11.1 with EDK2 firmware | `E:\qemu` (`tools/qemu.py` finds it there, on the `PATH`, or in `QEMU_DIR`) |
 | Python 3.13, git | |
+| Cygwin with `gcc-core`, `binutils`, `make`, `libiconv-devel`, `zlib-devel` | `C:\cygwin64` (`CYGWIN_DIR` overrides): only to build and run xorriso |
 
 - **`make` is `mingw32-make`.** The Makefile's recipes are plain program invocations with no shell syntax, so they
   run the same from Git Bash, PowerShell and cmd; anything needing more is a `tools/*.py`.
-- **No xorriso or mtools**, so the boot medium is **`torch.img`**, a raw disk image made by `tools/mkimage.py` (below),
-  not yet `torch.iso`. It boots by BIOS and UEFI and can be written whole to a USB stick, which covers what the ISO was
-  for until xorriso is installed.
+- **No mtools**, so the everyday boot medium is **`torch.img`**, a raw disk image made by `tools/mkimage.py` (below).
+  It boots by BIOS and UEFI, and it is what `make`, the tests and VirtualBox use.
+- **xorriso is built from source**, `third_party/xorriso-1.5.8`, by `tools/mkxorriso.py` on the first `make iso`
+  (about three minutes; `make clean` leaves `build/host` alone so it happens once). There is no xorriso for
+  Windows itself: it is a POSIX program, so it is compiled with Cygwin's gcc into `build/host/xorriso.exe` and
+  needs Cygwin's DLLs to run, which `mkxorriso.py` and `mkiso.py` see to by putting Cygwin's `bin` on the `PATH` of
+  that one program. The source is configured outside itself, in `build/host/xorriso`. Nothing else in the build
+  uses Cygwin, and `make` alone doesn't need it.
 - **Limine's host utility isn't built or run**: `mkimage.py` writes Limine's BIOS stages into the image itself.
 - **VirtualBox is in `E:\VirtualBox`** (7.2), not on the `PATH`: `tools/vbox.py` finds it there (`VBOX_DIR`
   overrides). It is a Python program like the other tools, not the `vbox.sh` first planned.
@@ -79,7 +85,7 @@ Everything goes under `build/ARCH/`:
 | `root/` | The system's tree, assembled from `root/` and the built programs |
 | `root.tar` | That tree as the boot image (`#R`) |
 | `torch.img` | What's built today in place of the ISO: a raw disk, MBR with one FAT32 partition holding Limine (BIOS and UEFI), the kernel, `root.tar` and `limine.conf` with `root=rom`. Made by `tools/mkimage.py` alone |
-| `torch.iso` | (Not built yet: needs xorriso.) Hybrid BIOS/UEFI ISO: Limine, the kernel, `root.tar`, `limine.conf` with `root=rom` |
+| `torch.iso` | `make iso`. Hybrid BIOS/UEFI ISO: Limine, the kernel, `root.tar`, `limine.conf` with `root=rom`. Made by `tools/mkiso.py` with xorriso; `torch.iso.d/` beside it is the tree it was made from |
 | `disk.img` | A GPT disk: ESP (FAT32: Limine, the kernel, `root.tar`, `limine.conf` with `root=hearth:UUID`) and a Hearth partition made by `mkhearth` from `root/` |
 | `torch-phone.img` | (arm64) The kernel with its Linux Image header, `root.tar` as the ramdisk, through `mkbootimg` with the settings in `docs/hw/phone.md` |
 
@@ -88,14 +94,21 @@ kernel `-mcmodel=kernel -mno-red-zone -mgeneral-regs-only` (x86-64; the kernel s
 sections) or `-mgeneral-regs-only` (AArch64). Warnings: `-Wall -Wextra -Werror` with a short list of exceptions. Debug
 builds add `-fsanitize=undefined` with Torch's own handlers, and `-O1`.
 
-The ISO, for the record (`mk/iso.mk` does it):
+The ISO, for the record (`tools/mkiso.py` does it, run in `build/x86_64` so xorriso sees no drive letters):
 
 ```
-xorriso -as mkisofs -R -J -b boot/limine/limine-bios-cd.bin -no-emul-boot -boot-load-size 4 \
+xorriso -as mkisofs -R -J -V TORCH -b boot/limine/limine-bios-cd.bin -no-emul-boot -boot-load-size 4 \
     -boot-info-table --efi-boot boot/limine/limine-uefi-cd.bin -efi-boot-part --efi-boot-image \
-    --protective-msdos-label build/x86_64/iso -o build/x86_64/torch.iso
-limine bios-install build/x86_64/torch.iso
+    --protective-msdos-label torch.iso.d -o torch.iso
+limine bios-install torch.iso
 ```
+
+The second line isn't run: as with `torch.img`, `mkiso.py` does what it does. For an ISO that is two things.
+xorriso puts the EFI boot image's partition in a GPT, and the GPT is replaced by an MBR partition table with the same
+partitions (Limine's stage 2 goes where the GPT was, and many BIOSes won't boot a GPT disk); then stages 1 and 2 are
+written into the first 32 KiB, which ISO 9660 leaves free. That is what makes the ISO boot from a USB stick by BIOS;
+as a CD it boots through El Torito without it. Every date in the ISO is 2026-01-01 (`SOURCE_DATE_EPOCH` and the
+files' own times), so the same input gives the same bytes.
 
 ## Running
 
@@ -108,7 +121,8 @@ make vbox                  # VirtualBox (below)
 ```
 
 Today `run`, `run-uefi` and `debug` exist, booting `torch.img` as a disk (`-drive format=raw,file=...`) with the
-machine below but no network device yet. They go through `tools/qemu.py`, which is also how to run without a window:
+machine below but no network device yet, and `run-iso`, booting `torch.iso` as a CD (`qemu.py --image` puts any
+name ending `.iso` in a CD drive; add `--fw uefi` for OVMF). They go through `tools/qemu.py`, which is also how to run without a window:
 `python tools/qemu.py --headless --timeout 20 --shot build/shot.png` prints the serial log and saves the screen as a
 PNG; `--cmdline "..."` boots with another kernel command line; `--log-int` logs every interrupt and reset to
 `build/qemu.log`; `--help` lists the rest.

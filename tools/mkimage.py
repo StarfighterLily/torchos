@@ -200,8 +200,10 @@ def fat32(files, nsect, hidden, label):
     return bytes(vol)
 
 
-def limine_bios_install(disk, limine_dir):
-    """What `limine bios-install` does to an MBR disk (third_party/limine/limine.c, bios_install)."""
+def limine_bios_install(disk, limine_dir, room=PART_START * SECTOR):
+    """What `limine bios-install` does to an MBR disk (third_party/limine/limine.c, bios_install).
+
+    disk is the start of the disk, at least room bytes: stage 2 must end before room."""
     with open(os.path.join(limine_dir, "limine-bios-hdd.h")) as f:
         blob = bytes(int(x, 16) for x in re.findall(r"0x([0-9a-fA-F]{2})", f.read()))
     stage2 = blob[SECTOR:]
@@ -210,7 +212,7 @@ def limine_bios_install(disk, limine_dir):
     size_b = (sects // 2) * SECTOR
     loc_a = SECTOR
     loc_b = loc_a + size_a
-    if loc_b + size_b > PART_START * SECTOR:
+    if loc_b + size_b > room:
         sys.exit("mkimage: Limine's stage 2 doesn't fit before the partition")
     keep_time = bytes(disk[218:224])
     keep_table = bytes(disk[440:510])       # the disk id and the partition table
@@ -219,6 +221,8 @@ def limine_bios_install(disk, limine_dir):
     struct.pack_into("<HHQQ", disk, 0x1A4, size_a, size_b, loc_a, loc_b)
     disk[218:224] = keep_time
     disk[440:510] = keep_table
+    if not any(disk[446 + 16 * i] & 0x80 for i in range(4)):
+        disk[446] = 0x80                    # some BIOSes boot nothing without an active partition
 
 
 def limine_conf(cmdline, modules, timeout):
