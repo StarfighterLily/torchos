@@ -10,7 +10,7 @@ What was done, what was found, and what moved, milestone by milestone, newest la
 | N0 Toolchain and "hello" | Done: QEMU and VirtualBox, BIOS and UEFI. The ISO is built (`make iso`) and boots in QEMU. **Owed**: the ISO in VirtualBox and on a real stick (`vbox.py` still boots `torch.img`) |
 | N1 Memory and traps | Done: QEMU and VirtualBox, BIOS and UEFI. **Owed**: `lastlog` on a machine that keeps memory over a reset other than QEMU (VirtualBox clears it); the per-CPU page cache (N6); `smalloc` (N3) |
 | N2 Interrupts, time, keyboard, console | Done: QEMU and VirtualBox, BIOS and UEFI. **Owed**: `#c` as files, keymaps loaded through `kbmap`, and `^C` as a note (all N3, with processes and files); the keyboard's lights; the PS/2 mouse and Shift+PageUp on VirtualBox (seen only in QEMU) |
-| N3 Processes, the first programs, rc | **Under way**: the kernel's half is mostly there (processes, the scheduler, files, user mode, exec, rfork, await, pipes, notes). **Owed**: `#p`, `#e`, `/proc/n/ctl` kill, limits, libbio, init and rc, the commands, `torture`; Flare's sessions in native form |
+| N3 Processes, the first programs, rc | **Under way**: processes, the scheduler, files, user mode, exec, rfork, await, pipes, notes, `#p` (`/proc`: status, ctl kill, note, notepg), and the library's malloc and dirread. **Owed**: `#e`, limits, the `wait` wrapper, libbio, init and rc, the commands, `torture`; Flare's sessions in native form |
 | N4 onwards | Not started |
 
 ## 2026-11-16: N0, and the first part of N1
@@ -383,3 +383,33 @@ N0's owed piece. No milestone moved; N3 is still next.
 `#p` (`/proc`: status, ctl with kill, note, notepg), `#e`; `libc`'s remaining parts (malloc, dirread, wait) and
 `libbio`; `init`, then rc; the commands; `torture`'s process, fd, pipe and note sections; Flare's `os_boot`, `os_rc`,
 `os_rc2`, `os_proc` sessions in native form.
+
+## 2026-11-19: #p, and malloc and dirread in the library
+
+### Done
+
+- **`#p`** (`kernel/port/devproc.c`): a directory per live process, named by its pid, and within each `status` (reads
+  `name state parent memory-in-KB`, as [original `kernel.md`](../original%20docs/kernel.md) describes it), `ctl` (write
+  `kill`), `note` and `notepg` (post a note to the process, or to its note group) and `noteid`. A file's qid path keeps
+  both the pid and the file's index, so a walk knows whose process it is in and a stat of a file knows it from the path
+  alone, as Plan 9's does. `procnth()` and `procstate()` went into `proc.c`, `segmemsize()` into `segment.c`, and
+  `newproc` now leaves `parentpid` and `noteid` at 0 rather than uninitialised.
+- **The library's first halves**: `malloc`/`free` (`lib/libc/malloc.c`, a first-fit free list over one arena grown with
+  `brk`), and `lib/libc/dir.c` with `dirread`, `dirstat`, `dirfstat`, `convM2D` and `nulldir` (9P2000 stat records, the
+  strings laid after the Dir array in one allocation so one `free` releases all).
+- **Tests**: a kernel self-test `procfiles` (lists `#p`, reads its own status and noteid, posts note and kill to a
+  sleeping kproc and sees each interrupt it, and checks the errors a name or a control message gives); `cmd/calls.c`
+  gained a `proc` section that uses the new `dirread`, reads its own status, kills a child through `/proc/n/ctl` (and
+  sees it die with `kill`, uncatchably) and posts to a child's `notepg`. `test-all` is green on BIOS and UEFI, 56 runs.
+
+### Found
+
+- **`postnotepg` reaches only user processes** (`!p->kp`), so `notepg` can't be shown with a kernel process: the kernel
+  self-test covers note and kill, and `notepg` is shown from `calls`, a user process in a note group of its own.
+- A device that refuses a control verb does it with `errorf("unknown control message: %s", ...)`, following
+  [files.md](files.md)'s ctl grammar.
+
+### Next
+
+`#e` (an `Egrp`, shared or copied by `rfork(RFENVG)`); `libc`'s `wait` wrapper and `libbio`; `init`, then rc; the
+commands; `torture`'s process, fd, pipe and note sections; Flare's sessions in native form.

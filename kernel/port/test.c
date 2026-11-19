@@ -739,6 +739,154 @@ filetest(void)
 	print("files: and closing them all leaves nothing behind: %s\n", n == 0 && freeshape() == shape ? "ok" : "bad");
 }
 
+/*
+ * #p (N3): a directory per process, its status, ctl, note, notepg and
+ * noteid. Posts to a sleeping child work, and the errors a name or a
+ * control message can give are clean.
+ */
+static Rendez pslp, psdone;
+static int psflags;
+static char pbuf[64];
+
+static int
+psbit(void *v)
+{
+	return (psflags & (int)(uintptr)v) != 0;
+}
+
+static void
+pswait(int bit)
+{
+	while((psflags & bit) == 0)
+		sleep(&psdone, psbit, (void*)(uintptr)bit);
+	psflags &= ~bit;
+}
+
+/* a child that sleeps until a note interrupts it; bit records which way the note came */
+static void
+psleeper(void *v)
+{
+	int bit;
+
+	bit = (int)(uintptr)v;
+	if(waserror()){
+		if(strcmp(up->errstr, "interrupted") == 0)
+			psflags |= bit;
+		wakeup(&psdone);
+		return;
+	}
+	sleep(&pslp, return0, nil);
+	poperror();
+	wakeup(&psdone);
+}
+
+static Proc*
+pspawn(int bit)
+{
+	Proc *p;
+
+	p = kproc("psleeper", psleeper, (void*)(uintptr)bit);
+	if(p == nil)
+		panic("procfiles: no memory");
+	p->noteid = p->pid;	/* its own note group, so notepg reaches only it */
+	return p;
+}
+
+static char*
+pfile(int pid, char *tail)
+{
+	snprint(pbuf, sizeof pbuf, "#p/%d/%s", pid, tail);
+	return pbuf;
+}
+
+static void
+pnote(Proc *p, char *file, char *text)
+{
+	int fd;
+
+	fd = kopen(pfile(p->pid, file), OWRITE);
+	kpwrite(fd, text, strlen(text), -1);
+	kclose(fd);
+}
+
+static void
+procfiles(void)
+{
+	uchar sb[2048];
+	char tmp[512], name[KNAMELEN];
+	long n;
+	int fd, mypid, cnt, me, el, k, len;
+	Proc *p;
+
+	mypid = up->pid;
+
+	/* the root of #p lists a directory per process, this one among them */
+	fd = kopen("#p", OREAD);
+	n = kpread(fd, sb, sizeof sb, -1);
+	kclose(fd);
+	snprint(name, sizeof name, "%d", mypid);
+	el = strlen(name);
+	cnt = me = 0;
+	for(long i = 0; i + 43 <= n; i += k){
+		k = (sb[i] | sb[i+1] << 8) + 2;
+		if(i + k > n)
+			break;
+		len = sb[i+41] | sb[i+42] << 8;
+		if(i + 43 + len > n)
+			break;
+		if((sb[i+8] & QTDIR) == 0)
+			continue;
+		cnt++;
+		if(len == el && memcmp(sb + i + 43, name, el) == 0)
+			me++;
+	}
+	print("proc: #p lists it and %d others: %s\n", cnt-1, me == 1 && cnt >= 1 ? "ok" : "bad");
+
+	/* status: name state parent memory-in-KB */
+	fd = kopen(pfile(mypid, "status"), OREAD);
+	n = kpread(fd, tmp, sizeof tmp - 1, -1);
+	kclose(fd);
+	tmp[n] = 0;
+	el = strlen(up->name);
+	print("proc: its status names %s: %s\n", up->name,
+		strncmp(tmp, up->name, el) == 0 && tmp[el] == ' ' ? "ok" : "bad");
+
+	/* noteid reads a number, as /dev/pid does */
+	fd = kopen(pfile(mypid, "noteid"), OREAD);
+	n = kpread(fd, tmp, sizeof tmp - 1, -1);
+	kclose(fd);
+	{
+		int j;
+		for(j = 0; j < n && (tmp[j] == ' ' || tmp[j] == '\t'); j++)
+			;
+		print("proc: its noteid reads a number: %s\n", j < n && tmp[j] >= '0' && tmp[j] <= '9' ? "ok" : "bad");
+	}
+
+	/* a note, a notepg and a kill each reach a sleeping child */
+	p = pspawn(1);
+	pnote(p, "note", "hello");
+	pswait(1);
+	print("proc: note reached the child: ok\n");
+
+	p = pspawn(2);
+	pnote(p, "ctl", "kill\n");
+	pswait(2);
+	print("proc: ctl kill reached the child: ok\n");
+
+	/* the errors */
+	print("proc: status of a pid that never was: %s\n", tryopen("#p/999999/status", OREAD));
+	print("proc: read of ctl, which is write-only: %s\n", tryopen(pfile(mypid, "ctl"), OREAD));
+	fd = kopen(pfile(mypid, "ctl"), OWRITE);
+	if(waserror()){
+		print("proc: a bad control message: %s\n", up->errstr);
+	}else{
+		kpwrite(fd, "frobnicate", 10, -1);
+		poperror();
+		print("proc: a bad control message: bad\n");
+	}
+	kclose(fd);
+}
+
 void
 kerneltest(char *name)
 {
@@ -777,6 +925,8 @@ kerneltest(char *name)
 		proctest();
 	else if(strcmp(name, "files") == 0)
 		filetest();
+	else if(strcmp(name, "procfiles") == 0)
+		procfiles();
 	else
 		panic("no test named %s", name);
 }

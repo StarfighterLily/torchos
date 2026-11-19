@@ -111,3 +111,45 @@ char*	strcpy(char*, const char*);
 char*	strecpy(char*, char*, const char*);	/* copy, never past the end given; returns where the 0 went */
 long	strtol(const char*, char**, int);
 int	atoi(const char*);
+
+/* dir.c: a file's qid and stat record (docs/abi.md), and reading a directory */
+enum {
+	QTDIR	= 0x80,
+	QTAPPEND = 0x40,
+	QTEXCL	= 0x20,
+	QTMOUNT	= 0x10,
+	QTAUTH	= 0x08,
+	QTFILE	= 0x00,
+};
+
+typedef struct Qid Qid;
+struct Qid {
+	u64	path;
+	u32	vers;
+	u8	type;
+};
+
+typedef struct Dir Dir;
+struct Dir {
+	u16	type;
+	u32	dev;
+	Qid	qid;
+	u32	mode;
+	u32	atime;
+	u32	mtime;
+	vlong	length;
+	char	*name;
+	char	*uid;
+	char	*gid;
+	char	*muid;
+};
+
+int	dirstat(char*, Dir*);
+int	dirfstat(int, Dir*);
+long	dirread(int, Dir**);
+int	convM2D(uchar*, int, Dir*, char*);
+void	nulldir(Dir*);
+
+/* malloc.c */
+void*	malloc(usize);
+void	free(void*);

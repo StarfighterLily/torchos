@@ -1,0 +1,5 @@
+# procfiles: #p, the process device (N3): a directory per process with status and noteid read;
+# note, notepg and ctl's kill posted to a sleeping child each reach it; a name that never was, a
+# read of a write-only file, and a bad control message each fail cleanly.
+cmdline: root=rom test=procfiles
+---

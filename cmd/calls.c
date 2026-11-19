@@ -420,6 +420,81 @@ faults(void)
 	fatal("deep");
 }
 
+/* the note a handler saw, reported by a child that leaves right after */
+static char notedtext[16];
+
+static void
+catch(void *u, char *note)
+{
+	USED(u);
+	strecpy(notedtext, notedtext + sizeof notedtext, note);
+	noted(NCONT);
+}
+
+/*
+ * #p (N3): a directory per process read through dirread; its own status;
+ * kill written to a child's ctl ends it uncatchably; a note to a child's
+ * own note group is caught.
+ */
+static void
+procdev(void)
+{
+	char pbuf[64];
+	long n;
+	int fd, pid;
+	Dir *d;
+
+	/* dirread of #p: its directories are the processes, this one among them */
+	fd = open("#p", OREAD);
+	n = dirread(fd, &d);
+	close(fd);
+	if(n < 0){
+		print("dirread #p lists this process: %r\n");
+	}else{
+		int me = 0;
+		char mebuf[16];
+		snprint(mebuf, sizeof mebuf, "%d", getpid());
+		for(int i = 0; i < n; i++)
+			if((d[i].qid.type & QTDIR) && strcmp(d[i].name, mebuf) == 0)
+				me++;
+		print("dirread #p lists this process: %s\n", me == 1 ? "ok" : "bad");
+		free(d);
+	}
+
+	/* its own status reads name state parent memory */
+	snprint(pbuf, sizeof pbuf, "#p/%d/status", getpid());
+	fd = open(pbuf, OREAD);
+	n = read(fd, buf, sizeof buf - 1);
+	close(fd);
+	buf[n > 0 ? n : 0] = 0;
+	print("status names calls: %s\n", strncmp(buf, "calls ", 6) == 0 ? "ok" : "bad");
+
+	/* kill, written to a child's ctl, ends it uncatchably */
+	pid = rfork(RFPROC|RFFDG);
+	if(pid == 0){
+		sleep(5000);
+		exits("survived");
+	}
+	snprint(pbuf, sizeof pbuf, "#p/%d/ctl", pid);
+	fd = open(pbuf, OWRITE);
+	write(fd, "kill", 4);
+	close(fd);
+	print("kill via ctl: %s\n", waitfor(pid));
+
+	/* notepg: a note to a child's own note group is caught */
+	pid = rfork(RFPROC|RFFDG|RFNOTEG);
+	if(pid == 0){
+		notify(catch);
+		sleep(5000);
+		exits(notedtext);
+	}
+	snprint(pbuf, sizeof pbuf, "#p/%d/notepg", pid);
+	fd = open(pbuf, OWRITE);
+	write(fd, "ping", 4);
+	close(fd);
+	print("notepg caught: %s\n", waitfor(pid));
+}
+
 void
 main(int argc, char **argv)
 {
@@ -436,6 +511,8 @@ main(int argc, char **argv)
 	fpu();
 	print("calls: faults\n");
 	faults();
+	print("calls: proc\n");
+	procdev();
 	print("calls: done\n");
 	exits(nil);
 }

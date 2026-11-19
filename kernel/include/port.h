@@ -424,6 +424,8 @@ int	krfork(int flags);	/* the child's pid, or 0 in the child */
 int	kawait(char *buf, int n);
 int	postnote(Proc*, char*);	/* -1 if it has too many waiting */
 void	postnotepg(int noteid, char*);	/* to every process in a note group */
+char*	procstate(Proc*);	/* the name of its state, for #p's status */
+int	procnth(int);		/* the pid of the i-th live process, newest first; 0 past the end */
 
 /* segment.c, fault.c */
 Segment*	newseg(int type, uintptr base, uintptr top);	/* error if there's no memory */
@@ -436,6 +438,7 @@ int	fault(uintptr va, int write, int exec);	/* make va present for up; -1 if it 
 void	validaddr(uintptr va, usize len, int write);	/* error unless up may use it all */
 char*	validname(uintptr va);		/* a user's string, checked; error if it runs off its memory or Maxpath */
 void	freesegs(Proc*);	/* every segment, and the page tables */
+usize	segmemsize(Proc*);	/* its committed memory in KB, for #p's status */
 
 /* exec.c */
 void	kexec(char *path, char **argv, int argc);	/* replace up's program; argv in kernel memory */

@@ -73,4 +73,9 @@ breakpoint: 'sys: trap: breakpoint'
 kernel: 'sys: trap: fault write addr=0xffffffff80000000'
 bad call: 'sys: bad sys call'
 deep: 'sys: trap: fault write'
+calls: proc
+dirread #p lists this process: ok
+status names calls: ok
+kill via ctl: kill
+notepg caught: ping
 calls: done

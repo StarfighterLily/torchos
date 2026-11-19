@@ -26,4 +26,5 @@
 #define Egreg		"no such file in the device"
 #define Etoobig	"write too long for a control file"
 #define Ebadaddr	"bad address in system call"
+#define Enoproc	"process does not exist"
 #define Enotyet	"not in this kernel yet"

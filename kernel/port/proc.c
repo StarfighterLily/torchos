@@ -49,6 +49,8 @@ newproc(char *name)
 	fpuinit(p);
 	p->pri = Prinorm;
 	p->starttime = nsec();
+	p->parentpid = 0;
+	p->noteid = 0;
 	ilock(&proclock);
 	p->pid = nextpid++;
 	p->next = procs;
@@ -419,6 +421,35 @@ postnotepg(int noteid, char *n)
 		if(p->noteid == noteid && !p->kp && p->state != Moribund && p->state != Dead)
 			postnote(p, n);
 	iunlock(&proclock);
+}
+
+/* the name of p's state, for #p's status */
+char*
+procstate(Proc *p)
+{
+	return statename[p->state];
+}
+
+/* the pid of the i-th live process, newest first; 0 past the end */
+int
+procnth(int i)
+{
+	Proc *p;
+	int n, pid;
+
+	n = 0;
+	pid = 0;
+	ilock(&proclock);
+	for(p = procs; p != nil; p = p->next)
+		if(p->state != Moribund && p->state != Dead){
+			if(n == i){
+				pid = p->pid;
+				break;
+			}
+			n++;
+		}
+	iunlock(&proclock);
+	return pid;
 }
 
 void

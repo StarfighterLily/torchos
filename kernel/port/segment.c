@@ -247,3 +247,27 @@ validname(uintptr va)
 	}
 	return (char*)va;
 }
+
+/* p's committed memory in KB: the pages in each of its segments (shared text counts once) */
+usize
+segmemsize(Proc *p)
+{
+	Segment *s;
+	Pte *pt;
+	usize np;
+
+	np = 0;
+	for(int i = 0; i < Nseg; i++){
+		s = p->seg[i];
+		if(s == nil)
+			continue;
+		for(int j = 0; j < s->nmap; j++){
+			if((pt = s->map[j]) == nil)
+				continue;
+			for(int k = 0; k < Ptesize; k++)
+				if(pt->pages[k] != nil)
+					np++;
+		}
+	}
+	return np * (PGSIZE/1024);
+}
