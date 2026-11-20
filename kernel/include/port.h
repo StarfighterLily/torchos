@@ -10,6 +10,8 @@ typedef struct Cpuinfo	Cpuinfo;
 typedef struct Dev	Dev;
 typedef struct Dir	Dir;
 typedef struct Dirtab	Dirtab;
+typedef struct Egrp	Egrp;
+typedef struct Env	Env;
 typedef struct Fgrp	Fgrp;
 typedef struct Mount	Mount;
 typedef struct Pgrp	Pgrp;
@@ -390,6 +392,7 @@ struct Proc {
 
 	Fgrp	*fgrp;		/* open files */
 	Pgrp	*pgrp;		/* the namespace */
+	Egrp	*egrp;		/* the environment (#e) */
 	Chan	*slash;		/* its root, where / starts */
 	Chan	*dot;		/* the current directory */
 
@@ -657,6 +660,21 @@ struct Fgrp {
 	int	maxfd;		/* the highest in use, or -1 */
 };
 
+/* everyone's environment (devenv.c): the variables behind #e */
+struct Env {
+	Env	*next;
+	char	*name;
+	char	*val;
+	u32	id;		/* its qid path in #e */
+};
+
+struct Egrp {
+	Ref	ref;
+	Lock	l;
+	Env	*ent;		/* the variables, newest first */
+	u32	nextid;
+};
+
 /* chan.c */
 Chan*	newchan(void);
 void	cclose(Chan*);
@@ -689,6 +707,11 @@ int	kchdir(char*);
 int	kfd2path(int, char*, int);
 int	kremove(char*);
 void	kpipe(int fd[2]);
+
+/* devenv.c: the environment (#e) */
+Egrp*	newegrp(void);
+Egrp*	dupegrp(Egrp*);
+void	closeegrp(Egrp*);
 
 /* test.c */
 void	kerneltest(char *name);

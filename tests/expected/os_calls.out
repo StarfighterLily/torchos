@@ -78,4 +78,10 @@ dirread #p lists this process: ok
 status names calls: ok
 kill via ctl: kill
 notepg caught: ping
+calls: env
+env: /env/home reads: ok
+env: RFENVG copies: ok
+env: RFCENVG starts empty: ''
+env: shared by default: ok
+env: /env lists what's left: ok
 calls: done

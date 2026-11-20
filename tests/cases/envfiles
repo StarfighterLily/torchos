@@ -1,0 +1,4 @@
+# envfiles: #e, the environment (N3): variables created, read, replaced, truncated, listed
+# and removed through #e; a missing variable and a directory written each fail cleanly.
+cmdline: root=rom test=envfiles
+---

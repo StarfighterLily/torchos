@@ -10,7 +10,7 @@ What was done, what was found, and what moved, milestone by milestone, newest la
 | N0 Toolchain and "hello" | Done: QEMU and VirtualBox, BIOS and UEFI. The ISO is built (`make iso`) and boots in QEMU. **Owed**: the ISO in VirtualBox and on a real stick (`vbox.py` still boots `torch.img`) |
 | N1 Memory and traps | Done: QEMU and VirtualBox, BIOS and UEFI. **Owed**: `lastlog` on a machine that keeps memory over a reset other than QEMU (VirtualBox clears it); the per-CPU page cache (N6); `smalloc` (N3) |
 | N2 Interrupts, time, keyboard, console | Done: QEMU and VirtualBox, BIOS and UEFI. **Owed**: `#c` as files, keymaps loaded through `kbmap`, and `^C` as a note (all N3, with processes and files); the keyboard's lights; the PS/2 mouse and Shift+PageUp on VirtualBox (seen only in QEMU) |
-| N3 Processes, the first programs, rc | **Under way**: processes, the scheduler, files, user mode, exec, rfork, await, pipes, notes, `#p` (`/proc`: status, ctl kill, note, notepg), and the library's malloc and dirread. **Owed**: `#e`, limits, the `wait` wrapper, libbio, init and rc, the commands, `torture`; Flare's sessions in native form |
+| N3 Processes, the first programs, rc | **Under way**: processes, the scheduler, files, user mode, exec, rfork, await, pipes, notes, `#p` (`/proc`: status, ctl kill, note, notepg), `#e` (`/env`: one file per variable, shared or copied by `rfork(RFENVG)`), and the library's malloc and dirread. **Owed**: limits, the `wait` wrapper, libbio, init and rc, the commands, `torture`; Flare's sessions in native form |
 | N4 onwards | Not started |
 
 ## 2026-11-16: N0, and the first part of N1
@@ -413,3 +413,30 @@ N0's owed piece. No milestone moved; N3 is still next.
 
 `#e` (an `Egrp`, shared or copied by `rfork(RFENVG)`); `libc`'s `wait` wrapper and `libbio`; `init`, then rc; the
 commands; `torture`'s process, fd, pipe and note sections; Flare's sessions in native form.
+## 2026-11-20: #e, and RFENVG in rfork
+
+### Done
+
+- **`#e`** (`kernel/port/devenv.c`): the environment device. Each process has an `Egrp`, a list of
+  `name=value` pairs behind a lock with a per-group id counter; the device's root is a directory holding one
+  file per variable, named by it. Reading gives the value; writing (or `create`) sets it, `OTRUNC` empties
+  it, and `remove` deletes it. A variable's qid path is its id, so a file keeps its own variable even after
+  another with the same name appears. `firstproc` binds `#e` at `/env`, beside `#c` at `/dev`.
+- **`rfork`** now honours `RFENVG` (a copy) and `RFCENVG` (a clean empty group), for a child and for the
+  caller; the default remains sharing. `newproc` initialises `egrp` and `pexit` closes it.
+- **Tests**: a kernel self-test `envfiles` (create, read, replace, truncate, list, remove, and the errors of a
+  missing variable and a directory written), and an `env` section in `cmd/calls.c` exercising `/env` and the
+  three `rfork` behaviours (copy, clean, shared). `test-all` is green on BIOS and UEFI, 58 runs.
+
+### Found
+
+- `#e` is the first device whose files come and go, so it's the first with a real `create`, `remove` and
+  `OTRUNC`. `devopen`'s generator contract still fits, but `create` must finish the open itself (set the
+  qid, mode and `COPEN`), which none of the fixed-directory devices had needed to do.
+- An `Egrp` is the third process-shared group after `Fgrp` and `Pgrp`. Copying one needs no lock on the old
+  group: `envadd` never sleeps and one CPU runs the kernel, so the list can't change while it's read.
+
+### Next
+
+`libc`'s `wait` wrapper and `libbio`; `init`, then rc; the commands; `torture`'s process, fd, pipe and note
+sections; Flare's sessions in native form.

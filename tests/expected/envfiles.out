@@ -1,0 +1,8 @@
+Torch x86_64
+env: #e starts empty: ok
+env: a variable reads what was written: ok
+env: writing replaces: ok
+env: OTRUNC empties: ok
+env: #e lists both variables: ok
+env: a removed variable is gone: file does not exist
+env: #e opened to write: file is a directory

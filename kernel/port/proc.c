@@ -51,6 +51,7 @@ newproc(char *name)
 	p->starttime = nsec();
 	p->parentpid = 0;
 	p->noteid = 0;
+	p->egrp = nil;
 	ilock(&proclock);
 	p->pid = nextpid++;
 	p->next = procs;
@@ -195,6 +196,8 @@ pexit(char *msg)
 	up->fgrp = nil;
 	closepgrp(up->pgrp);
 	up->pgrp = nil;
+	closeegrp(up->egrp);
+	up->egrp = nil;
 	c = up->slash;
 	up->slash = nil;
 	cclose(c);
@@ -296,11 +299,12 @@ krfork(int flags)
 	Proc *volatile p;
 	Fgrp *f;
 	Pgrp *pg;
+	Egrp *eg;
 
 	if((flags & (RFFDG|RFCFDG)) == (RFFDG|RFCFDG) || (flags & (RFNAMEG|RFCNAMEG)) == (RFNAMEG|RFCNAMEG))
 		error(Ebadarg);
-	if(flags & (RFMEM|RFENVG|RFCENVG|RFREND|RFNOMNT))
-		error(Enotyet);		/* shared memory, #e and rendezvous groups: N3 later and N4 */
+	if(flags & (RFMEM|RFREND|RFNOMNT))
+		error(Enotyet);		/* shared memory, rendezvous groups: N4 */
 	if(!(flags & RFPROC)){
 		if(flags & (RFFDG|RFCFDG)){
 			f = flags & RFFDG ? dupfgrp(up->fgrp) : newfgrp();
@@ -311,6 +315,11 @@ krfork(int flags)
 			pg = flags & RFNAMEG ? duppgrp(up->pgrp) : newpgrp();
 			closepgrp(up->pgrp);
 			up->pgrp = pg;
+		}
+		if(flags & (RFENVG|RFCENVG)){
+			eg = flags & RFENVG ? dupegrp(up->egrp) : newegrp();
+			closeegrp(up->egrp);
+			up->egrp = eg;
 		}
 		if(flags & RFNOTEG)
 			up->noteid = up->pid;
@@ -324,6 +333,7 @@ krfork(int flags)
 		freesegs(p);
 		closefgrp(p->fgrp);
 		closepgrp(p->pgrp);
+		closeegrp(p->egrp);
 		cclose(p->slash);
 		cclose(p->dot);
 		procfree(p);
@@ -343,6 +353,12 @@ krfork(int flags)
 	else{
 		incref(&up->pgrp->ref);
 		p->pgrp = up->pgrp;
+	}
+	if(flags & (RFENVG|RFCENVG))
+		p->egrp = flags & RFENVG ? dupegrp(up->egrp) : newegrp();
+	else{
+		incref(&up->egrp->ref);
+		p->egrp = up->egrp;
 	}
 	poperror();
 	incref(&up->slash->ref);

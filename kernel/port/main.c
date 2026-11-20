@@ -87,7 +87,7 @@ printmem(Bootinfo *bi)
 /*
  * The first process's surroundings (docs/kernel.md, "From boot to process
  * 1", step 8): the devices' init, which may want a process, and a
- * namespace with #R at / and #c at /dev.
+ * namespace with #R at /, #c at /dev and #e at /env.
  */
 static void
 firstproc(void)
@@ -97,6 +97,7 @@ firstproc(void)
 	devinit();
 	up->pgrp = newpgrp();
 	up->fgrp = newfgrp();
+	up->egrp = newegrp();
 	up->slash = namec("#R", Aaccess, 0, 0);
 	free(up->slash->name);
 	up->slash->name = kstrdup("/");
@@ -104,6 +105,11 @@ firstproc(void)
 	up->dot = up->slash;
 	c = namec("#c", Aaccess, 0, 0);
 	dev = namec("/dev", Aaccess, 0, 0);
+	cmount(c, dev);
+	cclose(c);
+	cclose(dev);
+	c = namec("#e", Aaccess, 0, 0);
+	dev = namec("/env", Aaccess, 0, 0);
 	cmount(c, dev);
 	cclose(c);
 	cclose(dev);

@@ -495,6 +495,79 @@ procdev(void)
 	print("notepg caught: %s\n", waitfor(pid));
 }
 
+/*
+ * #e (N3): the environment. Variables are reached through /env; a copy
+ * (RFENVG) shields the parent, a clean group (RFCENVG) starts with none,
+ * the default shares them, and a variable can be removed.
+ */
+static void
+env(void)
+{
+	int fd, pid, n;
+	long nr;
+	Dir *d;
+
+	/* a variable set through /env reads back */
+	fd = create("/env/home", OWRITE, 0666);
+	write(fd, "/home", 5);
+	close(fd);
+	fd = open("/env/home", OREAD);
+	nr = read(fd, buf, sizeof buf - 1);
+	close(fd);
+	buf[nr > 0 ? nr : 0] = 0;
+	print("env: /env/home reads: %s\n", strcmp(buf, "/home") == 0 ? "ok" : "bad");
+
+	/* RFENVG copies: a child's change stays in its copy */
+	pid = rfork(RFPROC|RFFDG|RFENVG);
+	if(pid == 0){
+		fd = create("/env/home", OWRITE, 0666);
+		write(fd, "/usr/local", 10);
+		close(fd);
+		exits(nil);
+	}
+	waitfor(pid);
+	fd = open("/env/home", OREAD);
+	nr = read(fd, buf, sizeof buf - 1);
+	close(fd);
+	buf[nr > 0 ? nr : 0] = 0;
+	print("env: RFENVG copies: %s\n", strcmp(buf, "/home") == 0 ? "ok" : "bad");
+
+	/* RFCENVG: a clean group starts with none */
+	pid = rfork(RFPROC|RFFDG|RFCENVG);
+	if(pid == 0){
+		fd = open("/env/home", OREAD);
+		exits(fd < 0 ? nil : "not empty");
+	}
+	print("env: RFCENVG starts empty: %s\n", waitfor(pid));
+
+	/* the default shares: a child's change is seen together */
+	pid = rfork(RFPROC|RFFDG);
+	if(pid == 0){
+		fd = create("/env/tmp", OWRITE, 0666);
+		write(fd, "x", 1);
+		close(fd);
+		exits(nil);
+	}
+	waitfor(pid);
+	fd = open("/env/tmp", OREAD);
+	nr = read(fd, buf, sizeof buf - 1);
+	close(fd);
+	print("env: shared by default: %s\n", nr == 1 && buf[0] == 'x' ? "ok" : "bad");
+
+	/* a variable removed is gone, and /env lists what's left */
+	remove("/env/home");
+	fd = open("/env", OREAD);
+	nr = dirread(fd, &d);
+	close(fd);
+	n = 0;
+	for(int i = 0; i < nr; i++)
+		if(strcmp(d[i].name, "tmp") == 0)
+			n++;
+	if(nr > 0)
+		free(d);
+	print("env: /env lists what's left: %s\n", n == 1 ? "ok" : "bad");
+}
+
 void
 main(int argc, char **argv)
 {
@@ -513,6 +586,8 @@ main(int argc, char **argv)
 	faults();
 	print("calls: proc\n");
 	procdev();
+	print("calls: env\n");
+	env();
 	print("calls: done\n");
 	exits(nil);
 }

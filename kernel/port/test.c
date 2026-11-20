@@ -887,6 +887,84 @@ procfiles(void)
 	kclose(fd);
 }
 
+/*
+ * #e (N3): the environment. Variables are created, read, replaced,
+ * truncated, listed and removed through #e, and the errors a missing
+ * variable and a directory written give are clean.
+ */
+static void
+envfiles(void)
+{
+	uchar sb[2048];
+	char tmp[512];
+	long n, i;
+	int fd, k, len, path, zz;
+
+	/* the root starts empty */
+	fd = kopen("#e", OREAD);
+	n = kpread(fd, sb, sizeof sb, -1);
+	kclose(fd);
+	print("env: #e starts empty: %s\n", n == 0 ? "ok" : "bad");
+
+	/* a variable created and written reads what was written */
+	fd = kcreate("#e/path", OWRITE, 0666);
+	kpwrite(fd, "/bin", 4, -1);
+	kclose(fd);
+	fd = kopen("#e/path", OREAD);
+	n = kpread(fd, tmp, sizeof tmp - 1, -1);
+	kclose(fd);
+	tmp[n] = 0;
+	print("env: a variable reads what was written: %s\n", strcmp(tmp, "/bin") == 0 ? "ok" : "bad");
+
+	/* writing it again replaces the value */
+	fd = kopen("#e/path", OWRITE);
+	kpwrite(fd, "/", 1, -1);
+	kclose(fd);
+	fd = kopen("#e/path", OREAD);
+	n = kpread(fd, tmp, sizeof tmp - 1, -1);
+	kclose(fd);
+	tmp[n] = 0;
+	print("env: writing replaces: %s\n", strcmp(tmp, "/") == 0 ? "ok" : "bad");
+
+	/* opening to write with OTRUNC empties it */
+	fd = kopen("#e/path", OWRITE|OTRUNC);
+	kclose(fd);
+	fd = kopen("#e/path", OREAD);
+	n = kpread(fd, tmp, sizeof tmp - 1, -1);
+	kclose(fd);
+	print("env: OTRUNC empties: %s\n", n == 0 ? "ok" : "bad");
+
+	/* a second variable: the root now lists both */
+	fd = kcreate("#e/zz", OWRITE, 0666);
+	kpwrite(fd, "last", 4, -1);
+	kclose(fd);
+	fd = kopen("#e", OREAD);
+	n = kpread(fd, sb, sizeof sb, -1);
+	kclose(fd);
+	path = 0;
+	zz = 0;
+	for(i = 0; i + 43 <= n; i += k){
+		k = (sb[i] | sb[i+1] << 8) + 2;
+		if(i + k > n)
+			break;
+		len = sb[i+41] | sb[i+42] << 8;
+		if(i + 43 + len > n)
+			break;
+		if((sb[i+8] & QTDIR) == 0){
+			if(len == 4 && memcmp(sb + i + 43, "path", 4) == 0)
+				path++;
+			if(len == 2 && memcmp(sb + i + 43, "zz", 2) == 0)
+				zz++;
+		}
+	}
+	print("env: #e lists both variables: %s\n", path == 1 && zz == 1 ? "ok" : "bad");
+
+	/* a removed variable is gone, and a directory can't be written */
+	kremove("#e/path");
+	print("env: a removed variable is gone: %s\n", tryopen("#e/path", OREAD));
+	print("env: #e opened to write: %s\n", tryopen("#e", OWRITE));
+}
+
 void
 kerneltest(char *name)
 {
@@ -927,6 +1005,8 @@ kerneltest(char *name)
 		filetest();
 	else if(strcmp(name, "procfiles") == 0)
 		procfiles();
+	else if(strcmp(name, "envfiles") == 0)
+		envfiles();
 	else
 		panic("no test named %s", name);
 }
