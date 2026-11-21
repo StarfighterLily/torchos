@@ -1,0 +1,14 @@
+.TH WC 1
+.SH NAME
+wc \- count lines, words and bytes
+.SH SYNOPSIS
+.B wc
+[
+.B -lwc
+] [
+.I file ...
+]
+.SH DESCRIPTION
+.I Wc
+counts the lines, words (runs of characters between blanks) and bytes of each file, or of standard input, and
+a total if there are several files. The options choose which counts are printed; they are always in that order.

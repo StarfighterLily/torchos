@@ -152,4 +152,98 @@ void	nulldir(Dir*);
 
 /* malloc.c */
 void*	malloc(usize);
+void*	mallocz(usize, int);	/* zeroed if the int is nonzero */
+void*	realloc(void*, usize);
 void	free(void*);
+
+/* fmt.c: a string made to measure, which the caller frees; nil if memory ran out */
+char*	smprint(const char*, ...) __attribute__((format(printf, 1, 2)));
+char*	vsmprint(const char*, va_list);
+
+/* string.c */
+char*	strdup(const char*);
+char*	strcat(char*, const char*);
+int	getfields(char*, char**, int, int, const char*);
+int	tokenize(char*, char**, int);	/* rc's quoting: '' a quote, spaces split */
+
+/* setjmp.S: the registers a call keeps, the stack pointer, the return address */
+typedef uintptr jmp_buf[8];
+int	setjmp(jmp_buf) __attribute__((returns_twice));
+noreturn void	longjmp(jmp_buf, int);
+
+/* qsort.c */
+void	qsort(void*, usize, usize, int (*)(const void*, const void*));
+
+/* utf.c: UTF-8 (Plan 9's names) */
+enum {
+	UTFmax	= 4,		/* bytes in a rune at most */
+	Runeself = 0x80,	/* below this, a byte is a rune */
+	Runeerror = 0xFFFD,	/* what a bad sequence decodes to */
+	Runemax	= 0x10FFFF,
+};
+int	chartorune(Rune*, const char*);
+int	runetochar(char*, const Rune*);
+int	runelen(Rune);
+int	fullrune(const char*, int);
+int	utflen(const char*);
+char*	utfrune(const char*, Rune);
+
+/* proc.c: processes, as Plan 9's library has them on rfork and await */
+typedef struct Waitmsg Waitmsg;
+struct Waitmsg {
+	int	pid;
+	long	time[3];	/* user, system and real time, milliseconds */
+	char	*msg;		/* "" for success */
+};
+int	fork(void);
+Waitmsg*	wait(void);	/* the next child's end, one allocation to free; nil if none */
+int	waitpid(void);
+int	postnote(int, int, char*);
+enum {
+	PNPROC	= 1,	/* postnote to one process */
+	PNGROUP	= 2,	/* to its note group */
+};
+noreturn void	abort(void);
+
+/* env.c: the environment is /env, a file per variable */
+char*	getenv(const char*);	/* the value, malloc'd; nil if not set */
+int	putenv(const char*, const char*);
+
+/* time.c: the date, for people (UTC until there are time zones) */
+typedef struct Tm Tm;
+struct Tm {
+	int	sec;
+	int	min;
+	int	hour;
+	int	mday;	/* 1-31 */
+	int	mon;	/* 0-11 */
+	int	year;	/* the year itself, 2026 */
+	int	wday;	/* 0 is Sunday */
+	int	yday;	/* 0-365 */
+};
+Tm*	gmtime(vlong);	/* a static Tm */
+char*	asctime(Tm*);	/* "Sat Nov 21 12:00:00 UTC 2026\n", static */
+long	time(long*);	/* seconds since 1970 */
+
+/*
+ * Options, Plan 9's way: ARGBEGIN{ case 'x': ... default: usage(); }ARGEND
+ * leaves argc and argv at the first argument that isn't an option. ARGF()
+ * is an option's argument (nil if there isn't one), EARGF(x) the same,
+ * doing x when there isn't; ARGC() the option letter.
+ */
+#define ARGBEGIN	for(argv++, argc--; argv[0] != nil && argv[0][0] == '-' && argv[0][1] != 0; argc--, argv++){ \
+				char *_args, *_argt; \
+				int _argc; \
+				_args = &argv[0][1]; \
+				if(_args[0] == '-' && _args[1] == 0){ \
+					argc--; \
+					argv++; \
+					break; \
+				} \
+				_argc = 0; \
+				while(*_args != 0 && (_argc = *_args++) != 0) \
+					switch(_argc)
+#define ARGEND		USED(_argt); USED(_argc); USED(_args); } USED(argv); USED(argc);
+#define ARGF()		(_argt = _args, _args = "", (*_argt != 0 ? _argt : argv[1] != nil ? (argc--, *++argv) : nil))
+#define EARGF(x)	(_argt = _args, _args = "", (*_argt != 0 ? _argt : argv[1] != nil ? (argc--, *++argv) : ((x), abort(), (char*)nil)))
+#define ARGC()		_argc

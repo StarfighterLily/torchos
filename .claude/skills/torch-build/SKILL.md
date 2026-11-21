@@ -56,7 +56,7 @@ timeout: 60
 expect: torch:   [0-9a-f]{16} nullwrite\+0x      regex the raw log must match; may repeat
 clock: 60                           the kernel's "torch: time N" must be within 60 s of the host's clock
 ---
-echo hello                          typed on the serial line at the monitor's next "% " prompt (cmdline: root=rom)
+echo hello                          typed on the serial line at rc's next "% " prompt (cmdline: root=rom)
 echo abd\x08c                       \xHH is that byte: \x08 backspace, \x1b[A up, \x15 ^U, \x12 ^R
 \w500;                              wait 500 ms
 \eq                                 typed without waiting for a prompt (at a command that is reading)
@@ -64,11 +64,15 @@ echo abd\x08c                       \xHH is that byte: \x08 backspace, \x1b[A up
 \K q                                the same without waiting
 \m 30 20 left                       move the mouse, with these buttons down
 \u waiting for ^C                   wait until a program has printed this (then ^C, \e... can be typed at it)
-exit                                the monitor's way to end the machine
+exit                                ends rc, and so the machine (the monitor's exit does too)
 ```
 
-A case typed at the monitor needs `cmdline: root=rom` (the default has `test=exit`) and ends with `exit`. Lines
-the console edited are compared as a terminal shows them (backspaces applied).
+A case typed at rc needs `cmdline: root=rom` (the default has `test=exit`) and ends with `exit`; process 1 is then
+`/bin/init`, which prints the motd (`/lib/startup`) and runs `rc -i`. `cmdline: root=rom monitor` types at the
+kernel monitor instead (the `cons_*` and `kbd_*` cases). A line that continues a command (rc's second prompt is two
+spaces) is typed with `\e`. Lines the console edited are compared as a terminal shows them (backspaces applied).
+What moves with the build (a pid in `$apid`, `ps`'s memory column, a fault's `pc=`) stays out of the transcript:
+test it with `~ $status 'pattern'*` or count lines (`ps | wc -l`).
 
 A case that runs a user program has `cmdline: root=rom init=/bin/NAME`: that program is process 1, with `/dev/cons`
 as fds 0, 1 and 2, and the machine ends when it does (`expect: torch: init ended: ok` checks it ended well). The test

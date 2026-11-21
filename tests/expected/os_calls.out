@@ -81,6 +81,7 @@ notepg caught: ping
 calls: env
 env: /env/home reads: ok
 env: RFENVG copies: ok
+env: an open variable after RFENVG: ''
 env: RFCENVG starts empty: ''
 env: shared by default: ok
 env: /env lists what's left: ok

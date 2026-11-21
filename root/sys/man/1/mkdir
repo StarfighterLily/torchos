@@ -1,0 +1,19 @@
+.TH MKDIR 1
+.SH NAME
+mkdir \- make directories
+.SH SYNOPSIS
+.B mkdir
+[
+.B -p
+]
+.I dir ...
+.SH DESCRIPTION
+.I Mkdir
+makes each directory.
+.B -p
+makes the directories above it as needed and doesn't mind one that's there.
+.SH DIAGNOSTICS
+Booted from the boot image alone, the root is read-only, and every
+.I mkdir
+there fails with
+.BR "file system read-only" .

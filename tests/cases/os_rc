@@ -1,0 +1,30 @@
+# os_rc: rc and the first commands (N3): running things, pipes, < and >, quoting, comments, variables and $status,
+# cd, the background, scripts and rc -c, and the commands echo cat ls wc pwd sleep mkdir.
+cmdline: root=rom
+---
+ls /lib; echo done
+ls /bin | wc -l
+wc < /lib/motd
+echo -n no newline; echo
+x=hi; echo $x' there''s' # comment
+echo '#c' # a device name, quoted
+ls '#c' | wc -l
+ls /nothing; echo $status
+cat /nothing /lib/motd; echo $status
+wc -l /lib/motd /lib/startup
+wc -c /nothing
+echo $status
+sleep 1 &
+echo the prompt is back
+wait
+sleep 0.25; echo slept
+rc -c 'echo from rc -c; for(w in a b) echo $w'
+rc /lib/startup
+echo x > /lib/new
+mkdir /tmp/new
+mkdir; echo $status
+nonesuch; echo $status
+/bin/echo by its path
+cd /bin; ./echo from here; cd
+echo $#* $0
+exit

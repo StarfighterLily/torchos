@@ -1,0 +1,62 @@
+Torch x86_64
+Torch: light it and see.
+% ls /lib; echo done
+motd
+startup
+done
+% ls /bin | wc -l
+     18
+% wc < /lib/motd
+      1       5      25
+% echo -n no newline; echo
+no newline
+% x=hi; echo $x' there''s' # comment
+hi there's
+% echo '#c' # a device name, quoted
+#c
+% ls '#c' | wc -l
+     16
+% ls /nothing; echo $status
+ls: /nothing: file does not exist
+errors
+% cat /nothing /lib/motd; echo $status
+cat: /nothing: file does not exist
+Torch: light it and see.
+errors
+% wc -l /lib/motd /lib/startup
+      1 /lib/motd
+      4 /lib/startup
+      5 total
+% wc -c /nothing
+wc: /nothing: file does not exist
+% echo $status
+errors
+% sleep 1 &
+% echo the prompt is back
+the prompt is back
+% wait
+% sleep 0.25; echo slept
+slept
+% rc -c 'echo from rc -c; for(w in a b) echo $w'
+from rc -c
+a
+b
+% rc /lib/startup
+Torch: light it and see.
+% echo x > /lib/new
+rc: /lib/new: file system read-only
+% mkdir /tmp/new
+mkdir: /tmp/new: file system read-only
+% mkdir; echo $status
+usage: mkdir [-p] dir...
+usage
+% nonesuch; echo $status
+nonesuch: file does not exist
+file does not exist
+% /bin/echo by its path
+by its path
+% cd /bin; ./echo from here; cd
+from here
+% echo $#* $0
+0 rc
+% exit

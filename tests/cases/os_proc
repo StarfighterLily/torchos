@@ -1,0 +1,35 @@
+# os_proc: processes (N3): ps, /proc's files, kill by pid and by name, notes posted through /proc/n/note and notepg,
+# & jobs in a note group of their own, ^C stopping what's in front and not what's behind.
+cmdline: root=rom
+---
+ps | wc -l
+for(f in /proc/*/status) { s=`{cat $f}; echo $s(1) $s(2) $s(3) }
+sleep 100 &
+for(f in /proc/*/status) { s=`{cat $f}; if(~ $s(1) sleep) echo $s(1) $s(2) }
+kill sleep
+wait; echo $status
+sleep 100 &
+kill $apid
+wait; echo $status
+kill 999
+kill nonesuch
+sleep 100 &
+echo alarm > /proc/$apid/note
+wait; echo $status
+count > /dev/null &
+echo hangup > /proc/$apid/notepg
+wait; echo $status
+sleep 100 &
+\w300;
+^C
+echo 'after ^C:' $status
+{ sleep 100; echo not this } &
+sleep 2
+\w300;
+^C
+for(f in /proc/*/status) { x=`{cat $f}; if(~ $x(1) sleep) echo still $x(1) $x(2) }
+kill sleep; wait
+count 3
+ls /proc/1
+echo `{cat /proc/1/noteid}
+exit

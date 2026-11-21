@@ -12,8 +12,13 @@ struct Fmt {
 	char	*p;
 	char	*e;		/* the buffer's last byte: kept for the 0 */
 	char	*start;
-	int	fd;		/* where it goes when full; -1 for a string */
+	int	fd;		/* where it goes when full; Fstring for a string, Fgrow for smprint's */
 	int	n;		/* bytes written out so far */
+};
+
+enum {
+	Fstring	= -1,
+	Fgrow	= -2,
 };
 
 enum {
@@ -24,9 +29,34 @@ enum {
 	Fupper	= 1<<4,
 };
 
+/* smprint's buffer doubles; when memory runs out, start is nil and output stops */
+static void
+grow(Fmt *f)
+{
+	char *nb;
+	usize have, used;
+
+	if(f->start == nil)
+		return;
+	have = f->e - f->start + 1;
+	used = f->p - f->start;
+	if((nb = realloc(f->start, 2*have)) == nil){
+		free(f->start);
+		f->start = f->p = f->e = nil;
+		return;
+	}
+	f->start = nb;
+	f->p = nb + used;
+	f->e = nb + 2*have - 1;
+}
+
 static void
 flush(Fmt *f)
 {
+	if(f->fd == Fgrow){
+		grow(f);
+		return;
+	}
 	if(f->fd >= 0 && f->p > f->start){
 		write(f->fd, f->start, f->p - f->start);
 		f->n += f->p - f->start;
@@ -239,7 +269,7 @@ vsnprint(char *buf, int n, const char *fmt, va_list ap)
 		return 0;
 	f.start = f.p = buf;
 	f.e = buf + n - 1;
-	f.fd = -1;
+	f.fd = Fstring;
 	f.n = 0;
 	dofmt(&f, fmt, ap);
 	*f.p = 0;
@@ -295,4 +325,34 @@ print(const char *fmt, ...)
 	r = vfprint(1, fmt, ap);
 	va_end(ap);
 	return r;
+}
+
+char*
+vsmprint(const char *fmt, va_list ap)
+{
+	Fmt f;
+
+	if((f.start = malloc(64)) == nil)
+		return nil;
+	f.p = f.start;
+	f.e = f.start + 64 - 1;
+	f.fd = Fgrow;
+	f.n = 0;
+	dofmt(&f, fmt, ap);
+	if(f.start == nil)
+		return nil;
+	*f.p = 0;
+	return f.start;
+}
+
+char*
+smprint(const char *fmt, ...)
+{
+	va_list ap;
+	char *s;
+
+	va_start(ap, fmt);
+	s = vsmprint(fmt, ap);
+	va_end(ap);
+	return s;
 }

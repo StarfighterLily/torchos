@@ -1,0 +1,8 @@
+.TH PWD 1
+.SH NAME
+pwd \- the current directory
+.SH SYNOPSIS
+.B pwd
+.SH DESCRIPTION
+.I Pwd
+prints the name the current directory was reached by.

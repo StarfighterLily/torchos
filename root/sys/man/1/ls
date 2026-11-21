@@ -1,0 +1,42 @@
+.TH LS 1
+.SH NAME
+ls \- list files and directories
+.SH SYNOPSIS
+.B ls
+[
+.B -dlp
+] [
+.I name ...
+]
+.SH DESCRIPTION
+.I Ls
+prints the names given, and lists the directories among them (under each one's name when there are several), in
+order. With no names it lists the current directory. A directory's entries that are directories end in
+.BR / .
+.TP
+.B -d
+Directories are named, not listed.
+.TP
+.B -l
+The long form: the mode
+.RB ( d
+or
+.BR - ,
+then
+.BR r ,
+.BR w ,
+.B x
+for the one owner), the device letter
+.RB ( R
+the boot image,
+.B c
+the console,
+.B p
+.BR /proc ...),
+the length in bytes, the date and time written (UTC), and the name.
+.TP
+.B -p
+Only the last element of each name.
+.SH DIAGNOSTICS
+A name that can't be found is reported; the status is then
+.BR errors .

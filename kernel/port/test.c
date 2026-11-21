@@ -888,9 +888,10 @@ procfiles(void)
 }
 
 /*
- * #e (N3): the environment. Variables are created, read, replaced,
- * truncated, listed and removed through #e, and the errors a missing
- * variable and a directory written give are clean.
+ * #e (N3): the environment. Variables are created, read, written at
+ * offsets (holding 0 bytes, up to their limit), truncated, listed and
+ * removed through #e, and the errors a missing variable and a directory
+ * written give are clean.
  */
 static void
 envfiles(void)
@@ -916,15 +917,44 @@ envfiles(void)
 	tmp[n] = 0;
 	print("env: a variable reads what was written: %s\n", strcmp(tmp, "/bin") == 0 ? "ok" : "bad");
 
-	/* writing it again replaces the value */
+	/* a write goes at its offset, as in a file: over the start, at the end, past it (zeros between) */
 	fd = kopen("#e/path", OWRITE);
-	kpwrite(fd, "/", 1, -1);
+	kpwrite(fd, "|", 1, -1);
+	kpwrite(fd, "/rc", 3, 4);
+	kpwrite(fd, "x", 1, 9);
+	kpwrite(fd, "", 0, 100);	/* nothing written moves nothing */
 	kclose(fd);
 	fd = kopen("#e/path", OREAD);
 	n = kpread(fd, tmp, sizeof tmp - 1, -1);
 	kclose(fd);
-	tmp[n] = 0;
-	print("env: writing replaces: %s\n", strcmp(tmp, "/") == 0 ? "ok" : "bad");
+	print("env: a write goes at its offset: %s\n", n == 10 && memcmp(tmp, "|bin/rc\0\0x", 10) == 0 ? "ok" : "bad");
+
+	/* a value is bytes: rc's lists keep their elements apart with 0s */
+	fd = kopen("#e/path", OWRITE|OTRUNC);
+	kpwrite(fd, "a\0bc\0", 5, -1);
+	kclose(fd);
+	fd = kopen("#e/path", OREAD);
+	n = kpread(fd, tmp, sizeof tmp, -1);
+	kclose(fd);
+	print("env: a value holds 0 bytes: %s\n", n == 5 && memcmp(tmp, "a\0bc\0", 5) == 0 ? "ok" : "bad");
+
+	/* and has a limit: a write that ends on it is taken, one past it isn't */
+	fd = kopen("#e/path", OWRITE);
+	n = kpwrite(fd, "y", 1, 64*1024 - 1);
+	kclose(fd);
+	fd = kopen("#e/path", OREAD);
+	n = kpread(fd, tmp, 1, 64*1024 - 1) == 1 && n == 1 && tmp[0] == 'y';
+	kclose(fd);
+	print("env: a write ending at 64 KB: %s\n", n ? "ok" : "bad");
+	fd = kopen("#e/path", OWRITE);
+	if(waserror())
+		print("env: a write past 64 KB: %s\n", up->errstr);
+	else{
+		kpwrite(fd, "x", 1, 64*1024);
+		poperror();
+		print("env: a write past 64 KB: bad\n");
+	}
+	kclose(fd);
 
 	/* opening to write with OTRUNC empties it */
 	fd = kopen("#e/path", OWRITE|OTRUNC);

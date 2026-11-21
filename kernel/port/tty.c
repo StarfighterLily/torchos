@@ -189,17 +189,40 @@ havekey(void *v)
 	return t.qr != t.qw;
 }
 
+/* the next key in the queue, which has one */
 static Rune
-getrune(void)
+takerune(void)
 {
 	Rune r;
 
-	while(!havekey(nil))
-		sleep(&t.r, havekey, nil);
 	ilock(&t.qlock);
 	r = t.q[t.qr++ % Nq];
 	iunlock(&t.qlock);
 	return r;
+}
+
+/* is a ^C (or Delete) waiting in the queue? */
+static int
+intrqueued(void)
+{
+	uint i;
+	int found;
+
+	found = 0;
+	ilock(&t.qlock);
+	for(i = t.qr; i != t.qw; i++)
+		if(t.q[i % Nq] == 0x03 || t.q[i % Nq] == Kdel)
+			found = 1;
+	iunlock(&t.qlock);
+	return found;
+}
+
+static Rune
+getrune(void)
+{
+	while(!havekey(nil))
+		sleep(&t.r, havekey, nil);
+	return takerune();
 }
 
 static void
@@ -472,14 +495,31 @@ ttyread(char *buf, long n)
 		if(t.len == 0)
 			t.col0 = conscol();
 		res = Rline;
-		do{
-			if(t.raw){
-				t.nout = runetochar(t.out, getrune());
-				t.outoff = 0;
-				break;
-			}
-			res = edit(getrune());
-		}while(res == Rmore);
+		if(waserror()){
+			/*
+			 * A note woke the reader. ^C's own note can come before the
+			 * reader sees the key: act on what was typed before the note,
+			 * so a ^C there ends this read, as it would have, and not the
+			 * next one. With no ^C queued, the keys stay for the next
+			 * reader: a process killed while reading doesn't take them.
+			 */
+			res = Rmore;
+			if(!t.raw && intrqueued())
+				while(res == Rmore && havekey(nil))
+					res = edit(takerune());
+			if(res == Rmore)
+				nexterror();
+		}else{
+			do{
+				if(t.raw){
+					t.nout = runetochar(t.out, getrune());
+					t.outoff = 0;
+					break;
+				}
+				res = edit(getrune());
+			}while(res == Rmore);
+			poperror();
+		}
 		if(res == Reof)
 			return 0;
 		if(res == Rintr)

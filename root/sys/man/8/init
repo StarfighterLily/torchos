@@ -1,0 +1,39 @@
+.TH INIT 8
+.SH NAME
+init \- process 1
+.SH SYNOPSIS
+.B /bin/init
+.SH DESCRIPTION
+The kernel runs
+.I init
+as process 1. It runs
+.B /lib/startup
+with
+.IR rc (1),
+then
+.B rc -i
+on the console, in a note group of its own so that ^C reaches the shell and not
+.IR init .
+A shell that dies of a note (killed, or a fault) is replaced by another; one that ends of itself (exit, or
+Ctrl+D at its prompt) ends
+.IR init ,
+and with it the machine.
+.I Init
+ignores notes.
+.PP
+.B init=
+.I path
+on the kernel's command line runs another program as process 1, and
+.B monitor
+the kernel's own monitor.
+.SH FILES
+.B /lib/startup
+.SH BUGS
+Until there is a
+.B bind
+call and a disk (N4, N5), the kernel makes the namespace and
+.I init
+neither reads
+.B /dev/bootargs
+nor
+.BR /lib/namespace .

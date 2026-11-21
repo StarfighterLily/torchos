@@ -1,6 +1,6 @@
 # cons_history: earlier lines come back with Up and Down, and Ctrl+R finds one by what's in it (N2).
 # \x1b[A is up, \x1b[B down, \x12 ^R, \x15 ^U.
-cmdline: root=rom
+cmdline: root=rom monitor
 ---
 echo first
 echo second

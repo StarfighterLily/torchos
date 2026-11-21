@@ -532,6 +532,21 @@ env(void)
 	buf[nr > 0 ? nr : 0] = 0;
 	print("env: RFENVG copies: %s\n", strcmp(buf, "/home") == 0 ? "ok" : "bad");
 
+	/* a file open on a variable before RFENVG is that variable in the copy, whatever else is there */
+	fd = create("/env/other", OWRITE, 0666);
+	write(fd, "other", 5);
+	close(fd);
+	fd = open("/env/home", OREAD);
+	pid = rfork(RFPROC|RFFDG|RFENVG);
+	if(pid == 0){
+		nr = pread(fd, buf, sizeof buf - 1, 0);
+		buf[nr > 0 ? nr : 0] = 0;
+		exits(strcmp(buf, "/home") == 0 ? nil : buf);
+	}
+	close(fd);
+	print("env: an open variable after RFENVG: %s\n", waitfor(pid));
+	remove("/env/other");
+
 	/* RFCENVG: a clean group starts with none */
 	pid = rfork(RFPROC|RFFDG|RFCENVG);
 	if(pid == 0){

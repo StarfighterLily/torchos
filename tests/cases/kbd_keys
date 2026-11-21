@@ -1,6 +1,6 @@
 # kbd_keys: keys pressed on the PS/2 keyboard reach the console through the i8042 and the US keymap (N2).
 # The wait before kbd lets the last Enter's release arrive first: QEMU can deliver it late on a busy host.
-cmdline: root=rom
+cmdline: root=rom monitor
 ---
 \k e c h o spc shift-h e l l o comma spc shift-1 shift-2 shift-3 spc minus shift-minus equal shift-equal ret
 \k e c h o spc caps_lock a b caps_lock c shift-d spc slash shift-slash semicolon apostrophe shift-apostrophe ret

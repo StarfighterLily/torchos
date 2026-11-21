@@ -1,0 +1,19 @@
+# os_boot: the system as it starts (N3): init runs /lib/startup (the motd) and rc -i on the console; a first look
+# around; exit ends the shell, and with it the machine.
+cmdline: root=rom
+expect: torch: init ended: ok
+---
+echo hello world
+ls /
+ls /bin
+pwd
+cd /lib
+ls
+cat motd | wc
+cd ..
+pwd
+cat /lib/startup
+ls -l /lib/motd
+ls -d /lib /bin
+date | wc -w
+exit

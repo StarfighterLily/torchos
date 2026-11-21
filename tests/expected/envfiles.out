@@ -1,7 +1,10 @@
 Torch x86_64
 env: #e starts empty: ok
 env: a variable reads what was written: ok
-env: writing replaces: ok
+env: a write goes at its offset: ok
+env: a value holds 0 bytes: ok
+env: a write ending at 64 KB: ok
+env: a write past 64 KB: file too big
 env: OTRUNC empties: ok
 env: #e lists both variables: ok
 env: a removed variable is gone: file does not exist

@@ -45,14 +45,20 @@ ROOTFILES := $(wildcard root/* root/*/* root/*/*/* root/*/*/*/*)
 # Programs may use C's printf verbs and libc's %r, which takes no argument.
 UCFLAGS	:= --target=$(TARGET) -std=c17 -ffreestanding -fno-builtin -nostdlib -fno-stack-protector -fno-pic \
 	-fno-omit-frame-pointer -fno-asynchronous-unwind-tables -O2 -g \
-	-Wall -Wextra -Werror -Wno-format-invalid-specifier -Ilib/libc/include -MMD -MP
+	-Wall -Wextra -Werror -Wno-format-invalid-specifier -Ilib/libc/include -Ilib/libbio -MMD -MP
 UASFLAGS := --target=$(TARGET) -g -Wall -Werror -Ilib/libc/include -MMD -MP
 LIBCSRC	:= $(wildcard lib/libc/*.c) $(wildcard lib/libc/$(ARCH)/*.S)
 LIBCOBJ	:= $(patsubst %,$(B)/%.o,$(basename $(filter-out %/start.S,$(LIBCSRC))))
 CRT0	:= $(B)/lib/libc/$(ARCH)/start.o
+LIBBIOOBJ := $(patsubst %.c,$(B)/%.o,$(wildcard lib/libbio/*.c))
+ULIBS	:= $(B)/lib/libbio.a $(B)/lib/libc.a
+# A program is cmd/NAME.c, or every .c in cmd/NAME/ for one too big for a file (rc).
 CMDS	:= $(basename $(notdir $(wildcard cmd/*.c)))
+CMDDIRS	:= $(patsubst cmd/%/,%,$(sort $(dir $(wildcard cmd/*/*.c))))
 CMDBIN	:= $(addprefix $(B)/root/bin/,$(CMDS))
-UOBJ	:= $(LIBCOBJ) $(CRT0) $(patsubst %,$(B)/cmd/%.o,$(CMDS))
+DIRBIN	:= $(addprefix $(B)/root/bin/,$(CMDDIRS))
+DIROBJ	:= $(patsubst %.c,$(B)/%.o,$(wildcard cmd/*/*.c))
+UOBJ	:= $(LIBCOBJ) $(LIBBIOOBJ) $(CRT0) $(patsubst %,$(B)/cmd/%.o,$(CMDS)) $(DIROBJ)
 
 # The output directories are made here, once, so no recipe needs mkdir.
 $(shell $(PYTHON) -c "import os,sys;[os.makedirs(d,exist_ok=True) for d in sys.argv[1:]]" $(sort $(dir $(KOBJ) $(UOBJ))) $(B)/test $(B)/root/bin)
@@ -107,10 +113,20 @@ $(B)/cmd/%.o: cmd/%.c
 $(B)/lib/libc.a: $(LIBCOBJ)
 	$(PYTHON) tools/mkar.py $(AR) $@ $(LIBCOBJ)
 
-$(B)/root/bin/%: $(B)/cmd/%.o $(CRT0) $(B)/lib/libc.a lib/libc/$(ARCH)/user.ld
-	$(LD) $(ARCHLDFLAGS) -nostdlib -static --build-id=none -T lib/libc/$(ARCH)/user.ld -o $@ $(CRT0) $< $(B)/lib/libc.a
+$(B)/lib/libbio.a: $(LIBBIOOBJ)
+	$(PYTHON) tools/mkar.py $(AR) $@ $(LIBBIOOBJ)
 
-$(B)/root.tar: tools/mkroot.py $(ROOTFILES) $(CMDBIN)
+ULINK	= $(LD) $(ARCHLDFLAGS) -nostdlib -static --build-id=none -T lib/libc/$(ARCH)/user.ld -o $@ $(CRT0)
+
+$(CMDBIN): $(B)/root/bin/%: $(B)/cmd/%.o $(CRT0) $(ULIBS) lib/libc/$(ARCH)/user.ld
+	$(ULINK) $< $(ULIBS)
+
+# a directory's program: every object from it (secondary expansion finds them by the stem)
+.SECONDEXPANSION:
+$(DIRBIN): $(B)/root/bin/%: $$(subst .c,.o,$$(addprefix $(B)/,$$(wildcard cmd/$$*/*.c))) $(CRT0) $(ULIBS) lib/libc/$(ARCH)/user.ld
+	$(ULINK) $(filter-out $(CRT0),$(filter %.o,$^)) $(ULIBS)
+
+$(B)/root.tar: tools/mkroot.py $(ROOTFILES) $(CMDBIN) $(DIRBIN)
 	$(PYTHON) tools/mkroot.py $@ root $(B)/root
 
 $(B)/torch.img: tools/mkimage.py $(B)/torch $(B)/root.tar

@@ -1,5 +1,5 @@
 # kbd_mouse: the PS/2 mouse moves the pointer, which stays on the screen (N2).
-cmdline: root=rom
+cmdline: root=rom monitor
 expect: torch: i8042: keyboard mouse
 ---
 mouse 1

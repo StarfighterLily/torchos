@@ -1,0 +1,44 @@
+# os_rc2: rc's language (N3): lists, subscripts, concatenation and free carets, patterns, `{}, control, functions,
+# switch, local assignment, redirection of fds, subshells, the environment, errors.
+cmdline: root=rom
+---
+x=(a b c); echo $#x $x(2) $x(2-) $"x
+echo a^(b c) (x y)^z $x^1
+y=(1 2); echo $x^$y; echo still here
+y=(1 2 3); echo $x^$y
+e=(); echo $#e; echo x^$e
+echo /lib/* /bin/[e-k]*
+echo /nothing/* 'quoted*' /bin/[^a-r]?
+echo `{echo one two; echo three}
+for(i in `{echo 1 2 3}) echo item $i
+if(ls /nothing) echo yes
+if not echo no
+if(~ abc a*) echo matched
+if(~ abc '*') echo wrong
+! ~ abc x*; echo status is $status
+~ (a b c) z; echo $status
+fn hi { echo hello $1, all $* }
+hi world wide
+whatis hi x
+fn hi
+hi
+switch(b){ case a; echo is a; case b c; echo is b or c; case *; echo other }
+switch(zz){ case a; echo is a; case *; echo other }
+x=0; while(! ~ $x 3) { echo x is $x; if(~ $x 0) x=1; if not if(~ $x 1) x=2; if not x=3 }
+{ echo one; echo two } | wc -l
+cat /nothing >[2=1] | wc -l
+echo to fd 2 >[1=2]
+local=5 echo $local
+echo $#local
+v=exported rc -c 'echo $v from a child'
+@{ cd /lib; pwd }; pwd
+cd /lib; pwd; cd; pwd
+cd /nothing; echo $status
+echo 'two
+\eline'
+{ echo in braces
+\eecho on two lines }
+echo $$
+echo )
+echo after the errors
+exit

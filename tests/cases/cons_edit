@@ -1,6 +1,6 @@
 # cons_edit: the line discipline's editing, typed as a terminal sends it (N2).
 # \x08 is backspace, \x15 ^U, \x17 ^W, \x7f a terminal's Backspace key, \x09 tab; \x1b[D left, [C right, [H home, [F end.
-cmdline: root=rom
+cmdline: root=rom monitor
 ---
 echo abd\x08c
 echo one two three\x17\x17deux

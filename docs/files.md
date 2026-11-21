@@ -32,7 +32,7 @@ manage many units (disks, network interfaces, serial ports) list them as directo
 | Device | Usually bound at | Files |
 |-|-|-|
 | `#c` console | `/dev` | `cons`, `consctl`, `kbd` (raw keys), `kbdin` (keys from user-mode drivers), `kbmap`, `null`, `zero`, `random`, `time`, `nsec`, `sysname`, `owner`, `bootargs`, `sysstat`, `kmesg`, `kmesg.last`, `drivers`, `pid`, `ppid` |
-| `#e` environment | `/env` | One file per variable; shared or copied by `rfork(RFENVG)` |
+| `#e` environment | `/env` | One file per variable; shared or copied by `rfork(RFENVG)`. A value is bytes, as a file's are (rc keeps a list's elements apart with 0 bytes): a write goes at its offset, `OTRUNC` empties it, and one value holds at most 64 KB |
 | `#p` processes | `/proc` | `N/`: `status ctl ns note notepg noteid segment regs mem text fd args wait` |
 | `#s` posts | `/srv` | Open files posted under names (servers posting their end of a pipe) |
 | `#\|` pipes | (by `pipe()` only) | `data`, `data1`: two-way, 64 KB each way. A byte stream: write boundaries aren't kept. Writing with the other end closed fails with `i/o on hungup channel` and posts `sys: write on closed pipe` |

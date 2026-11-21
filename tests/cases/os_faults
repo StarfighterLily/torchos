@@ -1,0 +1,15 @@
+# os_faults: programs that fault (N3), each ended by its fault's note, which rc keeps as $status. The addresses in a
+# note move with the build, so the case matches the status against a pattern.
+cmdline: root=rom
+---
+fault read; ~ $status 'sys: trap: fault read addr=0x0 pc=0x'* && echo read: ok
+fault write; ~ $status 'sys: trap: fault write addr=0x4'* && echo write: ok
+fault jump; ~ $status 'sys: trap: fault exec addr=0x0 pc=0x0' && echo jump: ok
+fault priv; echo $status
+fault illegal; echo $status
+fault divide; echo $status
+fault brk; ~ $status 'sys: trap: fault read addr=0x'* && echo brk: ok
+fault stack; ~ $status 'sys: trap: fault write addr=0x'* && echo stack: ok
+fault nonesuch; echo $status
+echo the shell is still here
+exit

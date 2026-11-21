@@ -151,10 +151,13 @@ consread(Chan *c, void *buf, long n, vlong off)
 	case Qcons:
 		qlock(&consrl);
 		if(waserror()){
+			up->psstate = nil;
 			qunlock(&consrl);
 			nexterror();
 		}
+		up->psstate = "Read";
 		r = ttyread(buf, n);
+		up->psstate = nil;
 		poperror();
 		qunlock(&consrl);
 		if(r < 0)

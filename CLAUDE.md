@@ -17,13 +17,16 @@ mingw32-make budget             line counts against docs/design.md §6
 mingw32-make vbox               boot in VirtualBox (BIOS, EFI): serial logs and screens in build/vbox
 python tools/qemu.py --headless --timeout 20 --shot build/shot.png      boot, print the serial log, save the screen
 python tools/qemu.py --headless --smp 1 --cmdline "root=rom test=null"  boot with another kernel command line
-python tools/vbox.py --cmdline root=rom --type "echo hi" --type exit     type at the monitor in VirtualBox
+python tools/vbox.py --cmdline root=rom --type "echo hi" --type exit     type at rc in VirtualBox
 ```
 
-With no `test=` on its command line the kernel ends in its monitor (a `% ` prompt on the screen and the serial
-line; `help` lists the commands, `exit` ends the machine), which stands in for process 1 until rc does.
-`init=/bin/calls` on the command line makes that program process 1 instead (the machine ends when it does):
+With no `test=` on its command line the kernel runs `/bin/init`, which runs `/lib/startup` and then `rc -i` on the
+console (a `% ` prompt on the screen and the serial line); `exit` or Ctrl+D at rc ends the machine. `monitor` on the
+command line gives the kernel monitor instead (`help` lists its commands), which the `cons_*` and `kbd_*` cases still
+use. `init=/bin/calls` makes that program process 1 (the machine ends when it does):
 `python tools/qemu.py --headless --cmdline "root=rom init=/bin/calls"` runs the user-mode tests by hand.
+
+The userland: `lib/libc`, `lib/libbio`; a program is `cmd/NAME.c`, or every `.c` in `cmd/NAME/` (rc).
 
 Skills in `.claude/skills/` have the detail: `torch-build` (build, test, writing cases), `torch-run` (booting and
 looking), `torch-debug` (faults, hangs, lldb), `torch-milestone` (how a milestone is done). Use the `kernel-reviewer`

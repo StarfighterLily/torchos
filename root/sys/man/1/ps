@@ -1,0 +1,25 @@
+.TH PS 1
+.SH NAME
+ps \- the processes
+.SH SYNOPSIS
+.B ps
+.SH DESCRIPTION
+.I Ps
+lists the processes in
+.BR /proc ,
+one a line in order of pid: the pid, the parent's pid, the memory it has, its state, and its name. The state is
+.B Running
+or
+.BR Ready ,
+or why it waits:
+.B Await
+(a child),
+.B Read
+(the console),
+.BR Pipe ,
+.BR Sleep ,
+.BR Qlock ...
+.SH FILES
+.B /proc/*/status
+.SH SEE ALSO
+.IR kill (1)

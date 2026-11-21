@@ -1,0 +1,25 @@
+.TH KILL 1
+.SH NAME
+kill \- end processes
+.SH SYNOPSIS
+.B kill
+.I pid|name ...
+.SH DESCRIPTION
+.I Kill
+ends each process named, by writing
+.B kill
+to its
+.BR /proc/ n /ctl .
+A number is a pid; anything else is a name, and every process of that name but
+.I kill
+itself is ended. A process killed can't catch it: its status is
+.BR kill .
+.PP
+To send a note instead, write it to
+.BR /proc/ n /note
+(or
+.B notepg
+for the process's note group):
+.B echo alarm > /proc/$apid/note
+.SH SEE ALSO
+.IR ps (1)

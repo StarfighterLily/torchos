@@ -1,0 +1,15 @@
+.TH ECHO 1
+.SH NAME
+echo \- print its arguments
+.SH SYNOPSIS
+.B echo
+[
+.B -n
+] [
+.I arg ...
+]
+.SH DESCRIPTION
+.I Echo
+writes its arguments, a blank between each, and a newline unless
+.B -n
+is given. The line goes out in one write, so it reaches a pipe whole.

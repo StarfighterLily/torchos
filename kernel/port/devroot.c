@@ -320,6 +320,33 @@ rootwrite(Chan *c, void *buf, long n, vlong off)
 	error(Erdonly);
 }
 
+/* nothing on the boot image changes: making, removing or restating a file says why, as writing does */
+static void
+rootcreate(Chan *c, char *name, int mode, u32 perm)
+{
+	USED(c);
+	USED(name);
+	USED(mode);
+	USED(perm);
+	error(Erdonly);
+}
+
+static void
+rootremove(Chan *c)
+{
+	USED(c);
+	error(Erdonly);
+}
+
+static int
+rootwstat(Chan *c, uchar *db, int n)
+{
+	USED(c);
+	USED(db);
+	USED(n);
+	error(Erdonly);
+}
+
 Dev rootdevtab = {
 	.dc = 'R',
 	.name = "root",
@@ -328,10 +355,10 @@ Dev rootdevtab = {
 	.walk = rootwalk,
 	.stat = rootstat,
 	.open = rootopen,
-	.create = devcreate,
+	.create = rootcreate,
 	.close = rootclose,
 	.read = rootread,
 	.write = rootwrite,
-	.remove = devremove,
-	.wstat = devwstat,
+	.remove = rootremove,
+	.wstat = rootwstat,
 };

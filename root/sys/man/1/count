@@ -1,0 +1,15 @@
+.TH COUNT 1
+.SH NAME
+count \- count, busily, for the tests
+.SH SYNOPSIS
+.B count
+[
+.I n
+]
+.SH DESCRIPTION
+.I Count
+prints 1 to
+.IR n ,
+a line each, with arithmetic between them so that it is always ready to run; with no
+.I n
+it counts forever.

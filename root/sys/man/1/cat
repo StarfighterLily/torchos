@@ -1,0 +1,14 @@
+.TH CAT 1
+.SH NAME
+cat \- the contents of files
+.SH SYNOPSIS
+.B cat
+[
+.I file ...
+]
+.SH DESCRIPTION
+.I Cat
+copies each file to standard output, one after another, or standard input if there are none.
+.SH DIAGNOSTICS
+A file that can't be opened is named and skipped; the status is then
+.BR errors .

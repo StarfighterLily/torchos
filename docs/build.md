@@ -68,9 +68,10 @@ torchos/
 
 ## Building
 
-The userland so far: `lib/libc/` and a program per `cmd/*.c`, linked static at `0x400000` by
-`lib/libc/$(ARCH)/user.ld` into `build/ARCH/root/bin/`, which `root.tar` adds to `root/`. `tools/mkar.py` makes
-`libc.a` afresh each time.
+The userland so far: `lib/libc/` and `lib/libbio/`, and a program per `cmd/*.c` or per directory `cmd/NAME/`
+(every `.c` in it, as rc's), linked static at `0x400000` by `lib/libc/$(ARCH)/user.ld` into
+`build/ARCH/root/bin/`, which `root.tar` adds to `root/`. `tools/mkar.py` makes `libc.a` and `libbio.a` afresh
+each time. Manual pages are plain files in `root/sys/man/N/`.
 
 ```
 make                       # ARCH=x86_64 by default: kernel, libraries, programs, root.tar, torch.iso, disk.img
@@ -160,7 +161,7 @@ waiting for the machine to end. Its settings, the VM and the converted disk all 
 (`VBOX_USER_HOME`), and the VM is removed after each run. It isn't part of `make test-all` yet: the cases are
 run by hand before a milestone is called done ([log.md](log.md)).
 
-`--type "echo hello" --type "{up}" --type exit` types each line at the monitor's next prompt on the PS/2 keyboard
+`--type "echo hello" --type "{up}" --type exit` types each line at rc's next prompt on the PS/2 keyboard
 (`{up} {down} {left} {right} {home} {end} {bs} {del}` are those keys). The VM's clock is set to UTC, and
 VirtualBox's own log of each run is kept as `build/vbox/bios-vbox.log` and `efi-vbox.log`.
 
@@ -258,9 +259,11 @@ x86_64`), wherever the firmware left the cursor.
 What can only be tested inside the kernel is a self-test in `kernel/port/test.c`, chosen with `test=NAME` on the
 command line (`test=null` writes through a nil pointer and must panic). `init=/bin/NAME` makes a program process 1
 instead, which is how user-mode cases run (`os_calls`, `os_notes`): the machine ends when it does. With neither,
-until rc is process 1's shell, the kernel monitor gives its `% ` prompt ([kernel.md](kernel.md)), and a case's
-script is typed at it; `exit` ends the machine. The default command line has `test=exit`, so such a case sets
-`cmdline: root=rom`. `\u text` in a script waits until a program has printed `text`, for typing at a program once
+process 1 is `/bin/init`, which gives rc's `% ` prompt on the console, and a case's script is typed at it (`os_boot`,
+`os_rc`, `os_proc`...); `exit` ends the shell and so the machine. `monitor` on the command line gives the kernel
+monitor's `% ` instead, for the console's cases (`cons_*`, `kbd_*`) until they move to rc. The default command line
+has `test=exit`, so such a case sets `cmdline: root=rom`. A line that continues a command at rc's second prompt
+(two spaces, not `% `) is typed with `\e`. `\u text` in a script waits until a program has printed `text`, for typing at a program once
 it's ready (`os_notes` presses ^C so).
 
 ```

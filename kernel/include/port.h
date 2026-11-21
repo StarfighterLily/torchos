@@ -664,7 +664,8 @@ struct Fgrp {
 struct Env {
 	Env	*next;
 	char	*name;
-	char	*val;
+	char	*val;		/* len bytes, which may include 0s */
+	long	len;
 	u32	id;		/* its qid path in #e */
 };
 

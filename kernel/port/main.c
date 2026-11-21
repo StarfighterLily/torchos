@@ -87,13 +87,24 @@ printmem(Bootinfo *bi)
 /*
  * The first process's surroundings (docs/kernel.md, "From boot to process
  * 1", step 8): the devices' init, which may want a process, and a
- * namespace with #R at /, #c at /dev and #e at /env.
+ * namespace with #R at /, #c at /dev, #e at /env and #p at /proc. (init
+ * binds these itself once there is a bind call, N4.)
  */
+static void
+mountdev(char *dev, char *at)
+{
+	Chan *c, *old;
+
+	c = namec(dev, Aaccess, 0, 0);
+	old = namec(at, Aaccess, 0, 0);
+	cmount(c, old);
+	cclose(c);
+	cclose(old);
+}
+
 static void
 firstproc(void)
 {
-	Chan *c, *dev;
-
 	devinit();
 	up->pgrp = newpgrp();
 	up->fgrp = newfgrp();
@@ -103,16 +114,9 @@ firstproc(void)
 	up->slash->name = kstrdup("/");
 	incref(&up->slash->ref);
 	up->dot = up->slash;
-	c = namec("#c", Aaccess, 0, 0);
-	dev = namec("/dev", Aaccess, 0, 0);
-	cmount(c, dev);
-	cclose(c);
-	cclose(dev);
-	c = namec("#e", Aaccess, 0, 0);
-	dev = namec("/env", Aaccess, 0, 0);
-	cmount(c, dev);
-	cclose(c);
-	cclose(dev);
+	mountdev("#c", "/dev");
+	mountdev("#e", "/env");
+	mountdev("#p", "/proc");
 }
 
 /* test=NAME: run that self-test (test.c), then end the machine; test=exit just ends it */
@@ -127,11 +131,11 @@ testproc(void *name)
 }
 
 /*
- * init=PATH on the command line: process 1 is that program, a user
- * process in the namespace above. (The default is still the monitor, until
- * there is an rc to run instead.)
+ * Process 1 is /bin/init, or the program init=PATH names, a user process
+ * in the namespace above. The word monitor on the command line runs the
+ * kernel monitor instead, for the console's cases until they move to rc.
  */
-static char initpath[Maxpath+1];
+static char initpath[Maxpath+1] = "/bin/init";
 
 static void
 init0(void)
@@ -193,13 +197,15 @@ main2(void)
 	archdevices();
 	devreset();
 
-	/* 8. process 1, one day. Until then, a self-test or a command line of the kernel's own, in a kernel process */
+	/* 8. process 1; or a self-test, or the monitor, in a kernel process */
 	if(bootarg("test", test, sizeof test) != nil)
 		p = kproc("ktest", testproc, test);
-	else if(bootarg("init", initpath, sizeof initpath) != nil)
-		p = userinit();
-	else
+	else if(bootarg("monitor", test, sizeof test) != nil)
 		p = kproc("kmonitor", monitorproc, nil);
+	else{
+		bootarg("init", initpath, sizeof initpath);
+		p = userinit();
+	}
 	if(p == nil)
 		panic("no memory for the first process");
 	schedinit();

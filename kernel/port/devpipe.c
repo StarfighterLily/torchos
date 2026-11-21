@@ -219,11 +219,14 @@ piperead(Chan *c, void *va, long n, vlong off)
 	buf = va;
 	qlock(&q->rlk);
 	if(waserror()){
+		up->psstate = nil;
 		qunlock(&q->rlk);
 		nexterror();
 	}
+	up->psstate = "Pipe";
 	while(!readable(q))
 		sleep(&q->rr, readable, q);
+	up->psstate = nil;
 	ilock(&q->l);
 	r = q->r;
 	avail = q->w - r;
@@ -260,12 +263,15 @@ pipewrite(Chan *c, void *va, long n, vlong off)
 	buf = va;
 	qlock(&q->wlk);
 	if(waserror()){
+		up->psstate = nil;
 		qunlock(&q->wlk);
 		nexterror();
 	}
 	for(done = 0; done < n; done += part){
+		up->psstate = "Pipe";
 		while(!writable(q))
 			sleep(&q->wr, writable, q);
+		up->psstate = nil;
 		ilock(&q->l);
 		if(q->noreader){
 			iunlock(&q->l);

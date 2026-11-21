@@ -10,11 +10,19 @@
  * it, removed to delete it, and listed by the device's root. The group is
  * shared by default, copied by rfork(RFENVG), and clean with rfork(RFCENVG).
  *
+ * A value is bytes, as a file's are: rc keeps a list's elements apart
+ * with 0 bytes. A write goes at its offset, growing the value up to
+ * Envmax; OTRUNC empties it.
+ *
  * A variable's qid path is a number its group hands out as variables are
  * made, so a file stays reading and writing its own variable even after
  * another with the same name has replaced it. The root is path 0, which
  * no variable can be.
  */
+
+enum {
+	Envmax	= 64*1024,	/* the most one value holds (docs/files.md) */
+};
 
 Egrp*
 newegrp(void)
@@ -30,9 +38,9 @@ newegrp(void)
 	return eg;
 }
 
-/* a new variable in eg, copying name and val (both NUL-terminated) */
+/* a new variable in eg, copying name (NUL-terminated) and the len bytes of val */
 static Env*
-envadd(Egrp *eg, char *name, char *val)
+envadd(Egrp *eg, char *name, char *val, long len)
 {
 	Env *e;
 	char *n, *v;
@@ -49,10 +57,14 @@ envadd(Egrp *eg, char *name, char *val)
 		nexterror();
 	}
 	n = kstrdup(name);
-	v = kstrdup(val);
+	v = malloc(len > 0 ? len : 1);
+	if(v == nil)
+		error(Enomem);
+	memmove(v, val, len);
 	poperror();
 	e->name = n;
 	e->val = v;
+	e->len = len;
 	ilock(&eg->l);
 	e->id = eg->nextid++;
 	e->next = eg->ent;
@@ -65,16 +77,28 @@ Egrp*
 dupegrp(Egrp *old)
 {
 	Egrp *eg;
-	Env *e;
+	Env *e, *c, **l;
 
 	eg = newegrp();
 	if(waserror()){
 		closeegrp(eg);
 		nexterror();
 	}
-	/* one CPU runs the kernel: no other process can change old while we copy it */
-	for(e = old->ent; e != nil; e = e->next)
-		envadd(eg, e->name, e->val);
+	/*
+	 * One CPU runs the kernel: no other process can change old while we
+	 * copy it. The copies keep their ids and their order, so a file open
+	 * on a variable before rfork(RFENVG) is the same variable after.
+	 */
+	l = &eg->ent;
+	for(e = old->ent; e != nil; e = e->next){
+		c = envadd(eg, e->name, e->val, e->len);
+		eg->ent = c->next;	/* envadd put it first: move it to the end */
+		c->next = nil;
+		c->id = e->id;
+		*l = c;
+		l = &c->next;
+	}
+	eg->nextid = old->nextid;
 	poperror();
 	return eg;
 }
@@ -134,19 +158,42 @@ envnth(Egrp *eg, int i)
 	return e;
 }
 
-/* replace e's value with the n bytes a points at (a NUL is added) */
+/* the n bytes at a into e's value at off, growing it if they go past its end */
 static void
-envput(Env *e, void *a, long n)
+envput(Env *e, void *a, long n, vlong off)
+{
+	char *v;
+	long len;
+
+	if(off < 0 || off > Envmax || n > Envmax - off)
+		error(Efbig);
+	if(n == 0)
+		return;		/* as in a file: writing nothing past the end doesn't move it */
+	len = off + n > e->len ? off + n : e->len;
+	if(len > e->len){
+		v = malloc(len);
+		if(v == nil)
+			error(Enomem);
+		memmove(v, e->val, e->len);
+		memset(v + e->len, 0, len - e->len);	/* a write past the end leaves zeros between */
+		free(e->val);
+		e->val = v;
+		e->len = len;
+	}
+	memmove(e->val + off, a, n);
+}
+
+/* nothing in e: its memory back, so a truncated 64 KB value doesn't hold on to it */
+static void
+envempty(Env *e)
 {
 	char *v;
 
-	v = malloc(n + 1);
-	if(v == nil)
+	if((v = malloc(1)) == nil)
 		error(Enomem);
-	memmove(v, a, n);
-	v[n] = 0;
 	free(e->val);
 	e->val = v;
+	e->len = 0;
 }
 
 /*
@@ -178,7 +225,7 @@ envgen(Chan *c, char *name, Dirtab *tab, int ntab, int i, Dir *dp)
 		e = envbyid(eg, c->qid.path);
 		if(e == nil || i != 0)
 			return -1;
-		devdir(c, c->qid, e->name, strlen(e->val), eve, 0666, dp);
+		devdir(c, c->qid, e->name, e->len, eve, 0666, dp);
 		return 1;
 	}
 
@@ -190,7 +237,7 @@ envgen(Chan *c, char *name, Dirtab *tab, int ntab, int i, Dir *dp)
 		q.vers = 0;
 		q.type = QTFILE;
 		q.path = e->id;
-		devdir(c, q, e->name, strlen(e->val), eve, 0666, dp);
+		devdir(c, q, e->name, e->len, eve, 0666, dp);
 		return 1;
 	}
 	e = envnth(eg, i);
@@ -199,7 +246,7 @@ envgen(Chan *c, char *name, Dirtab *tab, int ntab, int i, Dir *dp)
 	q.vers = 0;
 	q.type = QTFILE;
 	q.path = e->id;
-	devdir(c, q, e->name, strlen(e->val), eve, 0666, dp);
+	devdir(c, q, e->name, e->len, eve, 0666, dp);
 	return 1;
 }
 
@@ -230,7 +277,7 @@ envopen(Chan *c, int omode)
 		e = envbyid(up->egrp, c->qid.path);
 		if(e == nil)
 			error(Enonexist);
-		envput(e, "", 0);
+		envempty(e);
 	}
 	return c;
 }
@@ -243,7 +290,7 @@ envcreate(Chan *c, char *name, int omode, u32 perm)
 
 	USED(perm);
 	eg = up->egrp;
-	e = envadd(eg, name, "");
+	e = envadd(eg, name, "", 0);
 	c->qid.path = e->id;
 	c->qid.vers = 0;
 	c->qid.type = QTFILE;
@@ -267,9 +314,12 @@ envread(Chan *c, void *buf, long n, vlong off)
 	if(c->qid.type & QTDIR)
 		return devdirread(c, buf, n, nil, 0, envgen);
 	e = envbyid(up->egrp, c->qid.path);
-	if(e == nil)
+	if(e == nil || off >= e->len)
 		return 0;
-	return readstr(off, buf, n, e->val);
+	if(n > e->len - off)
+		n = e->len - off;
+	memmove(buf, e->val + off, n);
+	return n;
 }
 
 static long
@@ -277,13 +327,12 @@ envwrite(Chan *c, void *buf, long n, vlong off)
 {
 	Env *e;
 
-	USED(off);
 	if(c->qid.type & QTDIR)
 		error(Eisdir);
 	e = envbyid(up->egrp, c->qid.path);
 	if(e == nil)
 		error(Enonexist);
-	envput(e, buf, n);
+	envput(e, buf, n, off);
 	return n;
 }
 

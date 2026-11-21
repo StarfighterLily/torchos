@@ -229,3 +229,90 @@ strstr(const char *s, const char *t)
 			return (char*)s;
 	return n == 0 ? (char*)s : nil;
 }
+
+char*
+strdup(const char *s)
+{
+	char *d;
+	usize n;
+
+	n = strlen(s) + 1;
+	if((d = malloc(n)) == nil)
+		return nil;
+	memmove(d, s, n);
+	return d;
+}
+
+char*
+strcat(char *d, const char *s)
+{
+	strcpy(d + strlen(d), s);
+	return d;
+}
+
+/*
+ * Split s in place at any of the bytes in sep, up to max fields.
+ * With multi set, runs of separators count as one and leading ones
+ * are skipped (Plan 9's getfields).
+ */
+int
+getfields(char *s, char **f, int max, int multi, const char *sep)
+{
+	int n;
+
+	n = 0;
+	if(multi)
+		while(*s != 0 && strchr(sep, *s) != nil)
+			s++;
+	while(n < max && *s != 0){
+		f[n++] = s;
+		while(*s != 0 && strchr(sep, *s) == nil)
+			s++;
+		if(*s == 0)
+			break;
+		*s++ = 0;
+		if(multi)
+			while(*s != 0 && strchr(sep, *s) != nil)
+				s++;
+	}
+	return n;
+}
+
+/*
+ * Split s in place into words at blanks, as rc would quote them: inside
+ * '', blanks are kept and '' is one quote (the kernel's await message
+ * quotes this way).
+ */
+int
+tokenize(char *s, char **f, int max)
+{
+	char *d;
+	int n, q;
+
+	n = 0;
+	for(;;){
+		while(*s == ' ' || *s == '\t' || *s == '\n')
+			s++;
+		if(*s == 0 || n >= max)
+			break;
+		f[n++] = d = s;
+		q = 0;
+		for(; *s != 0; s++){
+			if(*s == '\''){
+				if(q && s[1] == '\''){
+					*d++ = *++s;
+					continue;
+				}
+				q = !q;
+				continue;
+			}
+			if(!q && (*s == ' ' || *s == '\t' || *s == '\n'))
+				break;
+			*d++ = *s;
+		}
+		if(*s != 0)
+			s++;
+		*d = 0;
+	}
+	return n;
+}

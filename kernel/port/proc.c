@@ -439,10 +439,12 @@ postnotepg(int noteid, char *n)
 	iunlock(&proclock);
 }
 
-/* the name of p's state, for #p's status */
+/* the name of p's state, for #p's status: why it waits, when it says (Await, Read, Pipe...) */
 char*
 procstate(Proc *p)
 {
+	if(p->state == Wakeme && p->psstate != nil)
+		return p->psstate;
 	return statename[p->state];
 }
 

@@ -1,5 +1,5 @@
 # cons_ctl: consctl's settings, Ctrl+D and Ctrl+C (N2).
-cmdline: root=rom
+cmdline: root=rom monitor
 ---
 consctl
 consctl echo off

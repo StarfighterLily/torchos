@@ -1,0 +1,19 @@
+.TH HELLO 1
+.SH NAME
+hello, calls, notes \- test programs
+.SH SYNOPSIS
+.B hello
+[
+.I arg ...
+]
+.br
+.B calls
+.br
+.B notes
+.SH DESCRIPTION
+.I Hello
+prints its arguments.
+.I Calls
+tries each system call as it should be used and as it shouldn't, and prints what happened.
+.I Notes
+does the same for notes. They print only what is the same on every run, for the transcript tests.

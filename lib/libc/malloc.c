@@ -113,5 +113,40 @@ free(void *ap)
 		p->s.next = bp->s.next;
 	}else
 		p->s.next = bp;
-	freep = bp;
+	/*
+	 * p, not bp: bp may now be inside p's block, and a search that starts
+	 * from a header no longer on the list never comes back to it (K&R's).
+	 */
+	freep = p;
+}
+void *
+mallocz(usize n, int clr)
+{
+	void *p;
+
+	p = malloc(n);
+	if(p != nil && clr)
+		memset(p, 0, n);
+	return p;
+}
+
+/* a block's own size is in its header, so a smaller request keeps the block */
+void *
+realloc(void *ap, usize nbytes)
+{
+	union Hdr *bp;
+	usize have;
+	void *np;
+
+	if(ap == nil)
+		return malloc(nbytes);
+	bp = (union Hdr*)ap - 1;
+	have = (bp->s.n - 1) * sizeof(union Hdr);
+	if(nbytes <= have)
+		return ap;
+	if((np = malloc(nbytes)) == nil)
+		return nil;
+	memmove(np, ap, have);
+	free(ap);
+	return np;
 }

@@ -1,0 +1,11 @@
+.TH SLEEP 1
+.SH NAME
+sleep \- wait a while
+.SH SYNOPSIS
+.B sleep
+.I seconds
+.SH DESCRIPTION
+.I Sleep
+waits that many seconds, which may have a fraction
+.RB ( "sleep 0.25" ),
+to the millisecond. A note ends it early.

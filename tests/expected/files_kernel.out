@@ -31,8 +31,8 @@ files: open an element of 256 bytes: name too long
 files: read fd 7: fd out of range or not open
 files: read fd -1: fd out of range or not open
 files: read a file open to write: inappropriate use of fd
-files: create /tmp/x: permission denied
-files: remove /lib/motd: permission denied
+files: create /tmp/x: file system read-only
+files: remove /lib/motd: file system read-only
 files: opening /dev/null until it fails: limit fds 1024 reached
 files: opening /dev/null until it fails: limit fds 1024 reached
 files: and closing them all leaves nothing behind: ok

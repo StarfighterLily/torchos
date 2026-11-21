@@ -28,3 +28,4 @@
 #define Ebadaddr	"bad address in system call"
 #define Enoproc	"process does not exist"
 #define Enotyet	"not in this kernel yet"
+#define Efbig		"file too big"

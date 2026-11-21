@@ -1,0 +1,86 @@
+.TH BIO 2
+.SH NAME
+Bopen, Bfdopen, Binit, Bterm, Bflush, Bgetc, Bungetc, Bgetrune, Bungetrune, Bread, Brdline, Brdstr, Blinelen, Bputc, Bputrune, Bwrite, Bprint, Boffset, Bfildes \- buffered input and output
+.SH SYNOPSIS
+.EX
+#include <u.h>
+#include <libc.h>
+#include <bio.h>
+
+Biobuf* Bopen(char *name, int mode)
+Biobuf* Bfdopen(int fd, int mode)
+int     Binit(Biobuf *bp, int fd, int mode)
+int     Bterm(Biobuf *bp)
+int     Bflush(Biobuf *bp)
+int     Bgetc(Biobuf *bp)
+int     Bungetc(Biobuf *bp)
+long    Bgetrune(Biobuf *bp)
+int     Bungetrune(Biobuf *bp)
+long    Bread(Biobuf *bp, void *buf, long n)
+char*   Brdline(Biobuf *bp, int delim)
+char*   Brdstr(Biobuf *bp, int delim, int nulldelim)
+int     Blinelen(Biobuf *bp)
+int     Bputc(Biobuf *bp, int c)
+int     Bputrune(Biobuf *bp, long r)
+long    Bwrite(Biobuf *bp, void *buf, long n)
+int     Bprint(Biobuf *bp, char *fmt, ...)
+vlong   Boffset(Biobuf *bp)
+int     Bfildes(Biobuf *bp)
+.EE
+.SH DESCRIPTION
+A
+.B Biobuf
+reads
+.RB ( OREAD )
+or writes
+.RB ( OWRITE )
+one file through a buffer of its own, as Plan 9's library does.
+.I Bopen
+opens a file (or creates one, to write) and
+.I Bfdopen
+takes a descriptor already open; both allocate the
+.BR Biobuf ,
+which
+.I Bterm
+frees, closing the file, after flushing what's written.
+.I Binit
+sets up a
+.B Biobuf
+the caller has, for a descriptor it keeps.
+.PP
+.I Bgetc
+returns the next byte, or
+.B Beof
+at the end;
+.I Bgetrune
+the next UTF-8 character.
+.I Bungetc
+and
+.I Bungetrune
+push back the last one read.
+.I Brdline
+returns the next line, ending with
+.IR delim ,
+in the buffer itself (it lasts until the next read), or nil at the end of the file or for a line longer than the
+buffer;
+.I Blinelen
+is its length.
+.I Brdstr
+returns a line of any length, which the caller frees, with the delimiter replaced by 0 if
+.I nulldelim
+is set; a last line with no delimiter is returned too.
+.PP
+.IR Bputc ,
+.IR Bputrune ,
+.I Bwrite
+and
+.I Bprint
+(with
+.IR print 's
+verbs) add to the buffer, which
+.I Bflush
+writes out.
+.I Boffset
+is the file offset as the caller sees it.
+.SH SEE ALSO
+.IR print (2)

@@ -26,13 +26,15 @@ exits with QEMU's status (124 at the timeout, which is normal for a kernel that 
 | Extra QEMU devices | after `--`, e.g. `-- -device qemu-xhci -device usb-kbd` |
 | An interrupt/reset log | `--log-int`, then read `build/qemu.log` |
 
-Command-line words the kernel knows so far: `root=rom`, `test=NAME`, `debug=mem` (print the whole memory map),
+Command-line words the kernel knows so far: `root=rom`, `test=NAME`, `init=PATH` (process 1 instead of
+`/bin/init`), `monitor` (the kernel monitor instead), `debug=mem` (print the whole memory map),
 `clock=tsc` or `clock=hpet` (which counter is the clock), `i8042=force` (look for a keyboard controller the
 firmware denies).
 
-With no `test=` the kernel ends in its **monitor**: a `% ` prompt on the screen and the serial line (`help`,
-`echo`, `time`, `date`, `sysstat`, `kmesg`, `lastlog`, `consctl`, `raw`, `kbd`, `mouse`, `test NAME`, `reboot`,
-`exit`). `qemu.py --headless` can't type at it: to drive it, write a case (the `torch-build` skill) or a few lines
+With no `test=` the kernel runs `/bin/init`: the motd, then **rc** with a `% ` prompt on the screen and the serial
+line (`ls /bin` for the commands; `exit` or Ctrl+D ends the machine). `monitor` on the command line gives the kernel
+**monitor** instead (`help`, `echo`, `time`, `date`, `sysstat`, `kmesg`, `lastlog`, `consctl`, `raw`, `kbd`, `mouse`,
+`test NAME`, `reboot`, `exit`). `qemu.py --headless` can't type at it: to drive it, write a case (the `torch-build` skill) or a few lines
 of Python around `tools/qemu.py`'s `Qemu` class (`send()` types on the serial line, `command("send-key", ...)`
 presses keys, `screenshot()` saves the screen).
 
@@ -78,8 +80,8 @@ No output at all, or output that stops early, is a fault before or during boot: 
 **VirtualBox**: `mingw32-make vbox`, or `python tools/vbox.py --fw bios|efi --cmdline "..." --expect REGEX
 --timeout N`. It boots without a window, prints the serial log, and leaves `build/vbox/bios.png` and `efi.png` to
 Read. The kernel can't end the machine there, so the script waits for `torch: halted` or a panic's backtrace; a
-kernel that prints neither runs to the timeout. `--type "echo hi" --type "{up}" --type exit` types lines at the
-monitor (with `--cmdline root=rom`); `exit` prints `torch: halted`. VirtualBox's own log of the run is
+kernel that prints neither runs to the timeout. `--type "echo hi" --type "{up}" --type exit` types lines at rc
+(with `--cmdline root=rom`); `exit` prints `torch: init ended: ok` and `torch: halted`. VirtualBox's own log of the run is
 `build/vbox/bios-vbox.log`. Everything VirtualBox keeps is under `build/vbox`.
 
 The laptop and the phone are in `docs/build.md` and `docs/bringup.md`. `torch.img` is a raw disk that

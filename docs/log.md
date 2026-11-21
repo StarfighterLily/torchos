@@ -10,7 +10,7 @@ What was done, what was found, and what moved, milestone by milestone, newest la
 | N0 Toolchain and "hello" | Done: QEMU and VirtualBox, BIOS and UEFI. The ISO is built (`make iso`) and boots in QEMU. **Owed**: the ISO in VirtualBox and on a real stick (`vbox.py` still boots `torch.img`) |
 | N1 Memory and traps | Done: QEMU and VirtualBox, BIOS and UEFI. **Owed**: `lastlog` on a machine that keeps memory over a reset other than QEMU (VirtualBox clears it); the per-CPU page cache (N6); `smalloc` (N3) |
 | N2 Interrupts, time, keyboard, console | Done: QEMU and VirtualBox, BIOS and UEFI. **Owed**: `#c` as files, keymaps loaded through `kbmap`, and `^C` as a note (all N3, with processes and files); the keyboard's lights; the PS/2 mouse and Shift+PageUp on VirtualBox (seen only in QEMU) |
-| N3 Processes, the first programs, rc | **Under way**: processes, the scheduler, files, user mode, exec, rfork, await, pipes, notes, `#p` (`/proc`: status, ctl kill, note, notepg), `#e` (`/env`: one file per variable, shared or copied by `rfork(RFENVG)`), and the library's malloc and dirread. **Owed**: limits, the `wait` wrapper, libbio, init and rc, the commands, `torture`; Flare's sessions in native form |
+| N3 Processes, the first programs, rc | **Under way**: processes, the scheduler, files, user mode, exec, rfork, await, pipes, notes, `#p`, `#e`; libc and libbio; `init`, `rc`, `echo cat ls wc pwd ps kill sleep date mkdir`, `fault`, `count`; Flare's `os_boot`, `os_calls`, `os_faults`, `os_rc`, `os_rc2`, `os_proc`, `os_notes` in native form, passing on BIOS and UEFI. **Owed**: limits (`limit procs`, `fds`, `mem`), `torture`; the monitor's cases moved to rc and the monitor gone; rc's functions in `/env`, `<{}` and here documents; the sessions in VirtualBox |
 | N4 onwards | Not started |
 
 ## 2026-11-16: N0, and the first part of N1
@@ -440,3 +440,95 @@ commands; `torture`'s process, fd, pipe and note sections; Flare's sessions in n
 
 `libc`'s `wait` wrapper and `libbio`; `init`, then rc; the commands; `torture`'s process, fd, pipe and note
 sections; Flare's sessions in native form.
+
+## 2026-11-21: libc, libbio, init, rc and the first commands
+
+### Done
+
+- **libc**, the rest of what programs need now: `fork`, `wait` (a `Waitmsg` parsed from await's message),
+  `waitpid`, `postnote`, `getenv`/`putenv`, `mallocz`, `realloc`, `smprint`/`vsmprint`, `strdup`, `strcat`,
+  `getfields`, `tokenize` (rc's quoting), UTF-8 (`chartorune`, `runetochar`, `fullrune`, `utflen`, `utfrune`),
+  `qsort` (a heapsort), `gmtime`/`asctime`/`time`, `abort`, `setjmp`/`longjmp` (`x86_64/setjmp.S`), and
+  Plan 9's `ARGBEGIN`/`ARGEND`/`ARGF`/`EARGF`.
+- **libbio** (`lib/libbio/`): `Bopen`, `Bfdopen`, `Binit`, `Bterm`, `Bflush`, `Bgetc`, `Bungetc`, `Bgetrune`,
+  `Bungetrune`, `Bread`, `Brdline`, `Brdstr`, `Blinelen`, `Bputc`, `Bputrune`, `Bwrite`, `Bprint`, `Boffset`.
+- **rc** (`cmd/rc/`, about 3,100 lines): Plan 9's rc with lists from the start, by recursive descent into a tree
+  that is walked. Lists, `$#`, `$"`, subscripts and ranges, `$$` indirection, `^` and free carets, patterns
+  (`* ? [a-z] [^a]`, marked in the lexer so text from a variable is never one), `` `{} `` split on `$ifs`, `if`,
+  `if not`, `for`, `while`, `switch`/`case`, `~`, `!`, `@`, `&&`, `||`, functions with `$*`, local assignment
+  (`x=1 cmd`), redirections with fds (`>[2]`, `>[2=1]`, `>[2=]`, `<>`), pipes with fds (`|[2]`), `&` in a note
+  group of its own with `$apid`; built-ins `cd exit . eval shift wait whatis`; `rc -c`, `rc file args`, `rc -i`.
+  Each program runs in a child with its own copy of the fds and of `/env`, to which what changed is written
+  before exec; the last command of a forked shell is exec'd in place. Memory for a command comes from an arena
+  released when it ends; errors longjmp back to the loop with redirections and locals undone.
+- **init** (`cmd/init.c`): runs `/lib/startup` (the motd, for now), then `rc -i` in a note group of its own that
+  opens the console to read; a shell that dies of `kill` or a `sys:` note is replaced, one that ends of itself ends
+  the machine. **Process 1 is now `/bin/init`** by default; `monitor` on the command line gives the kernel
+  monitor, which the six `cons_*`/`kbd_*` cases now ask for.
+- **The commands**: `echo cat ls wc pwd ps kill sleep date mkdir`, and `fault` and `count` for the tests, each with
+  a manual page in `root/sys/man/1/` (and `rc(1)`, `init(8)`, `bio(2)`). `ls -l` is Torch's form: one set of
+  permissions, the device letter, length, date.
+- **The kernel**: `#p` is mounted at `/proc` for process 1 (beside `#c` and `#e`); `/proc/n/status` says why a
+  process waits (`Await`, `Read`, `Pipe`, `Sleep`) rather than `Wakeme`; `#R` refuses create, remove and
+  wstat with `file system read-only`, as it already refused writing; `#e` values are bytes (below); a console read
+  cut short by a note acts on the keys queued before it (below).
+- **Tests**: `os_boot`, `os_rc`, `os_rc2`, `os_proc`, `os_faults`, typed at rc; with `os_calls` and `os_notes`
+  that is every session N3's "done when" names. `test-all`: 68 runs, BIOS and UEFI.
+
+### Found
+
+- **libc's `free` could make the next `malloc` loop forever**: it ended with `freep = bp`, and when `bp` had just
+  been merged into the block before it, `freep` pointed inside that block, off the list. A search that then found
+  nothing big enough went round the list without ever coming back to `freep`. The first program to ask for more
+  than its arena had (rc's 64 KB chunk) hung before printing anything. K&R's `freep = p`.
+- **A ^C's note can wake a reader before the reader sees the key**: the note interrupts the sleep in the line
+  discipline, the read fails, the ^C stays queued, and the *next* read ends with `interrupted` with no note to go
+  with it, which rc took for the end of its input (and the machine stopped). Which came first depended on timing.
+  `ttyread` now catches the error and acts on what was typed before the note, so a ^C there ends this read; any
+  other note leaves the line being edited. A read of `/dev/cons` interrupted by ^C now echoes the ^C's newline
+  (`os_notes` shows it). A ^C typed while rc waits for a program that doesn't read is still taken by rc's next read,
+  so the screen shows `% ` and then a fresh `% `; deterministic, and as kernel.md describes.
+- **`#e` kept a value as a C string and replaced it on every write**, so rc's lists (elements ended by 0 bytes,
+  Plan 9's format, written one element at a time) couldn't live in it. A value is now bytes with a length,
+  written at the write's offset like a file, up to 64 KB (`file too big`); `files.md` says so. The `envfiles`
+  self-test's "writing replaces" became "a write goes at its offset", "a value holds 0 bytes" and the limit.
+- **`#c/cons`, not `/dev/cons`**: process 1's descriptors are opened by the kernel before `/dev` is anything but
+  `#c` in a mount, so `fd2path` names them `#c/cons`. rc's test for "is this the console" accepts both.
+- **The Bash tool turns `\\n` in a heredoc into a newline** even inside a quoted heredoc given to Python: two
+  edits put real newlines inside C strings (one built fine and printed garbage). Source with backslashes goes
+  through the Edit tool or a script file written with Write.
+- **The kernel review** found, and these were fixed: a 0-byte write past a variable's end grew it; `OTRUNC` kept
+  the old buffer; the tty's new error path took typed-ahead keys for any note, so a reader being killed could eat
+  the next reader's line (it now does so only when a ^C or Delete is queued); and, older, `rfork(RFENVG)` gave the
+  copies new ids in reverse order, so a file open on `/env/x` across the fork read another variable in the child
+  (`calls` checks it now). Still open: no limit on how many variables a group holds.
+- `devenv.c` was the one source file with CRLF endings (written by a script last session); it is LF now, so its
+  diff is the whole file.
+- `time_idle` (4 CPUs, BIOS) said `woken by the ticks meanwhile: bad` once in a parallel `test-all`, and passed six
+  times out of six alone. It counts idle ticks, which a busy host takes from it; watch for it again.
+
+### Moved (differences from the documents, now recorded in them)
+
+- [kernel.md](kernel.md): step 8 is `/bin/init` with `#R`, `#c`, `#e`, `#p` mounted; the monitor stays behind
+  `monitor` until its cases move to rc.
+- [files.md](files.md): `#e` values are bytes, written at offsets, at most 64 KB.
+- [build.md](build.md), `CLAUDE.md`, the `torch-build` and `torch-run` skills: rc is what a case types at;
+  programs in `cmd/NAME/`; `libbio`; `\e` for a continued line; `monitor` and `init=` on the command line.
+
+### Accepted for now
+
+- rc doesn't export functions to children (`fn#name` in `/env` needs a tree printed back as text); no `<{}`/`>{}`
+  (there's no `#d` for `/fd/N` yet), no here documents, no `$path` (Torch has none by design), no `flag`,
+  `rfork` or `builtin` built-ins. A redefined function's old tree is never freed (it may be the one running).
+- rc's saved descriptors (for a built-in's or a `{ }`'s redirection) are inherited by what the block runs: there's no
+  close-on-exec for `dup`.
+- `init` doesn't read `/dev/bootargs` or `/lib/namespace` (no bind, no disk until N4 and N5), and there's no
+  `login` on the serial line.
+- `ps`'s memory column moves with every program's size, so the cases count `ps`'s lines and print names and
+  states from `/proc/*/status` with an rc loop instead.
+
+### Next
+
+`torture`'s process, fd, pipe and note sections, and the limits it needs (`limit procs`, `limit fds`); the
+`cons_*`/`kbd_*` cases rewritten for rc (reading `/dev/consctl`, a `kbd` program) so the monitor can go; the N3
+sessions in VirtualBox; then N4.

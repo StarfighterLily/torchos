@@ -1,0 +1,26 @@
+.TH FAULT 1
+.SH NAME
+fault \- die of a fault, for the tests
+.SH SYNOPSIS
+.B fault
+.B read|write|jump|priv|illegal|divide|brk|stack
+.SH DESCRIPTION
+.I Fault
+does what it's told and is ended by the processor's fault:
+.B read
+through a nil pointer,
+.B write
+into its own text,
+.B jump
+to address 0,
+.B priv
+a privileged instruction,
+.B illegal
+an undefined one,
+.B divide
+by zero,
+.B brk
+past the end of its heap,
+.B stack
+a recursion with no end. Its status is the fault's note, such as
+.BR "sys: trap: fault read addr=0x0 pc=0x..." .

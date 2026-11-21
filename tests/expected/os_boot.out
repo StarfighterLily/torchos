@@ -1,0 +1,60 @@
+Torch x86_64
+Torch: light it and see.
+% echo hello world
+hello world
+% ls /
+adm/
+bin/
+dev/
+env/
+home/
+lib/
+n/
+net/
+proc/
+srv/
+sys/
+tmp/
+% ls /bin
+calls
+cat
+count
+date
+echo
+fault
+hello
+init
+kill
+ls
+mkdir
+notes
+ps
+pwd
+rc
+script
+sleep
+wc
+% pwd
+/
+% cd /lib
+% ls
+motd
+startup
+% cat motd | wc
+      1       5      25
+% cd ..
+% pwd
+/
+% cat /lib/startup
+#!/bin/rc
+# /lib/startup: run once by init, before the first shell (docs/userland.md, "Startup").
+# The services come as their milestones do: ramfs and /tmp (N4), the network (N7), Lantern (N8).
+cat /lib/motd
+% ls -l /lib/motd
+-r-- R       25 1970-01-01 00:00 /lib/motd
+% ls -d /lib /bin
+/lib/
+/bin/
+% date | wc -w
+      6
+% exit

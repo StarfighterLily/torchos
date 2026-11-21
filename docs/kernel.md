@@ -38,14 +38,15 @@ privilege level, interrupts off, on a boot stack, with the kernel mapped high. `
 | 5. Time | A calibrated cycle counter, the tick, the real-time clock read once into `#c/time` |
 | 6. Devices | Each `Dev`'s `reset()`, then PCI or device-tree enumeration and driver attach, then each `Dev`'s `init()` |
 | 7. Other CPUs | Started, each to `schedinit()` on its own idle stack |
-| 8. Process 1 | Made by hand: an empty address space, a namespace with `#R` at `/` and `#c` at `/dev`, then `exec("/bin/init")`. `init` does the rest ([userland.md](userland.md), "Startup") |
+| 8. Process 1 | Made by hand: an empty address space, a namespace with `#R` at `/`, `#c` at `/dev`, `#e` at `/env` and `#p` at `/proc` (until `init` can bind them itself, N4), then `exec("/bin/init")`. `init` does the rest ([userland.md](userland.md), "Startup") |
 
-Until rc can be process 1's shell (N3), step 8 is the **kernel monitor** (`port/monitor.c`), a kernel process
-(`kmonitor`): a command line inside the kernel that reads the console through the line discipline as a program would,
-with a command for each thing `#c` serves as a file (`time`, `kmesg`, `lastlog`, `sysstat`, `consctl`, `kbd`,
-`mouse`), `ps`, `echo`, `test NAME`, `reboot` and `exit`. It goes when rc arrives. Meanwhile `init=PATH` on the command
-line makes process 1 that program instead, which is how the user-mode tests run (`init=/bin/calls`); and
-`test=NAME` runs a kernel self-test in a kernel process (`ktest`) in its place.
+Before rc (N3), step 8 was the **kernel monitor** (`port/monitor.c`), a kernel process (`kmonitor`): a command line
+inside the kernel that reads the console through the line discipline as a program would, with a command for each
+thing `#c` serves as a file (`time`, `kmesg`, `lastlog`, `sysstat`, `consctl`, `kbd`, `mouse`), `ps`, `echo`,
+`test NAME`, `reboot` and `exit`. It stays, behind `monitor` on the command line, until the console's cases that use
+it are rewritten for rc and programs; then it goes. `init=PATH` on the command line makes process 1 that program
+instead of `/bin/init`, which is how the user-mode tests run (`init=/bin/calls`); and `test=NAME` runs a kernel
+self-test in a kernel process (`ktest`) in its place.
 
 Process 1 starts with `/dev/cons` open as file descriptors 0 (to read), 1 and 2, in a note group of its own, so any
 program can be process 1 for a test; `init` may close and reopen them. When process 1 ends, the machine does (QEMU's

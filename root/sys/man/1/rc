@@ -1,0 +1,251 @@
+.TH RC 1
+.SH NAME
+rc, cd, eval, exit, shift, wait, whatis, . \- the shell
+.SH SYNOPSIS
+.B rc
+[
+.B -i
+] [
+.B -c
+.I command
+] [
+.I file
+[
+.I arg ...
+]]
+.SH DESCRIPTION
+.I Rc
+is Plan 9's shell. It reads a command at a time from
+.IR file ,
+from
+.I command
+with
+.BR -c ,
+or from standard input, prompting with
+.B $prompt(1)
+.RB ( "% " )
+and
+.B $prompt(2)
+(two spaces, for a line that continues a command) when
+.B -i
+is given or standard input is the console.
+.SS Words and quoting
+Words are split at blanks and at
+.B "; & | ^ $ = ` ' { } ( ) < >"
+and newlines.
+.B 'Quotes'
+keep anything together, with
+.B ''
+for a quote; nothing is expanded inside them.
+.B #
+at the start of a word begins a comment, so device names are quoted:
+.BR "ls '#c'" .
+.SS Variables
+Every variable is a list:
+.B x=(a b c)
+sets it,
+.B x=()
+empties it,
+.B $x
+is the list,
+.B $#x
+its length,
+.B $x(2)
+an element
+.RB ( $x(2-)
+the rest,
+.B $x(1-2)
+a range),
+.B $"x
+the elements joined by blanks into one word, and
+.B $$y
+the variable named by
+.BR $y .
+.BR $* ,
+.BR $1 ,
+.BR $2 ...
+are the arguments,
+.B $0
+the script's name,
+.B $status
+the last command's status,
+.B $apid
+the pid of the last
+.B &
+command,
+.B $pid
+the shell's, and
+.B $ifs
+the characters that split
+.BR `{...} .
+.B name=value command
+sets a variable for that command alone. Variables are given to the programs rc runs through
+.BR /env .
+.SS Concatenation
+.B a^b
+joins two lists: pairwise if they have the same length, or one word to each of a list
+.RB ( "a^(b c)"
+is
+.BR "ab ac" ).
+Two words with nothing between them are joined as if by
+.B ^
+.RB ( $x.c ).
+Joining an empty list, or lists of different lengths, is an error.
+.SS Patterns
+An unquoted
+.B *
+matches any characters in a file name,
+.B ?
+any one,
+.B [a-z]
+one of a range and
+.B [^a-z]
+one not in it. A pattern that matches nothing is left as it is; names beginning with
+.B .
+match only a pattern that does too. Text from a variable or a command is never a pattern.
+.SS Commands
+.TF "if(list) command"
+.TP
+.B a ; b
+one after the other
+.TP
+.B a &
+in the background, in a note group of its own;
+.B $apid
+is its pid
+.TP
+.B a | b
+a pipeline;
+.B |[2]
+pipes file descriptor 2,
+.B |[5=3]
+fd 5 of the left into fd 3 of the right
+.TP
+.B a && b, a || b
+b if a succeeded, or failed
+.TP
+.B ! a
+success turned into failure and back
+.TP
+.B @ a
+a in a forked shell, so
+.B cd
+inside it stays there
+.TP
+.B { list }
+a group, which can be redirected or piped as one
+.TP
+.B if(list) command
+the command if the list succeeds;
+.B if not command
+after it runs if it didn't
+.TP
+.B for(name in words) command
+once for each word;
+.B for(name) command
+for each of
+.B $*
+.TP
+.B while(list) command
+while the list succeeds
+.TP
+.B "switch(word){ case pattern ...; commands ... }"
+the commands after the first case that matches
+.TP
+.B ~ subject pattern ...
+succeeds if the subject matches one of the patterns
+.TP
+.B fn name { list }
+defines a function, whose arguments are
+.BR $* ;
+.B fn name
+forgets it
+.PD
+.PP
+A line that ends inside
+.BR "{ }" ,
+.B "( )"
+or quotes, or after
+.BR | ,
+.B &&
+or
+.BR || ,
+goes on to the next.
+.SS Redirection
+.B > file
+writes,
+.B >> file
+appends,
+.B < file
+reads and
+.B <> file
+reads and writes, each on its usual file descriptor or the one in brackets
+.RB ( ">[2] file" ).
+.B >[2=1]
+makes fd 2 a copy of fd 1, and
+.B >[2=]
+closes it.
+.SS Status
+A command's status is text, and empty is success: a program's is what it gave
+.IR exits ,
+or the note that ended it
+.RB ( interrupt ,
+.BR kill ,
+.BR "sys: trap: ..." ).
+A pipeline's is its commands' joined by
+.BR | .
+.SS Running programs
+A name without a
+.B /
+runs from
+.BR /bin .
+Each program runs in a child with its own copy of the file descriptors and the environment.
+.SS Interrupts
+^C stops the command in front (rc and it share a note group), waits for it, and drops the rest of the line;
+.B &
+commands go on. At the prompt, ^C throws away the line being typed.
+.SS Built-in commands
+.TF "whatis name ..."
+.TP
+.B cd [dir]
+change directory: to
+.BR $home ,
+or
+.BR / ,
+with none
+.TP
+.B exit [status]
+end the shell
+.TP
+.B . file [arg ...]
+run the file's commands in this shell
+.TP
+.B eval arg ...
+run the arguments, joined, as a command
+.TP
+.B shift [n]
+drop the first n (1) of
+.B $*
+.TP
+.B wait [pid]
+wait for that child, or for all of them
+.TP
+.B whatis name ...
+what each name is: a variable, a function, a built-in or a program
+.PD
+.SH EXAMPLES
+.EX
+% for(f in /proc/*/status) { s=`{cat $f}; echo $s(1) $s(2) }
+% fn ll { ls -l $* }
+% cat /nothing >[2=1] | wc -l
+.EE
+.SH SEE ALSO
+.IR init (8)
+.SH BUGS
+No
+.BR <<here ,
+.B <{cmd}
+or
+.BR >{cmd} ,
+and functions aren't yet given to children through
+.BR /env .
