@@ -1,0 +1,89 @@
+.TH PROC 3
+.SH NAME
+proc \- processes
+.SH SYNOPSIS
+.nf
+.B bind #p /proc
+.BI /proc/ n /status
+.BI /proc/ n /ctl
+.BI /proc/ n /note
+.BI /proc/ n /notepg
+.BI /proc/ n /noteid
+.fi
+.SH DESCRIPTION
+The
+.B #p
+device has a directory for each process alive, named by its pid.
+.TP
+.B status
+reads the process's name, its state (why it waits, when it does:
+.BR Sleep ,
+.BR Pipe ,
+.BR Await ,
+.BR Read ),
+its parent's pid and its memory in kilobytes.
+.TP
+.B ctl
+reads its priority and its limits, a line each:
+.IP
+.EX
+pri 8
+limit procs 1024
+limit fds 1024
+limit mem none
+.EE
+.IP
+Written back, those lines change nothing. It takes:
+.RS
+.TP
+.B kill
+end the process; it can't be caught, and its status is
+.BR kill .
+.TP
+.B killgrp
+kill every process in its note group.
+.TP
+.B killtree
+kill it and every process descended from it, orphans included.
+.TP
+.BI pri " n
+its priority, 0 to 11; its children start with it.
+.TP
+.BI "limit procs" " n
+at most
+.I n
+of its descendants alive at once, counting those alive already. A child made past it fails with
+.BI "limit procs " n " reached" .
+.TP
+.BI "limit fds" " n
+at most
+.I n
+files open; an
+.IR open ,
+.I dup
+or
+.I pipe
+past it fails with
+.BI "limit fds " n " reached" .
+.TP
+.B limit mem none
+the only memory limit there is yet.
+.RE
+.IP
+A limit is inherited, and can be lowered but not raised.
+.TP
+.B note
+a note written to it is posted to the process. A process has at most 32 waiting; a write past that fails with
+.BR "note not posted" .
+.TP
+.B notepg
+posts to every process in its note group.
+.TP
+.B noteid
+reads its note group.
+.PP
+Process 1 can't be killed, and ignores notes other than its own faults.
+.SH SEE ALSO
+.IR kill (1),
+.IR ps (1),
+.IR torture (1)

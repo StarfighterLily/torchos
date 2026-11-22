@@ -29,6 +29,7 @@ typedef struct Pte	Pte;
 typedef struct Segment	Segment;
 typedef struct Tos	Tos;
 typedef struct Waitq	Waitq;
+typedef struct Plimit	Plimit;
 typedef struct Proc	Proc;
 typedef struct QLock	QLock;
 typedef struct Rendez	Rendez;
@@ -261,6 +262,9 @@ enum {
 	ERRMAX	= 256,		/* an error string, with its 0 */
 	KNAMELEN = 28,		/* a process's name */
 	Maxmach	= 64,
+	Maxproc	= 1024,		/* limit procs, for the first process's tree */
+	Maxwait	= 128,		/* ends of children kept for await; more are dropped, as Plan 9's */
+	Primax	= 11,		/* the highest priority pri N gives a user process */
 };
 
 /*
@@ -412,6 +416,27 @@ struct Proc {
 	Rendez	sleepr;		/* the sleep call's */
 	vlong	starttime;	/* nsec() when made */
 	u64	kticks;		/* ticks it was running in the kernel; cputicks counts all */
+
+	int	killed;		/* kill was posted: it ends on its way back to user mode */
+	int	treekill;	/* by killtree: a child it makes before then is killed too */
+	int	nwait;		/* waitq's length */
+	Proc	*anc;		/* its nearest living ancestor, for killtree; nil for none */
+	Plimit	*plimit;	/* the tree its children are counted in (limit procs) */
+	Plimit	*pcharged;	/* the tree it is counted in itself, or nil */
+	int	fdlimit;	/* limit fds */
+};
+
+/*
+ * A process tree's limit procs (docs/kernel.md, "Limits"): the processes
+ * made in it, alive. A tree is within the one above it, and a new process
+ * counts in each up to the top.
+ */
+struct Plimit {
+	Ref	ref;
+	Plimit	*outer;	/* the tree this one is within, or nil */
+	int	max;
+	int	n;
+	int	owner;		/* the pid whose ctl made it */
 };
 
 /* proc.c */
@@ -428,6 +453,10 @@ int	kawait(char *buf, int n);
 int	postnote(Proc*, char*);	/* -1 if it has too many waiting */
 void	postnotepg(int noteid, char*);	/* to every process in a note group */
 char*	procstate(Proc*);	/* the name of its state, for #p's status */
+void	killtree(Proc*);	/* kill it and every descendant */
+int	proclimit(Proc*);	/* its limit procs: the least of its tree's and those above */
+void	setproclimit(Proc*, int);	/* lower it; error if that would raise it */
+Plimit*	newplimit(Plimit *outer, int max, int owner);	/* nil if there's no memory */
 int	procnth(int);		/* the pid of the i-th live process, newest first; 0 past the end */
 
 /* segment.c, fault.c */

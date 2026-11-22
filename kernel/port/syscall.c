@@ -429,18 +429,9 @@ popnote1(char *note)
  * The way back to user mode, after every system call and every trap from
  * user mode. A note is taken: by the process's handler if it has one and
  * isn't in it already, else by the end of the process; kill can't be
- * caught. A slice that's over lets the next process run. Tos is brought
- * up to date.
+ * caught, and isn't queued (postnote). A slice that's over lets the next
+ * process run. Tos is brought up to date.
  */
-static int
-killed(void)
-{
-	for(int i = 0; i < up->nnote; i++)
-		if(strcmp(up->note[i], "kill") == 0)
-			return 1;
-	return 0;
-}
-
 void
 uret(Ureg *u)
 {
@@ -448,11 +439,11 @@ uret(Ureg *u)
 	Tos *t;
 
 	spllo();
-	if(up->nnote > 0 && up->notified && killed())
+	if(up->killed)
 		pexit("kill");
 	if(up->nnote > 0 && !up->notified){
 		popnote1(note);
-		if(up->notify == 0 || strcmp(note, "kill") == 0)
+		if(up->notify == 0)
 			pexit(note);
 		kstrcpy(up->lastnote, note, NOTEMAX);
 		if(waserror())
@@ -465,6 +456,8 @@ uret(Ureg *u)
 	if(m->needsched){
 		m->needsched = 0;
 		sched();
+		if(up->killed)
+			pexit("kill");	/* killed while it waited to run: not one more instruction */
 	}
 	if(up->tos != 0 && !waserror()){
 		t = (Tos*)up->tos;

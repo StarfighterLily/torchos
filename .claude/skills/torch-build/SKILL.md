@@ -79,6 +79,12 @@ as fds 0, 1 and 2, and the machine ends when it does (`expect: torch: init ended
 programs (`cmd/calls.c`, `cmd/notes.c`) print only what's the same on every run: a fault's note loses its `pc=`
 (and its `addr=` where the address is in the program), an await message its pid and times.
 
+`/bin/torture` (`cmd/torture.c`, case `os_torture`) fills every table and reaches every limit, a section per area
+(`torture procs fds pipes notes`, or `all`); a line starting `BAD` is a bug, and its status is `N bad`. A new
+limit or table gets a test there: lower the limit in a child (limits only go down), reach it, check the error's
+words, then check nothing leaked (`leak()` runs a test twice and compares `/dev/sysstat`'s free pages).
+`python tools/vbox.py --cmdline root=rom --type 'torture all' --type exit` runs it in VirtualBox.
+
 Rules (from docs/build.md, learned on Flare):
 
 - The transcript is everything from the banner on, **minus lines starting `torch: `**. Anything that varies between

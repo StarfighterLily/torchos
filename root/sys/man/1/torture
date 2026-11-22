@@ -1,0 +1,69 @@
+.TH TORTURE 1
+.SH NAME
+torture \- try to break the system
+.SH SYNOPSIS
+.B torture
+.I section ...
+.SH DESCRIPTION
+.I Torture
+fills each table and reaches each limit the system has, and does what a careless or hostile program might, then
+checks that the call that went past it failed cleanly with the error naming it, that nothing was lost, and that
+the system still works: a file opens, a pipe carries, a child runs. Each section ends by running one of its tests
+twice and checking that the same memory is free after each.
+.PP
+The sections:
+.TP
+.B procs
+.BR /proc/ n /ctl
+read and written back; its errors;
+.B pri
+inherited;
+.B limit procs
+reached, refused a raise, nested inside another, and set with children alive; a hundred zombies, and only 128
+ends of two hundred kept; orphans; a tree with orphans in it ended by
+.BR killtree ;
+a fork bomb held by
+.B limit procs 64
+and ended by
+.BR killtree ;
+the first process's tree filled.
+.TP
+.B fds
+the file table filled;
+.B limit fds
+reached by
+.IR open ,
+.IR dup
+and
+.IR pipe ;
+bad descriptors; a fork with every descriptor open; a thousand channels to six kinds of file.
+.TP
+.B pipes
+510 pipes at once; a megabyte through one; writing with no reader and reading with no writer; a writer on a full
+pipe whose reader goes, and one interrupted by an alarm; twenty writers and one reader.
+.TP
+.B notes
+a note queue filled, and
+.B kill
+still ending the process; notes taken in order; a note group's
+.B hangup
+and
+.BR killgrp ;
+.B kill
+reaching a process asleep, on a pipe, in
+.IR await ,
+spinning, and in its note handler; fifty alarms; a long note; notes to processes that are gone; process 1 ignoring
+.BR kill .
+.TP
+.B all
+every section, in that order.
+.PP
+A line starting
+.B BAD
+is a bug. Everything else printed is the same on every run. The status is
+.I n
+.B bad
+if there were any.
+.SH SEE ALSO
+.IR proc (3),
+.IR kill (1)

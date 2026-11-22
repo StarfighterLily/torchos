@@ -5,7 +5,7 @@ motd
 startup
 done
 % ls /bin | wc -l
-     18
+     19
 % wc < /lib/motd
       1       5      25
 % echo -n no newline; echo

@@ -21,5 +21,13 @@ To send a note instead, write it to
 .B notepg
 for the process's note group):
 .B echo alarm > /proc/$apid/note
+.PP
+To end a process and everything it made, orphans included, write
+.B killtree
+to its
+.BR ctl ;
+.B killgrp
+ends its note group.
 .SH SEE ALSO
-.IR ps (1)
+.IR ps (1),
+.IR proc (3)

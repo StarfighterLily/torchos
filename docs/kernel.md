@@ -198,7 +198,10 @@ why (`ps` shows it: `Read`, `Pipe`, `Await`, `Sleep`, `Rendez`, `Semacquire`...)
 **Killing and notes** follow Torch on Flare ([original kernel.md](../original%20docs/kernel.md), "Killing", "Notes")
 with Plan 9's limits raised:
 
-- A note is a string up to 128 bytes; up to 32 wait per process; more are dropped, as in Plan 9.
+- A note is a string up to 128 bytes (a longer one is cut to 127); up to 32 wait per process. One more isn't
+  posted: a write to `/proc/n/note` fails with `note not posted`. `kill` is never queued (it marks the process), so
+  a full queue can't stop it; a killed process can't sleep, and doesn't run another instruction in user mode. A note
+  the kernel posts (a fault's, an alarm, `notepg`'s to each member) to a full queue is dropped.
 - A note makes the process's current or next interruptible sleep return with the error `interrupted`, and is taken on
   the way back to user mode: to the handler set by `notify`, with a `Ureg` and the note on the user stack; or,
   with no handler, the process exits with the note as its status. `noted(NCONT)` resumes at the (possibly changed)
@@ -206,8 +209,11 @@ with Plan 9's limits raised:
 - Faults are notes (`sys: trap: fault write addr=0x... pc=0x...`, `sys: trap: divide error`, `sys: trap: illegal
   instruction`). A fault while in the handler kills the process.
 - `/proc/n/ctl` takes `kill` (the process), `killgrp` (its note group), and `killtree` (it and every descendant, the
-  answer to Flare's fork bombs).
-- Process 1 can't be killed and ignores notes other than its own faults.
+  answer to Flare's fork bombs). An orphan stays in the tree: each process knows its nearest living ancestor, which
+  passes to its children when it ends, so a bomb whose processes fork and end is still one tree. A process made
+  while a `killtree` runs inherits its parent's kill.
+- Process 1 can't be killed and ignores notes other than its own faults. A `sys:` note written to its `note` file
+  does reach it, and `/bin/init`'s handler continues past it (a wait it interrupts is waited again).
 - **Interrupting from the console** (Ctrl+C, or Delete, when not in raw mode): the note `interrupt` goes to the
   console's note group as the key is typed, whether or not anyone is reading. That group is the note group of the
   process that last opened `/dev/cons` for reading (init's child that runs rc). The key also keeps its place in
@@ -220,16 +226,28 @@ with Plan 9's limits raised:
 **Limits** per process tree, written to `/proc/n/ctl` and inherited (and lowerable, never raisable, by a child):
 `limit procs N` (descendants alive at once), `limit fds N` (open files), `limit mem N` (committed bytes). The
 defaults: 1,024 processes, 1,024 files, no memory limit beyond the machine's. Each reached limit fails the call that
-would pass it, with an error naming the limit.
+would pass it, with an error naming the limit (`limit procs 16 reached`); a write that would raise one fails too
+(`limit procs is 16: it can be lowered, not raised`), and writing back what `ctl` reads changes nothing.
+
+- **The process tree** of `limit procs` is the process that set it and its descendants. Writing it gives the
+  process a tree of its own inside the one it was in (or lowers the one it already has), and the descendants alive
+  then join it, with any trees they made; a child made in it is counted in it and in every tree around it, until it
+  ends. So a shell's `limit procs 64` holds a fork bomb to 64, even one already going, without counting anything
+  outside it, and the first process's 1,024 still holds everything. A limit below what's alive stops new children
+  until enough have ended.
+- **`limit fds`** is the caller's own: a process sharing a file table with another (`rfork` without `RFFDG`) is held
+  by its own limit when it opens.
+- **`limit mem`** reads `none` and takes only `none` until commit accounting exists (N4).
+- `ctl` reads `pri N`, then the three limits, a line each (`devmask` and `nomount` join them in N4).
 
 ## Scheduling
 
 - **Per-CPU run queues** with 16 priorities. User processes start at 8. A process that uses its whole slice drops a
   level (to 4 at most); one that sleeps for I/O before its slice is out rises back to its base. Kernel processes
   (`kproc`s, below) run at 12 to 14. `/proc/n/ctl` takes `pri N`, from 0 to 11 (12 to 15 are the kernel's).
-- **So far (N3)**: one queue for the machine, priorities fixed (user processes 8, kernel processes 13); a user
-  process is switched out at the end of its slice on its way back to user mode, if another is ready; a kernel
-  process runs until it waits.
+- **So far (N3)**: one queue for the machine, priorities fixed (user processes 8, kernel processes 13, a user
+  process's changed only by `pri N`, which its children inherit); a user process is switched out at the end of its
+  slice on its way back to user mode, if another is ready; a kernel process runs until it waits.
 - **The slice** is 10 ms. The tick is 100 Hz on every CPU at first (as Flare's timer 0); a tickless idle
   (programming the timer for the next event only) is a later saving, mostly for the laptop's battery.
 - **Wakeup preemption**: a process woken at a higher priority than the one running preempts it only if that one has
@@ -372,6 +390,7 @@ program could exhaust has a limit that fails cleanly:
 | Error string | 255 bytes |
 | Arguments to `exec` | 1 MB together |
 | Notes waiting | 32 |
+| Children's ends waiting for `await` | 128; more are dropped, as Plan 9's |
 | Mount table | Grows; per namespace 4,096 entries |
 | Union members | Unlimited (each is a mount entry) |
 | CPUs | 64 |

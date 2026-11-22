@@ -112,10 +112,12 @@ newfd(Chan *c)
 	ilock(&f->l);
 	for(i = 0; i < f->nfd && f->fd[i] != nil; i++)
 		;
+	if(i >= up->fdlimit){
+		iunlock(&f->l);
+		errorf("limit fds %d reached", up->fdlimit);
+	}
 	if(growfd(f, i) < 0){
 		iunlock(&f->l);
-		if(i >= Maxfd)
-			errorf("limit fds %d reached", Maxfd);
 		error(Enomem);
 	}
 	f->fd[i] = c;
@@ -348,13 +350,15 @@ kdup(int old, int new)
 		poperror();
 		return new;
 	}
+	if(new >= up->fdlimit){
+		cclose(c);
+		errorf("limit fds %d reached", up->fdlimit);
+	}
 	f = up->fgrp;
 	ilock(&f->l);
 	if(new < 0 || growfd(f, new) < 0){
 		iunlock(&f->l);
 		cclose(c);
-		if(new >= Maxfd)
-			errorf("limit fds %d reached", Maxfd);
 		error(new < 0 ? Ebadfd : Enomem);
 	}
 	oc = f->fd[new];

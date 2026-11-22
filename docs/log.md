@@ -10,7 +10,7 @@ What was done, what was found, and what moved, milestone by milestone, newest la
 | N0 Toolchain and "hello" | Done: QEMU and VirtualBox, BIOS and UEFI. The ISO is built (`make iso`) and boots in QEMU. **Owed**: the ISO in VirtualBox and on a real stick (`vbox.py` still boots `torch.img`) |
 | N1 Memory and traps | Done: QEMU and VirtualBox, BIOS and UEFI. **Owed**: `lastlog` on a machine that keeps memory over a reset other than QEMU (VirtualBox clears it); the per-CPU page cache (N6); `smalloc` (N3) |
 | N2 Interrupts, time, keyboard, console | Done: QEMU and VirtualBox, BIOS and UEFI. **Owed**: `#c` as files, keymaps loaded through `kbmap`, and `^C` as a note (all N3, with processes and files); the keyboard's lights; the PS/2 mouse and Shift+PageUp on VirtualBox (seen only in QEMU) |
-| N3 Processes, the first programs, rc | **Under way**: processes, the scheduler, files, user mode, exec, rfork, await, pipes, notes, `#p`, `#e`; libc and libbio; `init`, `rc`, `echo cat ls wc pwd ps kill sleep date mkdir`, `fault`, `count`; Flare's `os_boot`, `os_calls`, `os_faults`, `os_rc`, `os_rc2`, `os_proc`, `os_notes` in native form, passing on BIOS and UEFI. **Owed**: limits (`limit procs`, `fds`, `mem`), `torture`; the monitor's cases moved to rc and the monitor gone; rc's functions in `/env`, `<{}` and here documents; the sessions in VirtualBox |
+| N3 Processes, the first programs, rc | Done in QEMU, BIOS and UEFI: processes, the scheduler, files, user mode, exec, rfork, await, pipes, notes, `#p`, `#e`, `limit procs` and `limit fds`, `killtree`; libc and libbio; `init`, `rc`, `echo cat ls wc pwd ps kill sleep date mkdir`, `fault`, `count`, `torture`; Flare's `os_boot`, `os_calls`, `os_faults`, `os_rc`, `os_rc2`, `os_proc`, `os_notes` in native form, and `os_torture`. `torture all` passes in VirtualBox (BIOS, EFI). **Owed**: the other sessions in VirtualBox; `limit mem` (N4, with commit); the monitor's cases moved to rc and the monitor gone; rc's functions in `/env`, `<{}` and here documents |
 | N4 onwards | Not started |
 
 ## 2026-11-16: N0, and the first part of N1
@@ -532,3 +532,82 @@ sections; Flare's sessions in native form.
 `torture`'s process, fd, pipe and note sections, and the limits it needs (`limit procs`, `limit fds`); the
 `cons_*`/`kbd_*` cases rewritten for rc (reading `/dev/consctl`, a `kbd` program) so the monitor can go; the N3
 sessions in VirtualBox; then N4.
+
+## 2026-11-21: limits, killtree, and torture
+
+### Done
+
+- **`limit procs`** per process tree ([kernel.md](kernel.md), "Limits"): a `Plimit` (a count and a maximum, and the
+  tree it is inside) for each process that set one; a child is counted in its parent's and in every one around it
+  until it ends. Writing `limit procs N` to `/proc/n/ctl` makes the writer a tree of its own, which its
+  descendants alive then join with the trees they made (`adopt`), or lowers its own; raising is refused; the first
+  process's tree is 1,024. **`limit fds`** per process, inherited. **`limit mem`**
+  reads `none` and takes only `none` until N4's commit accounting.
+- **`/proc/n/ctl`** reads `pri`, `limit procs`, `limit fds` and `limit mem`, lines that written back change
+  nothing, and takes `kill`, `killgrp`, `killtree`, `pri N` (0 to 11, inherited) and `limit`.
+- **`killtree`**: each process keeps its nearest living ancestor, handed to its children when it ends, so the
+  orphans of a fork bomb are still in its tree; a child made while a `killtree` runs inherits the kill (a plain
+  `kill`'s isn't inherited: a killed process is stopped on its way back to user mode, before and after waiting to
+  run, so it can't fork again).
+- **`kill` is a mark, not a queued note**: a process whose 32 notes were waiting couldn't be killed (the kill was
+  dropped with the rest). A note written to a full queue now fails with `note not posted`. `pexit` clears the
+  mark, so what it closes may still wait.
+- **Wait messages are capped at 128** per process (`Maxwait`, Plan 9's number): a process that forked and never
+  waited grew kernel memory without end, even inside `limit procs`.
+- **`/bin/torture`** (`cmd/torture.c`, about 1,400 lines) with `procs`, `fds`, `pipes` and `notes` sections and
+  `all`: limits reached, refused a raise, nested and set with children alive; zombies and the 128 kept, orphans, a fork bomb held at 64 and ended by
+  `killtree`, the whole default tree filled; the file table filled through `open`, `dup` and `pipe`, bad
+  descriptors, a fork with every descriptor open; 510 pipes at once, a megabyte through one, the hung-up and
+  interrupted cases, twenty writers; a full note queue, notes in order, note groups, `kill` in every state there
+  is to be in, alarms, long notes, notes to processes gone and to process 1. Each section ends by checking a file,
+  a pipe and a child still work, and by running one test twice to see the same memory free after each. Manual
+  pages `torture(1)` and `proc(3)`.
+- **Tests**: `os_torture` (`torture all`, about 15 s in QEMU); `procfiles` reads a kernel process's `ctl` and
+  writes it back.
+  `test-all` is green on BIOS and UEFI, 70 runs. `torture all` also passed in VirtualBox, BIOS with 1 CPU and EFI
+  with 4, with the same output as QEMU's, and in QEMU with 4 CPUs. That is the last of N3's "done when".
+
+### Found
+
+- **libc's `dirread` failed on a directory of about 60 entries** (`stat buffer too small`): it grew its buffer only
+  when a read filled it exactly, so once the room left was smaller than the next record the kernel refused the read,
+  as it should. `ls /proc` with a fork bomb running would have failed the same way. It now keeps room for a whole
+  record before each read.
+- **A `sys:` note written to `/proc/1/note` ended the machine**: it interrupted init's `wait`, which init took for
+  "no children left", so it stopped. init now waits again when a wait is interrupted.
+- Writing back what `ctl` reads must be a no-op, or `limit procs 1024` written back gave the writer a tree of its
+  own, which changes what it counts. `setproclimit` does nothing for the current value.
+- `up` is a macro in the kernel (`m->proc`): a structure field named `up` doesn't compile in a file that includes
+  `port.h`.
+- **The kernel review** found, and these were fixed: a first `limit procs` left the children alive in the old tree
+  (so limiting a fork bomb already going did nothing, and a second write, which lowers in place, did reach them);
+  a plain `kill` was passed to a child the victim forked while it waited to run; a child that ended was counted
+  until after its parent had been woken (harmless on one CPU, not at N6); a kernel process's `ctl` didn't write
+  back (`pri 13` was refused); the unbounded wait messages above.
+- `time_clock` (BIOS) said `about 100 ticks: bad` once in a parallel `test-all`, and passed eight times out of eight
+  alone: like `time_idle` last session, a busy host stretching ticks.
+
+### Moved
+
+- [kernel.md](kernel.md): what a full note queue does; `kill` never queued; orphans in `killtree`; a `sys:` note to
+  process 1; the process tree of `limit procs`, whose `limit fds` counts, `limit mem` until N4, what `ctl` reads;
+  `pri N` in N3's scheduler.
+
+### Accepted for now
+
+- **For N6** (more than one CPU in the kernel): a child is on `procs` with no `anc` for a moment in `krfork`, and
+  `up->treekill` is read there without `rlock`, so a `killtree` on another CPU could miss it; `p->plimit` and
+  `p->pcharged` are written in `krfork` and `unlimit` without `limitlock`, and `setproclimit` can race with the
+  process's own exit (it holds a `Proc*` from `pidproc`, as every `#p` file does). A note posted during `pexit`
+  can still interrupt a sleep there.
+- `killtree` walks each process's ancestors under `proclock`, with interrupts off: processes times their depth, about a
+  million steps for a chain 1,024 deep.
+- A kernel process can be killed (the `procfiles` self-test does it to one that then returns); one that loops on
+  errors would spin, since every sleep then fails. None does yet.
+- The N3 sessions other than `os_torture` haven't been typed in VirtualBox (`vbox.py` types lines, not a case's
+  waits and control keys).
+
+### Next
+
+The `cons_*`/`kbd_*` cases rewritten for rc (reading `/dev/consctl`, a `kbd` program) so the monitor can go; a
+case runner for VirtualBox; then N4.

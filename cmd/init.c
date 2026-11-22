@@ -47,6 +47,10 @@ run(char **argv, int noteg, char *buf, int n)
 	}
 	for(;;){
 		if((w = wait()) == nil){
+			/* a note (ignored, but it ends the wait) isn't the shell's end */
+			snprint(buf, n, "%r");
+			if(strcmp(buf, "interrupted") == 0)
+				continue;
 			snprint(buf, n, "no child");
 			return;
 		}

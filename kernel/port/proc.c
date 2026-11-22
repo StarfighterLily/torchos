@@ -21,6 +21,7 @@ int nproc;
 Proc *initproc;		/* process 1, whose end is the machine's */
 static Lock proclock;	/* procs, nproc, nextpid */
 static Lock famlock;	/* every parent and child: parent, nchild, waitq */
+static Lock limitlock;	/* every Plimit's n and max, and each process's plimit */
 static int nextpid = 1;
 
 static char *statename[] = {
@@ -52,6 +53,13 @@ newproc(char *name)
 	p->parentpid = 0;
 	p->noteid = 0;
 	p->egrp = nil;
+	p->killed = 0;
+	p->treekill = 0;
+	p->nwait = 0;
+	p->anc = nil;
+	p->plimit = nil;
+	p->pcharged = nil;
+	p->fdlimit = Maxfd;
 	ilock(&proclock);
 	p->pid = nextpid++;
 	p->next = procs;
@@ -79,6 +87,180 @@ procfree(Proc *p)
 	stackfree(p->kstack);
 	free(p->note);
 	free(p);
+}
+
+/*
+ * limit procs (docs/kernel.md, "Limits"). A process's children are counted
+ * in its plimit, and in every tree that one is within; a child keeps the
+ * tree it was counted in (pcharged) until it ends, and starts with its
+ * parent's plimit as its own. A ctl's limit procs gives the process a
+ * tree of its own, within the one it had, which its descendants alive
+ * join (adopt); or lowers the one it has.
+ */
+Plimit*
+newplimit(Plimit *outer, int max, int owner)
+{
+	Plimit *l;
+
+	l = malloc(sizeof *l);
+	if(l == nil)
+		return nil;
+	l->ref.ref = 1;
+	l->outer = outer;
+	l->max = max;
+	l->n = 0;
+	l->owner = owner;
+	return l;
+}
+
+static void
+putplimit(Plimit *l)
+{
+	Plimit *outer;
+
+	while(l != nil && decref(&l->ref) == 0){
+		outer = l->outer;
+		free(l);
+		l = outer;
+	}
+}
+
+/* count a child of up's in its tree and those above; error if any is full */
+static Plimit*
+charge(void)
+{
+	Plimit *l, *x;
+	int max;
+
+	ilock(&limitlock);
+	l = up->plimit;
+	for(x = l; x != nil; x = x->outer)
+		if(x->n >= x->max){
+			max = x->max;
+			iunlock(&limitlock);
+			errorf("limit procs %d reached", max);
+		}
+	for(x = l; x != nil; x = x->outer)
+		x->n++;
+	if(l != nil)
+		incref(&l->ref);
+	iunlock(&limitlock);
+	return l;
+}
+
+/* undo what charge did */
+static void
+discharge(Plimit *l)
+{
+	Plimit *x;
+
+	ilock(&limitlock);
+	for(x = l; x != nil; x = x->outer)
+		x->n--;
+	iunlock(&limitlock);
+	putplimit(l);
+}
+
+/* p is ending, or was never started: it counts no more, and has no tree */
+static void
+unlimit(Proc *p)
+{
+	discharge(p->pcharged);
+	putplimit(p->plimit);
+	p->pcharged = p->plimit = nil;
+}
+
+int
+proclimit(Proc *p)
+{
+	Plimit *x;
+	int max;
+
+	max = Maxproc;
+	ilock(&limitlock);
+	for(x = p->plimit; x != nil; x = x->outer)
+		if(x->max < max)
+			max = x->max;
+	iunlock(&limitlock);
+	return max;
+}
+
+static void adopt(Proc*, Plimit*);
+
+void
+setproclimit(Proc *p, int max)
+{
+	Plimit *l;
+	int cur;
+
+	cur = proclimit(p);
+	if(max < 0 || max > cur)
+		errorf("limit procs is %d: it can be lowered, not raised", cur);
+	if(max == cur)
+		return;		/* what ctl reads, written back, changes nothing */
+	ilock(&limitlock);
+	l = p->plimit;
+	if(l != nil && l->owner == p->pid){
+		l->max = max;
+		iunlock(&limitlock);
+		return;
+	}
+	iunlock(&limitlock);
+	l = newplimit(nil, max, p->pid);
+	if(l == nil)
+		error(Enomem);
+	ilock(&proclock);
+	ilock(&limitlock);
+	l->outer = p->plimit;	/* p's reference to it is now l's */
+	p->plimit = l;
+	adopt(p, l);
+	iunlock(&limitlock);
+	iunlock(&proclock);
+}
+
+/*
+ * p's descendants alive now join l, p's new tree, as if made in it: one
+ * counted in the tree p had is counted in l instead (within it), and a
+ * tree a descendant made there is moved inside l with all it counts.
+ * proclock and limitlock are held.
+ */
+static void
+adopt(Proc *p, Plimit *l)
+{
+	Plimit *old, *x;
+	Proc *d, *a;
+
+	old = l->outer;
+	if(old == nil)
+		return;
+	for(d = procs; d != nil; d = d->next){
+		if(d == p || d->kp || d->pcharged == nil)
+			continue;
+		for(a = d->anc; a != nil && a != p; a = a->anc)
+			;
+		if(a != p)
+			continue;
+		if(d->pcharged == old){
+			decref(&old->ref);	/* never the last: l->outer holds one */
+			incref(&l->ref);
+			d->pcharged = l;
+			l->n++;
+		}else{
+			for(x = d->pcharged; x != nil && x->outer != old; x = x->outer)
+				;
+			if(x != nil && x != l){		/* l: a tree moved already */
+				decref(&old->ref);
+				incref(&l->ref);
+				x->outer = l;
+				l->n += x->n;
+			}
+		}
+		if(d->plimit == old){
+			decref(&old->ref);
+			incref(&l->ref);
+			d->plimit = l;
+		}
+	}
 }
 
 Proc*
@@ -167,18 +349,24 @@ family(char *msg)
 	parent = up->parent;
 	if(parent != nil && !up->nowait){
 		parent->nchild--;
-		if(wq != nil){
+		if(wq != nil && parent->nwait < Maxwait){
 			wq->next = parent->waitq;	/* order doesn't matter to await, so the newest first */
 			parent->waitq = wq;
+			parent->nwait++;
+			wq = nil;
 		}
 	}
 	up->parent = nil;
 	ilock(&proclock);
-	for(p = procs; p != nil; p = p->next)
+	for(p = procs; p != nil; p = p->next){
 		if(p->parent == up)
 			p->parent = nil;
+		if(p->anc == up)
+			p->anc = up->anc;	/* still in the tree above, for killtree */
+	}
 	iunlock(&proclock);
 	iunlock(&famlock);
+	free(wq);			/* not kept: the parent has Maxwait waiting */
 	if(parent != nil)
 		wakeup(&parent->waitr);
 }
@@ -191,6 +379,9 @@ pexit(char *msg)
 	Waitq *wq;
 
 	kstrcpy(buf, msg != nil ? msg : "", sizeof buf);
+	/* nothing done on the way out is cut short: a close may wait (N4's 9P clunk) */
+	up->killed = 0;
+	up->notepending = 0;
 	timerdel(&up->alarm);
 	closefgrp(up->fgrp);
 	up->fgrp = nil;
@@ -212,6 +403,7 @@ pexit(char *msg)
 		print("torch: halted\n");
 		archhalt();
 	}
+	unlimit(up);			/* before the parent hears: it may fork again at once */
 	if(!up->kp)
 		family(buf);
 	while((wq = up->waitq) != nil){
@@ -266,6 +458,7 @@ kawait(char *buf, int n)
 	memmove(buf, wq->msg, k);	/* may fault, and fail: the status stays for the next await */
 	ilock(&famlock);
 	up->waitq = wq->next;		/* still first: only this process takes from its queue */
+	up->nwait--;
 	iunlock(&famlock);
 	free(wq);
 	return k;
@@ -300,6 +493,7 @@ krfork(int flags)
 	Fgrp *f;
 	Pgrp *pg;
 	Egrp *eg;
+	Plimit *l;
 
 	if((flags & (RFFDG|RFCFDG)) == (RFFDG|RFCFDG) || (flags & (RFNAMEG|RFCNAMEG)) == (RFNAMEG|RFCNAMEG))
 		error(Ebadarg);
@@ -326,10 +520,18 @@ krfork(int flags)
 		return 0;
 	}
 
+	l = charge();
 	p = newproc(up->name);
-	if(p == nil)
+	if(p == nil){
+		discharge(l);
 		error(Enomem);
+	}
+	p->pcharged = l;
+	if(l != nil)
+		incref(&l->ref);
+	p->plimit = l;
 	if(waserror()){
+		unlimit(p);
 		freesegs(p);
 		closefgrp(p->fgrp);
 		closepgrp(p->pgrp);
@@ -371,6 +573,10 @@ krfork(int flags)
 	p->notify = up->notify;
 	p->parentpid = up->pid;
 	p->nowait = (flags & RFNOWAIT) != 0;
+	p->fdlimit = up->fdlimit;
+	p->anc = up;
+	if(up->treekill)
+		p->killed = p->treekill = 1;	/* a killtree that came while the child was being made */
 	ilock(&famlock);
 	p->parent = up;
 	if(!p->nowait)
@@ -397,14 +603,18 @@ postnote(Proc *p, char *n)
 		return 0;		/* process 1 hears only its own faults */
 	s = splhi();
 	ilock(&p->rlock);
-	if(p->note == nil)
-		p->note = malloc(Nnote * sizeof p->note[0]);
-	if(p->note == nil || p->nnote >= Nnote){
-		iunlock(&p->rlock);
-		splx(s);
-		return -1;
+	if(strcmp(n, "kill") == 0)
+		p->killed = 1;		/* not queued: a full queue can't stop it */
+	else{
+		if(p->note == nil)
+			p->note = malloc(Nnote * sizeof p->note[0]);
+		if(p->note == nil || p->nnote >= Nnote){
+			iunlock(&p->rlock);
+			splx(s);
+			return -1;
+		}
+		kstrcpy(p->note[p->nnote++], n, NOTEMAX);
 	}
-	kstrcpy(p->note[p->nnote++], n, NOTEMAX);
 	p->notepending = 1;
 	/*
 	 * A process asleep is woken to see it (its sleep fails with Eintr).
@@ -436,6 +646,30 @@ postnotepg(int noteid, char *n)
 	for(p = procs; p != nil; p = p->next)
 		if(p->noteid == noteid && !p->kp && p->state != Moribund && p->state != Dead)
 			postnote(p, n);
+	iunlock(&proclock);
+}
+
+/*
+ * Every process with t on its line of ancestors, and t: a tree's ends,
+ * orphans included (an orphan's ancestor is its parent's), so a fork bomb
+ * can be stopped. One made while this runs gets its parent's kill (krfork).
+ */
+void
+killtree(Proc *t)
+{
+	Proc *p, *a;
+
+	ilock(&proclock);
+	for(p = procs; p != nil; p = p->next){
+		if(p->kp || p->state == Moribund || p->state == Dead)
+			continue;
+		for(a = p; a != nil && a != t; a = a->anc)
+			;
+		if(a == t){
+			postnote(p, "kill");
+			p->treekill = 1;
+		}
+	}
 	iunlock(&proclock);
 }
 

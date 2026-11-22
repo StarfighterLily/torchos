@@ -168,6 +168,9 @@ userinit(void)
 	if(p == nil)
 		return nil;
 	p->noteid = p->pid;
+	p->plimit = newplimit(nil, Maxproc, p->pid);
+	if(p->plimit == nil)
+		return nil;
 	labelinit(&p->sched, p->ureg = kstackureg(p->kstack), init0);
 	initproc = p;
 	ready(p);

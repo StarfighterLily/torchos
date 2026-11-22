@@ -1,0 +1,1451 @@
+#include <u.h>
+#include <libc.h>
+
+/*
+ * torture: tries to break the system (docs/build.md, "torture"; Flare's,
+ * for the native kernel). Each test fills a table or reaches a limit, or
+ * does what a careless or hostile program might, and checks that the call
+ * that went past it failed cleanly with the right error, that nothing was
+ * lost, and that the system still works after: a file opens, a pipe
+ * carries, a child runs. A line starting BAD is a bug. What it prints is
+ * the same on every run: no pids, times or addresses.
+ *
+ *	torture [all | procs | fds | pipes | notes]...
+ *
+ * Tests that lower a limit do it in a child, since a limit is only ever
+ * lowered. A child reports what went wrong by its status, which sub()
+ * turns into a BAD line. Each section ends by running its leakiest test
+ * twice and comparing free memory after each.
+ */
+
+static char *sect;
+static int nbad;
+static char buf[8192];
+static char err[ERRMAX];
+static int base;		/* processes when the test began */
+static int quiet;		/* print only what's BAD */
+void main(int, char**);
+
+static void
+bad(char *what, char *why)
+{
+	print("BAD %s: %s: %s\n", sect, what, why);
+	nbad++;
+}
+
+static void
+check(char *what, int ok)
+{
+	if(!ok)
+		bad(what, "bad");
+	else if(!quiet)
+		print("%s: %s: ok\n", sect, what);
+}
+
+static void
+expect(char *what, char *got, char *want)
+{
+	char why[ERRMAX+64];
+
+	if(strcmp(got, want) == 0){
+		if(!quiet)
+			print("%s: %s: %s\n", sect, what, got[0] != 0 ? got : "ok");
+		return;
+	}
+	snprint(why, sizeof why, "'%s', not '%s'", got, want);
+	bad(what, why);
+}
+
+static void
+expectn(char *what, long got, long want)
+{
+	char g[32], w[32];
+
+	snprint(g, sizeof g, "%ld", got);
+	snprint(w, sizeof w, "%ld", want);
+	expect(what, g, w);
+}
+
+/* the last error, kept in err */
+static char*
+lasterr(void)
+{
+	snprint(err, sizeof err, "%r");
+	return err;
+}
+
+static int
+writefile(char *name, char *s)
+{
+	int fd;
+	long n;
+
+	if((fd = open(name, OWRITE)) < 0)
+		return -1;
+	n = write(fd, s, strlen(s));
+	if(n < 0)
+		lasterr();
+	close(fd);
+	if(n < 0){
+		werrstr("%s", err);
+		return -1;
+	}
+	return 0;
+}
+
+/* a file's text, ended by a 0, in b */
+static long
+readfile(char *name, char *b, long nb)
+{
+	int fd;
+	long n;
+
+	if((fd = open(name, OREAD)) < 0)
+		return -1;
+	n = read(fd, b, nb - 1);
+	close(fd);
+	b[n > 0 ? n : 0] = 0;
+	return n;
+}
+
+static int
+pctl(int pid, char *msg)
+{
+	char name[32];
+
+	snprint(name, sizeof name, "/proc/%d/ctl", pid);
+	return writefile(name, msg);
+}
+
+/* the second word of /proc/pid/status: its state */
+static char*
+pstate(int pid)
+{
+	static char st[64];
+	char name[32], *f[5];
+
+	snprint(name, sizeof name, "/proc/%d/status", pid);
+	if(readfile(name, st, sizeof st) < 0 || tokenize(st, f, 5) < 2)
+		return "gone";
+	return f[1];
+}
+
+/* wait (2 s at most) for pid to be in state; what it is */
+static char*
+await_state(int pid, char *state)
+{
+	char *s;
+
+	for(int i = 0; i < 100; i++){
+		s = pstate(pid);
+		if(strcmp(s, state) == 0)
+			break;
+		sleep(20);
+	}
+	return s;
+}
+
+static int
+nprocs(void)
+{
+	Dir *d;
+	long n;
+	int fd;
+
+	if((fd = open("/proc", OREAD)) < 0)
+		return -1;
+	n = dirread(fd, &d);
+	close(fd);
+	free(d);
+	return n;
+}
+
+/* wait (5 s at most) for there to be n processes; how many there are */
+static int
+settle(int n)
+{
+	int k;
+
+	for(int i = 0; i < 250; i++){
+		if((k = nprocs()) == n)
+			return k;
+		sleep(20);
+	}
+	return nprocs();
+}
+
+static long
+freepages(void)
+{
+	char *p;
+
+	if(readfile("/dev/sysstat", buf, sizeof buf) < 0)
+		return -1;
+	p = strstr(buf, " free ");
+	return p != nil ? strtol(p + 6, nil, 10) : -1;
+}
+
+/* every child's end, thrown away; how many */
+static int
+waitall(void)
+{
+	int n;
+
+	for(n = 0; waitpid() >= 0; n++)
+		;
+	return n;
+}
+
+/* the status child pid ended with; other children's are thrown away */
+static char*
+waitfor(int pid)
+{
+	static char msg[ERRMAX];
+	Waitmsg *w;
+
+	while((w = wait()) != nil){
+		if(w->pid == pid){
+			snprint(msg, sizeof msg, "%s", w->msg);
+			free(w);
+			return msg;
+		}
+		free(w);
+	}
+	return "no such child";
+}
+
+static noreturn void
+forever(void)
+{
+	for(;;)
+		sleep(1000000);
+}
+
+static noreturn void
+spin(void)
+{
+	for(volatile long i = 0;; i++)
+		;
+}
+
+/* only 0, 1 and 2 open */
+static void
+closeall(void)
+{
+	for(int i = 3; i < 1024; i++)
+		close(i);
+}
+
+/* f in a child; its BAD lines end it with the status "bad" */
+static int
+start(void (*f)(void))
+{
+	int pid;
+
+	pid = rfork(RFPROC|RFFDG);
+	if(pid == 0){
+		nbad = 0;
+		f();
+		exits(nbad ? "bad" : nil);
+	}
+	if(pid < 0)
+		bad("fork", lasterr());
+	return pid;
+}
+
+static void
+sub(void (*f)(void))
+{
+	int pid;
+	char *s;
+
+	if((pid = start(f)) < 0)
+		return;
+	s = waitfor(pid);
+	if(strcmp(s, "") != 0){
+		if(strcmp(s, "bad") == 0)
+			nbad++;		/* its BAD lines are printed */
+		else
+			bad("a test's child ended", s);
+	}
+}
+
+/* a file opens, a pipe carries, a child runs */
+static void
+alive(void)
+{
+	int fd, p[2], pid, ok;
+
+	ok = 1;
+	fd = open("/lib/motd", OREAD);
+	if(fd < 0 || read(fd, buf, 1) != 1)
+		ok = 0;
+	if(fd >= 0)
+		close(fd);
+	if(pipe(p) < 0)
+		ok = 0;
+	else{
+		if(write(p[0], "x", 1) != 1 || read(p[1], buf, 1) != 1 || buf[0] != 'x')
+			ok = 0;
+		close(p[0]);
+		close(p[1]);
+	}
+	pid = rfork(RFPROC|RFFDG);
+	if(pid == 0)
+		exits("alive");
+	if(pid < 0 || strcmp(waitfor(pid), "alive") != 0)
+		ok = 0;
+	check("after it, a file opens, a pipe carries and a child runs", ok);
+}
+
+/* f twice: the free memory after each must be the same */
+static void
+leak(char *what, void (*f)(void))
+{
+	long a, b;
+	char w[128];
+
+	quiet++;
+	f();
+	a = freepages();
+	f();
+	b = freepages();
+	quiet--;
+	snprint(w, sizeof w, "%s twice: the same memory free after each", what);
+	check(w, a > 0 && a == b);
+}
+
+/*
+ * Processes. Children made by fill() block reading a pipe until release()
+ * closes its writing end (each closes its own copy as it starts).
+ */
+static int relfd = -1, blockfd = -1;
+
+static int
+fill(int max)
+{
+	int p[2], n, pid;
+
+	if(relfd < 0){
+		if(pipe(p) < 0){
+			bad("pipe", lasterr());
+			return -1;
+		}
+		relfd = p[0];
+		blockfd = p[1];
+	}
+	strcpy(err, "no error");
+	for(n = 0; n < max; n++){
+		pid = rfork(RFPROC|RFFDG);
+		if(pid == 0){
+			close(relfd);
+			read(blockfd, buf, 1);
+			exits(nil);
+		}
+		if(pid < 0){
+			lasterr();
+			break;
+		}
+	}
+	return n;
+}
+
+static int
+release(void)
+{
+	close(relfd);
+	close(blockfd);
+	relfd = blockfd = -1;
+	return waitall();
+}
+
+static void
+plimit(void)
+{
+	int n;
+
+	if(pctl(getpid(), "limit procs 16") < 0)
+		bad("limit procs 16", lasterr());
+	n = fill(100);
+	snprint(buf, sizeof buf, "%d, then %s", n, err);
+	expect("limit procs 16: children made", buf, "16, then limit procs 16 reached");
+	n = fill(1);
+	expect("and one more", n == 0 ? err : "made", "limit procs 16 reached");
+	pctl(getpid(), "limit procs 17");
+	expect("raising it to 17", lasterr(), "limit procs is 16: it can be lowered, not raised");
+	expectn("children released and waited for", release(), 16);
+	n = fill(100);
+	snprint(buf, sizeof buf, "%d, then %s", n, err);
+	expect("then made again", buf, "16, then limit procs 16 reached");
+	release();
+}
+
+/* a tree within a tree: what the inner one makes counts in both */
+static void
+nested(void)
+{
+	int s[2], g, n;
+	char res[ERRMAX];
+
+	pctl(getpid(), "limit procs 8");
+	fill(0);
+	if(pipe(s) < 0){
+		bad("pipe", lasterr());
+		return;
+	}
+	g = rfork(RFPROC|RFFDG);
+	if(g == 0){
+		close(s[1]);
+		pctl(getpid(), "limit procs 4");
+		n = fill(10);
+		fprint(s[0], "%d, then %s", n, err);
+		close(s[0]);
+		close(relfd);
+		waitall();
+		exits(nil);
+	}
+	close(s[0]);
+	n = read(s[1], res, sizeof res - 1);
+	res[n > 0 ? n : 0] = 0;
+	close(s[1]);
+	expect("limit procs 4 inside limit procs 8: the inner tree", res, "4, then limit procs 4 reached");
+	n = fill(10);
+	snprint(buf, sizeof buf, "%d more, then %s", n, err);
+	expect("and the outer, holding the inner's 5", buf, "3 more, then limit procs 8 reached");
+	release();
+}
+
+/* a limit set with children alive counts them, and the trees they made */
+static void
+adopted(void)
+{
+	int s[2], g, n;
+
+	fill(0);
+	if(pipe(s) < 0){
+		bad("pipe", lasterr());
+		return;
+	}
+	g = rfork(RFPROC|RFFDG);
+	if(g == 0){
+		close(s[1]);
+		pctl(getpid(), "limit procs 4");
+		fill(3);
+		write(s[0], "x", 1);
+		close(s[0]);
+		close(relfd);
+		waitall();
+		exits(nil);
+	}
+	close(s[0]);
+	read(s[1], buf, 1);
+	close(s[1]);
+	fill(2);
+	if(pctl(getpid(), "limit procs 10") < 0)
+		bad("limit procs 10", lasterr());
+	n = fill(10);
+	snprint(buf, sizeof buf, "%d more, then %s", n, err);
+	expect("limit procs 10 set with 6 alive, 3 of them in a tree of their own", buf,
+		"4 more, then limit procs 10 reached");
+	release();
+}
+
+/* the ends of children nobody waits for are kept, up to 128 */
+static void
+unwaited(void)
+{
+	int n, pid;
+
+	base = nprocs();
+	for(int i = 0; i < 200; i++){
+		pid = rfork(RFPROC|RFFDG);
+		if(pid == 0)
+			exits("z");
+		if(pid < 0){
+			bad("fork", lasterr());
+			break;
+		}
+	}
+	settle(base);
+	n = waitall();
+	snprint(buf, sizeof buf, "%d, then %r", n);
+	expect("200 children ended before any wait: ends kept", buf, "128, then no living children");
+}
+
+static void
+ctlfile(void)
+{
+	char name[32], *s;
+	int me;
+
+	me = getpid();
+	snprint(name, sizeof name, "/proc/%d/ctl", me);
+	readfile(name, buf, sizeof buf);
+	for(s = buf; (s = strchr(s, '\n')) != nil; )
+		*s = s[1] == 0 ? 0 : ';';
+	expect("its ctl", buf, "pri 8;limit procs 1024;limit fds 1024;limit mem none");
+	readfile(name, buf, sizeof buf);
+	check("written back as it reads", pctl(me, buf) == 0);
+	pctl(me, "limit procs -1");
+	expect("limit procs -1", lasterr(), "bad limit: limit procs -1");
+	pctl(me, "limit procs many");
+	expect("limit procs many", lasterr(), "bad limit: limit procs many");
+	pctl(me, "limit mem 1000");
+	expect("limit mem 1000", lasterr(), "bad limit: limit mem 1000");
+	pctl(me, "limit cpu 3");
+	expect("limit cpu 3", lasterr(), "bad limit: limit cpu 3");
+	pctl(me, "pri 12");
+	expect("pri 12", lasterr(), "bad priority: 12");
+	pctl(me, "pri 2 3");
+	expect("pri 2 3", lasterr(), "unknown control message: pri 2 3");
+	pctl(me, "frobnicate");
+	expect("frobnicate", lasterr(), "unknown control message: frobnicate");
+}
+
+static void
+pri(void)
+{
+	char name[32];
+	int pid;
+
+	if(pctl(getpid(), "pri 4") < 0)
+		bad("pri 4", lasterr());
+	pid = rfork(RFPROC|RFFDG);
+	if(pid == 0){
+		snprint(name, sizeof name, "/proc/%d/ctl", getpid());
+		readfile(name, buf, sizeof buf);
+		exits(strncmp(buf, "pri 4\n", 6) == 0 ? nil : "not inherited");
+	}
+	expect("pri 4, and its child's", waitfor(pid), "");
+}
+
+static void
+zombies(void)
+{
+	char seen[100];
+	Waitmsg *w;
+	int pid, n, ok;
+
+	for(int i = 0; i < 100; i++){
+		pid = rfork(RFPROC|RFFDG);
+		if(pid == 0){
+			snprint(buf, sizeof buf, "z%d", i);
+			exits(buf);
+		}
+		if(pid < 0){
+			bad("fork", lasterr());
+			return;
+		}
+	}
+	memset(seen, 0, sizeof seen);
+	ok = 1;
+	for(n = 0; (w = wait()) != nil; n++){
+		if(w->msg[0] != 'z' || atoi(w->msg + 1) < 0 || atoi(w->msg + 1) >= 100 || seen[atoi(w->msg + 1)]++)
+			ok = 0;
+		free(w);
+	}
+	check("100 children ended unwaited, then each waited for once", ok && n == 100);
+}
+
+static void
+orphans1(void)
+{
+	for(int i = 0; i < 20; i++)
+		if(rfork(RFPROC|RFFDG) == 0){
+			sleep(200);
+			exits(nil);
+		}
+}
+
+static void
+orphans(void)
+{
+	base = nprocs();
+	sub(orphans1);
+	check("20 orphans end with nobody waiting, and are gone", settle(base) == base);
+}
+
+/* C, with A under it; A makes B1 (which makes D1) and B2, and ends */
+static void
+tree(void)
+{
+	int a;
+
+	a = rfork(RFPROC|RFFDG);
+	if(a == 0){
+		if(rfork(RFPROC|RFFDG) == 0){
+			if(rfork(RFPROC|RFFDG) == 0)
+				forever();
+			forever();
+		}
+		if(rfork(RFPROC|RFFDG) == 0)
+			forever();
+		exits(nil);
+	}
+	waitall();
+	forever();
+}
+
+static void
+killtree(void)
+{
+	int c;
+
+	base = nprocs();
+	if((c = start(tree)) < 0)
+		return;
+	expectn("a tree of 4, two of them orphans", settle(base + 4) - base, 4);
+	pctl(c, "killtree");
+	expect("killtree", waitfor(c), "kill");
+	check("all of it gone", settle(base) == base);
+}
+
+/* each makes two and ends: orphans come and go, until the tree is full */
+static void
+bomb(void)
+{
+	int made, pid;
+
+	made = 0;
+	while(made < 2){
+		pid = rfork(RFPROC|RFFDG|RFNOWAIT);
+		if(pid == 0)
+			made = 0;	/* a new one starts again */
+		else if(pid < 0)
+			sleep(1);
+		else
+			made++;
+	}
+	exits(nil);
+}
+
+static void
+bombtree(void)
+{
+	pctl(getpid(), "limit procs 64");
+	if(rfork(RFPROC|RFFDG|RFNOWAIT) == 0)
+		bomb();
+	forever();
+}
+
+static void
+forkbomb(void)
+{
+	int c, n;
+
+	base = nprocs();
+	if((c = start(bombtree)) < 0)
+		return;
+	sleep(500);
+	n = nprocs() - base;
+	check("a fork bomb in limit procs 64 is held to it", n > 1 && n <= 65);
+	alive();
+	pctl(c, "killtree");
+	expect("killtree", waitfor(c), "kill");
+	check("all of it gone", settle(base) == base);
+}
+
+static void
+everything(void)
+{
+	int n;
+
+	n = fill(2048);
+	check("children until the first process's tree is full: more than 1000", n > 1000);
+	expect("and then", err, "limit procs 1024 reached");
+	check("released, and each waited for", release() == n);
+}
+
+static void
+plimitsub(void)
+{
+	sub(plimit);
+}
+
+static void
+procs(void)
+{
+	sect = "procs";
+	ctlfile();
+	sub(pri);
+	sub(plimit);
+	sub(nested);
+	sub(adopted);
+	zombies();
+	unwaited();
+	orphans();
+	killtree();
+	forkbomb();
+	sub(everything);
+	alive();
+	leak("limit procs 16", plimitsub);
+}
+
+/*
+ * Files. Each test runs in a child with only 0, 1 and 2 open, so the
+ * numbers are the same however torture was started.
+ */
+static int
+opens(char *name)
+{
+	int n;
+
+	for(n = 0; open(name, OREAD) >= 0; n++)
+		;
+	lasterr();
+	return n;
+}
+
+static void
+flimit(void)
+{
+	int fd, p[2], n, ok, pid;
+
+	closeall();
+	n = opens("/dev/null");
+	snprint(buf, sizeof buf, "%d, then %s", n, err);
+	expect("opened until the table is full", buf, "1021, then limit fds 1024 reached");
+	closeall();
+	fd = open("/dev/null", OREAD);
+	expectn("closed, the next open is", fd, 3);
+	close(fd);
+
+	if(pctl(getpid(), "limit fds 10") < 0)
+		bad("limit fds 10", lasterr());
+	n = opens("/dev/null");
+	snprint(buf, sizeof buf, "%d, then %s", n, err);
+	expect("limit fds 10: opened", buf, "7, then limit fds 10 reached");
+	close(9);
+	expectn("dup to 9", dup(0, 9), 9);
+	dup(0, 10);
+	expect("dup to 10", lasterr(), "limit fds 10 reached");
+	dup(0, 1<<30);
+	expect("dup to 1<<30", lasterr(), "limit fds 10 reached");
+	dup(0, -2);
+	expect("dup to -2", lasterr(), "fd out of range or not open");
+	dup(500, -1);
+	expect("dup of 500", lasterr(), "fd out of range or not open");
+	close(9);
+	ok = 1;
+	for(int i = 0; i < 100; i++)
+		if(pipe(p) >= 0)
+			ok = 0;
+	expect("pipe with one fd left", lasterr(), "limit fds 10 reached");
+	fd = open("/dev/null", OREAD);
+	check("100 of them, and the one left is still free", ok && fd == 9);
+	close(fd);
+	pctl(getpid(), "limit fds 11");
+	expect("raising it to 11", lasterr(), "limit fds is 10: it can be lowered, not raised");
+	pid = rfork(RFPROC|RFFDG);
+	if(pid == 0){
+		snprint(buf, sizeof buf, "/proc/%d/ctl", getpid());
+		readfile(buf, buf, sizeof buf);
+		if(strstr(buf, "limit fds 10\n") == nil)
+			exits("not inherited");
+		pctl(getpid(), "limit fds 5");
+		exits(nil);
+	}
+	expect("a child has it, and lowers its own", waitfor(pid), "");
+	snprint(buf, sizeof buf, "/proc/%d/ctl", getpid());
+	readfile(buf, buf, sizeof buf);
+	check("which leaves this one's", strstr(buf, "limit fds 10\n") != nil);
+}
+
+static void
+badfds(void)
+{
+	closeall();
+	close(-1);
+	expect("close -1", lasterr(), "fd out of range or not open");
+	close(1023);
+	expect("close 1023", lasterr(), "fd out of range or not open");
+	close(1<<30);
+	expect("close 1<<30", lasterr(), "fd out of range or not open");
+	read(500, buf, 1);
+	expect("read 500", lasterr(), "fd out of range or not open");
+	write(-5, buf, 1);
+	expect("write -5", lasterr(), "fd out of range or not open");
+	fd2path(9999, buf, sizeof buf);
+	expect("fd2path 9999", lasterr(), "fd out of range or not open");
+}
+
+/* a fork copies a full table; the child's closing it leaves the parent's */
+static void
+forkfull(void)
+{
+	char a[128], b[128];
+	int pid;
+
+	closeall();
+	opens("/dev/null");
+	fd2path(1000, a, sizeof a);
+	pid = rfork(RFPROC|RFFDG);
+	if(pid == 0){
+		fd2path(1000, b, sizeof b);
+		if(strcmp(a, b) != 0)
+			exits("not the same file");
+		closeall();
+		exits(nil);
+	}
+	expect("a fork with 1024 open: the child's copy", waitfor(pid), "");
+	check("the parent's still open", read(1000, buf, 1) == 0 && read(1023, buf, 1) == 0);
+	closeall();
+}
+
+/* channels to every kind of file there is, a thousand at once */
+static void
+kinds(void)
+{
+	char *names[] = {"/lib/motd", "/dev/null", "/proc", "/env", "/dev/sysstat"};
+	char p[32];
+	int n;
+
+	closeall();
+	snprint(p, sizeof p, "/proc/%d/status", getpid());
+	n = 0;
+	for(int i = 0; i < 1021; i++)
+		if(open(i % 6 == 5 ? p : names[i % 6], OREAD) >= 0)
+			n++;
+	if(n != 1021)
+		lasterr();
+	closeall();
+	check("a thousand files of six kinds, open at once", n == 1021);
+}
+
+static void
+kindssub(void)
+{
+	sub(kinds);
+}
+
+static void
+fds(void)
+{
+	sect = "fds";
+	sub(flimit);
+	sub(badfds);
+	sub(forkfull);
+	sub(kinds);
+	alive();
+	leak("a thousand files", kindssub);
+}
+
+/* Pipes */
+static void
+manypipes(void)
+{
+	int p[1024], n, ok;
+
+	closeall();
+	for(n = 0; n < 512 && pipe(p + 2*n) >= 0; n++)
+		;
+	snprint(buf, sizeof buf, "%d, then %s", n, lasterr());
+	expect("pipes until the table is full", buf, "510, then limit fds 1024 reached");
+	ok = 1;
+	for(int i = 0; i < n; i++)
+		if(fprint(p[2*i], "pipe %d", i) < 0)
+			ok = 0;
+	for(int i = n-1; i >= 0; i--){
+		char want[32];
+		long k;
+
+		snprint(want, sizeof want, "pipe %d", i);
+		k = read(p[2*i+1], buf, sizeof buf);
+		if(k != (long)strlen(want) || memcmp(buf, want, k) != 0)
+			ok = 0;
+	}
+	check("each carries its own", ok);
+	closeall();
+}
+
+static void
+manypipessub(void)
+{
+	sub(manypipes);
+}
+
+static u32
+sum(u32 s, uchar *b, long n)
+{
+	for(long i = 0; i < n; i++)
+		s = s*31 + b[i];
+	return s;
+}
+
+/* a megabyte, written 997 bytes at a time and read 4093 */
+static void
+megabyte(void)
+{
+	int p[2], pid;
+	long n, total;
+	u32 s, want;
+
+	pipe(p);
+	pid = rfork(RFPROC|RFFDG);
+	if(pid == 0){
+		close(p[1]);
+		for(long i = 0; i < 1024*1024; i += n){
+			n = 1024*1024 - i;
+			if(n > 997)
+				n = 997;
+			for(long j = 0; j < n; j++)
+				buf[j] = (i + j) * 13 + ((i + j) >> 10);
+			if(write(p[0], buf, n) != n)
+				exits(lasterr());
+		}
+		exits(nil);
+	}
+	close(p[0]);
+	total = 0;
+	s = 0;
+	while((n = read(p[1], buf, 4093)) > 0){
+		s = sum(s, (uchar*)buf, n);
+		total += n;
+	}
+	close(p[1]);
+	want = 0;
+	for(long i = 0; i < 1024*1024; i++){
+		uchar c = i * 13 + (i >> 10);
+		want = want*31 + c;
+	}
+	expect("a megabyte through, written in 997s", waitfor(pid), "");
+	snprint(buf, sizeof buf, "%ld bytes, %s", total, s == want ? "the same" : "different");
+	expect("read in 4093s", buf, "1048576 bytes, the same");
+}
+
+static char note[ERRMAX];
+
+static void
+keep(void *u, char *n)
+{
+	USED(u);
+	snprint(note, sizeof note, "%s", n);
+	noted(NCONT);
+}
+
+static void
+noreader(void)
+{
+	int p[2];
+
+	pipe(p);
+	close(p[1]);
+	notify(keep);
+	if(write(p[0], "x", 1) >= 0)
+		exits("it wrote");
+	lasterr();
+	snprint(buf, sizeof buf, "%s; %s", note, err);
+	exits(buf);
+}
+
+static void
+nowriter(void)
+{
+	int p[2];
+
+	pipe(p);
+	close(p[0]);
+	exits(read(p[1], buf, 1) == 0 ? nil : "not the end");
+}
+
+/* the writer waits on a full pipe; its reader goes */
+static void
+fullthenclosed(void)
+{
+	int p[2], pid;
+
+	pipe(p);
+	pid = rfork(RFPROC|RFFDG);
+	if(pid == 0){
+		close(p[1]);
+		for(;;)
+			write(p[0], buf, sizeof buf);
+	}
+	close(p[0]);
+	expect("a writer on a full pipe", await_state(pid, "Pipe"), "Pipe");
+	close(p[1]);
+	expect("when its reader closes", waitfor(pid), "sys: write on closed pipe");
+}
+
+/* the writer waits on a full pipe, and an alarm interrupts it */
+static void
+interrupted(void)
+{
+	int p[2], pid;
+	long n, total;
+
+	pipe(p);
+	pid = rfork(RFPROC|RFFDG);
+	if(pid == 0){
+		long nbig = 256*1024;
+		char *big = mallocz(nbig, 1);
+
+		close(p[1]);
+		notify(keep);
+		alarm(200);
+		if(big == nil)
+			exits("no memory");
+		if(write(p[0], big, nbig) >= 0)
+			exits("it wrote");
+		exits(lasterr());
+	}
+	close(p[0]);
+	expect("a writer on a full pipe, after an alarm", waitfor(pid), "interrupted");
+	total = 0;
+	while((n = read(p[1], buf, sizeof buf)) > 0)
+		total += n;
+	close(p[1]);
+	expectn("what it wrote before is there to read", total, 64*1024);
+}
+
+/* twenty writers, one reader: every byte arrives */
+static void
+writers(void)
+{
+	int p[2], pid, count[20], ok;
+	long n, total;
+
+	pipe(p);
+	for(int i = 0; i < 20; i++){
+		pid = rfork(RFPROC|RFFDG);
+		if(pid == 0){
+			close(p[1]);
+			memset(buf, 'A' + i, 500);
+			for(int j = 0; j < 100; j++)
+				if(write(p[0], buf, 500) != 500)
+					exits(lasterr());
+			exits(nil);
+		}
+	}
+	close(p[0]);
+	memset(count, 0, sizeof count);
+	total = 0;
+	ok = 1;
+	while((n = read(p[1], buf, sizeof buf)) > 0){
+		for(long i = 0; i < n; i++){
+			if(buf[i] < 'A' || buf[i] >= 'A' + 20)
+				ok = 0;
+			else
+				count[buf[i] - 'A']++;
+		}
+		total += n;
+	}
+	close(p[1]);
+	for(int i = 0; i < 20; i++)
+		if(count[i] != 50000)
+			ok = 0;
+	check("20 writers and a reader: a million bytes, 50,000 from each", ok && total == 1000000 && waitall() == 20);
+}
+
+static void
+pipes(void)
+{
+	int pid;
+
+	sect = "pipes";
+	sub(manypipes);
+	megabyte();
+	pid = rfork(RFPROC|RFFDG);
+	if(pid == 0)
+		noreader();
+	expect("a write with no reader: the note and the error", waitfor(pid),
+		"sys: write on closed pipe; i/o on hungup channel");
+	pid = rfork(RFPROC|RFFDG);
+	if(pid == 0)
+		nowriter();
+	expect("a read with no writer: the end of the file", waitfor(pid), "");
+	fullthenclosed();
+	interrupted();
+	writers();
+	alive();
+	leak("510 pipes", manypipessub);
+}
+
+/* Notes */
+static void
+spinner(void *u, char *n)
+{
+	USED(u);
+	USED(n);
+	spin();
+}
+
+static void
+flood(void)
+{
+	int pid, n;
+
+	pid = rfork(RFPROC|RFFDG);
+	if(pid == 0){
+		notify(spinner);
+		forever();
+	}
+	await_state(pid, "Sleep");
+	postnote(PNPROC, pid, "first");
+	sleep(100);
+	for(n = 0; n < 40 && postnote(PNPROC, pid, "more") == 0; n++)
+		;
+	snprint(buf, sizeof buf, "%d, then %s", n, lasterr());
+	expect("notes posted to one busy in its handler", buf, "32, then note not posted");
+	pctl(pid, "kill");
+	expect("and kill, with its queue full", waitfor(pid), "kill");
+}
+
+static int nseen, inorder;
+
+static void
+counter(void *u, char *n)
+{
+	USED(u);
+	if(strcmp(n, "stop") == 0){
+		snprint(buf, sizeof buf, "%d %s", nseen, inorder ? "in order" : "out of order");
+		exits(buf);
+	}
+	if(n[0] != 'n' || atoi(n + 1) != nseen)
+		inorder = 0;
+	nseen++;
+	noted(NCONT);
+}
+
+static void
+inturn(void)
+{
+	int pid;
+	char n[16];
+
+	pid = rfork(RFPROC|RFFDG);
+	if(pid == 0){
+		nseen = 0;
+		inorder = 1;
+		notify(counter);
+		forever();
+	}
+	await_state(pid, "Sleep");
+	for(int i = 0; i < 20; i++){
+		snprint(n, sizeof n, "n%d", i);
+		if(postnote(PNPROC, pid, n) < 0)
+			bad("postnote", lasterr());
+	}
+	postnote(PNPROC, pid, "stop");
+	expect("20 notes as fast as they go, then stop", waitfor(pid), "20 in order");
+}
+
+static volatile int hungup;
+
+static void
+hangup(void *u, char *n)
+{
+	USED(u);
+	if(strcmp(n, "hangup") == 0){
+		hungup = 1;
+		noted(NCONT);
+	}
+	noted(NDFLT);
+}
+
+static void
+group1(void)
+{
+	Waitmsg *w;
+	int n;
+
+	notify(hangup);
+	for(int i = 0; i < 10; i++)
+		if(rfork(RFPROC|RFFDG) == 0){
+			notify(nil);
+			forever();
+		}
+	while(!hungup)
+		sleep(1000);
+	n = 0;
+	while((w = wait()) != nil){
+		if(strcmp(w->msg, "hangup") == 0)
+			n++;
+		free(w);
+	}
+	snprint(buf, sizeof buf, "%d", n);
+	exits(buf);
+}
+
+static void
+groups(void)
+{
+	int pid;
+
+	base = nprocs();
+	pid = rfork(RFPROC|RFFDG|RFNOTEG);
+	if(pid == 0)
+		group1();
+	settle(base + 11);
+	postnote(PNGROUP, pid, "hangup");
+	expect("hangup to a group of 11: the 10 that don't catch it end", waitfor(pid), "10");
+
+	pid = rfork(RFPROC|RFFDG|RFNOTEG);
+	if(pid == 0){
+		for(int i = 0; i < 10; i++)
+			if(rfork(RFPROC|RFFDG) == 0)
+				forever();
+		forever();
+	}
+	expectn("a group of 11", settle(base + 11) - base, 11);
+	pctl(pid, "killgrp");
+	expect("killgrp", waitfor(pid), "kill");
+	check("all of it gone", settle(base) == base);
+}
+
+static void
+napper(void *u, char *n)
+{
+	USED(u);
+	USED(n);
+	forever();
+}
+
+static void
+asleep(void)
+{
+	forever();
+}
+
+static void
+pipereader(void)
+{
+	int p[2];
+
+	pipe(p);
+	read(p[0], buf, 1);
+}
+
+static void
+pipewriter(void)
+{
+	int p[2];
+
+	pipe(p);
+	for(;;)
+		write(p[0], buf, sizeof buf);
+}
+
+static void
+awaiter(void)
+{
+	if(rfork(RFPROC|RFFDG) == 0)
+		forever();
+	waitall();
+}
+
+static void
+spinning(void)
+{
+	spin();
+}
+
+static void
+inhandler(void)
+{
+	notify(spinner);
+	postnote(PNPROC, getpid(), "go");
+	forever();
+}
+
+static void
+asleepinhandler(void)
+{
+	notify(napper);
+	postnote(PNPROC, getpid(), "go");
+	forever();
+}
+
+/* kill, whatever it's doing; killtree, so that what it made goes too */
+static void
+killin(char *what, void (*f)(void), char *state)
+{
+	char w[128];
+	int pid;
+
+	base = nprocs();
+	pid = rfork(RFPROC|RFFDG);
+	if(pid == 0){
+		f();
+		exits("it returned");
+	}
+	if(state != nil){
+		snprint(w, sizeof w, "%s, it is in", what);
+		expect(w, await_state(pid, state), state);
+	}else
+		sleep(100);
+	pctl(pid, "killtree");
+	snprint(w, sizeof w, "killed %s", what);
+	expect(w, waitfor(pid), "kill");
+	if(settle(base) != base)
+		bad(w, "something it made is still there");
+}
+
+static int nalarm;
+
+static void
+alarmed(void *u, char *n)
+{
+	USED(u);
+	if(strcmp(n, "alarm") == 0){
+		nalarm++;
+		noted(NCONT);
+	}
+	noted(NDFLT);
+}
+
+static void
+alarms(void)
+{
+	notify(alarmed);
+	for(int i = 0; i < 50; i++){
+		alarm(1);
+		sleep(20);
+	}
+	snprint(buf, sizeof buf, "%d", nalarm);
+	exits(buf);
+}
+
+static int notelen;
+
+static void
+measure(void *u, char *n)
+{
+	USED(u);
+	notelen = strlen(n);
+	noted(NCONT);
+}
+
+static void
+longnotes(void)
+{
+	int pid, fd;
+	char name[32];
+
+	pid = rfork(RFPROC|RFFDG);
+	if(pid == 0){
+		notelen = -1;
+		notify(measure);
+		while(notelen < 0)
+			sleep(1000);
+		snprint(buf, sizeof buf, "%d", notelen);
+		exits(buf);
+	}
+	await_state(pid, "Sleep");
+	memset(buf, 'a', 300);
+	snprint(name, sizeof name, "/proc/%d/note", pid);
+	fd = open(name, OWRITE);
+	write(fd, buf, 300);
+	expect("a note of 300 bytes", lasterr(), "write too long for a control file");
+	write(fd, buf, 200);
+	close(fd);
+	expect("and of 200: what the handler gets of it", waitfor(pid), "127");
+}
+
+static void
+goneproc(void)
+{
+	int pid, fd, p[2];
+	char name[32];
+
+	pipe(p);
+	pid = rfork(RFPROC|RFFDG);
+	if(pid == 0){
+		close(p[0]);
+		read(p[1], buf, 1);
+		exits(nil);
+	}
+	close(p[1]);
+	snprint(name, sizeof name, "/proc/%d/note", pid);
+	fd = open(name, OWRITE);
+	close(p[0]);
+	waitfor(pid);
+	write(fd, "hangup", 6);
+	expect("a note to one that ended since its note was opened", lasterr(), "process does not exist");
+	close(fd);
+	postnote(PNPROC, 999999, "hangup");
+	expect("a note to a pid that never was", lasterr(), "file does not exist");
+}
+
+static void
+toinit(void)
+{
+	int ok;
+
+	ok = postnote(PNPROC, 1, "hangup") == 0;
+	ok &= pctl(1, "kill") == 0;
+	ok &= postnote(PNPROC, 1, "sys: trap: not really") == 0;
+	sleep(100);
+	ok &= strcmp(pstate(1), "Await") == 0;
+	check("hangup, kill and a sys: note to process 1: it waits on", ok);
+}
+
+static void
+notes(void)
+{
+	int pid;
+
+	sect = "notes";
+	flood();
+	inturn();
+	groups();
+	killin("asleep", asleep, "Sleep");
+	killin("reading an empty pipe", pipereader, "Pipe");
+	killin("writing a full pipe", pipewriter, "Pipe");
+	killin("waiting for its child", awaiter, "Await");
+	killin("spinning", spinning, nil);
+	killin("spinning in its note handler", inhandler, nil);
+	killin("asleep in its note handler", asleepinhandler, "Sleep");
+	pid = rfork(RFPROC|RFFDG);
+	if(pid == 0)
+		alarms();
+	expect("50 alarms, each caught", waitfor(pid), "50");
+	longnotes();
+	goneproc();
+	toinit();
+	alive();
+	leak("notes and kills", flood);
+}
+
+static void
+usage(void)
+{
+	fprint(2, "usage: torture [all | procs | fds | pipes | notes]...\n");
+	exits("usage");
+}
+
+void
+main(int argc, char **argv)
+{
+	struct {
+		char *name;
+		void (*f)(void);
+	} tab[] = {
+		{"procs", procs},
+		{"fds", fds},
+		{"pipes", pipes},
+		{"notes", notes},
+	};
+	int i, k;
+
+	if(argc < 2)
+		usage();
+	for(i = 1; i < argc; i++){
+		if(strcmp(argv[i], "all") == 0){
+			for(k = 0; k < (int)nelem(tab); k++)
+				tab[k].f();
+			continue;
+		}
+		for(k = 0; k < (int)nelem(tab); k++)
+			if(strcmp(argv[i], tab[k].name) == 0)
+				break;
+		if(k == (int)nelem(tab))
+			usage();
+		tab[k].f();
+	}
+	if(nbad > 0){
+		snprint(buf, sizeof buf, "%d bad", nbad);
+		exits(buf);
+	}
+	exits(nil);
+}

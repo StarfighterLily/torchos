@@ -33,6 +33,7 @@ pwd
 rc
 script
 sleep
+torture
 wc
 % pwd
 /

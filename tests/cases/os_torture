@@ -1,0 +1,9 @@
+# os_torture: torture's process, fd, pipe and note sections (N3): every table filled and every limit reached, each
+# failing cleanly with the error that names it, and the system working after; a fork bomb held by limit procs and
+# ended by killtree; kill reaching a process whatever it is doing. A line starting BAD is a bug.
+cmdline: root=rom
+timeout: 240
+---
+torture all; echo status $status
+ps | wc -l
+exit

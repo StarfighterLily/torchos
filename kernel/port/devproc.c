@@ -8,8 +8,10 @@
  * #p, the processes (docs/files.md, "Devices"): a directory per live
  * process, named by its pid, and within each the files status, ctl, note,
  * notepg and noteid. status reads "name state parent memory-in-KB"; ctl
- * takes kill; note and notepg post a note to the process or to its whole
- * note group; noteid is its note group.
+ * reads the priority and the limits, as lines that written back change
+ * nothing, and takes kill, killgrp, killtree, pri N and limit (docs/
+ * kernel.md, "Limits"); note and notepg post a note to the process or to
+ * its whole note group; noteid is its note group.
  *
  * A file's qid path keeps both whose process it is and which file it is:
  * (path >> PQSHIFT) is the pid and (path & PQIDX) the file's index, so a
@@ -33,7 +35,7 @@ enum {
 
 static Dirtab procfiles[] = {
 	{"status",	{Qstatus, 0, QTFILE},	0,	0444},
-	{"ctl",		{Qctl, 0, QTFILE},	0,	0222},
+	{"ctl",		{Qctl, 0, QTFILE},	0,	0666},
 	{"note",	{Qnote, 0, QTFILE},	0,	0222},
 	{"notepg",	{Qnotepg, 0, QTFILE},	0,	0222},
 	{"noteid",	{Qnoteid, 0, QTFILE},	0,	0444},
@@ -50,7 +52,7 @@ fileqid(int pid, int idx)
 	return q;
 }
 
-/* the decimal pid in a name, or -1 if it isn't one */
+/* the decimal number in a name (a pid, a limit), or -1 if it isn't one */
 static int
 pidof(char *name)
 {
@@ -179,7 +181,7 @@ procclose(Chan *c)
 static long
 procread(Chan *c, void *buf, long n, vlong off)
 {
-	char tmp[KNAMELEN + 64];
+	char tmp[KNAMELEN + 100];
 	Proc *p;
 	int pid, idx;
 
@@ -194,6 +196,13 @@ procread(Chan *c, void *buf, long n, vlong off)
 			error(Enoproc);
 		snprint(tmp, sizeof tmp, "%s %s %d %lu\n", p->name, procstate(p), p->parentpid, segmemsize(p));
 		return readstr(off, buf, n, tmp);
+	case Qctl:
+		p = pidproc(pid);
+		if(p == nil)
+			error(Enoproc);
+		snprint(tmp, sizeof tmp, "pri %d\nlimit procs %d\nlimit fds %d\nlimit mem none\n",
+			p->pri, proclimit(p), p->fdlimit);
+		return readstr(off, buf, n, tmp);
 	case Qnoteid:
 		p = pidproc(pid);
 		if(p == nil)
@@ -202,6 +211,64 @@ procread(Chan *c, void *buf, long n, vlong off)
 	}
 	error(Egreg);
 	return 0;
+}
+
+/* split s at blanks into f, at most nf words; how many there were (nf+1 for too many) */
+static int
+words(char *s, char **f, int nf)
+{
+	int n;
+
+	n = 0;
+	for(;;){
+		while(*s == ' ' || *s == '\t')
+			*s++ = 0;
+		if(*s == 0)
+			return n;
+		if(n == nf)
+			return nf + 1;
+		f[n++] = s;
+		while(*s != 0 && *s != ' ' && *s != '\t')
+			s++;
+	}
+}
+
+/* one line written to ctl */
+static void
+ctl(Proc *p, char *line)
+{
+	char copy[Ctlmax], *f[4];
+	int nf, v;
+
+	kstrcpy(copy, line, sizeof copy);	/* the line as it came, for an error */
+	nf = words(line, f, nelem(f));
+	if(nf == 1 && strcmp(f[0], "kill") == 0)
+		postnote(p, "kill");
+	else if(nf == 1 && strcmp(f[0], "killgrp") == 0)
+		postnotepg(p->noteid, "kill");
+	else if(nf == 1 && strcmp(f[0], "killtree") == 0)
+		killtree(p);
+	else if(nf == 2 && strcmp(f[0], "pri") == 0){
+		v = pidof(f[1]);
+		if(v == p->pri)
+			return;		/* as ctl reads it, a kernel process's too */
+		if(p->kp || v < 0 || v > Primax)
+			errorf("bad priority: %s", f[1]);
+		p->pri = v;		/* one on the run queue keeps its place there until it next runs */
+	}else if(nf == 3 && strcmp(f[0], "limit") == 0){
+		v = pidof(f[2]);
+		if(strcmp(f[1], "procs") == 0 && v >= 0)
+			setproclimit(p, v);
+		else if(strcmp(f[1], "fds") == 0 && v >= 0){
+			if(v > p->fdlimit)
+				errorf("limit fds is %d: it can be lowered, not raised", p->fdlimit);
+			p->fdlimit = v;
+		}else if(strcmp(f[1], "mem") == 0 && strcmp(f[2], "none") == 0)
+			;		/* as it is: commit, and a limit on it, are N4's */
+		else
+			errorf("bad limit: %s", copy);
+	}else
+		errorf("unknown control message: %s", copy);
 }
 
 static long
@@ -235,10 +302,7 @@ procwrite(Chan *c, void *buf, long n, vlong off)
 			k = strlen(q);
 			if(k > 0 && q[k-1] == '\r')
 				q[k-1] = 0;
-			if(strcmp(q, "kill") == 0)
-				postnote(p, "kill");
-			else
-				errorf("unknown control message: %s", q);
+			ctl(p, q);
 		}
 		return n;
 	case Qnote:
@@ -248,9 +312,10 @@ procwrite(Chan *c, void *buf, long n, vlong off)
 			tmp[--k] = 0;
 		if(k > 0 && tmp[k-1] == '\r')
 			tmp[k-1] = 0;
-		if(idx == Qnote)
-			postnote(p, tmp);
-		else
+		if(idx == Qnote){
+			if(postnote(p, tmp) < 0)
+				error(Enotposted);
+		}else
 			postnotepg(p->noteid, tmp);
 		return n;
 	}

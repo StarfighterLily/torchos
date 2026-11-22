@@ -875,7 +875,26 @@ procfiles(void)
 
 	/* the errors */
 	print("proc: status of a pid that never was: %s\n", tryopen("#p/999999/status", OREAD));
-	print("proc: read of ctl, which is write-only: %s\n", tryopen(pfile(mypid, "ctl"), OREAD));
+	print("proc: read of note, which is write-only: %s\n", tryopen(pfile(mypid, "note"), OREAD));
+
+	/* ctl reads the priority and the limits, a line each */
+	fd = kopen(pfile(mypid, "ctl"), OREAD);
+	n = kpread(fd, tmp, sizeof tmp - 1, -1);
+	kclose(fd);
+	tmp[n] = 0;
+	fd = kopen(pfile(mypid, "ctl"), OWRITE);
+	if(waserror())
+		print("proc: its ctl written back: %s\n", up->errstr);
+	else{
+		kpwrite(fd, tmp, n, -1);
+		poperror();
+		print("proc: its ctl written back: ok\n");
+	}
+	kclose(fd);
+	for(char *s = tmp; (s = strchr(s, '\n')) != nil; )
+		*s = n > 0 && s == tmp + n - 1 ? 0 : ';';
+	print("proc: its ctl reads %s\n", tmp);
+
 	fd = kopen(pfile(mypid, "ctl"), OWRITE);
 	if(waserror()){
 		print("proc: a bad control message: %s\n", up->errstr);

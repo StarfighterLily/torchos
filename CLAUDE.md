@@ -86,8 +86,8 @@ build/           everything generated
 - In the Bash tool, `\\` inside a command (heredocs included) arrives as a single `\`, and a heredoc holding an
   apostrophe can fail to parse. A Python script given in a heredoc loses its backslashes too (`'\\''` became `''`). Don't patch source that contains backslashes (every C string with `\n`) with a
   shell heredoc or `sed`: use the Edit tool, or Write a script file and run that.
-- Python on Windows writes `\r\n` unless told not to: a script that rewrites a source file opens it with
-  `newline=''`. The Edit and Write tools are safer than a script for anything small.
+- Python on Windows writes `\r\n` unless told not to, and in cp1252: a script that rewrites a source file opens it
+  with `newline='', encoding='utf-8'` (the docs hold UTF-8; one `×` written without it made `docs/log.md` invalid). The Edit and Write tools are safer than a script for anything small.
 - At most about 6 GB of host memory is free, sometimes 3: four QEMUs with large `-m` at once don't all start
   (`torchrun.py` runs such a case again alone).
 - VirtualBox here runs on Hyper-V (no VT-x of its own): time in it is unsteady, and it is the machine that finds

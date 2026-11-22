@@ -86,7 +86,8 @@ dirread(int fd, Dir **dp)
 		return -1;
 	ts = 0;
 	for(;;){
-		if(ts == cap){
+		/* room for a whole record each time: a read too small for the next one fails */
+		if(cap - ts < STATMAX){
 			uchar *nb;
 			nb = malloc(cap * 2);
 			if(nb == nil){

@@ -35,7 +35,7 @@ sleep(Rendez *r, int (*cond)(void*), void *arg)
 	ilock(&up->rlock);
 	if(r->p != nil)
 		panic("sleep: %s and %s on one rendez", r->p->name, up->name);
-	if(cond(arg) || up->notepending){
+	if(cond(arg) || up->notepending || up->killed){
 		iunlock(&up->rlock);
 		iunlock(&r->l);
 	}else{
@@ -49,7 +49,7 @@ sleep(Rendez *r, int (*cond)(void*), void *arg)
 			gotolabel(&m->sched);
 		}
 	}
-	if(up->notepending){
+	if(up->notepending || up->killed){
 		up->notepending = 0;
 		splx(s);
 		error(Eintr);
