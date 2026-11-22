@@ -21,7 +21,8 @@ sleep 0.25; echo slept
 rc -c 'echo from rc -c; for(w in a b) echo $w'
 rc /lib/startup
 echo x > /lib/new
-mkdir /tmp/new
+mkdir /lib/new /tmp/new
+ls -d /tmp/new
 mkdir; echo $status
 nonesuch; echo $status
 /bin/echo by its path

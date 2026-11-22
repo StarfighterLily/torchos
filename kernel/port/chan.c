@@ -74,6 +74,7 @@ chanfree(Chan *c)
 	putmhead(c->umh);
 	urfree(c->ur);
 	free(c->name);
+	free(c->spec);
 	free(c);
 }
 
@@ -106,7 +107,7 @@ cclone(Chan *c)
 	nc = devtab[c->type]->walk(c, nil);
 	if(nc == nil)
 		error(Enonexist);
-	nc->flag &= ~(COPEN|CRCLOSE|CCEXEC);
+	nc->flag &= ~(COPEN|CRCLOSE|CCEXEC|CMSG);
 	nc->offset = 0;
 	nc->dri = 0;
 	nc->ur = nil;
@@ -178,8 +179,8 @@ devwalk1(Chan *c, char *elem)
  * is climbed back out of even if it has gone since, so .. never reaches
  * above what was bound. .. arriving at / gives / with what's bound on it.
  */
-Chan*
-walk1(Chan *c, char *elem)
+static Chan*
+walk2(Chan *c, char *elem, int mount)
 {
 	Chan *volatile nc;
 	Chan *cov;
@@ -188,7 +189,7 @@ walk1(Chan *c, char *elem)
 		error(Enotdir);
 	if(strcmp(elem, "..") != 0){
 		nc = devwalk1(c, elem);
-		return nc != nil ? domount(nc) : nil;
+		return nc != nil && mount ? domount(nc) : nc;
 	}
 	if(c->umh != nil)
 		return walk1(c->mtpt, "..");
@@ -208,6 +209,12 @@ walk1(Chan *c, char *elem)
 	if(nc->mtpt == nil && up->slash != nil && eqchan(nc, up->slash))
 		return domount(nc);
 	return nc;
+}
+
+Chan*
+walk1(Chan *c, char *elem)
+{
+	return walk2(c, elem, 1);
 }
 
 /*
@@ -247,8 +254,10 @@ lastelem(char *p)
 }
 
 /*
- * Turn a name into a Chan, as amode asks: Aaccess walks to it; Aopen opens
- * it with omode; Acreate makes it with perm and opens it (an existing
+ * Turn a name into a Chan, as amode asks: Aaccess walks to it; Amount
+ * walks to it but not into what's mounted on it (the file bind, mount
+ * and unmount name as old, which a dead server mounted there mustn't
+ * stop); Aopen opens it with omode; Acreate makes it with perm and opens it (an existing
  * file is truncated, unless OEXCL); Aremove removes it.
  */
 Chan*
@@ -306,7 +315,7 @@ namec(char *aname, int amode, int omode, u32 perm)
 			error(Enonexist);
 		incref(&c->ref);
 		kstrcpy(nbuf, c->name != nil ? c->name : "/", Maxpath+1);
-		if(*p == '/'){
+		if(*p == '/' && !(amode == Amount && lastelem(p))){
 			/* something bound at / itself */
 			nc = c;
 			c = nil;
@@ -331,7 +340,7 @@ namec(char *aname, int amode, int omode, u32 perm)
 			continue;
 		if(amode == Acreate && lastelem(p))
 			break;
-		nc = walk1(c, elem);
+		nc = walk2(c, elem, !(amode == Amount && lastelem(p)));
 		if(nc == nil)
 			error(Enonexist);
 		cclose(c);
@@ -343,6 +352,7 @@ namec(char *aname, int amode, int omode, u32 perm)
 
 	switch(amode){
 	case Aaccess:
+	case Amount:
 		break;
 	case Aopen:
 		if(c->ref.ref > 1){

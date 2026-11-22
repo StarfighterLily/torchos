@@ -279,6 +279,24 @@ devremove(Chan *c)
 	error(Eperm);
 }
 
+/* is p a well-made stat record of n bytes: its size field, and four strings ending at its end? */
+int
+statcheck(uchar *p, uint n)
+{
+	enum { Strings = 41 };	/* where the strings start */
+	uint o;
+
+	if(n < STATFIXLEN || (uint)(p[0] | p[1] << 8) + BIT16SZ != n)
+		return -1;
+	o = Strings;
+	for(int i = 0; i < 4; i++){
+		if(o + BIT16SZ > n)
+			return -1;
+		o += BIT16SZ + (p[o] | p[o+1] << 8);
+	}
+	return o == n ? 0 : -1;
+}
+
 int
 devwstat(Chan *c, uchar *db, int n)
 {

@@ -408,6 +408,36 @@ kfd2path(int fd, char *buf, int n)
 	return 0;
 }
 
+/* change what a file's stat record says: name, mode, length... as the device allows */
+static int
+wstat1(Chan *c, uchar *buf, int n)
+{
+	int r;
+
+	if(waserror()){
+		cclose(c);
+		nexterror();
+	}
+	if(n < 0 || statcheck(buf, n) < 0)
+		error(Ebadstat);
+	r = devtab[c->type]->wstat(c, buf, n);
+	poperror();
+	cclose(c);
+	return r;
+}
+
+int
+kwstat(char *name, uchar *buf, int n)
+{
+	return wstat1(namec(name, Aaccess, 0, 0), buf, n);
+}
+
+int
+kfwstat(int fd, uchar *buf, int n)
+{
+	return wstat1(fdtochan(fd, -1), buf, n);
+}
+
 int
 kremove(char *name)
 {

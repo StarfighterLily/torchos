@@ -1,0 +1,79 @@
+.TH MOUNT 1
+.SH NAME
+mount \- put a file server's tree in the namespace
+.SH SYNOPSIS
+.B mount
+[
+.B -abcC
+]
+.I server
+.I old
+[
+.I spec
+]
+.SH DESCRIPTION
+.I Mount
+opens
+.I server
+to read and write, a post in
+.B /srv
+as a rule (see
+.IR srv (3)),
+and puts the tree the 9P server on its other end serves at
+.IR old ,
+as
+.IR bind (1)
+puts a file there.
+.I Spec
+chooses which of the server's trees, for a server that has more than one.
+The options are
+.IR bind 's:
+.B -b
+and
+.B -a
+make
+.I old
+a union with the server's tree before or after what's there,
+.B -c
+lets files be created in it, and
+.B -C
+asks for a cache (accepted; there is none yet).
+.PP
+Mounting a post that's mounted already uses the same connection to the server, so the server sees one client.
+The mount lasts until it's unmounted
+.RB ( unmount (1)
+in
+.IR bind (1))
+or the namespace ends; the server sees the end of its connection when no mount, post or open file holds it any more.
+.SH EXAMPLES
+.EX
+% ramfs -s scratch
+% mount -c /srv/scratch /n
+% echo hello >/n/x
+% ns
+\&...
+mount -c '#s/tmp' /tmp
+mount -c '#s/scratch' /n
+.EE
+.SH DIAGNOSTICS
+.B mount/attach disallowed
+for a process whose
+.B nomount
+or device mask
+.RB ( -M )
+forbids it (see
+.IR proc (3));
+.B inappropriate use of fd
+if
+.I server
+can't be opened both ways;
+.B server does not speak 9P2000
+or
+.B i/o on hungup channel
+when what's on the other end isn't a 9P server; the server's own error if it refuses
+.IR spec .
+.SH SEE ALSO
+.IR bind (1),
+.IR ramfs (4),
+.IR mnt (3),
+.IR bind (2)

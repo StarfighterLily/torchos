@@ -1,9 +1,10 @@
 Torch x86_64
 Torch: light it and see.
 % ps | wc -l
-      5
+      6
 % for(f in /proc/*/status) { s=`{cat $f}; echo $s(1) $s(2) $s(3) }
 init Await 0
+ramfs Pipe 3
 rc Pipe 1
 % sleep 100 &
 % for(f in /proc/*/status) { s=`{cat $f}; if(~ $s(1) sleep) echo $s(1) $s(2) }

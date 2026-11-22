@@ -87,7 +87,8 @@ to the native commands, pass, and `torture` passes its process, fd, pipe and not
 
 - `Chan` walks with qids; the mount table; `bind`, `mount`, `unmount`, unions with the busy rule; `#s`; device masks and
   `nomount`; `ns`, `/proc/n/ns`.
-- `#M`, the 9P client, with tags, many outstanding requests and `Tflush`; `lib9p`; `ramfs` (and `/tmp`); `rofs`;
+- `#M`, the 9P client, with tags, many outstanding requests and `Tflush`; `wstat`; `lib9p`; `ramfs` (and `/tmp`), `mount`,
+  `rm` (early, from N5, for `os_srv`); `rofs`;
   `sandbox`.
 - Copy-on-write `rfork`; commit accounting ([kernel.md](kernel.md), "Commit"); `RFMEM`, shared segments, `#g`,
   `rendezvous`, semaphores; `libthread`.
@@ -105,7 +106,7 @@ memory and every process still running survives; three shells running the same p
 - `#S`, GPT, write protection; the block cache.
 - Hearth: the on-disk format, the journal, `#H`; `mkhearth` and `hearthck` on the host and on Torch (shared code).
 - Root selection (`root=hearth:...`); `fatfs`, `mkfat`; `/n/boot`.
-- File programs: `cp mv rm chmod touch cmp diff du df tar gzip walk test`; `ed`.
+- File programs: `cp mv chmod touch cmp diff du df tar gzip walk test` (`rm` came with N4); `ed`.
 
 **Done when**: Flare's `os_files`, `os_ed` and `os_tar` sessions pass on Hearth; the crash test passes 200 runs; `disk.img`
 boots on VirtualBox's AHCI; Hearth's host tests pass with ASan.

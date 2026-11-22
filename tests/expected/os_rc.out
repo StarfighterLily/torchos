@@ -6,7 +6,7 @@ namespace
 startup
 done
 % ls /bin | wc -l
-     24
+     28
 % wc < /lib/motd
       1       5      25
 % echo -n no newline; echo
@@ -26,8 +26,8 @@ Torch: light it and see.
 errors
 % wc -l /lib/motd /lib/startup
       1 /lib/motd
-      4 /lib/startup
-      5 total
+      7 /lib/startup
+      8 total
 % wc -c /nothing
 wc: /nothing: file does not exist
 % echo $status
@@ -43,11 +43,14 @@ from rc -c
 a
 b
 % rc /lib/startup
+ramfs: post /srv/tmp: file already exists
 Torch: light it and see.
 % echo x > /lib/new
 rc: /lib/new: file system read-only
-% mkdir /tmp/new
-mkdir: /tmp/new: file system read-only
+% mkdir /lib/new /tmp/new
+mkdir: /lib/new: file system read-only
+% ls -d /tmp/new
+/tmp/new/
 % mkdir; echo $status
 usage: mkdir [-p] dir...
 usage

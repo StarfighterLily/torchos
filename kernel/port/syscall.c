@@ -11,7 +11,7 @@
  * words; one the library declares int is cast, since the calling
  * convention leaves a 32-bit argument's upper half undefined.
  *
- * Calls not built yet fail with Enotyet: wstat with Hearth (N5); mount, segments and rendezvous N4.
+ * Calls not built yet fail with Enotyet: fauth, segments and rendezvous (N4).
  */
 
 typedef long Syscall(u64*);
@@ -355,6 +355,74 @@ sysbind(u64 *a)
 }
 
 static long
+syswstat(u64 *a)
+{
+	if((int)a[2] < 0)
+		error(Ebadarg);
+	validaddr(a[1], (int)a[2], 0);
+	return kwstat(validname(a[0]), (uchar*)a[1], (int)a[2]);
+}
+
+static long
+sysfwstat(u64 *a)
+{
+	if((int)a[2] < 0)
+		error(Ebadarg);
+	validaddr(a[1], (int)a[2], 0);
+	return kfwstat((int)a[0], (uchar*)a[1], (int)a[2]);
+}
+
+static long
+sysmount(u64 *a)
+{
+	char *old, spec[Maxelem+1];
+
+	old = validname(a[2]);
+	spec[0] = 0;
+	if(a[4] != 0){
+		/* copied once: the kernel measures it and sends it, and the program mustn't change it between */
+		if(strlen(validname(a[4])) > Maxelem)
+			error(Etoolong);
+		kstrcpy(spec, (char*)a[4], sizeof spec);
+	}
+	return kmount((int)a[0], (int)a[1], old, (int)a[3], spec);
+}
+
+/*
+ * Agree a 9P connection's version and message size before mount does:
+ * the version string is given in buf and the one agreed comes back in
+ * it; the result is its length. 0 for bufsize is the kernel's choice.
+ */
+static long
+sysfversion(u64 *a)
+{
+	char v[16];
+	Chan *c;
+	long n;
+
+	n = (int)a[3];
+	if((int)a[1] < 0 || n <= 0)
+		error(Ebadarg);
+	validaddr(a[2], n, 1);
+	if(n < 6 || memcmp((char*)a[2], "9P2000", 6) != 0 || (n > 6 && ((char*)a[2])[6] != 0 && ((char*)a[2])[6] != '.'))
+		error(Eversion);
+	c = fdtochan((int)a[0], -1);
+	if(waserror()){
+		cclose(c);
+		nexterror();
+	}
+	if(c->mode != ORDWR || !(c->flag & COPEN))
+		error(Ebadusefd);
+	mntversion(c, (u32)a[1], v);
+	poperror();
+	cclose(c);
+	if((long)strlen(v) > n)
+		error(Ebadarg);
+	memmove((char*)a[2], v, strlen(v));
+	return strlen(v);
+}
+
+static long
 sysunmount(u64 *a)
 {
 	char *new, *old;
@@ -381,16 +449,16 @@ static Syscall *systab[] = {
 	[7] = sysremove,
 	[8] = sysstat,
 	[9] = sysfstat,
-	[10] = sysnotyet,	/* wstat */
-	[11] = sysnotyet,	/* fwstat */
+	[10] = syswstat,
+	[11] = sysfwstat,
 	[12] = sysdup,
 	[13] = syspipe,
 	[14] = syschdir,
 	[15] = sysfd2path,
 	[16] = sysbind,
-	[17] = sysnotyet,	/* mount */
+	[17] = sysmount,
 	[18] = sysunmount,
-	[19] = sysnotyet,	/* fversion */
+	[19] = sysfversion,
 	[20] = sysnotyet,	/* fauth */
 	[21] = sysrfork,
 	[22] = sysexec,

@@ -46,6 +46,7 @@ enum {
 
 	ERRMAX	= 256,		/* an error string, with its 0 */
 	STATFIXLEN = 49,	/* a stat record with every string empty */
+	BIT16SZ	= 2,
 };
 
 #define DMDIR		0x80000000U
@@ -72,12 +73,16 @@ vlong	seek(int, vlong, int);
 int	remove(char*);
 int	stat(char*, uchar*, int);
 int	fstat(int, uchar*, int);
+int	wstat(char*, uchar*, int);
+int	fwstat(int, uchar*, int);
 int	dup(int, int);
 int	pipe(int*);
 int	chdir(char*);
 int	fd2path(int, char*, int);
 int	bind(char*, char*, int);
+int	mount(int, int, char*, int, char*);
 int	unmount(char*, char*);
+int	fversion(int, int, char*, int);
 int	rfork(int);
 int	exec(char*, char**);
 noreturn void	exits(char*);
@@ -157,8 +162,13 @@ struct Dir {
 int	dirstat(char*, Dir*);
 int	dirfstat(int, Dir*);
 long	dirread(int, Dir**);
+int	dirwstat(char*, Dir*);
+int	dirfwstat(int, Dir*);
 int	convM2D(uchar*, int, Dir*, char*);
-void	nulldir(Dir*);
+uint	convD2M(Dir*, uchar*, uint);	/* the record's size; BIT16SZ if only its size fit, 0 if not even that */
+uint	sizeD2M(Dir*);
+int	statcheck(uchar*, uint);	/* 0 if a well-made stat record of exactly that many bytes */
+void	nulldir(Dir*);	/* every field "leave as it is", for dirwstat */
 
 /* malloc.c */
 void*	malloc(usize);

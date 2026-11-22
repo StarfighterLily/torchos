@@ -1,6 +1,6 @@
 .TH BIND 2
 .SH NAME
-bind, unmount, newns, addns \- change the namespace
+bind, mount, unmount, fversion, newns, addns \- change the namespace
 .SH SYNOPSIS
 .nf
 .B #include <u.h>
@@ -8,7 +8,11 @@ bind, unmount, newns, addns \- change the namespace
 .PP
 .B int bind(char *new, char *old, int flag)
 .PP
+.B int mount(int fd, int afd, char *old, int flag, char *spec)
+.PP
 .B int unmount(char *new, char *old)
+.PP
+.B int fversion(int fd, int bufsize, char *version, int nversion)
 .PP
 .B int newns(char *user, char *file)
 .PP
@@ -48,6 +52,34 @@ through it, and
 .IR bind (1)
 says what unions do.
 .PP
+.I Mount
+is
+.I bind
+for the root of the tree a 9P2000 file server serves on
+.IR fd ,
+which must be open to read and write (a pipe, a post in
+.BR /srv ).
+.I Spec
+chooses which of the server's trees, and is usually empty.
+.I Afd
+must be -1: there is no authentication yet. Mounting an
+.I fd
+that is already a connection uses that connection again; see
+.IR mnt (3).
+.I Fversion
+agrees the protocol with the server on
+.I fd
+now, before anything is mounted:
+.I version
+holds
+.B 9P2000
+and gets the version agreed, whose length is returned, and
+.I bufsize
+(0 for the kernel's choice, at most 8 KB of data) the largest message. The connection keeps it only while
+something is mounted from it, so
+.I mount
+agrees it again otherwise.
+.PP
 .I Unmount
 takes
 .I new
@@ -68,8 +100,14 @@ in it;
 .I addns
 runs them in the namespace there is. A line is a
 .B bind
-.RB [ -abcC ]
-or an
+.RB [ -abcC ] " new old" ,
+a
+.B mount
+.RB [ -abcC ] " server old"
+.RI [ spec ]
+(which opens
+.I server
+to read and write), or an
 .B unmount
 as
 .IR rc (1)
@@ -92,11 +130,25 @@ of something not there),
 .B mount/attach disallowed
 (a
 .B #
-name the process's device mask or
+name, or for
+.I mount
+.BR #M ,
+that the process's device mask or
 .B nomount
 refuses; see
 .IR proc (3)),
+.B inappropriate use of fd
+.RI ( mount
+of an
+.I fd
+not open both ways),
+.B server does not speak 9P2000
+and
+.B i/o on hungup channel
+(not a 9P server on the other end), the server's own errors,
 .BR "bad arg in system call" .
 .SH SEE ALSO
 .IR bind (1),
-.IR ns (1)
+.IR mount (1),
+.IR ns (1),
+.IR mnt (3)

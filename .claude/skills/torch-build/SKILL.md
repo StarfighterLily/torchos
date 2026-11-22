@@ -92,6 +92,10 @@ Rules (from docs/build.md, learned on Flare):
   runs, machines or builds (addresses, sizes, times, counts of ranges) must be on a `torch: ` line, and is checked with
   `expect:` if it matters.
 - Test well inside a limit, never on its edge.
+- A program that prints many lines one write at a time is slow at rc in QEMU once the screen has scrolled (about a
+  second a line: docs/log.md, 2026-11-22): run it as `prog | cat` in a case (`os_mount` does), or as `init=`.
+- Wait for something to happen (a server ending) by polling, not with a fixed `\w`:
+  ``for(i in 1 2 ... 20) if(! ~ `{ps | wc -l} 6) sleep 0.1`` (`os_srv`).
 - A case that interrupts something must first wait until it has started (`read -m -n 6 /dev/kbd`, then `\w500;`,
   then the keys;
   or `\u` a line the program prints when it's ready).

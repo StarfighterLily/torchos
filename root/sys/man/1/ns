@@ -12,7 +12,12 @@ prints the namespace of process
 .I pid
 (its own, which is its shell's, without one) as the
 .IR bind (1)
-commands that would make it again from a clean one, in the order they must be typed. It is what
+and
+.IR mount (1)
+commands that would make it again from a clean one, in the order they must be typed. A mount names the post it
+was made from, as
+.BI #s/ name ,
+while one holds the connection; otherwise the connection's own name, which a new namespace can't open again. It is what
 .BI /proc/ pid /ns
 reads, and what
 .B /lib/namespace
@@ -24,6 +29,8 @@ bind '#c' /dev
 bind -a '#m' /dev
 bind '#p' /proc
 bind -c '#e' /env
+bind -c '#s' /srv
+mount -c '#s/tmp' /tmp
 .EE
 .SH SEE ALSO
 .IR bind (1),

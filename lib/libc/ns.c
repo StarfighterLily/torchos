@@ -4,8 +4,9 @@
 /*
  * newns and addns (docs/files.md, "The default namespace"): a namespace
  * built from a file of commands as rc would type them, one per line,
- * which is also what /proc/n/ns reads. bind [-abcC] new old and unmount
- * [new] old; # starts a comment outside quotes. A line that fails is
+ * which is also what /proc/n/ns reads. bind [-abcC] new old, mount
+ * [-abcC] server old [spec] (server a file to open, a post in /srv) and
+ * unmount [new] old; # starts a comment outside quotes. A line that fails is
  * reported on fd 2 and the rest still run. newns starts from a clean
  * namespace (rfork(RFCNAMEG)), addns adds to the one there is; user is
  * Plan 9's argument, and means nothing with one owner (D7).
@@ -64,7 +65,7 @@ uncomment(char *s)
 static int
 nscmd(char **f, int n)
 {
-	int flag;
+	int flag, fd, r;
 
 	if(strcmp(f[0], "bind") == 0){
 		flag = MREPL;
@@ -81,6 +82,26 @@ nscmd(char **f, int n)
 			return -1;
 		}
 		return bind(f[1], f[2], flag);
+	}
+	if(strcmp(f[0], "mount") == 0){
+		flag = MREPL;
+		if(n > 1 && f[1][0] == '-'){
+			if((flag = mflags(f[1])) < 0){
+				werrstr("bad option %s", f[1]);
+				return -1;
+			}
+			f++;
+			n--;
+		}
+		if(n != 3 && n != 4){
+			werrstr("usage: mount [-abcC] server old [spec]");
+			return -1;
+		}
+		if((fd = open(f[1], ORDWR)) < 0)
+			return -1;
+		r = mount(fd, -1, f[2], flag, n == 4 ? f[3] : "");
+		close(fd);
+		return r;
 	}
 	if(strcmp(f[0], "unmount") == 0){
 		if(n == 2)

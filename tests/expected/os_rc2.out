@@ -14,7 +14,7 @@ rc: null list in concatenation
 % echo /lib/* /bin/[e-k]*
 /lib/motd /lib/namespace /lib/startup /bin/echo /bin/fault /bin/hello /bin/init /bin/keys /bin/kill
 % echo /nothing/* 'quoted*' /bin/[^a-r]?
-/nothing/* quoted* /bin/ls /bin/ns /bin/ps /bin/rc
+/nothing/* quoted* /bin/ls /bin/ns /bin/ps /bin/rc /bin/rm
 % echo `{echo one two; echo three}
 one two three
 % for(i in `{echo 1 2 3}) echo item $i

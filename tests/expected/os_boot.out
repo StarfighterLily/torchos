@@ -28,13 +28,17 @@ init
 keys
 kill
 ls
+mcalls
 mkdir
+mount
 notes
 ns
 ps
 pwd
+ramfs
 rc
 read
+rm
 script
 sleep
 torture
@@ -55,7 +59,10 @@ startup
 % cat /lib/startup
 #!/bin/rc
 # /lib/startup: run once by init, before the first shell (docs/userland.md, "Startup").
-# The services come as their milestones do: ramfs and /tmp (N4), the network (N7), Lantern (N8).
+# The services come as their milestones do: the network (N7), Lantern (N8).
+# Its namespace is init's, so what it mounts every shell has.
+ramfs -s tmp
+mount -c /srv/tmp /tmp
 cat /lib/motd
 % ls -l /lib/motd
 -r-- R       25 1970-01-01 00:00 /lib/motd

@@ -45,20 +45,21 @@ ROOTFILES := $(wildcard root/* root/*/* root/*/*/* root/*/*/*/*)
 # Programs may use C's printf verbs and libc's %r, which takes no argument.
 UCFLAGS	:= --target=$(TARGET) -std=c17 -ffreestanding -fno-builtin -nostdlib -fno-stack-protector -fno-pic \
 	-fno-omit-frame-pointer -fno-asynchronous-unwind-tables -O2 -g \
-	-Wall -Wextra -Werror -Wno-format-invalid-specifier -Ilib/libc/include -Ilib/libbio -MMD -MP
+	-Wall -Wextra -Werror -Wno-format-invalid-specifier -Ilib/libc/include -Ilib/libbio -Ilib/lib9p -MMD -MP
 UASFLAGS := --target=$(TARGET) -g -Wall -Werror -Ilib/libc/include -MMD -MP
 LIBCSRC	:= $(wildcard lib/libc/*.c) $(wildcard lib/libc/$(ARCH)/*.S)
 LIBCOBJ	:= $(patsubst %,$(B)/%.o,$(basename $(filter-out %/start.S,$(LIBCSRC))))
 CRT0	:= $(B)/lib/libc/$(ARCH)/start.o
 LIBBIOOBJ := $(patsubst %.c,$(B)/%.o,$(wildcard lib/libbio/*.c))
-ULIBS	:= $(B)/lib/libbio.a $(B)/lib/libc.a
+LIB9POBJ := $(patsubst %.c,$(B)/%.o,$(wildcard lib/lib9p/*.c))
+ULIBS	:= $(B)/lib/lib9p.a $(B)/lib/libbio.a $(B)/lib/libc.a
 # A program is cmd/NAME.c, or every .c in cmd/NAME/ for one too big for a file (rc).
 CMDS	:= $(basename $(notdir $(wildcard cmd/*.c)))
 CMDDIRS	:= $(patsubst cmd/%/,%,$(sort $(dir $(wildcard cmd/*/*.c))))
 CMDBIN	:= $(addprefix $(B)/root/bin/,$(CMDS))
 DIRBIN	:= $(addprefix $(B)/root/bin/,$(CMDDIRS))
 DIROBJ	:= $(patsubst %.c,$(B)/%.o,$(wildcard cmd/*/*.c))
-UOBJ	:= $(LIBCOBJ) $(LIBBIOOBJ) $(CRT0) $(patsubst %,$(B)/cmd/%.o,$(CMDS)) $(DIROBJ)
+UOBJ	:= $(LIBCOBJ) $(LIBBIOOBJ) $(LIB9POBJ) $(CRT0) $(patsubst %,$(B)/cmd/%.o,$(CMDS)) $(DIROBJ)
 
 # The output directories are made here, once, so no recipe needs mkdir.
 $(shell $(PYTHON) -c "import os,sys;[os.makedirs(d,exist_ok=True) for d in sys.argv[1:]]" $(sort $(dir $(KOBJ) $(UOBJ))) $(B)/test $(B)/root/bin)
@@ -115,6 +116,9 @@ $(B)/lib/libc.a: $(LIBCOBJ)
 
 $(B)/lib/libbio.a: $(LIBBIOOBJ)
 	$(PYTHON) tools/mkar.py $(AR) $@ $(LIBBIOOBJ)
+
+$(B)/lib/lib9p.a: $(LIB9POBJ)
+	$(PYTHON) tools/mkar.py $(AR) $@ $(LIB9POBJ)
 
 ULINK	= $(LD) $(ARCHLDFLAGS) -nostdlib -static --build-id=none -T lib/libc/$(ARCH)/user.ld -o $@ $(CRT0)
 

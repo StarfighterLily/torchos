@@ -1,0 +1,34 @@
+# os_srv: posts and servers (N4). A ramfs posted in /srv, mounted twice (once in a namespace of its own) and shared
+# through one connection; the refusals (nomount, devmask -M, a name posted twice, a post that's gone); rm of files and
+# of a tree in a ramfs; the post removed while it's still mounted, which keeps the server; the last unmount, which
+# ends it.
+cmdline: root=rom
+---
+ramfs -s share
+ls /srv
+mount -c /srv/share /n
+echo one >/n/a
+mkdir /n/d /n/d/e
+echo deep >/n/d/e/f
+mkdir /tmp/m
+@{ mount -c /srv/share /tmp/m; ls /tmp/m; echo two >>/tmp/m/a; ns | wc -l }
+cat /n/a
+ns
+ps | wc -l
+ramfs -s share
+rc -c 'echo nomount >/proc/$pid/ctl; mount /srv/share /tmp/m'
+rc -c 'echo devmask -M >/proc/$pid/ctl; mount /srv/share /tmp/m'
+rm /n/d
+rm -r /n/d
+rm /n/nonesuch
+rm -f /n/nonesuch
+ls /n
+rm /srv/share
+ls /srv
+mount /srv/share /tmp/m
+cat /n/a
+ps | wc -l
+unmount /n
+for(i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20) if(! ~ `{ps | wc -l} 6) sleep 0.1
+ps | wc -l
+exit

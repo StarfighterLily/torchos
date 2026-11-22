@@ -757,3 +757,108 @@ A case runner for VirtualBox; then N4.
 
 `#M` and the 9P client, `lib9p`, `ramfs` for `/tmp`, then `mount` and Flare's `os_mount` and `os_srv`; a case
 runner for VirtualBox.
+
+## 2026-11-22: 9P: #M, lib9p, ramfs and /tmp
+
+### Done
+
+- **`#M`** (`port/mnt.c`), the 9P2000 client. A connection (`Mnt`) is the open file `mount` was given; mounting the
+  same open file again (a post, mounted twice) uses it again with an attach of its own. Requests from any number of
+  processes are outstanding at once, matched by tag. No kernel process reads the connection: as in Plan 9, the first
+  process waiting takes the reader's part (`Mnt.rip`), hands each reply to its waiter, and when its own comes wakes
+  the rest so one takes over; a reply read in part when the reader is interrupted stays in `Mnt.rbuf`. An
+  interrupted request sends `Tflush` and waits for it; a reply that beats the flush stands. Interrupted again, or
+  killed, the process leaves both requests (`abandoned`), freed when their answers come, so a tag is never reused
+  while the server may answer it. Reads and writes are split at the message size (8 KB of data); directory reads
+  and stats are checked record by record (`statcheck`, now in `dev.c`) and get type `M` and the connection's dev.
+  A reply that makes no sense fails its request alone; an impossible message size, the end of the connection, or a
+  write that may have sent half a message hangs it up. A pipe that is a connection doesn't post `sys: write on closed
+  pipe` (`CMSG`, Plan 9's). At most 1,024 requests outstanding on a connection (tags from a bitmap; an abandoned
+  request keeps only its tag, not its 8 KB of buffers), connections nested 4 deep, fids used again once clunked.
+- **Pipes take a write of up to 64 KB whole or not at all** (it waits for room for all of it), so an interrupted
+  request on a pipe connection sent nothing and the connection lives on.
+- **Calls**: `mount` (17), `fversion` (19), and `wstat`/`fwstat` (10, 11; were N5's, but the mount driver passes them
+  on and `ramfs` serves them). `fauth` stays "not yet": `mount` with an `afd` says so.
+- **`namec`'s `Amount`**: `bind`, `mount` and `unmount` walk to `old` without crossing what's mounted on its last
+  element (Plan 9's), so a dead server's mount can still be unmounted or bound over.
+- **`/proc/n/ns`** prints a mount as `mount [-abc] '#s/name' old [spec]`, naming the post that holds its connection
+  (`srvpostname` in `devsrv.c`), else the connection's own name.
+- **libc**: `fcall.h` (`convM2S`, `convS2M`, `sizeS2M`, `read9pmsg`), `convD2M`, `statcheck`, `dirwstat`,
+  `dirfwstat`, Plan 9's `nulldir` (every field "leave it"), `mount`/`fversion`/`wstat`/`fwstat`; `newns` takes
+  `mount` lines. **`lib9p`** (`lib/lib9p`, one process): `Srv` with `walk1`/`clone`, `respond` now or later, flush,
+  `dirread9p`, `readstr`/`readbuf`, `postmountsrv` (posts before it forks), Plan 9's `start` hook; at most 16,384
+  fids a connection.
+- **Programs**: `ramfs` (`-s`, `-m`; owner bits, `DMAPPEND`, `DMEXCL`, wstat of name, mode, length, mtime; its
+  server drops to a clean namespace), `mount`, `rm` (early, from N5, to remove a post), `mcalls` (its own 9P server
+  over a pipe, written with `fcall.h` alone so it can misbehave). **`/tmp`**: `/lib/startup` runs `ramfs -s tmp` and
+  mounts it; startup shares init's namespace, so every shell has it.
+- Manual pages `mount(1)`, `rm(1)`, `mcalls(1)`, `9p(2)`, `mnt(3)`, `ramfs(4)`; `bind(2)`, `ns(1)`, `srv(3)` updated.
+- **Tests**: `os_mount` (`mcalls`, then `/tmp` and a second ramfs with the usual programs, ns, unmount, the server
+  gone in `ps`) and `os_srv` (a post mounted twice, once from a namespace of its own; `nomount`, `devmask -M`; `rm`
+  of a tree; the post removed while mounted, then the last unmount ending the server). `os_boot`, `os_ns`,
+  `os_proc`, `os_rc`, `os_rc2`, `os_torture` re-recorded, every line read: four more programs in `/bin`, the new
+  startup lines, one more process (the `/tmp` server), `/tmp` in `ns` and `/srv`. `os_rc`'s `mkdir /tmp/new` now
+  succeeds, so the read-only refusal it showed is tested with `/lib/new` beside it.
+
+### Found
+
+- **The mount point itself must not be crossed** to unmount it: `unmount /n` of a dead server failed with
+  `i/o on hungup channel`, because naming `/n` walked into the mount (a 9P clone of its root), and then every later
+  `bind` or `mount` at `/n` failed the same way. Hence `Amount`.
+- **A server's copy of the namespace keeps other servers alive**: `ramfs`'s server `rfork(RFNAMEG)`s, and a copy made
+  while another ramfs was mounted held that one's connection, so replacing it never ended it (Plan 9's lib9p does the
+  same). `ramfs` now starts its server with `rfork(RFCNAMEG)` in `Srv.start`.
+- **The kernel hands out fids in increasing order**: `mcalls`'s first server indexed its fid table by fid number,
+  and after 64 every walk failed. Which shows a cost of the walk's contract: a server's error to a walk becomes
+  `file does not exist`, whatever the server said.
+- **`m` again**: `Mnt *m` doesn't compile in a file that includes `port.h`, as the last entry warned; and `up` can't
+  be used before process 1 exists (it reads this CPU's `Mach`): a check of `up == nil` in console output faulted at
+  boot. `initproc != nil` is the test for "there are processes".
+- **The kernel review** found, and these were fixed: a program could panic the kernel by nesting mounts (a server's
+  file as the connection to another, about ten deep: each level adds error labels to every request, and there are
+  32), hence the depth limit; abandoned requests kept 16 KB each with no limit but 65,534 tags, and a tag was found by
+  a search of the list per candidate with interrupts off; `Minmsize` 256 was smaller than a walk, attach or create of
+  a 255-byte name (now 512); `mount`'s spec was measured and copied from user memory separately (copied once now, for
+  `RFMEM`); fids were never used again, so a long-lived `/tmp` would have reached 2^32 and aliased fid 0; files.md said
+  a malformed reply ends the connection, which the code (rightly) doesn't; and a note while a request waited for room
+  in a full pipe killed the connection for every client, the reader among them left asleep in the pipe. The cases
+  wait for a server's end by polling `ps`, not with a fixed `\w500;`.
+- **The framebuffer console is slow in QEMU once the screen scrolls, in some sessions**: `mcalls` printing a line at a
+  time at rc took 80 s (and `os_mount` timed out), against 4 s as process 1. Measured in the kernel: the serial line
+  took 37 ms in all; the framebuffer 67 s, every write after the screen filled repainting most cells, each pixel
+  store about 8 µs (sampled: the guest sits on the store in `setpixel`). The same paint as process 1 costs 1/70th as
+  much per store. Not faults (a kernel fault on a kernel address would panic), not TCG retranslating (QEMU's
+  `info jit` invalidate count doesn't move), not the run queue (checked consistent), not typing on the serial line.
+  Not found yet; `count 60` at rc slows the same way once the screen is full, so it is older than 9P. `os_mount`
+  runs `mcalls | cat` (a handful of large writes) and takes 15 s.
+
+### Moved
+
+- [files.md](files.md): the servers are mounted by `/lib/startup`, not `/lib/namespace` (which is read before they
+  start); how the mount driver reads replies, flushes and hangs up; `fversion` keeps nothing once nothing is
+  mounted; `9P2000.u` is to come, with a server to test it against.
+- [userland.md](userland.md): `/lib/startup` mounts what it starts. [abi.md](abi.md): `fversion`, `fauth`.
+  [roadmap.md](roadmap.md): `wstat`, `mount` and `rm` in N4.
+
+### Accepted for now
+
+- A fid can leak on the server: a walk or clunk flushed after the server did it, or an attach whose `Chan` can't be
+  allocated after the server said yes. The server is told when the connection ends.
+- A connection that isn't a pipe (a server's file, nested) still dies of an interrupted write, and its reader, asleep
+  in that file, isn't woken by the hangup until a note comes.
+- **For N6**: `CMSG` is set and cleared on the connection's `Chan` without a lock.
+- Carried from the last entry, still open: a union read holds its `Chan`'s `QLock` across a member's read, so with a
+  9P server that never answers, a second process sharing the descriptor waits uninterruptibly. To decide with
+  `libthread` and Lantern, which will read unions of servers.
+- The limits of 1,024 requests and 4 levels have no test yet (`torture` should reach them).
+- `fversion` agrees a version, but the connection forgets it when nothing is mounted from it, and `mount` agrees it
+  again (the server sees two `Tversion`s).
+- `ns` shows a mount from an unposted pipe (`ramfs -m`) by the pipe's name, `#|/data`, which can't be mounted again
+  by name.
+- No `9P2000.u`; no `fauth`; no cache (`MCACHE` accepted).
+- `lib9p` serves in one process; a server that must wait on something else needs `libthread`.
+
+### Next
+
+`rofs` and `sandbox`, copy-on-write `rfork` and commit; the framebuffer's slow
+stores; a case runner for VirtualBox.

@@ -42,8 +42,8 @@ which `errstr` retrieves. There's no `errno`. Each library stub is the instructi
 | 16 | bind | `int bind(char *new, char *old, int flag)` | |
 | 17 | mount | `int mount(int fd, int afd, char *old, int flag, char *aname)` | `afd` -1 for no authentication |
 | 18 | unmount | `int unmount(char *new, char *old)` | `new` nil for everything at `old` |
-| 19 | fversion | `int fversion(int fd, int bufsize, char *version, int nversion)` | Sets a 9P connection's version and message size before `mount` |
-| 20 | fauth | `int fauth(int fd, char *aname)` | An authentication file for a 9P connection |
+| 19 | fversion | `int fversion(int fd, int bufsize, char *version, int nversion)` | Agrees a 9P connection's version (`9P2000`, returned in `version`) and message size before `mount`; kept while something is mounted from it |
+| 20 | fauth | `int fauth(int fd, char *aname)` | An authentication file for a 9P connection (not yet: `mount` with an `afd` fails with `not in this kernel yet`) |
 | 21 | rfork | `int rfork(int flags)` | |
 | 22 | exec | `void *exec(char *name, char *argv[])` | No environment argument: the environment is `/env` |
 | 23 | exits | `void exits(char *msg)` | nil or `""` is success |

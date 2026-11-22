@@ -36,3 +36,7 @@
 #define Emount		"inconsistent mount"
 #define Emountfull	"mount table full"
 #define Eismtpt		"is a mount point"
+#define Emountrpc	"mount rpc error"
+#define Eversion	"server does not speak 9P2000"
+#define Emountbusy	"too many requests to one server"
+#define Emountdeep	"mounts nested too deep"

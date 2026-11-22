@@ -1,0 +1,27 @@
+.TH MCALLS 1
+.SH NAME
+mcalls \- try the mount driver against a server of its own
+.SH SYNOPSIS
+.B mcalls
+.SH DESCRIPTION
+.I Mcalls
+is a test. It starts a small 9P2000 server as a child, on a pipe, mounts it at
+.BR /n ,
+and tries each call through the mount driver
+.RI ( mnt (3)),
+printing what happened: reads that take several messages, seeks, writes, create, remove,
+.IR wstat ;
+the server's errors, a reply longer than was asked for and a malformed stat record; a read the server answers
+only when it's flushed, interrupted, and the same answered just before the flush; two readers waiting while a
+third is answered; readers killed while they wait; an unmount, after which the server reads the end of its
+connection and exits; a server killed, whose files are then hung up; a union; and the refusals of
+.IR mount .
+The server counts what it saw, in its file
+.BR log .
+.PP
+Everything it prints is the same on every run;
+.B tests/cases/os_mount
+runs it.
+.SH SEE ALSO
+.IR mount (1),
+.IR mnt (3)

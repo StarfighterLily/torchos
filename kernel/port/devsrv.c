@@ -51,6 +51,25 @@ srvbypath(u64 path)
 	return nil;
 }
 
+/*
+ * The name of a post holding c, as #s/name, for /proc/n/ns to print a
+ * mount as the command that makes it again: what was mounted is the
+ * pipe's end, whose own name opens a new pipe. 0 if nothing posts it.
+ */
+int
+srvpostname(Chan *c, char *buf, int n)
+{
+	Srv *s;
+
+	qlock(&srvs.l);
+	for(s = srvs.list; s != nil && s->chan != c; s = s->next)
+		;
+	if(s != nil)
+		snprint(buf, n, "#s/%s", s->name);
+	qunlock(&srvs.l);
+	return s != nil;
+}
+
 static void
 srvdir(Chan *c, Srv *s, Dir *dp)
 {

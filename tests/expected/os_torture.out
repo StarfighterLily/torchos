@@ -100,5 +100,5 @@ notes: after it, a file opens, a pipe carries and a child runs: ok
 notes: notes and kills twice: the same memory free after each: ok
 status 
 % ps | wc -l
-      5
+      6
 % exit

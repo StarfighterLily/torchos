@@ -574,12 +574,14 @@ enum {
 	COPEN	= 1<<0,		/* open: read and write may be called */
 	CRCLOSE	= 1<<1,		/* removed when the last reference goes */
 	CCEXEC	= 1<<2,		/* closed by exec */
+	CMSG	= 1<<3,		/* a 9P connection: a write on a closed pipe is an error, not a note */
 
 	/* what namec is asked to do with the name */
 	Aaccess	= 0,		/* walk to it: stat, chdir, exec */
 	Aopen,
 	Acreate,
 	Aremove,
+	Amount,		/* walk to it, but not into what's mounted on it */
 
 	Maxpath	= 1023,		/* bytes in a path */
 	Maxelem	= 255,		/* in one element of it */
@@ -625,6 +627,8 @@ struct Chan {
 	Uread	*ur;		/* reading that union: where it has got to */
 	int	dri;		/* reading a directory: the next entry */
 	void	*aux;		/* the device's */
+	u32	fid;		/* in a mounted tree (#M): the 9P fid */
+	char	*spec;		/* the root of a mounted tree: mount's aname */
 };
 
 /*
@@ -680,6 +684,7 @@ long	readstr(vlong off, char *buf, long n, char *str);
 long	readnum(vlong off, char *buf, long n, vlong val, int width);
 uint	convD2M(Dir*, uchar*, uint);	/* a stat record; 0 if it won't fit (BIT16SZ if not even its size) */
 uint	sizeD2M(Dir*);
+int	statcheck(uchar*, uint);	/* 0 if a well-made stat record of exactly that many bytes */
 int	openmode(int);		/* OREAD... from what open was given; error if it's nonsense */
 
 /*
@@ -776,9 +781,18 @@ void	urfree(Uread*);
 void	cmount(Chan *new, Chan *old, int flag);	/* the kernel's bind */
 void	cunmount(Chan *new, Chan *old);
 int	kbind(char *new, char *old, int flag);
+int	kmount(int fd, int afd, char *old, int flag, char *spec);
 int	kunmount(char *new, char *old);
 long	nsread(Proc*, char*, long, vlong);	/* #p's ns: the binds that make p's namespace */
 int	devallowed(Proc*, Rune dc);	/* may p attach #dc? (devmask, nomount) */
+
+/* devsrv.c */
+int	srvpostname(Chan*, char *buf, int n);	/* #s/name if a post holds the Chan, for ns; 0 if none */
+
+/* mnt.c: #M, the 9P client */
+Chan*	mntattach(Chan *conn, char *spec);	/* the root of the tree conn's server gives for spec */
+Chan*	mntconn(Chan*);		/* the connection a mounted tree's Chan is served over */
+u32	mntversion(Chan *conn, u32 msize, char *version);	/* fversion: the msize agreed; version becomes the one agreed (16 bytes) */
 
 /* sysfile.c: the file calls, on kernel or checked user pointers */
 Fgrp*	newfgrp(void);
@@ -798,6 +812,8 @@ int	kdup(int, int);
 int	kchdir(char*);
 int	kfd2path(int, char*, int);
 int	kremove(char*);
+int	kwstat(char*, uchar*, int);
+int	kfwstat(int, uchar*, int);
 void	kpipe(int fd[2]);
 
 /* devenv.c: the environment (#e) */

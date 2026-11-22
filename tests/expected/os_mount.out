@@ -1,0 +1,187 @@
+Torch x86_64
+Torch: light it and see.
+% mcalls | cat
+mcalls: basics
+fversion: 6 9P2000
+mount: 0
+ls /n: bad badstat big err hello late log slow sub w
+ls /n/sub: x
+cat /n/hello: hello, world
+cat /n/sub/../hello: hello, world
+stat /n/big: big length 20000 mode 0644 type M
+stat /n: mode 020000000555 qid type 0x80
+read /n/big whole: 20000 bytes, right
+read at its end: 0
+seek to 9000: 9000; 5 bytes: efghi (efghi)
+seek from the end: 19997
+pread the last 3: def
+fd2path: /n/big
+write 20000 to /n/w: 20000, flushes 0 writes 3 pending 0
+stat /n/w: length 20000 vers 3
+create /n/made: ok
+cat /n/made: made here
+create again: -1 permission denied
+remove /n/made: 0; ls /n: bad badstat big err hello late log slow sub w
+remove /n/hello: -1 permission denied
+wstat /n/w: 0; ls /n: bad badstat big err hello late log renamed slow sub
+mcalls: errors
+open /n/nonesuch: -1 file does not exist
+open /n/err: -1 no you don't
+open /n/sub to write: -1 is a directory
+read /n/bad: -1 mount rpc error
+stat /n/badstat: -1 malformed stat buffer
+write /n/hello: -1 permission denied
+cat /n/hello still: hello, world
+mcalls: flushes
+interrupted reader: 'read: interrupted'
+log: flushes 1 writes 4 pending 0
+interrupted, answered first: 'read 5: late'
+a third reader, with two waiting: 'read 13: hello, world'
+killed: kill
+killed: kill
+log: flushes 4 writes 4 pending 0
+cat /n/hello after: hello, world
+ns: mount -c '#s/tmp' /tmp
+ns: mount -c '#|/data' /n
+mcalls: ends
+unmount /n: 0
+the server: ''
+ls /n: 
+mount: 0
+cat /n/hello: hello, world
+the server killed: kill
+read: -1 i/o on hungup channel
+ls /n: i/o on hungup channel
+unmount: 0
+mount -a: 0
+ls /n: bad badstat big err hello late log motd namespace slow startup sub w
+cat /n/hello: hello, world
+create in the union: -1 mounted directory forbids creation
+ns: mount -c '#s/tmp' /tmp
+ns: mount -a '#|/data' /n
+the server: ''
+mcalls: refusals
+mount a file open to read: -1 inappropriate use of fd
+mount fd 99: -1 fd out of range or not open
+mount with an afd: -1 not in this kernel yet
+mount on /nonesuch: -1 file does not exist
+mount with bad flags: -1 bad arg in system call
+attach refused: -1 no such tree
+then a good attach on the same connection: 0; hello, world
+and a second, after it: 0; ls /n: bad badstat big err hello late log slow sub w
+ns: mount -c '#s/tmp' /tmp
+ns: mount '#|/data' /n
+ns: mount -a '#|/data' /n two
+the server: ''
+a server of another version: -1 server does not speak 9P2000
+it ended: ''
+a server that hangs up: -1 i/o on hungup channel
+it ended: ''
+mount after RFNOMNT: -1 mount/attach disallowed
+mcalls: done
+% ns
+bind '#c' /dev
+bind -a '#m' /dev
+bind '#p' /proc
+bind -c '#e' /env
+bind -c '#s' /srv
+mount -c '#s/tmp' /tmp
+% ls /tmp
+% echo hello >/tmp/x
+% cat /tmp/x
+hello
+% echo more >>/tmp/x
+% cat /tmp/x
+hello
+more
+% wc /tmp/x
+      2       2      11 /tmp/x
+% mkdir /tmp/d /tmp/d/e
+% ls /tmp /tmp/d
+/tmp:
+d/
+x
+/tmp/d:
+e/
+% cd /tmp/d/e
+% pwd
+/tmp/d/e
+% echo here >f
+% ls
+f
+% cd ../..
+% pwd
+/tmp
+% ls -d /tmp/d/e/f
+/tmp/d/e/f
+% cat /tmp/d/e/f
+here
+% mkdir /tmp/x
+mkdir: /tmp/x: file already exists
+% cat /tmp/nonesuch
+cat: /tmp/nonesuch: file does not exist
+% ps | wc -l
+      6
+% ramfs -m /n
+% ps | wc -l
+      7
+% echo second >/n/y
+% ls /n /tmp
+/n:
+y
+/tmp:
+d/
+x
+% ns
+bind '#c' /dev
+bind -a '#m' /dev
+bind '#p' /proc
+bind -c '#e' /env
+bind -c '#s' /srv
+mount -c '#s/tmp' /tmp
+mount -c '#|/data' /n
+% cat /proc/$pid/ns | wc -l
+      7
+% ramfs -s two
+% ls /srv
+tmp
+two
+% mount /srv/two /n
+% echo third >/n/z
+rc: /n/z: mounted directory forbids creation
+% mount -c /srv/two /n
+% for(i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20) if(! ~ `{ps | wc -l} 7) sleep 0.1
+% ps | wc -l
+      7
+% echo third >/n/z
+% mount -a /srv/tmp /n
+% ls /n
+d/
+x
+z
+% cat /n/x /n/z
+hello
+more
+third
+% ns
+bind '#c' /dev
+bind -a '#m' /dev
+bind '#p' /proc
+bind -c '#e' /env
+bind -c '#s' /srv
+mount -c '#s/tmp' /tmp
+mount -c '#s/two' /n
+mount -a '#s/tmp' /n
+% unmount /n
+% ls /n
+% ps | wc -l
+      7
+% ramfs -s tmp
+ramfs: post /srv/tmp: file already exists
+% mount /nonesuch /n
+mount: open /nonesuch: file does not exist
+% mount
+usage: mount [-abcC] server old [spec]
+% mount /lib/motd /n
+mount: open /lib/motd: file system read-only
+% exit

@@ -187,9 +187,129 @@ dirfstat(int fd, Dir *d)
 	return 0;
 }
 
+/* Plan 9's: ~0 in a number and "" in a string mean "leave it as it is" to wstat */
 void
 nulldir(Dir *d)
 {
-	memset(d, 0, sizeof *d);
+	memset(d, 0xFF, sizeof *d);
 	d->name = d->uid = d->gid = d->muid = "";
+}
+
+static uchar*
+putv(uchar *p, u64 v, int n)
+{
+	for(int i = 0; i < n; i++)
+		p[i] = v >> (8*i);
+	return p + n;
+}
+
+static uchar*
+puts(uchar *p, char *s)
+{
+	usize n;
+
+	n = s != nil ? strlen(s) : 0;
+	p = putv(p, n, 2);
+	memmove(p, s, n);
+	return p + n;
+}
+
+uint
+sizeD2M(Dir *d)
+{
+	char *sv[4] = {d->name, d->uid, d->gid, d->muid};
+	uint n;
+
+	n = STATFIXLEN;
+	for(int i = 0; i < 4; i++)
+		if(sv[i] != nil)
+			n += strlen(sv[i]);
+	return n;
+}
+
+uint
+convD2M(Dir *d, uchar *buf, uint nbuf)
+{
+	uchar *p;
+	uint n;
+
+	n = sizeD2M(d);
+	if(nbuf < BIT16SZ)
+		return 0;
+	if(nbuf < n){
+		putv(buf, n - BIT16SZ, 2);
+		return BIT16SZ;
+	}
+	p = putv(buf, n - BIT16SZ, 2);
+	p = putv(p, d->type, 2);
+	p = putv(p, d->dev, 4);
+	p = putv(p, d->qid.type, 1);
+	p = putv(p, d->qid.vers, 4);
+	p = putv(p, d->qid.path, 8);
+	p = putv(p, d->mode, 4);
+	p = putv(p, d->atime, 4);
+	p = putv(p, d->mtime, 4);
+	p = putv(p, d->length, 8);
+	p = puts(p, d->name);
+	p = puts(p, d->uid);
+	p = puts(p, d->gid);
+	puts(p, d->muid);
+	return n;
+}
+
+int
+statcheck(uchar *p, uint n)
+{
+	enum { Strings = 41 };	/* where the strings start */
+	uint o;
+
+	if(n < STATFIXLEN || (uint)(p[0] | p[1] << 8) + BIT16SZ != n)
+		return -1;
+	o = Strings;
+	for(int i = 0; i < 4; i++){
+		if(o + BIT16SZ > n)
+			return -1;
+		o += BIT16SZ + (p[o] | p[o+1] << 8);
+	}
+	return o == n ? 0 : -1;
+}
+
+static uchar*
+dirbuf(Dir *d, uint *np)
+{
+	uchar *buf;
+
+	*np = sizeD2M(d);
+	buf = malloc(*np);
+	if(buf != nil)
+		convD2M(d, buf, *np);
+	return buf;
+}
+
+int
+dirwstat(char *name, Dir *d)
+{
+	uchar *buf;
+	uint n;
+	int r;
+
+	if((buf = dirbuf(d, &n)) == nil)
+		return -1;
+	r = wstat(name, buf, n);
+	free(buf);
+	return r < 0 ? -1 : 0;
+}
+
+int
+dirfwstat(int fd, Dir *d)
+{
+	uchar *buf;
+	uint n;
+	int r;
+
+	if((buf = dirbuf(d, &n)) == nil)
+		return -1;
+	r = fwstat(fd, buf, n);
+	free(buf);
+	return r < 0 ? -1 : 0;
 }

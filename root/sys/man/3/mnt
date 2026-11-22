@@ -1,0 +1,45 @@
+.TH MNT 3
+.SH NAME
+mnt \- the mount driver: 9P2000 to file servers
+.SH SYNOPSIS
+.nf
+.B mount(fd, -1, old, flag, spec)
+.B #M
+.fi
+.SH DESCRIPTION
+.B #M
+is how the kernel talks to file servers: every operation on a file in a mounted tree becomes a 9P2000 request
+written to the connection
+.I mount
+was given, and the reply read from it is the operation's result. It can't be attached by name; only
+.I mount
+(see
+.IR bind (2))
+makes its trees.
+.PP
+Requests from many processes are outstanding at once, each with a tag of its own, so a request the server is
+slow to answer (a read waiting for something to happen) holds up nothing else. A process interrupted while it
+waits asks the server to forget the request
+.RB ( Tflush )
+and waits for that to be answered; if the reply to the request comes first, the request happened and its result
+stands. A process killed while it waits leaves its requests to be cleaned up as their answers come.
+.PP
+Mounting an open file that's already a connection uses it again, with an attach of its own; it's closed when the
+last file of every tree mounted from it is. Reads and writes larger than the message size (8 KB of data) are
+split. A server that sends something malformed (a reply to the wrong request, a count larger than asked, a bad
+stat record) gets
+.B mount rpc error
+or
+.BR "malformed stat buffer" ;
+one whose connection ends, or a write to which fails, is hung up: every request then fails with
+.BR "i/o on hungup channel" .
+A mount of a server that has died can still be unmounted, or bound over.
+.PP
+The client speaks plain 9P2000. A stat of a file in a mounted tree says its type is
+.B M
+and its dev is the connection's number.
+.SH SEE ALSO
+.IR mount (1),
+.IR bind (2),
+.IR 9p (2),
+.IR srv (3)

@@ -46,4 +46,6 @@ it can name; a sandbox leaves
 out of its device mask and doesn't bind it.
 .SH SEE ALSO
 .IR bind (1),
+.IR mount (1),
+.IR ramfs (4),
 .IR proc (3)

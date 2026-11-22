@@ -393,5 +393,7 @@ program could exhaust has a limit that fails cleanly:
 | Mount table | Grows; per namespace 4,096 entries |
 | Union members | Unlimited (each is a mount entry) |
 | Posts in `#s` | 1,024, for the machine |
+| Requests outstanding on one 9P connection | 1,024, abandoned ones (a client killed while it waited) included |
+| Mounts nested (a connection that is a file in a mounted tree) | 4 deep |
 | CPUs | 64 |
 | Physical memory | What the direct map holds: 64 TB on x86-64's 48-bit layout |

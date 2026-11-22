@@ -629,11 +629,43 @@ kbind(char *new, char *old, int flag)
 		nexterror();
 	}
 	c0 = namec(new, Aaccess, 0, 0);
-	c1 = namec(old, Aaccess, 0, 0);
+	c1 = namec(old, Amount, 0, 0);
 	cmount(c0, c1, flag);
 	poperror();
 	cclose(c0);
 	cclose(c1);
+	return 0;
+}
+
+/* bind's work for the root of what the 9P server on fd serves for spec */
+int
+kmount(int fd, int afd, char *old, int flag, char *spec)
+{
+	Chan *volatile c0, *volatile c1, *volatile ac;
+
+	if((flag & ~(MORDER|MCREATE|MCACHE)) != 0 || (flag & MORDER) == MORDER)
+		error(Ebadarg);
+	if(afd != -1)
+		error(Enotyet);		/* fauth: with the first server that wants it */
+	if(!devallowed(up, 'M'))
+		error(Enoattach);
+	c0 = c1 = ac = nil;
+	if(waserror()){
+		cclose(c0);
+		cclose(c1);
+		cclose(ac);
+		nexterror();
+	}
+	c0 = fdtochan(fd, -1);
+	if(c0->mode != ORDWR || !(c0->flag & COPEN))
+		error(Ebadusefd);	/* requests one way, replies the other */
+	c1 = namec(old, Amount, 0, 0);
+	ac = mntattach(c0, spec);
+	cmount(ac, c1, flag);
+	poperror();
+	cclose(c0);
+	cclose(c1);
+	cclose(ac);
 	return 0;
 }
 
@@ -650,7 +682,7 @@ kunmount(char *new, char *old)
 	}
 	if(new != nil)
 		c0 = namec(new, Aaccess, 0, 0);
-	c1 = namec(old, Aaccess, 0, 0);
+	c1 = namec(old, Amount, 0, 0);
 	cunmount(c0, c1);
 	poperror();
 	cclose(c0);
@@ -699,11 +731,12 @@ chanpath(Chan *c)
 long
 nsread(Proc *p, char *buf, long n, vlong off)
 {
-	enum { Linemax = 2*(2*Maxpath+3) + 32, Nsbuf = 64*1024 };
+	enum { Qmax = 2*Maxpath+3, Qspec = 2*Maxelem+3, Linemax = 2*Qmax + Qspec + 32, Nsbuf = 64*1024 };
 	Pgrp *pg;
 	Mhead *mh;
 	Union *u;
-	char *line, *qa, *qb, *kbuf;
+	char *line, *qa, *qb, *qs, *kbuf, *opt, post[Maxpath+1];
+	Chan *to;
 	vlong pos;
 	long got, len, a, b;
 
@@ -717,23 +750,33 @@ nsread(Proc *p, char *buf, long n, vlong off)
 	/* made in the kernel's memory, and copied out once unlocked: the copy may fault */
 	if(n > Nsbuf)
 		n = Nsbuf;
-	line = malloc(Linemax + 2*(2*Maxpath+3) + n);
+	line = malloc(Linemax + 2*Qmax + Qspec + n);
 	if(line == nil){
 		closepgrp(pg);
 		error(Enomem);
 	}
-	kbuf = line + Linemax + 2*(2*Maxpath+3);
+	kbuf = line + Linemax + 2*Qmax + Qspec;
 	qa = line + Linemax;
-	qb = qa + 2*Maxpath+3;
+	qb = qa + Qmax;
+	qs = qb + Qmax;
 	qlock(&pg->ql);
 	pos = 0;
 	got = 0;
 	for(mh = pg->mnt; mh != nil && got < n; mh = mh->next){
 		u = mh->u;
 		for(int i = 0; i < u->n && got < n; i++){
-			snprint(line, Linemax, "bind %s%s %s\n",
-				i == 0 ? (u->member[i].flag & MCREATE ? "-c " : "") : (u->member[i].flag & MCREATE ? "-ac " : "-a "),
-				quote(chanpath(u->member[i].to), qa, 2*Maxpath+3), quote(chanpath(mh->from), qb, 2*Maxpath+3));
+			to = u->member[i].to;
+			opt = i == 0 ? (u->member[i].flag & MCREATE ? "-c " : "") : (u->member[i].flag & MCREATE ? "-ac " : "-a ");
+			if(to->spec != nil){
+				/* a server's tree: the connection it came over (its post, if it has one), and the spec */
+				if(!srvpostname(mntconn(to), post, sizeof post))
+					kstrcpy(post, chanpath(mntconn(to)), sizeof post);
+				snprint(line, Linemax, "mount %s%s %s%s%s\n", opt,
+					quote(post, qa, Qmax), quote(chanpath(mh->from), qb, Qmax),
+					to->spec[0] != 0 ? " " : "", to->spec[0] != 0 ? quote(to->spec, qs, Qspec) : "");
+			}else
+				snprint(line, Linemax, "bind %s%s %s\n", opt,
+					quote(chanpath(to), qa, Qmax), quote(chanpath(mh->from), qb, Qmax));
 			len = strlen(line);
 			/* the part of this line in [off, off+n) */
 			a = off > pos ? off - pos : 0;

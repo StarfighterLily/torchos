@@ -1,0 +1,60 @@
+.TH RAMFS 4
+.SH NAME
+ramfs \- a file system in memory
+.SH SYNOPSIS
+.B ramfs
+[
+.B -s
+.I name
+]
+[
+.B -m
+.I mtpt
+]
+.SH DESCRIPTION
+.I Ramfs
+serves a tree of files and directories kept in its own memory, over 9P2000, until nothing holds its
+connection any more; then they're gone.
+.B -s
+posts it as
+.BI /srv/ name
+for others to mount;
+.B -m
+mounts it at
+.I mtpt
+(files may be created in it). With neither it's mounted at
+.BR /tmp .
+.I Ramfs
+returns at once: the server is a child of its own, in a note group of its own and with a clean namespace, so
+it keeps no other server alive.
+.PP
+.B /lib/startup
+runs
+.B "ramfs -s tmp"
+and mounts the post at
+.B /tmp
+in the namespace every shell starts from.
+.PP
+Files have 9P's mode bits, of which only the owner's mean anything; the owner of everything is
+.BR torch .
+A directory's bits limit those of the files made in it, as on Plan 9.
+.B DMAPPEND
+makes every write go to the end;
+.B DMEXCL
+lets a file be open once at a time
+.RB ( "file in use" ).
+A file removed while it's open stays until the last fid on it is clunked.
+.I Wstat
+changes a file's name, mode (but not whether it's a directory), length and modification time.
+A file holds at most 64 MB.
+.SH EXAMPLES
+.EX
+% ramfs -m /n
+% mkdir /n/d
+% echo kept >/n/d/f
+% unmount /n             # and the server ends
+.EE
+.SH SEE ALSO
+.IR mount (1),
+.IR srv (3),
+.IR 9p (2)

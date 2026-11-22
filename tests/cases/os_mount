@@ -1,0 +1,55 @@
+# os_mount: 9P (N4). mcalls mounts a server of its own and tries every call through #M: reads in pieces, seeks,
+# writes, create, remove, wstat, the server's errors and malformed replies, a read interrupted and one killed while
+# waiting (flushed), requests outstanding at once, unmount ending the server, a dead server hung up, a union, the
+# refusals. Then ramfs: /tmp, which /lib/startup posts and mounts, used by the usual programs; a second ramfs
+# mounted at /n and unmounted, ps showing its server gone; the mounts as ns prints them. mcalls prints through cat:
+# a line at a time at the console is slow in QEMU once the screen scrolls (docs/log.md, 2026-11-22).
+cmdline: root=rom
+---
+mcalls | cat
+ns
+ls /tmp
+echo hello >/tmp/x
+cat /tmp/x
+echo more >>/tmp/x
+cat /tmp/x
+wc /tmp/x
+mkdir /tmp/d /tmp/d/e
+ls /tmp /tmp/d
+cd /tmp/d/e
+pwd
+echo here >f
+ls
+cd ../..
+pwd
+ls -d /tmp/d/e/f
+cat /tmp/d/e/f
+mkdir /tmp/x
+cat /tmp/nonesuch
+ps | wc -l
+ramfs -m /n
+ps | wc -l
+echo second >/n/y
+ls /n /tmp
+ns
+cat /proc/$pid/ns | wc -l
+ramfs -s two
+ls /srv
+mount /srv/two /n
+echo third >/n/z
+mount -c /srv/two /n
+for(i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20) if(! ~ `{ps | wc -l} 7) sleep 0.1
+ps | wc -l
+echo third >/n/z
+mount -a /srv/tmp /n
+ls /n
+cat /n/x /n/z
+ns
+unmount /n
+ls /n
+ps | wc -l
+ramfs -s tmp
+mount /nonesuch /n
+mount
+mount /lib/motd /n
+exit

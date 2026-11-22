@@ -25,7 +25,8 @@ console (a `% ` prompt on the screen and the serial line); `exit` or Ctrl+D at r
 `init=/bin/calls` makes that program process 1 (the machine ends when it does):
 `python tools/qemu.py --headless --cmdline "root=rom init=/bin/calls"` runs the user-mode tests by hand.
 
-The userland: `lib/libc`, `lib/libbio`; a program is `cmd/NAME.c`, or every `.c` in `cmd/NAME/` (rc).
+The userland: `lib/libc` (with `fcall.h`, 9P messages), `lib/libbio`, `lib/lib9p` (file servers); a program is
+`cmd/NAME.c`, or every `.c` in `cmd/NAME/` (rc). `/tmp` is a `ramfs` that `/lib/startup` mounts.
 
 Skills in `.claude/skills/` have the detail: `torch-build` (build, test, writing cases), `torch-run` (booting and
 looking), `torch-debug` (faults, hangs, lldb), `torch-milestone` (how a milestone is done). Use the `kernel-reviewer`

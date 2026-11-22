@@ -12,7 +12,10 @@
  *
  * A read takes what's there, up to what was asked, waiting only if
  * there's nothing; it reads 0 once the other end is closed and the buffer
- * empty. A write waits for room; if the other end is closed it fails
+ * empty. A write of up to 64 KB waits for room for all of it and then
+ * goes in whole, so one interrupted while it waits has written nothing
+ * (a 9P message on a mount's connection is never cut in two); a longer
+ * one goes in as room comes. if the other end is closed it fails
  * with Ehungup and the note "sys: write on closed pipe", as Plan 9's.
  * Bytes are a stream: write boundaries aren't kept.
  *
@@ -37,6 +40,7 @@ struct Queue {
 	int	noreader;	/* its reading end is closed */
 	int	nowriter;	/* its writing end is closed */
 	QLock	rlk, wlk;	/* one reader, one writer */
+	u64	want;		/* the writer's: room it waits for */
 	Rendez	rr, wr;		/* a reader waiting for bytes, a writer for room */
 };
 
@@ -201,7 +205,7 @@ writable(void *v)
 	Queue *q;
 
 	q = v;
-	return q->w - q->r < Pipesize || q->noreader;
+	return Pipesize - (q->w - q->r) >= q->want || q->noreader;
 }
 
 static long
@@ -268,6 +272,7 @@ pipewrite(Chan *c, void *va, long n, vlong off)
 		nexterror();
 	}
 	for(done = 0; done < n; done += part){
+		q->want = n - done <= Pipesize ? (u64)(n - done) : 1;
 		up->psstate = "Pipe";
 		while(!writable(q))
 			sleep(&q->wr, writable, q);
@@ -275,7 +280,9 @@ pipewrite(Chan *c, void *va, long n, vlong off)
 		ilock(&q->l);
 		if(q->noreader){
 			iunlock(&q->l);
-			postnote(up, "sys: write on closed pipe");
+			/* a mount's connection: the server's end is the one gone, and the client only sees errors */
+			if(!(c->flag & CMSG))
+				postnote(up, "sys: write on closed pipe");
 			error(Ehungup);
 		}
 		w = q->w;

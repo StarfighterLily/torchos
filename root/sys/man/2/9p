@@ -1,0 +1,134 @@
+.TH 9P 2
+.SH NAME
+srv, postmountsrv, respond, readstr, readbuf, dirread9p \- writing 9P file servers
+.SH SYNOPSIS
+.nf
+.B #include <u.h>
+.B #include <libc.h>
+.B #include <fcall.h>
+.B #include <9p.h>
+.PP
+.B void srv(Srv *s)
+.PP
+.B void postmountsrv(Srv *s, char *name, char *mtpt, int flag)
+.PP
+.B void respond(Req *r, char *err)
+.PP
+.B void readstr(Req *r, char *s)
+.PP
+.B void readbuf(Req *r, void *buf, long n)
+.PP
+.B void dirread9p(Req *r, Dirgen *gen, void *aux)
+.fi
+.SH DESCRIPTION
+.I Lib9p
+does the protocol for a file server: the server fills in a
+.B Srv
+with the operations it has, and the library reads the requests, keeps the fids and tags, checks what 9P requires
+(a fid open before it is read, a directory read from where the last read ended, no walk of an open fid), and
+calls the operation with a
+.BR Req :
+the request in
+.BR ifcall ,
+the answer to fill in
+.BR ofcall ,
+the fid in
+.BR fid .
+The operation answers with
+.B respond(r, nil)
+or
+.BR "respond(r, \(dqerror\(dq)" ,
+then or later: a request can wait for something else to happen while the server goes on reading.
+.PP
+The operations are
+.BR attach ,
+.BR open ,
+.BR create ,
+.BR read ,
+.BR write ,
+.BR remove ,
+.BR stat
+(fill in
+.BR r->d ),
+.BR wstat
+(the new values in
+.BR r->d ,
+.B ~0
+and
+.B \(dq\(dq
+for those to leave as they are),
+.BR flush ,
+and
+.B walk1
+and
+.BR clone ,
+which move a fid one name along and copy one, and answer at once with an error string or nil.
+.B destroyfid
+is told of each fid that goes;
+.BR start ,
+if there is one, runs first thing in the process
+.I postmountsrv
+makes, and
+.B end
+when the connection ends. A missing operation gives
+.B permission denied
+(or for
+.BR open ,
+success). Each
+.B Fid
+has an
+.B aux
+for the server, as does the
+.BR Req .
+.PP
+.I Srv
+serves the connection on
+.B s->infd
+and
+.B s->outfd
+until it ends.
+.I Postmountsrv
+makes a pipe, posts its end as
+.BI /srv/ name
+if
+.I name
+isn't nil, starts
+.I srv
+on the other end in a new process (its own note group, a copy of the namespace), and mounts it at
+.I mtpt
+with
+.I flag
+if
+.I mtpt
+isn't nil.
+.PP
+For a read,
+.B r->ofcall.data
+has room for
+.B r->ifcall.count
+bytes;
+.I readstr
+and
+.I readbuf
+answer a read of a file that holds a string or a buffer, and
+.I dirread9p
+one of a directory, whose entries
+.I gen
+fills in one at a time, by number, returning -1 past the last. They set
+.B r->ofcall.count
+and the server still calls
+.IR respond .
+.PP
+A flushed request is answered as usual, or by the server's
+.B flush
+operation, which gets the flush with
+.B r->oldreq
+the request; Rflush is sent after that request's answer.
+.SH SEE ALSO
+.IR ramfs (4),
+.IR mnt (3),
+.IR mount (1)
+.SH BUGS
+One process does all the serving; there is no
+.I libthread
+yet.

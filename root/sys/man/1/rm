@@ -1,0 +1,29 @@
+.TH RM 1
+.SH NAME
+rm \- remove files
+.SH SYNOPSIS
+.B rm
+[
+.B -fr
+]
+.I file ...
+.SH DESCRIPTION
+.I Rm
+removes each file.
+A directory must be empty, unless
+.B -r
+is given, which removes what is in it first, all the way down.
+.B -f
+says nothing of the files it couldn't remove.
+.PP
+Removing a post in
+.B /srv
+drops the reference the post held to a server's connection
+(see
+.IR srv (3));
+a server that nothing else holds then reads the end and exits.
+.SH DIAGNOSTICS
+A file that couldn't be removed is named, with why, and the status is
+.BR errors .
+Files on the boot image can't be removed:
+.BR "file system read-only" .

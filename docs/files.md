@@ -156,12 +156,19 @@ bind -c '#e' /env
 bind '#I' /net
 bind -a '#l' /net
 bind '#g' /n/seg
-mount -a /srv/cs /net          # the connection server, started by /lib/startup
-mount -c /srv/tmp /tmp         # a ramfs
 ```
 
 The root itself (`bind -c '#H/main' /`, or `#R` alone for a live boot) is bound by `init` before it reads this file,
-since the file is on it.
+since the file is on it. The servers are mounted by `/lib/startup`, which starts them after this file is read and
+shares `init`'s namespace, so every shell has them:
+
+```
+ramfs -s tmp; mount -c /srv/tmp /tmp      # N4
+ndb/cs; mount -a /srv/cs /net             # N7
+```
+
+A namespace built later from this file (`newns`) mounts them from their posts with lines of its own, as `ns`
+prints them: `mount -c '#s/tmp' /tmp`.
 
 ### Standard directories
 
@@ -182,7 +189,18 @@ A file server is an ordinary process that answers 9P2000 messages on a file desc
 namespace; the kernel's mount driver (`#M`) turns each operation on its files into 9P requests (`Twalk`, `Topen`,
 `Tread`...) and the replies into results. Requests from many processes are outstanding at once, matched by tag, so one
 slow request (a window waiting for a line) holds up nothing else, which is what Torch on Flare's tagged mount
-device (M10) did with its own protocol. An interrupted request sends `Tflush`.
+device (M10) did with its own protocol. No kernel process reads the replies: as in Plan 9, the first process waiting
+on a connection reads them, handing each to the process that asked, until its own comes, and then another waiting
+takes over. An interrupted request sends `Tflush` and waits for its answer (a reply to the request that comes first
+means it happened); a process killed while it waits leaves both to be freed as their answers come, so a tag is never
+used again while the server may still answer it. A reply that doesn't make sense (a count larger than asked, a bad
+stat record) fails that request alone (`mount rpc error`, `malformed stat buffer`). A message whose size field is
+impossible, the end of the connection, or a write to it that may have sent half a message ends it (a pipe takes a
+message whole or not at all, so an interrupted write to one doesn't): everything mounted from it is then hung up
+(`i/o on hungup channel`), and can still be unmounted, since naming a mount point as `old` (`bind`, `mount`,
+`unmount`) never walks into what's mounted there. Mounting an open file that's already a connection uses it again,
+with an attach of its own: a post mounted by many processes is one client to its server. `fversion` agrees the
+version and message size ahead of `mount`, but a connection keeps them only while something is mounted from it.
 
 **Posting** (`/srv`): a server writes the number of an open file descriptor to a new file in `/srv`; opening that
 name later gives the same open file, so other processes can `mount` the server. Removing the post drops the reference.
@@ -193,9 +211,10 @@ end-of-file and exits.
 operations it supports, as `lib/fsrv.em` did on Flare, and `lib9p` handles fids, tags, flushes, and requests answered
 later.
 
-**`9P2000` and its variants**: the mount driver speaks plain 9P2000. It also accepts a server that answers `Tversion`
-with `9P2000.u` (as Linux and QEMU's servers can) and ignores the extension fields, so a Linux machine's directory can
-be mounted. Torch's servers answer 9P2000.
+**`9P2000` and its variants**: the mount driver speaks plain 9P2000. It is to accept a server that answers `Tversion`
+with `9P2000.u` (as Linux and QEMU's servers can) and ignore the extension fields, so a Linux machine's directory can
+be mounted (not yet: with the first such server to test against, N5's virtio or N7's network). Torch's servers answer
+9P2000.
 
 ## Confining a program
 

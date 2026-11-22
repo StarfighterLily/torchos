@@ -15,11 +15,11 @@ C (D2), statically linked (D6), built on the host until Ember's native compiler 
 ```
 #!/bin/rc
 # /lib/startup: run once by init, before the first shell.
-ramfs -s tmp                                  # /tmp, mounted by /lib/namespace
+ramfs -s tmp; mount -c /srv/tmp /tmp         # /tmp; startup shares init's namespace, so every shell has it
 usb/start                                     # USB keyboards, mice, disks, Ethernet adapters
 if(! ~ $nonet 1){
     for(e in /net/ether*) ip/ipconfig $e &
-    ndb/cs; ndb/dns
+    ndb/cs; ndb/dns; mount -a /srv/cs /net
     timesync &
     tinderbox
     listen -t /lib/export tcp!*!torch &       # sealed calls from paired machines only

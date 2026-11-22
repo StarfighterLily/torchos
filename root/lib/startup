@@ -1,4 +1,7 @@
 #!/bin/rc
 # /lib/startup: run once by init, before the first shell (docs/userland.md, "Startup").
-# The services come as their milestones do: ramfs and /tmp (N4), the network (N7), Lantern (N8).
+# The services come as their milestones do: the network (N7), Lantern (N8).
+# Its namespace is init's, so what it mounts every shell has.
+ramfs -s tmp
+mount -c /srv/tmp /tmp
 cat /lib/motd

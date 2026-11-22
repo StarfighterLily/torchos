@@ -1,0 +1,549 @@
+#include <u.h>
+#include <libc.h>
+#include <fcall.h>
+#include <9p.h>
+
+/*
+ * lib9p's server loop (9p.h): requests read one at a time, checked, and
+ * handed to the server's operations; respond() packs the answer, does
+ * what the answer means for the fid (open, walked, clunked), and
+ * answers any flushes that waited for it.
+ */
+
+enum {
+	Msize	= 8192 + IOHDRSZ,
+	Maxfid	= 16384,	/* per connection: a client that leaks fids fails cleanly */
+};
+
+void*
+emalloc9p(usize n)
+{
+	void *v;
+
+	if((v = mallocz(n, 1)) == nil)
+		sysfatal("out of memory");
+	return v;
+}
+
+char*
+estrdup9p(char *s)
+{
+	char *t;
+
+	if((t = strdup(s)) == nil)
+		sysfatal("out of memory");
+	return t;
+}
+
+static Fid*
+lookfid(Srv *s, u32 fid)
+{
+	for(Fid *f = s->fids; f != nil; f = f->next)
+		if(f->fid == fid)
+			return f;
+	return nil;
+}
+
+static void
+addfid(Srv *s, Fid *f)
+{
+	f->next = s->fids;
+	s->fids = f;
+	s->nfid++;
+}
+
+static void
+freefid(Srv *s, Fid *f)
+{
+	Fid **l;
+
+	for(l = &s->fids; *l != nil; l = &(*l)->next)
+		if(*l == f){
+			*l = f->next;
+			s->nfid--;
+			break;
+		}
+	if(s->destroyfid != nil)
+		s->destroyfid(f);
+	free(f);
+}
+
+static Fid*
+newfid(u32 fid)
+{
+	Fid *f;
+
+	f = emalloc9p(sizeof *f);
+	f->fid = fid;
+	f->omode = -1;
+	return f;
+}
+
+static Req*
+lookreq(Srv *s, u32 tag)
+{
+	for(Req *r = s->reqs; r != nil; r = r->next)
+		if(r->tag == tag && !r->responded)
+			return r;
+	return nil;
+}
+
+static void
+freereq(Req *r)
+{
+	free(r->buf);
+	free(r->rbuf);
+	free(r->strs);
+	free(r);
+}
+
+static void
+unlinkreq(Srv *s, Req *r)
+{
+	Req **l;
+
+	for(l = &s->reqs; *l != nil; l = &(*l)->next)
+		if(*l == r){
+			*l = r->next;
+			break;
+		}
+}
+
+/* fid's walk to newfid, on a copy: the fid isn't changed unless every name is walked */
+static void
+swalk(Srv *s, Req *r)
+{
+	Fid *nf;
+	char *e;
+	Qid q;
+	int i;
+
+	if(r->fid->omode != -1){
+		respond(r, "cannot walk an open fid");
+		return;
+	}
+	if(r->ifcall.nwname > 0 && !(r->fid->qid.type & QTDIR)){
+		respond(r, "walk in a non-directory");
+		return;
+	}
+	if(r->ifcall.newfid != r->ifcall.fid && lookfid(s, r->ifcall.newfid) != nil){
+		respond(r, "duplicate fid");
+		return;
+	}
+	if(r->ifcall.newfid != r->ifcall.fid && s->nfid >= Maxfid){
+		respond(r, "too many fids");
+		return;
+	}
+	if(r->ifcall.nwname > 0 && s->walk1 == nil){
+		respond(r, "no walk function");
+		return;
+	}
+	nf = newfid(r->ifcall.newfid);
+	nf->qid = r->fid->qid;
+	if(s->clone != nil && (e = s->clone(r->fid, nf)) != nil){
+		free(nf);
+		respond(r, e);
+		return;
+	}
+	e = nil;
+	for(i = 0; i < r->ifcall.nwname; i++){
+		if(!(nf->qid.type & QTDIR)){
+			e = "walk in a non-directory";
+			break;
+		}
+		if((e = s->walk1(nf, r->ifcall.wname[i], &q)) != nil)
+			break;
+		nf->qid = q;
+		r->ofcall.wqid[i] = q;
+	}
+	r->ofcall.nwqid = i;
+	if(i < r->ifcall.nwname){
+		/* not all of it: nothing changes, and only the first failing is an error */
+		if(s->destroyfid != nil)
+			s->destroyfid(nf);
+		free(nf);
+		respond(r, i == 0 ? e : nil);
+		return;
+	}
+	if(r->ifcall.newfid == r->ifcall.fid){
+		/* the fid itself moves: its old self goes */
+		Fid *old = r->fid;
+		if(s->destroyfid != nil)
+			s->destroyfid(old);
+		nf->next = old->next;
+		*old = *nf;
+		free(nf);
+		nf = old;
+	}else{
+		addfid(s, nf);
+		r->newfid = nf;
+	}
+	respond(r, nil);
+}
+
+static void
+dispatch(Srv *s, Req *r)
+{
+	Fcall *t;
+	Req *o;
+	int dir;
+
+	t = &r->ifcall;
+	switch(t->type){
+	case Tversion:
+	case Tauth:
+	case Tattach:
+	case Tflush:
+		break;
+	default:
+		if((r->fid = lookfid(s, t->fid)) == nil){
+			respond(r, "unknown fid");
+			return;
+		}
+	}
+	switch(t->type){
+	default:
+		respond(r, "bad 9P message");
+		return;
+	case Tversion:
+		while(s->fids != nil)
+			freefid(s, s->fids);
+		r->ofcall.msize = t->msize < s->msize ? t->msize : s->msize;
+		r->ofcall.version = strncmp(t->version, "9P2000", 6) == 0 ? "9P2000" : "unknown";
+		respond(r, nil);
+		return;
+	case Tauth:
+		respond(r, "authentication not required");
+		return;
+	case Tattach:
+		if(lookfid(s, t->fid) != nil){
+			respond(r, "duplicate fid");
+			return;
+		}
+		if(s->nfid >= Maxfid){
+			respond(r, "too many fids");
+			return;
+		}
+		r->fid = newfid(t->fid);
+		addfid(s, r->fid);
+		if(s->attach != nil)
+			s->attach(r);
+		else
+			respond(r, nil);
+		return;
+	case Tflush:
+		o = lookreq(s, t->oldtag);
+		if(o == nil || o == r || o->nflush >= (int)nelem(o->flush)){
+			respond(r, nil);
+			return;
+		}
+		r->oldreq = o;
+		o->flush[o->nflush++] = r;
+		if(s->flush != nil)
+			s->flush(r);
+		return;
+	case Twalk:
+		swalk(s, r);
+		return;
+	case Topen:
+		if(r->fid->omode != -1){
+			respond(r, "fid already open");
+			return;
+		}
+		if((r->fid->qid.type & QTDIR) && (t->mode & ~OTRUNC) != OREAD){
+			respond(r, "is a directory");
+			return;
+		}
+		r->ofcall.qid = r->fid->qid;
+		if(s->open != nil)
+			s->open(r);
+		else
+			respond(r, nil);
+		return;
+	case Tcreate:
+		if(r->fid->omode != -1){
+			respond(r, "fid already open");
+			return;
+		}
+		if(!(r->fid->qid.type & QTDIR)){
+			respond(r, "create in a non-directory");
+			return;
+		}
+		if(s->create == nil){
+			respond(r, "permission denied");
+			return;
+		}
+		s->create(r);
+		return;
+	case Tread:
+		if(r->fid->omode == -1 || (r->fid->omode & 3) == OWRITE){
+			respond(r, "fid not open for reading");
+			return;
+		}
+		dir = r->fid->qid.type & QTDIR;
+		if(dir && t->offset != 0 && t->offset != r->fid->diroffset){
+			respond(r, "bad offset in directory read");
+			return;
+		}
+		if(t->count > s->msize - IOHDRSZ)
+			t->count = s->msize - IOHDRSZ;
+		r->rbuf = emalloc9p(t->count + 1);
+		r->ofcall.data = r->rbuf;
+		if(s->read == nil){
+			respond(r, "no read function");
+			return;
+		}
+		s->read(r);
+		return;
+	case Twrite:
+		if(r->fid->omode == -1 || ((r->fid->omode & 3) != OWRITE && (r->fid->omode & 3) != ORDWR)){
+			respond(r, "fid not open for writing");
+			return;
+		}
+		if(s->write == nil){
+			respond(r, "permission denied");
+			return;
+		}
+		s->write(r);
+		return;
+	case Tclunk:
+		freefid(s, r->fid);
+		r->fid = nil;
+		respond(r, nil);
+		return;
+	case Tremove:
+		if(s->remove == nil){
+			respond(r, "permission denied");
+			return;
+		}
+		s->remove(r);
+		return;
+	case Tstat:
+		if(s->stat == nil){
+			respond(r, "no stat function");
+			return;
+		}
+		s->stat(r);
+		return;
+	case Twstat:
+		if(statcheck(t->stat, t->nstat) < 0){
+			respond(r, "bad stat buffer");
+			return;
+		}
+		r->strs = emalloc9p(t->nstat);
+		convM2D(t->stat, t->nstat, &r->d, r->strs);
+		if(s->wstat == nil){
+			respond(r, "permission denied");
+			return;
+		}
+		s->wstat(r);
+		return;
+	}
+}
+
+void
+respond(Req *r, char *err)
+{
+	Srv *s;
+	Fcall *t, *o;
+	uchar *buf, *st;
+	uint n;
+	int ok;
+
+	s = r->srv;
+	t = &r->ifcall;
+	o = &r->ofcall;
+	if(r->responded)
+		sysfatal("respond: a request answered twice (tag %d)", r->tag);
+	r->responded = 1;
+	st = nil;
+	ok = err == nil;
+	if(!ok){
+		o->type = Rerror;
+		o->ename = err;
+	}
+	switch(t->type){
+	case Tattach:
+		if(ok)
+			r->fid->qid = o->qid;
+		else
+			freefid(s, r->fid);
+		break;
+	case Topen:
+	case Tcreate:
+		if(ok){
+			r->fid->omode = t->mode;
+			r->fid->qid = o->qid;
+			r->fid->diroffset = 0;
+			r->fid->dirindex = 0;
+		}
+		break;
+	case Tread:
+		if(ok && (r->fid->qid.type & QTDIR))
+			r->fid->diroffset = t->offset + o->count;
+		break;
+	case Tremove:
+		freefid(s, r->fid);	/* clunked whether or not the file went */
+		r->fid = nil;
+		break;
+	case Tstat:
+		if(ok){
+			n = sizeD2M(&r->d);
+			st = emalloc9p(n);
+			convD2M(&r->d, st, n);
+			o->stat = st;
+			o->nstat = n;
+		}
+		break;
+	}
+	n = sizeS2M(o);
+	buf = emalloc9p(n ? n : 1);
+	if(n == 0 || n > s->msize || convS2M(o, buf, n) != n){
+		/* too big to send (a long error string, say): say so instead */
+		o->type = Rerror;
+		o->ename = "reply too big";
+		n = convS2M(o, buf, sizeS2M(o));
+	}
+	if(write(s->outfd, buf, n) != (long)n)
+		fprint(2, "lib9p: write: %r\n");
+	free(buf);
+	free(st);
+	unlinkreq(s, r);
+	/* Rflush goes after the answer to what it flushed */
+	for(int i = 0; i < r->nflush; i++)
+		if(!r->flush[i]->responded)
+			respond(r->flush[i], nil);
+	if(t->type == Tflush && r->oldreq != nil){
+		for(int i = 0; i < r->oldreq->nflush; i++)
+			if(r->oldreq->flush[i] == r)
+				r->oldreq->flush[i] = r->oldreq->flush[--r->oldreq->nflush];
+	}
+	freereq(r);
+}
+
+void
+srv(Srv *s)
+{
+	Req *r;
+	uchar *buf;
+	int n;
+
+	if(s->msize == 0 || s->msize > Msize)
+		s->msize = Msize;
+	for(;;){
+		buf = emalloc9p(s->msize);
+		n = read9pmsg(s->infd, buf, s->msize);
+		if(n <= 0){
+			free(buf);
+			break;
+		}
+		r = emalloc9p(sizeof *r);
+		r->buf = buf;
+		r->srv = s;
+		if(convM2S(buf, n, &r->ifcall) == 0){
+			fprint(2, "lib9p: a malformed message, dropped\n");
+			freereq(r);
+			continue;
+		}
+		r->tag = r->ifcall.tag;
+		r->ofcall.type = r->ifcall.type + 1;
+		r->ofcall.tag = r->tag;
+		if(lookreq(s, r->tag) != nil){
+			r->next = s->reqs;
+			s->reqs = r;
+			respond(r, "duplicate tag");
+			continue;
+		}
+		r->next = s->reqs;
+		s->reqs = r;
+		dispatch(s, r);
+	}
+	while(s->fids != nil)
+		freefid(s, s->fids);
+	if(s->end != nil)
+		s->end(s);
+}
+
+void
+postmountsrv(Srv *s, char *name, char *mtpt, int flag)
+{
+	char path[256];
+	int p[2], fd;
+
+	if(pipe(p) < 0)
+		sysfatal("pipe: %r");
+	s->infd = s->outfd = p[1];
+	/* posted first, so a name that's taken costs no process */
+	if(name != nil){
+		snprint(path, sizeof path, "/srv/%s", name);
+		if((fd = create(path, OWRITE|OEXCL, 0600)) < 0)
+			sysfatal("post %s: %r", path);
+		if(fprint(fd, "%d", p[0]) < 0){
+			remove(path);
+			sysfatal("post %s: %r", path);
+		}
+		close(fd);
+	}
+	switch(rfork(RFPROC|RFNOWAIT|RFNOTEG|RFNAMEG|RFFDG)){
+	case -1:
+		sysfatal("rfork: %r");
+	case 0:
+		close(p[0]);
+		if(s->start != nil)
+			s->start(s);
+		srv(s);
+		exits(nil);
+	}
+	close(p[1]);
+	/* after the fork: the mount's Tversion needs the server running */
+	if(mtpt != nil && mount(p[0], -1, mtpt, flag, "") < 0)
+		sysfatal("mount %s: %r", mtpt);
+	close(p[0]);
+}
+
+void
+readbuf(Req *r, void *s, long n)
+{
+	vlong off;
+	long k;
+
+	off = r->ifcall.offset;
+	k = 0;
+	if(off < n){
+		k = n - off;
+		if(k > (long)r->ifcall.count)
+			k = r->ifcall.count;
+		memmove(r->ofcall.data, (char*)s + off, k);
+	}
+	r->ofcall.count = k;
+}
+
+void
+readstr(Req *r, char *s)
+{
+	readbuf(r, s, strlen(s));
+}
+
+void
+dirread9p(Req *r, Dirgen *gen, void *aux)
+{
+	uchar *p, *e;
+	Dir d;
+	uint n;
+	long i;
+
+	p = (uchar*)r->ofcall.data;
+	e = p + r->ifcall.count;
+	i = r->ifcall.offset == 0 ? 0 : r->fid->dirindex;
+	for(;; i++){
+		memset(&d, 0, sizeof d);
+		if(gen(i, &d, aux) < 0)
+			break;
+		n = convD2M(&d, p, e - p);
+		if(n <= BIT16SZ)
+			break;		/* the next read starts with it */
+		p += n;
+	}
+	r->fid->dirindex = i;
+	r->ofcall.count = p - (uchar*)r->ofcall.data;
+}
