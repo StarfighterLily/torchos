@@ -483,7 +483,7 @@ ctlfile(void)
 	readfile(name, buf, sizeof buf);
 	for(s = buf; (s = strchr(s, '\n')) != nil; )
 		*s = s[1] == 0 ? 0 : ';';
-	expect("its ctl", buf, "pri 8;limit procs 1024;limit fds 1024;limit mem none");
+	expect("its ctl", buf, "pri 8;limit procs 1024;limit fds 1024;limit mem none;devmask -");
 	readfile(name, buf, sizeof buf);
 	check("written back as it reads", pctl(me, buf) == 0);
 	pctl(me, "limit procs -1");

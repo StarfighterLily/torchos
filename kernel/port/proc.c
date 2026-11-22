@@ -377,6 +377,7 @@ pexit(char *msg)
 	char buf[ERRMAX];
 	Chan *c;
 	Waitq *wq;
+	Pgrp *pg;
 
 	kstrcpy(buf, msg != nil ? msg : "", sizeof buf);
 	/* nothing done on the way out is cut short: a close may wait (N4's 9P clunk) */
@@ -385,8 +386,11 @@ pexit(char *msg)
 	timerdel(&up->alarm);
 	closefgrp(up->fgrp);
 	up->fgrp = nil;
-	closepgrp(up->pgrp);
+	ilock(&up->rlock);	/* nsread takes its reference under it */
+	pg = up->pgrp;
 	up->pgrp = nil;
+	iunlock(&up->rlock);
+	closepgrp(pg);
 	closeegrp(up->egrp);
 	up->egrp = nil;
 	c = up->slash;
@@ -494,14 +498,16 @@ krfork(int flags)
 {
 	Proc *volatile p;
 	Fgrp *f;
-	Pgrp *pg;
+	Pgrp *pg, *opg;
 	Egrp *eg;
 	Plimit *l;
 
 	if((flags & (RFFDG|RFCFDG)) == (RFFDG|RFCFDG) || (flags & (RFNAMEG|RFCNAMEG)) == (RFNAMEG|RFCNAMEG))
 		error(Ebadarg);
-	if(flags & (RFMEM|RFREND|RFNOMNT))
+	if(flags & (RFMEM|RFREND))
 		error(Enotyet);		/* shared memory, rendezvous groups: N4 */
+	if((flags & RFCNAMEG) && up->nomount)
+		error(Enoattach);	/* a clean namespace shows all of / again */
 	if(!(flags & RFPROC)){
 		if(flags & (RFFDG|RFCFDG)){
 			f = flags & RFFDG ? dupfgrp(up->fgrp) : newfgrp();
@@ -510,8 +516,11 @@ krfork(int flags)
 		}
 		if(flags & (RFNAMEG|RFCNAMEG)){
 			pg = flags & RFNAMEG ? duppgrp(up->pgrp) : newpgrp();
-			closepgrp(up->pgrp);
+			ilock(&up->rlock);
+			opg = up->pgrp;
 			up->pgrp = pg;
+			iunlock(&up->rlock);
+			closepgrp(opg);
 		}
 		if(flags & (RFENVG|RFCENVG)){
 			eg = flags & RFENVG ? dupegrp(up->egrp) : newegrp();
@@ -520,6 +529,8 @@ krfork(int flags)
 		}
 		if(flags & RFNOTEG)
 			up->noteid = up->pid;
+		if(flags & RFNOMNT)
+			up->nomount = 1;
 		return 0;
 	}
 
@@ -537,7 +548,11 @@ krfork(int flags)
 		unlimit(p);
 		freesegs(p);
 		closefgrp(p->fgrp);
-		closepgrp(p->pgrp);
+		ilock(&p->rlock);	/* p is on procs already: nsread may be after its pgrp */
+		pg = p->pgrp;
+		p->pgrp = nil;
+		iunlock(&p->rlock);
+		closepgrp(pg);
 		closeegrp(p->egrp);
 		cclose(p->slash);
 		cclose(p->dot);
@@ -577,6 +592,9 @@ krfork(int flags)
 	p->parentpid = up->pid;
 	p->nowait = (flags & RFNOWAIT) != 0;
 	p->fdlimit = up->fdlimit;
+	p->devmask[0] = up->devmask[0];
+	p->devmask[1] = up->devmask[1];
+	p->nomount = up->nomount || (flags & RFNOMNT) != 0;
 	p->anc = up;
 	if(up->treekill)
 		p->killed = p->treekill = 1;	/* a killtree that came while the child was being made */

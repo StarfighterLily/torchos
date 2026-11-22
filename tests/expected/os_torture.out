@@ -1,7 +1,7 @@
 Torch x86_64
 Torch: light it and see.
 % torture all; echo status $status
-procs: its ctl: pri 8;limit procs 1024;limit fds 1024;limit mem none
+procs: its ctl: pri 8;limit procs 1024;limit fds 1024;limit mem none;devmask -
 procs: written back as it reads: ok
 procs: limit procs -1: bad limit: limit procs -1
 procs: limit procs many: bad limit: limit procs many

@@ -87,20 +87,10 @@ printmem(Bootinfo *bi)
 /*
  * The first process's surroundings (docs/kernel.md, "From boot to process
  * 1", step 8): the devices' init, which may want a process, and a
- * namespace with #R at /, #c at /dev, #e at /env and #p at /proc. (init
- * binds these itself once there is a bind call, N4.)
+ * namespace with #R at /, #c at /dev, #e at /env and #p at /proc, enough
+ * for a program run as process 1 by init=. /bin/init makes its own from
+ * /lib/namespace.
  */
-static void
-mountdev(char *dev, char *at)
-{
-	Chan *c, *old;
-
-	c = namec(dev, Aaccess, 0, 0);
-	old = namec(at, Aaccess, 0, 0);
-	cmount(c, old);
-	cclose(c);
-	cclose(old);
-}
 
 static void
 firstproc(void)
@@ -114,9 +104,9 @@ firstproc(void)
 	up->slash->name = kstrdup("/");
 	incref(&up->slash->ref);
 	up->dot = up->slash;
-	mountdev("#c", "/dev");
-	mountdev("#e", "/env");
-	mountdev("#p", "/proc");
+	kbind("#c", "/dev", MREPL);
+	kbind("#e", "/env", MREPL|MCREATE);
+	kbind("#p", "/proc", MREPL);
 }
 
 /* test=NAME: run that self-test (test.c), then end the machine; test=exit just ends it */

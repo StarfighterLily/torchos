@@ -2,10 +2,11 @@ Torch x86_64
 Torch: light it and see.
 % ls /lib; echo done
 motd
+namespace
 startup
 done
 % ls /bin | wc -l
-     21
+     24
 % wc < /lib/motd
       1       5      25
 % echo -n no newline; echo

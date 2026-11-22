@@ -674,3 +674,86 @@ case runner for VirtualBox; then N4.
 ### Next
 
 A case runner for VirtualBox; then N4.
+
+## 2026-11-21: N4 begins: namespaces, bind, #s
+
+### Done
+
+- **Namespaces** (`port/ns.c`), Plan 9's: a `Pgrp` is a list of mount points (`Mhead`), each covering one file (device
+  and qid) with a `Union` of members. A union is never changed once made: `bind` and `unmount`, one at a time per
+  namespace (a `QLock`), build a new one and swap it in, so a walk holds one without a lock while a device waits.
+  Walks try each member; reading a union's root lists each member's entries, a name once; a create goes to the first
+  `MCREATE` member, and a directory something is bound on refuses creates without one (`mounted directory forbids
+  creation`). `MBEFORE`/`MAFTER` at a file nothing covers makes the file itself the other member; binding a union
+  copies its members. At most 4,096 members per namespace (`mount table full`).
+- **`..`** climbs out of a mount the way the walk came in: a `Chan` in a mounted tree keeps what is covered (`mtpt`)
+  and the member it entered (`mroot`), so `..` back at that member gives the mount point, with what is mounted there
+  now, even after an unmount. `..` at `/` keeps what is bound on `/`. Removing a mount point is refused (`is a mount
+  point`).
+- **Calls**: `bind` (16) and `unmount` (18); `rfork(RFNOMNT)`. **`/proc/n/ns`** reads the namespace as `bind`
+  lines, oldest mount point first. **`/proc/n/ctl`** reads and takes `devmask -xyz` (devices whose `#x` names are
+  refused, `mount/attach disallowed`; only grows) and `nomount` (no `#` names, no `unmount`, no `RFCNAMEG`).
+- **`#s`** (`port/devsrv.c`): posts, Plan 9's: create, write an fd's number, and opening the name gives that open
+  file; remove drops it, `ORCLOSE` takes it with its creator's descriptor; at most 1,024. `namec` returns a `Chan` a
+  device's open hands back (a post) as it is, unrenamed and unflagged.
+- **Userland**: `newns`/`addns` in libc (a file of `bind`/`unmount` lines, rc's quoting, `#` comments); `bind`,
+  `unmount`, `ns`; `/lib/namespace`, which **`init` now builds the namespace from** (`#c` and `#m` as a union at
+  `/dev`, `#p`, `#e` and `#s` with `-c`). The kernel still gives process 1 `#c`, `#e`, `#p` for `init=` programs.
+  rc's `@{ }` gets a copy of the namespace (`RFNAMEG`), as userland.md says. Manual pages `bind(1)`, `ns(1)`,
+  `bind(2)`, `srv(3)`; `proc(3)` and `init(8)` updated.
+- **Tests**: `os_ns` (the default namespace, unions, `..` through and after mounts, creates, `@{ }`, `devmask`,
+  `nomount`, a post from rc); `calls` has `names` (bind's refusals, a union walked, read and re-read, the three
+  namespaces `rfork` gives, `RFNOMNT`) and `srv`. `kbd_mouse` reads `/dev/mouse`. `test-all`: 72 runs, BIOS and UEFI.
+
+### Found
+
+- **`m` is a macro** (`m->` is this CPU's `Mach`), like `up`: a struct field `m[]` and locals named `m` don't
+  compile in a file that includes `port.h`.
+- **rc runs each command with a copy of `/env`** (`RFENVG`), and `#e` acts on the group of whoever reads or writes:
+  `echo x >/n/y` through a `-c` bind of `#e` makes `y` in echo's copy, where nothing else sees it. A redirection on
+  `{ }` is opened by rc itself.
+- **Posting is creating**: `#s` must be bound `-c` (`bind -c '#s' /srv`, as Plan 9's namespace has it); without it
+  every post fails with `mounted directory forbids creation`. The same holds for `#e` at `/env`.
+- `devproc.c` had CRLF endings, like `devenv.c` last session; it is LF now, so its diff is the whole file. A Python
+  patch that matches `\n` finds nothing in such a file: `file kernel/port/*.c` shows which.
+- **The kernel review** found, and these were fixed: `..` from inside a bound tree reached above it once the mount
+  was gone (`ismountroot` asked the current table), which with `unmount` or `RFCNAMEG` under `nomount` let a
+  sandboxed program out (now `mroot`, and `nomount` refuses both); `..` at `/` dropped what was bound on `/`;
+  `nsread` copied to the user with the namespace's `QLock` held, so a fault there (`Enomem`) left every later bind,
+  `rfork(RFNAMEG)` and `ns` read in that namespace hung; two processes sharing a union directory's `Chan` could free
+  each other's read state (now a `QLock` per `Chan`); `pexit` and `rfork` closed `up->pgrp` before replacing it, so
+  `nsread` could take a reference to a freed one; `unionread` trusted a member's stat records (a 9P server's, soon);
+  removing a mount point removed the bound file; binding a union dropped its members' `MCREATE`; `quote` could write
+  a byte past its buffer. Also found by reading: `createdir` on a union unmounted since created in the shared `Chan`
+  itself (the current directory, perhaps). A second review, of `#s`: `rfork`'s error path closed the child's
+  `pgrp` where `nsread` could reach it (the third such place); a post's owner bits weren't checked on open; and a
+  confined program with `/srv` could reach any posted server over 9P without `mount`, or replace a post, so
+  files.md's `sandbox` now leaves out `#s` and `/srv`.
+
+### Moved
+
+- [files.md](files.md): `sandbox` leaves out `#s` and `/srv`; `..` and removing a mount point; unions' creates, members and flags; `RFCNAMEG` leaves `/`
+  as the root; `nomount` also stops `unmount` and `RFCNAMEG` (unlike Plan 9's); `#e` and `#s` bound with `-c`;
+  `devmask` lists letters in code order; `newns`/`addns`; `#m` is in `/dev`.
+- [kernel.md](kernel.md): step 8 (the kernel's namespace is for `init=`; `init` makes its own); `ctl`'s `devmask`
+  and `nomount`; posts' limit; the namespace has no `RWlock`.
+
+### Accepted for now
+
+- No `mount` (call 17) until `#M` and 9P; `/proc/n/ns` has only `bind` lines. The busy rule for unions is what the
+  code does (a member's error stops the walk), but nothing yet is busy to test it with.
+- Mount points are found by a walk down a list, per element walked: fine for tens, not for the 4,096 allowed.
+- A process whose current directory is a union root keeps seeing the union after an `rfork(RFNAMEG)` and a later
+  bind in the copy changes only names walked afresh (Plan 9's too).
+- `OCEXEC`/`ORCLOSE` on an open of a post are ignored, and the poster's `OCEXEC` reaches every opener: the open
+  file is the poster's (Plan 9's too).
+- A union read holds its `Chan`'s `QLock` across a member's open and read, and a `QLock` can't be interrupted: once a
+  member is a 9P server that never answers, a second process sharing the descriptor waits for good. To decide with
+  `#M`.
+- **For N6**: `devsrv.c`'s `srvname` is one static buffer for every reader of `#s`, as `devproc.c`'s `pname` is.
+- No replay test yet (N4's last bullet); `ctl`'s new lines are written back in `os_torture` and `procfiles`.
+
+### Next
+
+`#M` and the 9P client, `lib9p`, `ramfs` for `/tmp`, then `mount` and Flare's `os_mount` and `os_srv`; a case
+runner for VirtualBox.

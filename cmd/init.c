@@ -8,9 +8,9 @@
  * of a note (killed, a fault) is replaced; one that ends of itself
  * (exit, Ctrl+D) ends init, and so the machine. init ignores notes.
  *
- * Until N4 brings bind and the disk, the kernel has made the namespace
- * (#R at /, #c, #e, #p) and there is no root to find, so the command
- * line in /dev/bootargs isn't read yet.
+ * The namespace is made again from /lib/namespace (newns), from a clean
+ * one whose / is the boot image. Until N5 brings disks there is no root
+ * to find, so the command line in /dev/bootargs isn't read yet.
  */
 
 static void
@@ -80,6 +80,8 @@ main(int argc, char *argv[])
 	USED(argc);
 	USED(argv);
 	notify(ignore);
+	/* a line that fails has said why itself; the rest still made the namespace */
+	newns(nil, "/lib/namespace");
 	if(dirstat("/lib/startup", &d) == 0)
 		run(startup, 0, msg, sizeof msg);
 	for(;;){

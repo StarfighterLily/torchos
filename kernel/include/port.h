@@ -13,6 +13,7 @@ typedef struct Dirtab	Dirtab;
 typedef struct Egrp	Egrp;
 typedef struct Env	Env;
 typedef struct Fgrp	Fgrp;
+typedef struct Mhead	Mhead;
 typedef struct Mount	Mount;
 typedef struct Pgrp	Pgrp;
 typedef struct Qid	Qid;
@@ -34,6 +35,8 @@ typedef struct Proc	Proc;
 typedef struct QLock	QLock;
 typedef struct Rendez	Rendez;
 typedef struct Timer	Timer;
+typedef struct Union	Union;
+typedef struct Uread	Uread;
 typedef struct Ureg	Ureg;		/* the registers saved by a trap: each architecture's dat.h */
 
 /*
@@ -424,6 +427,8 @@ struct Proc {
 	Plimit	*plimit;	/* the tree its children are counted in (limit procs) */
 	Plimit	*pcharged;	/* the tree it is counted in itself, or nil */
 	int	fdlimit;	/* limit fds */
+	u64	devmask[2];	/* devices taken away, a bit per letter (0 to 127); inherited, only grows */
+	int	nomount;	/* no mount, no #x names: inherited, never cleared */
 };
 
 /*
@@ -555,6 +560,16 @@ enum {
 	RFREND	= 1<<13,
 	RFNOMNT	= 1<<14,
 
+	/* bind and mount (docs/abi.md) */
+	MREPL	= 0,
+	MBEFORE	= 1,
+	MAFTER	= 2,
+	MORDER	= 3,
+	MCREATE	= 4,
+	MCACHE	= 16,		/* accepted, and means nothing until there's a cache */
+
+	Maxmount = 4096,	/* members of every union in one namespace (docs/kernel.md, "Limits") */
+
 	/* Chan.flag */
 	COPEN	= 1<<0,		/* open: read and write may be called */
 	CRCLOSE	= 1<<1,		/* removed when the last reference goes */
@@ -604,6 +619,10 @@ struct Chan {
 	vlong	offset;		/* where read and write go when not told */
 	char	*name;		/* the name it was reached by, for fd2path */
 	Chan	*mtpt;		/* in a mounted tree: what it's mounted on, so .. can climb out */
+	Chan	*mroot;	/* in a mounted tree: the member it came in through, where .. climbs back out */
+	Mhead	*umh;		/* the root of a mounted tree: the mount point, whose union it walks */
+	QLock	umq;		/* ur, for processes sharing the Chan */
+	Uread	*ur;		/* reading that union: where it has got to */
 	int	dri;		/* reading a directory: the next entry */
 	void	*aux;		/* the device's */
 };
@@ -664,20 +683,47 @@ uint	sizeD2M(Dir*);
 int	openmode(int);		/* OREAD... from what open was given; error if it's nonsense */
 
 /*
- * The namespace (docs/files.md, "Namespaces"). So far: mounts that
- * replace what they cover, made by the kernel for the first process.
- * bind, mount, unions and the rest are N4.
+ * The namespace (docs/files.md, "Namespaces"; ns.c). A Pgrp is a list of
+ * mount points; each covers a file (matched by device and qid) with a
+ * union of members, tried in order. A Union is never changed once made:
+ * bind and unmount make a new one and swap it in, so a walk or a read can
+ * hold one while it waits without holding a lock.
  */
 struct Mount {
-	Mount	*next;
-	Chan	*from;		/* covered: matched by device and qid */
-	Chan	*to;
+	Chan	*to;		/* never itself a union: binding one copies its members */
+	int	flag;		/* MCREATE */
+};
+
+struct Union {
+	Ref	ref;
+	int	n;
+	Mount	member[];
+};
+
+struct Mhead {
+	Ref	ref;		/* the Pgrp's, and each Chan's umh */
+	Lock	l;		/* u */
+	Mhead	*next;		/* in the Pgrp, oldest first */
+	Chan	*from;		/* covered */
+	Union	*u;		/* nil once unmounted */
+};
+
+/* reading a union directory: each member's entries in turn, a name once */
+struct Uread {
+	Union	*u;
+	int	i;		/* the member being read */
+	Chan	*c;		/* it, open */
+	char	*seen;		/* names given so far, each ended by a 0 */
+	usize	nseen;
+	usize	maxseen;
 };
 
 struct Pgrp {
 	Ref	ref;
-	Lock	l;
-	Mount	*mnt;
+	Lock	l;		/* mnt, for lookups */
+	QLock	ql;		/* bind and unmount, one at a time, and reading ns */
+	Mhead	*mnt;
+	int	nmount;		/* members of every union in it, up to Maxmount */
 };
 
 struct Fgrp {
@@ -712,10 +758,27 @@ void	chanfree(Chan*);
 Chan*	cclone(Chan*);
 Chan*	namec(char *name, int amode, int omode, u32 perm);
 int	eqchan(Chan*, Chan*);	/* the same file: device, tree and qid path */
+Chan*	walk1(Chan*, char *elem);	/* one step, through mounts; nil if there's no such file */
+
+/* ns.c: namespaces */
 Pgrp*	newpgrp(void);
 Pgrp*	duppgrp(Pgrp*);
 void	closepgrp(Pgrp*);
-void	cmount(Chan *to, Chan *from);	/* the kernel's bind: to now appears at from */
+void	putmhead(Mhead*);
+Union*	getunion(Mhead*);	/* its union, with a reference; nil once unmounted */
+void	putunion(Union*);
+Chan*	domount(Chan*);		/* c, or the root of what's mounted on it; c is used up either way */
+Chan*	unionwalk(Chan*, char*, Chan **mroot);	/* a walk from a mount's root, each member in turn; *mroot the member it was found in */
+Chan*	createdir(Chan*);	/* where a create in this mount's root goes; error if nowhere */
+long	unionread(Chan*, void*, long, vlong);
+void	unionrewind(Chan*);
+void	urfree(Uread*);
+void	cmount(Chan *new, Chan *old, int flag);	/* the kernel's bind */
+void	cunmount(Chan *new, Chan *old);
+int	kbind(char *new, char *old, int flag);
+int	kunmount(char *new, char *old);
+long	nsread(Proc*, char*, long, vlong);	/* #p's ns: the binds that make p's namespace */
+int	devallowed(Proc*, Rune dc);	/* may p attach #dc? (devmask, nomount) */
 
 /* sysfile.c: the file calls, on kernel or checked user pointers */
 Fgrp*	newfgrp(void);

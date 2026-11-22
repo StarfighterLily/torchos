@@ -32,6 +32,14 @@ enum {
 	RFREND	= 1<<13,
 	RFNOMNT	= 1<<14,
 
+	/* bind and mount */
+	MREPL	= 0,
+	MBEFORE	= 1,
+	MAFTER	= 2,
+	MORDER	= 3,
+	MCREATE	= 4,
+	MCACHE	= 16,
+
 	/* noted */
 	NCONT	= 0,
 	NDFLT	= 1,
@@ -68,6 +76,8 @@ int	dup(int, int);
 int	pipe(int*);
 int	chdir(char*);
 int	fd2path(int, char*, int);
+int	bind(char*, char*, int);
+int	unmount(char*, char*);
 int	rfork(int);
 int	exec(char*, char**);
 noreturn void	exits(char*);
@@ -204,6 +214,10 @@ enum {
 	PNGROUP	= 2,	/* to its note group */
 };
 noreturn void	abort(void);
+
+/* ns.c: a namespace from a file of bind and unmount commands (newns: a clean one first) */
+int	newns(char *user, char *file);
+int	addns(char *user, char *file);
 
 /* env.c: the environment is /env, a file per variable */
 char*	getenv(const char*);	/* the value, malloc'd; nil if not set */

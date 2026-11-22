@@ -16,6 +16,7 @@ srv/
 sys/
 tmp/
 % ls /bin
+bind
 calls
 cat
 count
@@ -29,6 +30,7 @@ kill
 ls
 mkdir
 notes
+ns
 ps
 pwd
 rc
@@ -36,12 +38,14 @@ read
 script
 sleep
 torture
+unmount
 wc
 % pwd
 /
 % cd /lib
 % ls
 motd
+namespace
 startup
 % cat motd | wc
       1       5      25

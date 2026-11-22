@@ -6,7 +6,16 @@ init \- process 1
 .SH DESCRIPTION
 The kernel runs
 .I init
-as process 1. It runs
+as process 1. It makes the namespace from
+.B /lib/namespace
+with
+.I newns
+(see
+.IR bind (2)),
+starting from a clean one whose
+.B /
+is the boot image; a line there that fails is reported, and the rest still run.
+Then it runs
 .B /lib/startup
 with
 .IR rc (1),
@@ -23,15 +32,29 @@ ignores notes.
 .PP
 .B init=
 .I path
-on the kernel's command line runs another program as process 1.
+on the kernel's command line runs another program as process 1, in the namespace the kernel makes:
+.B #c
+at
+.BR /dev ,
+.B #e
+at
+.B /env
+and
+.B #p
+at
+.BR /proc .
 .SH FILES
+.B /lib/namespace
+.br
 .B /lib/startup
+.SH SEE ALSO
+.IR bind (1),
+.IR ns (1)
 .SH BUGS
-Until there is a
-.B bind
-call and a disk (N4, N5), the kernel makes the namespace and
+Until there are disks (N5),
 .I init
-neither reads
+doesn't read
 .B /dev/bootargs
-nor
-.BR /lib/namespace .
+to find a root, and
+.B /
+is always the boot image.

@@ -482,7 +482,8 @@ run(Node *n)
 		setstatus(truestatus() ? "false" : "");
 		break;
 	case Nsubshell:
-		if((pid = dofork(0)) == 0)
+		/* a copy of the namespace too, so its binds stay inside (docs/userland.md) */
+		if((pid = dofork(RFNAMEG)) == 0)
 			runlast(n->a);
 		waitfor(pid);
 		break;

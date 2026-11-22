@@ -1,0 +1,31 @@
+.TH NS 1
+.SH NAME
+ns \- the namespace, as commands
+.SH SYNOPSIS
+.B ns
+[
+.I pid
+]
+.SH DESCRIPTION
+.I Ns
+prints the namespace of process
+.I pid
+(its own, which is its shell's, without one) as the
+.IR bind (1)
+commands that would make it again from a clean one, in the order they must be typed. It is what
+.BI /proc/ pid /ns
+reads, and what
+.B /lib/namespace
+holds.
+.SH EXAMPLES
+.EX
+% ns
+bind '#c' /dev
+bind -a '#m' /dev
+bind '#p' /proc
+bind -c '#e' /env
+.EE
+.SH SEE ALSO
+.IR bind (1),
+.IR bind (2),
+.IR proc (3)

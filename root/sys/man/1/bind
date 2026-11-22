@@ -1,0 +1,96 @@
+.TH BIND 1
+.SH NAME
+bind, unmount \- change the namespace
+.SH SYNOPSIS
+.B bind
+[
+.B -abcC
+]
+.I new old
+.PP
+.B unmount
+[
+.I new
+]
+.I old
+.SH DESCRIPTION
+.I Bind
+makes the file or directory
+.I new
+appear at
+.IR old ,
+in the namespace the shell and everything it runs share.
+.I New
+may be a device's root,
+.BR '#c' ,
+quoted since
+.B #
+starts a comment in
+.IR rc (1).
+.TP
+.B -b
+.I old
+becomes a union: a name is looked for in
+.I new
+first, then in what was there. If nothing was bound at
+.I old
+before,
+.I old
+itself is the union's other member.
+.TP
+.B -a
+the same, with
+.I new
+last.
+.TP
+.B -c
+files can be created in
+.I new
+through the union. A directory something is bound on refuses creates
+.RB ( "mounted directory forbids creation" )
+unless one of its members was bound with
+.BR -c ;
+a create goes to the first that was.
+.TP
+.B -C
+asks for a cache; there isn't one yet.
+.PP
+With none of
+.B -a
+and
+.BR -b ,
+.I new
+replaces what was at
+.IR old .
+Listing a union lists each member in turn, a name once.
+.B ..
+leaves a bound directory to where it is bound, the way the name came in.
+.PP
+.I Unmount
+takes
+.I new
+out of the union at
+.IR old ,
+or, with no
+.IR new ,
+everything bound there.
+.PP
+A file can be bound on a file, a directory on a directory; anything else fails with
+.BR "inconsistent mount" .
+A namespace holds at most 4,096 members of unions in all; one more fails with
+.BR "mount table full" .
+.SH EXAMPLES
+.EX
+% bind -a /sys/man /n
+% ls /n
+1/
+2/
+3/
+8/
+% unmount /n
+% @{ bind /lib /n; ls /n }       # inside @{ } only
+.EE
+.SH SEE ALSO
+.IR ns (1),
+.IR bind (2),
+.IR proc (3)

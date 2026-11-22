@@ -9,6 +9,7 @@ proc \- processes
 .BI /proc/ n /note
 .BI /proc/ n /notepg
 .BI /proc/ n /noteid
+.BI /proc/ n /ns
 .fi
 .SH DESCRIPTION
 The
@@ -24,13 +25,16 @@ reads the process's name, its state (why it waits, when it does:
 its parent's pid and its memory in kilobytes.
 .TP
 .B ctl
-reads its priority and its limits, a line each:
+reads its priority, its limits, its device mask, and
+.B nomount
+if it is set, a line each:
 .IP
 .EX
 pri 8
 limit procs 1024
 limit fds 1024
 limit mem none
+devmask -
 .EE
 .IP
 Written back, those lines change nothing. It takes:
@@ -68,9 +72,36 @@ past it fails with
 .TP
 .B limit mem none
 the only memory limit there is yet.
+.TP
+.BI devmask " -xyz
+take the devices
+.BR #x ,
+.B #y
+and
+.B #z
+away: a name starting with one of them fails with
+.BR "mount/attach disallowed" .
+What is already bound from them stays.
+.B devmask -
+takes none away.
+.TP
+.B nomount
+no
+.B #
+name at all, as
+.I rfork
+.RB ( RFNOMNT )
+gives; binds of other names still work, but
+.I unmount
+and
+.I rfork
+.RB ( RFCNAMEG )
+don't, since they would show again what was covered.
 .RE
 .IP
-A limit is inherited, and can be lowered but not raised.
+A limit is inherited, and can be lowered but not raised; the device mask and
+.B nomount
+are inherited, and never undone.
 .TP
 .B note
 a note written to it is posted to the process. A process has at most 32 waiting; a write past that fails with
@@ -81,9 +112,16 @@ posts to every process in its note group.
 .TP
 .B noteid
 reads its note group.
+.TP
+.B ns
+reads its namespace, as
+.IR ns (1)
+prints it.
 .PP
 Process 1 can't be killed, and ignores notes other than its own faults.
 .SH SEE ALSO
+.IR bind (1),
 .IR kill (1),
+.IR ns (1),
 .IR ps (1),
 .IR torture (1)

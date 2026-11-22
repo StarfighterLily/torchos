@@ -1,9 +1,9 @@
-# kbd_mouse: the PS/2 mouse moves the pointer, which stays on the screen; #m/mouse has where it is (N2, #m at N3).
+# kbd_mouse: the PS/2 mouse moves the pointer, which stays on the screen; /dev/mouse has where it is (N2, #m at N3, in /dev at N4).
 # A read waits for a change; its last field is the time, which no transcript could hold. It is open once at a time.
 cmdline: root=rom
 expect: torch: i8042: keyboard mouse
 ---
-fn m { m=`{read -m '#m/mouse'}; echo $m(1-4) }
+fn m { m=`{read -m /dev/mouse}; echo $m(1-4) }
 m
 \w300;
 \m 30 20
@@ -16,5 +16,5 @@ m
 m
 \w300;
 \m 0 0
-read -m '#m/mouse' <'#m/mouse'
+read -m /dev/mouse </dev/mouse
 exit

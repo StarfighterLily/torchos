@@ -1,0 +1,59 @@
+# os_ns: namespaces (N4): the default namespace from /lib/namespace, as ns prints it; binds that replace, unions
+# before and after, a name in two members listed once, .. out of a union and back into it, unmount of one member
+# and of all; creates refused without -c and taken by the -c member; @{ } with a namespace of its own; devmask and
+# nomount in /proc/n/ctl; and the refusals. .. still leaves a bound directory or device once it is unmounted, and
+# .. at a / with something bound on it keeps it. Last, a post in /srv: echo's fd 2 posted, then written through.
+cmdline: root=rom
+---
+ns
+ls /dev
+ls /proc/$pid
+bind /sys/man /n
+ls /n
+bind -a /lib /n
+ls /n
+bind -b /sys/man /n
+ls /n
+ns
+cd /n/1
+pwd
+cd ..
+ls
+cd ..
+pwd
+ls
+unmount /lib /n
+ls /n
+unmount /n
+ls /n
+bind /lib/motd /lib/startup
+cat /lib/startup
+unmount /lib/startup
+bind '#e' /n
+echo x >/n/y
+bind -c '#e' /n
+{ echo x } >/n/y
+ls /env/y
+unmount /n
+@{ bind /sys/man /n; ls /n }
+ls /n
+bind /lib/namespace /n
+bind -a /lib/motd /lib/startup
+bind /nonesuch /n
+bind -x /lib /n
+unmount /n
+unmount /lib /dev
+rc -c 'echo devmask -pe >/proc/$pid/ctl; cat /proc/$pid/ctl; ls ''#p''; ls /proc | wc -l'
+rc -c 'echo nomount >/proc/$pid/ctl; bind ''#c'' /n; bind /sys /n; ls /n; cat /proc/$pid/ctl'
+echo devmask p >/proc/$pid/ctl
+cat /proc/$pid/ctl
+bind /sys/man /n
+rc -c 'cd /n/1; unmount /n; cd ..; pwd; ls; cd ..; ls | wc -l'
+bind '#p' /n
+rc -c 'cd /n/1; unmount /n; cd ..; ls; cd ..; pwd; ls | wc -l'
+@{ bind -a '#p' /; ls -d /1 /../1; cd /; cd ..; ls -d 1 lib }
+echo 2 >/srv/err
+ls /srv
+echo through the post >>/srv/err
+echo 2 >/srv/err
+exit

@@ -7,11 +7,13 @@
 /*
  * #p, the processes (docs/files.md, "Devices"): a directory per live
  * process, named by its pid, and within each the files status, ctl, note,
- * notepg and noteid. status reads "name state parent memory-in-KB"; ctl
- * reads the priority and the limits, as lines that written back change
- * nothing, and takes kill, killgrp, killtree, pri N and limit (docs/
- * kernel.md, "Limits"); note and notepg post a note to the process or to
- * its whole note group; noteid is its note group.
+ * notepg, noteid and ns. status reads "name state parent memory-in-KB";
+ * ctl reads the priority, the limits, the device mask and nomount, as
+ * lines that written back change nothing, and takes kill, killgrp,
+ * killtree, pri N, limit (docs/kernel.md, "Limits"), devmask and nomount
+ * (docs/files.md, "Confining a program"); note and notepg post a note to
+ * the process or to its whole note group; noteid is its note group; ns
+ * reads its namespace as the binds that make it.
  *
  * A file's qid path keeps both whose process it is and which file it is:
  * (path >> PQSHIFT) is the pid and (path & PQIDX) the file's index, so a
@@ -26,6 +28,7 @@ enum {
 	Qnote,
 	Qnotepg,
 	Qnoteid,
+	Qns,
 
 	PQSHIFT = 4,
 	PQIDX	= (1<<PQSHIFT)-1,
@@ -39,6 +42,7 @@ static Dirtab procfiles[] = {
 	{"note",	{Qnote, 0, QTFILE},	0,	0222},
 	{"notepg",	{Qnotepg, 0, QTFILE},	0,	0222},
 	{"noteid",	{Qnoteid, 0, QTFILE},	0,	0444},
+	{"ns",		{Qns, 0, QTFILE},	0,	0444},
 };
 
 static Qid
@@ -178,10 +182,45 @@ procclose(Chan *c)
 	USED(c);
 }
 
+/* what ctl reads: lines that, written back, change nothing */
+static void
+ctlread(Proc *p, char *buf, int n)
+{
+	char mask[130], *q;
+
+	q = mask;
+	for(int dc = 1; dc < 128; dc++)
+		if(p->devmask[dc/64] & (1ULL << (dc%64)))
+			*q++ = dc;
+	*q = 0;
+	snprint(buf, n, "pri %d\nlimit procs %d\nlimit fds %d\nlimit mem none\ndevmask -%s\n%s",
+		p->pri, proclimit(p), p->fdlimit, mask, p->nomount ? "nomount\n" : "");
+}
+
+/* devmask -xyz: take devices x, y and z away from p; - alone takes none */
+static void
+setdevmask(Proc *p, char *arg)
+{
+	u64 add[2];
+
+	if(arg[0] != '-')
+		errorf("bad devmask: %s", arg);
+	add[0] = add[1] = 0;
+	for(char *s = arg+1; *s != 0; s++){
+		if(*s <= ' ' || *s >= 0x7f || *s == '-' || *s == '#' || *s == '/')
+			errorf("bad devmask: %s", arg);
+		add[*s/64] |= 1ULL << (*s%64);
+	}
+	if(p->kp && (add[0] | add[1]) != 0)
+		errorf("bad devmask: %s: a kernel process has no use for one", arg);
+	p->devmask[0] |= add[0];
+	p->devmask[1] |= add[1];
+}
+
 static long
 procread(Chan *c, void *buf, long n, vlong off)
 {
-	char tmp[KNAMELEN + 100];
+	char tmp[KNAMELEN + 300];
 	Proc *p;
 	int pid, idx;
 
@@ -200,9 +239,13 @@ procread(Chan *c, void *buf, long n, vlong off)
 		p = pidproc(pid);
 		if(p == nil)
 			error(Enoproc);
-		snprint(tmp, sizeof tmp, "pri %d\nlimit procs %d\nlimit fds %d\nlimit mem none\n",
-			p->pri, proclimit(p), p->fdlimit);
+		ctlread(p, tmp, sizeof tmp);
 		return readstr(off, buf, n, tmp);
+	case Qns:
+		p = pidproc(pid);
+		if(p == nil)
+			error(Enoproc);
+		return nsread(p, buf, n, off);
 	case Qnoteid:
 		p = pidproc(pid);
 		if(p == nil)
@@ -267,6 +310,12 @@ ctl(Proc *p, char *line)
 			;		/* as it is: commit, and a limit on it, are N4's */
 		else
 			errorf("bad limit: %s", copy);
+	}else if(nf == 2 && strcmp(f[0], "devmask") == 0)
+		setdevmask(p, f[1]);
+	else if(nf == 1 && strcmp(f[0], "nomount") == 0){
+		if(p->kp)
+			errorf("nomount: a kernel process has no use for it");
+		p->nomount = 1;
 	}else
 		errorf("unknown control message: %s", copy);
 }

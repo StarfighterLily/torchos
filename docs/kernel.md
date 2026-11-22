@@ -38,7 +38,7 @@ privilege level, interrupts off, on a boot stack, with the kernel mapped high. `
 | 5. Time | A calibrated cycle counter, the tick, the real-time clock read once into `#c/time` |
 | 6. Devices | Each `Dev`'s `reset()`, then PCI or device-tree enumeration and driver attach, then each `Dev`'s `init()` |
 | 7. Other CPUs | Started, each to `schedinit()` on its own idle stack |
-| 8. Process 1 | Made by hand: an empty address space, a namespace with `#R` at `/`, `#c` at `/dev`, `#e` at `/env` and `#p` at `/proc` (until `init` can bind them itself, N4), then `exec("/bin/init")`. `init` does the rest ([userland.md](userland.md), "Startup") |
+| 8. Process 1 | Made by hand: an empty address space, a namespace with `#R` at `/`, `#c` at `/dev`, `#e` at `/env` (with `MCREATE`) and `#p` at `/proc`, enough for a program run by `init=`, then `exec("/bin/init")`. `init` makes the namespace again from `/lib/namespace` (`newns`) and does the rest ([userland.md](userland.md), "Startup") |
 
 Before rc (N3), step 8 was the **kernel monitor**, a command line inside the kernel with a command for each thing
 `#c` serves as a file; it went when its cases moved to rc, `read` and `keys` (N3). `init=PATH` on the command line
@@ -235,7 +235,9 @@ would pass it, with an error naming the limit (`limit procs 16 reached`); a writ
 - **`limit fds`** is the caller's own: a process sharing a file table with another (`rfork` without `RFFDG`) is held
   by its own limit when it opens.
 - **`limit mem`** reads `none` and takes only `none` until commit accounting exists (N4).
-- `ctl` reads `pri N`, then the three limits, a line each (`devmask` and `nomount` join them in N4).
+- `ctl` reads `pri N`, then the three limits, then `devmask` (the devices taken away, `-` for none) and `nomount`
+  when it is set, a line each ([files.md](files.md), "Confining a program"). Both are inherited and never undone;
+  `rfork(RFNOMNT)` sets `nomount` too.
 
 ## Scheduling
 
@@ -272,7 +274,7 @@ CPU, for rare cases like `/dev/sysstat`'s reset).
 |-|-|
 | `Lock` | Spin lock, short critical sections, never held across a sleep. `ilock` also disables interrupts, for data an interrupt handler touches |
 | `QLock` | Sleeping lock, for anything held across I/O (a channel's state during a 9P exchange, a Hearth inode) |
-| `RWlock` | Many readers or one writer, for the namespace's mount table and the image cache |
+| `RWlock` | Many readers or one writer, for the image cache. The namespace has none: lookups take a `Lock` on the mount table, `bind` and `unmount` a `QLock`, and a union, once made, is never changed but replaced, so a walk holds it without a lock |
 | `Ref` | An atomic reference count |
 | `Rendez` | `sleep(r, cond, arg)` sleeps until `cond(arg)` is true and `wakeup(r)` wakes the sleeper; `tsleep` adds a timeout. Checking the condition under the rendez's lock is what makes a lost wakeup impossible |
 
@@ -390,5 +392,6 @@ program could exhaust has a limit that fails cleanly:
 | Children's ends waiting for `await` | 128; more are dropped, as Plan 9's |
 | Mount table | Grows; per namespace 4,096 entries |
 | Union members | Unlimited (each is a mount entry) |
+| Posts in `#s` | 1,024, for the machine |
 | CPUs | 64 |
 | Physical memory | What the direct map holds: 64 TB on x86-64's 48-bit layout |

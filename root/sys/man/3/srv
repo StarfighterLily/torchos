@@ -1,0 +1,49 @@
+.TH SRV 3
+.SH NAME
+srv \- posts: open files shared by name
+.SH SYNOPSIS
+.nf
+.B bind -c #s /srv
+.BI /srv/ name
+.fi
+.SH DESCRIPTION
+.B #s
+is one directory for the whole machine. A process posts one of its open files by creating a file there and
+writing the number of the file descriptor to it, as a decimal number:
+.IP
+.EX
+% echo 2 >/srv/err          # echo's fd 2, the console
+% echo through the post >>/srv/err
+through the post
+.EE
+.PP
+Opening the post afterwards gives that same open file, if it is opened for no more than the file was (else
+.BR "permission denied" );
+it is usually a pipe to a server, for
+.IR mount .
+Removing the post drops its reference; when nothing else holds the file, it is closed, and a server reading the
+pipe's other end sees the end of it. A post created with
+.B ORCLOSE
+goes when the descriptor that created it closes, so a server that ends takes its post with it.
+.PP
+Creating a post that is there already fails with
+.BR "file already exists" ,
+which is also what
+.I rc
+says to
+.B >
+on one; so does opening one with
+.BR OTRUNC .
+Opening a post nothing has been written to yet fails with
+.BR "post not ready" ;
+writing something that isn't a descriptor's number fails, and so does posting a post, or posting twice. There are
+at most 1,024 posts at once.
+.PP
+A post is reached by name, so a process can only use the posts in a
+.B /srv
+it can name; a sandbox leaves
+.B #s
+out of its device mask and doesn't bind it.
+.SH SEE ALSO
+.IR bind (1),
+.IR proc (3)

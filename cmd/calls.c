@@ -583,6 +583,211 @@ env(void)
 	print("env: /env lists what's left: %s\n", n == 1 ? "ok" : "bad");
 }
 
+/* is name there? */
+static int
+exists(char *name)
+{
+	Dir d;
+
+	return dirstat(name, &d) == 0;
+}
+
+/*
+ * The namespace (N4): bind's flags and refusals, a union walked and read,
+ * and the three namespaces rfork gives: shared by default, a copy with
+ * RFNAMEG, a clean one with RFCNAMEG; and RFNOMNT.
+ */
+static void
+names(void)
+{
+	Dir *d;
+	long nr;
+	int fd, pid, n;
+
+	print("bind a file on a directory: %d %r\n", bind("/lib/motd", "/n", MREPL));
+	print("bind -a a file: %d %r\n", bind("/lib/motd", "/lib/startup", MAFTER));
+	print("bind a bad flag: %d %r\n", bind("/lib", "/n", MORDER));
+	print("bind a bad flag: %d %r\n", bind("/lib", "/n", 0x100));
+	print("unmount what isn't: %d %r\n", unmount(nil, "/n"));
+	print("unmount a stranger: %d %r\n", unmount("/lib", "/dev"));
+	print("bind with a bad pointer: %d %r\n", bind((char*)8, "/n", MREPL));
+
+	/* /n as /lib's and /sys's union: a walk finds each, a read lists both */
+	bind("/lib", "/n", MREPL);
+	bind("/sys", "/n", MAFTER);
+	print("union: /n/motd %d, /n/man %d, /n/nonesuch %d\n", exists("/n/motd"), exists("/n/man"), exists("/n/nonesuch"));
+	fd = open("/n", OREAD);
+	nr = dirread(fd, &d);
+	n = 0;
+	for(int i = 0; i < nr; i++)
+		if(strcmp(d[i].name, "motd") == 0 || strcmp(d[i].name, "man") == 0)
+			n++;
+	if(nr > 0)
+		free(d);
+	print("union read: %ld entries, motd and man among them: %d\n", nr, n);
+	/* read again from the start: the same entries */
+	seek(fd, 0, 0);
+	n = dirread(fd, &d);
+	if(n > 0)
+		free(d);
+	close(fd);
+	print("union read after seek 0: %s\n", n == nr ? "the same" : "different");
+	print("create without MCREATE: %d %r\n", create("/n/x", OWRITE, 0666));
+	print("remove a mount point: %d %r\n", remove("/n"));
+	fd = open("/n", OREAD);
+	print("a union read into 10 bytes: %ld %r\n", read(fd, buf, 10));
+	close(fd);
+
+	/* shared: a child's bind is seen here */
+	pid = rfork(RFPROC|RFFDG);
+	if(pid == 0){
+		unmount("/lib", "/n");
+		exits(nil);
+	}
+	waitfor(pid);
+	print("shared by default: /n/motd %d\n", exists("/n/motd"));
+
+	/* RFNAMEG: a copy; the child's unmount stays in it */
+	pid = rfork(RFPROC|RFFDG|RFNAMEG);
+	if(pid == 0){
+		unmount(nil, "/n");
+		exits(exists("/n/man") ? "not unmounted" : nil);
+	}
+	print("RFNAMEG child: %s\n", waitfor(pid));
+	print("RFNAMEG copies: /n/man %d\n", exists("/n/man"));
+
+	/* RFCNAMEG: nothing bound, / still the root */
+	pid = rfork(RFPROC|RFFDG|RFCNAMEG);
+	if(pid == 0)
+		exits(exists("/n/man") || exists("/dev/cons") || !exists("/lib/motd") ? "not clean" : nil);
+	print("RFCNAMEG: %s\n", waitfor(pid));
+
+	/* RFNOMNT: no #x names, binds of the rest still work */
+	pid = rfork(RFPROC|RFFDG|RFNOMNT);
+	if(pid == 0){
+		if(open("#c/cons", OREAD) >= 0)
+			exits("#c opened");
+		errstr(buf, sizeof buf);
+		if(bind("/lib", "/n", MBEFORE) < 0)
+			exits("bind refused");
+		if(unmount(nil, "/n") == 0)
+			exits("unmounted");
+		if(rfork(RFCNAMEG) == 0)
+			exits("a clean namespace");
+		exits(buf);
+	}
+	print("RFNOMNT, and no unmount or RFCNAMEG under it: %s\n", waitfor(pid));
+	unmount(nil, "/n");
+	print("unmounted: /n/man %d\n", exists("/n/man"));
+}
+
+/* post fd as name in /srv: the create's descriptor, or -1 */
+static int
+post(char *name, int fd, int mode)
+{
+	char num[16];
+	int sfd;
+
+	if((sfd = create(name, mode, 0600)) < 0)
+		return -1;
+	snprint(num, sizeof num, "%d", fd);
+	if(write(sfd, num, strlen(num)) < 0){
+		print("post %s: %r\n", name);
+		close(sfd);
+		return -1;
+	}
+	return sfd;
+}
+
+/*
+ * #s (N4): a pipe's end posted, opened by name in another process and
+ * talked through; the refusals; a post removed, and one made ORCLOSE
+ * going with its descriptor.
+ */
+static void
+srv(void)
+{
+	char num[16];
+	int p[2], fd, sfd, pid, r;
+	long n;
+
+	/* process 1's namespace is the kernel's, without /srv */
+	if(bind("#s", "/srv", MREPL|MCREATE) < 0)
+		print("srv: bind #s: %r\n");
+
+	/* a pipe's writing end, posted and then closed here: the post holds it */
+	pipe(p);
+	sfd = post("/srv/calls", p[1], OWRITE);
+	close(sfd);
+	close(p[1]);
+	r = p[0];
+	pid = rfork(RFPROC|RFFDG);
+	if(pid == 0){
+		fd = open("/srv/calls", ORDWR);
+		if(fd < 0)
+			exits("open");
+		write(fd, "through a post", 14);
+		exits(nil);
+	}
+	n = read(r, buf, sizeof buf - 1);
+	buf[n > 0 ? n : 0] = 0;
+	print("srv: the child wrote: %s; it ended: %s\n", buf, waitfor(pid));
+	fd = open("/srv/calls", OREAD);
+	fd2path(fd, buf, sizeof buf);
+	print("srv: the post opened is the pipe: %s\n", buf);
+	close(fd);
+
+	print("srv: create it again: %d %r\n", create("/srv/calls", OWRITE, 0600));
+	print("srv: a directory: %d %r\n", create("/srv/d", OREAD, DMDIR|0700));
+	sfd = create("/srv/early", OWRITE, 0600);
+	print("srv: open before anything is posted: %d %r\n", open("/srv/early", OREAD));
+	print("srv: not a number: %ld %r\n", write(sfd, "x", 1));
+	print("srv: a bad fd: %ld %r\n", write(sfd, "999", 3));
+	snprint(num, sizeof num, "%d", sfd);
+	print("srv: a post posted: %ld %r\n", write(sfd, num, strlen(num)));
+	fd = open("/lib/motd", OREAD);
+	snprint(num, sizeof num, "%d", fd);
+	print("srv: posted: %ld\n", write(sfd, num, strlen(num)));
+	print("srv: posted twice: %ld %r\n", write(sfd, num, strlen(num)));
+	close(fd);
+	close(sfd);
+	print("srv: opened to write, posted to read: %d %r\n", open("/srv/early", OWRITE));
+	fd = open("/srv/early", OREAD);
+	n = read(fd, buf, sizeof buf - 1);
+	close(fd);
+	print("srv: opened to read: %s\n", n > 0 && strncmp(buf, "Torch", 5) == 0 ? "the motd" : "bad");
+	remove("/srv/early");
+	print("srv: removed: %d\n", exists("/srv/early"));
+
+	/* a pipe's end, open both ways, posted read-only: the post's bits hold */
+	pipe(p);
+	sfd = create("/srv/ro", OWRITE, 0400);
+	snprint(num, sizeof num, "%d", p[0]);
+	write(sfd, num, strlen(num));
+	close(sfd);
+	print("srv: a 0400 post opened to write: %d %r\n", open("/srv/ro", OWRITE));
+	fd = open("/srv/ro", OREAD);
+	print("srv: and to read: %s\n", fd >= 0 ? "ok" : "refused");
+	close(fd);
+	remove("/srv/ro");
+	close(p[0]);
+	close(p[1]);
+
+	pipe(p);
+	sfd = post("/srv/rclose", p[0], ORDWR|ORCLOSE);
+	print("srv: an ORCLOSE post: %d\n", exists("/srv/rclose"));
+	close(sfd);
+	print("srv: its descriptor closed: %d\n", exists("/srv/rclose"));
+	close(p[0]);
+	close(p[1]);
+
+	/* the first post held the pipe's last writer: removed, its reader sees the end */
+	remove("/srv/calls");
+	n = read(r, buf, 1);
+	close(r);
+	print("srv: /srv/calls removed: %d; the pipe's reader reads %ld\n", exists("/srv/calls"), n);
+}
+
 void
 main(int argc, char **argv)
 {
@@ -603,6 +808,10 @@ main(int argc, char **argv)
 	procdev();
 	print("calls: env\n");
 	env();
+	print("calls: names\n");
+	names();
+	print("calls: srv\n");
+	srv();
 	print("calls: done\n");
 	exits(nil);
 }

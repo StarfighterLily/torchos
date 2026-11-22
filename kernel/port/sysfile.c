@@ -223,11 +223,15 @@ rw(int fd, void *buf, long n, vlong off, int write)
 	if(c->qid.type & QTDIR){
 		if(write)
 			error(Eisdir);
-		if(o == 0)
+		if(o == 0){
 			c->dri = 0;	/* back to the first entry */
+			unionrewind(c);
+		}
 	}
 	if(write)
 		r = devtab[c->type]->write(c, buf, n, o);
+	else if(c->umh != nil && (c->qid.type & QTDIR))
+		r = unionread(c, buf, n, o);
 	else
 		r = devtab[c->type]->read(c, buf, n, o);
 	if(off == -1)
@@ -293,8 +297,10 @@ kseek(int fd, vlong off, int type)
 	if(o < 0)
 		error(Ebadarg);
 	c->offset = o;
-	if(c->qid.type & QTDIR)
+	if(c->qid.type & QTDIR){
 		c->dri = 0;
+		unionrewind(c);
+	}
 	poperror();
 	cclose(c);
 	return o;
@@ -436,7 +442,7 @@ kpipe(int fd[2])
 		cclose(d);
 		nexterror();
 	}
-	d = namec("#|", Aaccess, 0, 0);
+	d = devtab[devno('|')]->attach("");	/* not namec: a pipe needs no device the mask could take away */
 	c0 = devtab[d->type]->walk(d, "data");
 	c1 = devtab[d->type]->walk(d, "data1");
 	if(c0 == nil || c1 == nil)

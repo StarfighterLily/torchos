@@ -1,0 +1,102 @@
+.TH BIND 2
+.SH NAME
+bind, unmount, newns, addns \- change the namespace
+.SH SYNOPSIS
+.nf
+.B #include <u.h>
+.B #include <libc.h>
+.PP
+.B int bind(char *new, char *old, int flag)
+.PP
+.B int unmount(char *new, char *old)
+.PP
+.B int newns(char *user, char *file)
+.PP
+.B int addns(char *user, char *file)
+.fi
+.SH DESCRIPTION
+.I Bind
+makes
+.I new
+appear at
+.I old
+in the calling process's namespace, which it shares with every process that didn't
+.I rfork
+a copy
+.RB ( RFNAMEG )
+or a clean one
+.RB ( RFCNAMEG ).
+.I Flag
+is one of
+.B MREPL
+(replace what is at
+.IR old ),
+.B MBEFORE
+or
+.B MAFTER
+(make
+.I old
+a union with
+.I new
+first or last), with
+.B MCREATE
+if files may be created in
+.I new
+through it, and
+.B MCACHE
+(accepted; there is no cache yet).
+.IR bind (1)
+says what unions do.
+.PP
+.I Unmount
+takes
+.I new
+out of the union at
+.IR old ,
+or everything at
+.I old
+if
+.I new
+is nil.
+.PP
+.I Newns
+gives the process a clean namespace, whose
+.B /
+is still its root, and runs the commands in
+.I file
+in it;
+.I addns
+runs them in the namespace there is. A line is a
+.B bind
+.RB [ -abcC ]
+or an
+.B unmount
+as
+.IR rc (1)
+would have them typed, quotes and all;
+.B #
+outside quotes starts a comment. A line that fails is reported on fd 2 as
+.IB file : line : " command" : " error"
+and the rest still run.
+.I User
+means nothing with one owner.
+.SH DIAGNOSTICS
+They return 0, or -1 with the error string set:
+.B inconsistent mount
+(a file and a directory, or a union of files),
+.B not mounted
+.RI ( unmount
+of something not there),
+.B mount table full
+(4,096 members),
+.B mount/attach disallowed
+(a
+.B #
+name the process's device mask or
+.B nomount
+refuses; see
+.IR proc (3)),
+.BR "bad arg in system call" .
+.SH SEE ALSO
+.IR bind (1),
+.IR ns (1)

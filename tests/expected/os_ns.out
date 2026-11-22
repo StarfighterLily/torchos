@@ -1,0 +1,178 @@
+Torch x86_64
+Torch: light it and see.
+% ns
+bind '#c' /dev
+bind -a '#m' /dev
+bind '#p' /proc
+bind -c '#e' /env
+bind -c '#s' /srv
+% ls /dev
+bootargs
+cons
+consctl
+drivers
+kbd
+kmesg
+kmesg.last
+mouse
+nsec
+null
+owner
+pid
+ppid
+sysname
+sysstat
+time
+zero
+% ls /proc/$pid
+ctl
+note
+noteid
+notepg
+ns
+status
+% bind /sys/man /n
+% ls /n
+1/
+2/
+3/
+8/
+% bind -a /lib /n
+% ls /n
+1/
+2/
+3/
+8/
+motd
+namespace
+startup
+% bind -b /sys/man /n
+% ls /n
+1/
+2/
+3/
+8/
+motd
+namespace
+startup
+% ns
+bind '#c' /dev
+bind -a '#m' /dev
+bind '#p' /proc
+bind -c '#e' /env
+bind -c '#s' /srv
+bind /sys/man /n
+bind -a /sys/man /n
+bind -a /lib /n
+% cd /n/1
+% pwd
+/n/1
+% cd ..
+% ls
+1/
+2/
+3/
+8/
+motd
+namespace
+startup
+% cd ..
+% pwd
+/
+% ls
+adm/
+bin/
+dev/
+env/
+home/
+lib/
+n/
+net/
+proc/
+srv/
+sys/
+tmp/
+% unmount /lib /n
+% ls /n
+1/
+2/
+3/
+8/
+% unmount /n
+% ls /n
+% bind /lib/motd /lib/startup
+% cat /lib/startup
+Torch: light it and see.
+% unmount /lib/startup
+% bind '#e' /n
+% echo x >/n/y
+rc: /n/y: mounted directory forbids creation
+% bind -c '#e' /n
+% { echo x } >/n/y
+% ls /env/y
+/env/y
+% unmount /n
+% @{ bind /sys/man /n; ls /n }
+1/
+2/
+3/
+8/
+% ls /n
+% bind /lib/namespace /n
+bind /lib/namespace /n: inconsistent mount
+% bind -a /lib/motd /lib/startup
+bind /lib/motd /lib/startup: inconsistent mount
+% bind /nonesuch /n
+bind /nonesuch /n: file does not exist
+% bind -x /lib /n
+usage: bind [-abcC] new old
+% unmount /n
+unmount: not mounted
+% unmount /lib /dev
+unmount: not mounted
+% rc -c 'echo devmask -pe >/proc/$pid/ctl; cat /proc/$pid/ctl; ls ''#p''; ls /proc | wc -l'
+pri 8
+limit procs 1024
+limit fds 1024
+limit mem none
+devmask -ep
+ls: #p: mount/attach disallowed
+      5
+% rc -c 'echo nomount >/proc/$pid/ctl; bind ''#c'' /n; bind /sys /n; ls /n; cat /proc/$pid/ctl'
+bind #c /n: mount/attach disallowed
+man/
+pri 8
+limit procs 1024
+limit fds 1024
+limit mem none
+devmask -
+nomount
+% echo devmask p >/proc/$pid/ctl
+echo: write error: bad devmask: p
+% cat /proc/$pid/ctl
+pri 8
+limit procs 1024
+limit fds 1024
+limit mem none
+devmask -
+% bind /sys/man /n
+% rc -c 'cd /n/1; unmount /n; cd ..; pwd; ls; cd ..; ls | wc -l'
+/n
+     12
+% bind '#p' /n
+% rc -c 'cd /n/1; unmount /n; cd ..; ls; cd ..; pwd; ls | wc -l'
+/
+     12
+% @{ bind -a '#p' /; ls -d /1 /../1; cd /; cd ..; ls -d 1 lib }
+/1/
+/../1/
+1/
+lib/
+% echo 2 >/srv/err
+% ls /srv
+err
+% echo through the post >>/srv/err
+through the post
+% echo 2 >/srv/err
+rc: /srv/err: file already exists
+% exit

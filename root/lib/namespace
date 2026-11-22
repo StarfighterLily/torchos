@@ -1,0 +1,8 @@
+# /lib/namespace: the namespace every process starts from (docs/files.md, "The default namespace").
+# init reads it with newns, from a clean namespace whose / is the root it chose.
+# '#x' names are quoted, since # starts a comment. Devices join as their milestones bring them.
+bind '#c' /dev
+bind -a '#m' /dev
+bind '#p' /proc
+bind -c '#e' /env
+bind -c '#s' /srv

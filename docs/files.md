@@ -21,7 +21,11 @@ process's `Fgrp`, an array of `Chan*`.
    walk continues in what's mounted there (or, for a union, in each member in turn until one has the next element).
 3. `..` walks back up the path the walk actually took, so it leaves a mount point the way it came in. (Torch on Flare
    matched mount points as text, which meant `..` was lexical; matching by qid is exact, and is what 9P needs anyway.)
-4. The last element is opened, created, removed or stat'ed as asked.
+   A channel in a mounted tree keeps the member it came in through and the file that member covers, so `..` back at
+   the member climbs out to the mount point even if the mount has gone since: `..` never reaches above what was
+   bound. `..` arriving at `/` gives `/` with what is bound on it.
+4. The last element is opened, created, removed or stat'ed as asked. Removing a mount point is refused (`is a mount
+   point`), as Plan 9 does: it would remove the bound file, not the name.
 
 ## Devices
 
@@ -41,7 +45,7 @@ manage many units (disks, network interfaces, serial ports) list them as directo
 | `#H` Hearth | `/` | `ctl`; a directory per attached file system |
 | `#S` storage | `/dev` | `sdC0/` (AHCI controller C, port 0), `sdN0/` (NVMe), `sdV0/` (virtio), `sdU0/` (USB), `sdD0/` (IDE): `ctl`, `data`, and one file per partition by GPT name (`esp`, `hearth`, `p3`...) |
 | `#v` video | `/dev` | `fb` (the pixels), `fbctl`, `backlight` |
-| `#m` pointer | `/dev` | `mouse`, `touch`, `cursor`, `pointerctl` (only `mouse` until N8; opened as `#m/mouse` until there is `bind`, N4) |
+| `#m` pointer | `/dev` | `mouse`, `touch`, `cursor`, `pointerctl` (only `mouse` until N8) |
 | `#A` audio | `/dev` | `audio`, `audioctl`, `audiostat` |
 | `#t` serial | `/dev` | `eia0`, `eia0ctl`, `eia0status`... |
 | `#l` Ethernet | `/net` | `ether0/`: `clone`, `addr`, `stats`, `ifstats`, `N/data`, `N/ctl` |
@@ -90,12 +94,12 @@ pri 8
 limit procs 1024
 limit fds 1024
 limit mem none
-devmask -IlSuPk
+devmask -IPSklu
 nomount
 ```
 
-(`devmask` lists the devices taken away; a process with all of them reads `devmask -`, which written back changes
-nothing. A mask only shrinks, so replaying a saved one can't widen it.)
+(`devmask` lists the devices taken away, in the order of their letters' codes; a process with all of them reads
+`devmask -`, which written back changes nothing. A mask only shrinks, so replaying a saved one can't widen it.)
 
 A test boots Torch, reads every control file in the default namespace, writes each back unchanged, and reads it
 again: the two reads must match ([build.md](build.md), "Replay test").
@@ -103,8 +107,9 @@ again: the two reads must match ([build.md](build.md), "Replay test").
 ## Namespaces
 
 A namespace (`Pgrp`) is a mount table: entries from a (channel's device, qid) to a list of channels, each with flags.
-Processes share their parent's, copy it (`rfork(RFNAMEG)`), or start clean (`RFCNAMEG`, which leaves only `#` names
-to walk from).
+Processes share their parent's, copy it (`rfork(RFNAMEG)`), or start clean (`RFCNAMEG`, which leaves nothing bound:
+`/` is still the process's root, with only what that device has, and `#` names). A namespace holds at most 4,096
+members of unions in all; one more fails with `mount table full`.
 
 | Call | Effect |
 |-|-|
@@ -112,13 +117,19 @@ to walk from).
 | `mount(fd, afd, old, flags, aname)` | The same for the root of a 9P server talking on `fd` (authenticated with `afd`, or -1), with `aname` choosing which of its trees |
 | `unmount(new, old)` | Takes `new` out of `old`'s union, or everything at `old` if `new` is nil |
 
-**Unions**: a walk tries each member in order; a `create` goes to the first member with `MCREATE`; reading the union
-directory reads each member's entries in turn, a name appearing once. The rule from Torch on Flare's hardening: a
+**Unions**: a walk tries each member in order; a `create` goes to the first member with `MCREATE`, and a directory
+something is bound on refuses creates (`mounted directory forbids creation`) if no member has it, as Plan 9's does;
+reading the union directory reads each member's entries in turn, a name appearing once. `MBEFORE` or `MAFTER` at a
+file nothing is bound on yet makes that file the union's other member, so `bind -a '#m' /dev` keeps `/dev`'s own
+entries. Binding a union copies its members, each with its own `MCREATE`, and the first with the bind's flags too. A file can only be bound on a file, a directory on a directory
+(`inconsistent mount`). The rule from Torch on Flare's hardening: a
 member whose file exists but can't be opened right now (`file in use`, a server busy) stops the search with that error
 rather than moving on to the next member's file of the same name.
 
-`/proc/n/ns` and the `ns` command print a namespace as the `bind` and `mount` commands that rebuild it, as on Flare.
-`newns(user, file)` in the library builds a namespace from such a file.
+`/proc/n/ns` and the `ns` command print a namespace as the `bind` and `mount` commands that rebuild it, as on Flare:
+the mount points oldest first, each union's first member bound and the rest added after it (`bind -a`), so the order
+comes out the same. `newns(user, file)` in the library builds a namespace from such a file, starting from a clean one
+(`RFCNAMEG`); `addns` adds to the one there is.
 
 ### The default namespace
 
@@ -140,8 +151,8 @@ bind -a '#P' /dev
 bind '#u' /dev/usb
 bind '#k' /dev/k
 bind '#p' /proc
-bind '#s' /srv
-bind '#e' /env
+bind -c '#s' /srv
+bind -c '#e' /env
 bind '#I' /net
 bind -a '#l' /net
 bind '#g' /n/seg
@@ -196,7 +207,9 @@ A sandbox is three things, all set before the program is `exec`'d:
    process may attach. A mask only shrinks, and children inherit it. Without `#S`, `#I` and `#l`, a program can't reach
    a disk or the network directly whatever it's bound, which matters since `#x` names bypass the namespace.
 3. **No new mounts**: `nomount` in `/proc/n/ctl` (Plan 9's `RFNOMNT`) stops `mount`, `bind` of `#` names, and
-   attaching devices, so the namespace can't be widened again.
+   attaching devices, so the namespace can't be widened again. Unlike Plan 9's, it also stops `unmount` and
+   `rfork(RFCNAMEG)`, either of which would show again what the sandbox covered (the writable tree under an `rofs`,
+   all of `/`); binds of names it can already reach still work.
 
 Then the program can name only what was bound, and the kernel enforces it in `namec` alone; there's no second
 permission system to get wrong. The `sandbox` command does the three steps from its options:
@@ -207,7 +220,9 @@ permission system to get wrong. The `sandbox` command does the three steps from 
 
 `-ro dir` binds a read-only view (a small file server, `rofs`, that refuses writes) over `dir`; `-nonet` takes
 `#I`, `#l` and `/net` away; `-bind a b` binds `a` at `b`. With no options it gives a copy of the namespace without
-`#S`, `#u`, `#P`, `#k` and `/proc`, and with `nomount`.
+`#S`, `#u`, `#P`, `#k`, `#s`, `/proc` and `/srv`, and with `nomount`. `/srv` goes because posts are one directory for
+the whole machine: a program that can open one has the server's whole tree over 9P without mounting anything, and
+one that can remove one can post its own in its place. A sandbox that needs a server gets it mounted, not posted.
 
 ## Permissions
 

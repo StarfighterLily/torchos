@@ -48,6 +48,7 @@ ctl
 note
 noteid
 notepg
+ns
 status
 % echo `{cat /proc/1/noteid}
 1

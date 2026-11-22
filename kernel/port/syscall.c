@@ -11,7 +11,7 @@
  * words; one the library declares int is cast, since the calling
  * convention leaves a 32-bit argument's upper half undefined.
  *
- * Calls not built yet fail with Enotyet: wstat with Hearth (N5); bind, mount, segments and rendezvous N4.
+ * Calls not built yet fail with Enotyet: wstat with Hearth (N5); mount, segments and rendezvous N4.
  */
 
 typedef long Syscall(u64*);
@@ -345,6 +345,26 @@ sysalarm(u64 *a)
 }
 
 static long
+sysbind(u64 *a)
+{
+	char *new, *old;
+
+	new = validname(a[0]);
+	old = validname(a[1]);
+	return kbind(new, old, (int)a[2]);
+}
+
+static long
+sysunmount(u64 *a)
+{
+	char *new, *old;
+
+	new = a[0] != 0 ? validname(a[0]) : nil;
+	old = validname(a[1]);
+	return kunmount(new, old);
+}
+
+static long
 sysnotyet(u64 *a)
 {
 	USED(a);
@@ -367,9 +387,9 @@ static Syscall *systab[] = {
 	[13] = syspipe,
 	[14] = syschdir,
 	[15] = sysfd2path,
-	[16] = sysnotyet,	/* bind */
+	[16] = sysbind,
 	[17] = sysnotyet,	/* mount */
-	[18] = sysnotyet,	/* unmount */
+	[18] = sysunmount,
 	[19] = sysnotyet,	/* fversion */
 	[20] = sysnotyet,	/* fauth */
 	[21] = sysrfork,

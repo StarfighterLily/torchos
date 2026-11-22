@@ -70,6 +70,9 @@ void
 chanfree(Chan *c)
 {
 	cclose(c->mtpt);
+	cclose(c->mroot);
+	putmhead(c->umh);
+	urfree(c->ur);
 	free(c->name);
 	free(c);
 }
@@ -106,9 +109,16 @@ cclone(Chan *c)
 	nc->flag &= ~(COPEN|CRCLOSE|CCEXEC);
 	nc->offset = 0;
 	nc->dri = 0;
+	nc->ur = nil;
 	if(c->mtpt != nil)
 		incref(&c->mtpt->ref);
 	nc->mtpt = c->mtpt;
+	if(c->mroot != nil)
+		incref(&c->mroot->ref);
+	nc->mroot = c->mroot;
+	if(c->umh != nil)
+		incref(&c->umh->ref);
+	nc->umh = c->umh;
 	nc->name = nil;
 	if(c->name != nil){
 		if(waserror()){
@@ -127,180 +137,77 @@ eqchan(Chan *a, Chan *b)
 	return a->type == b->type && a->dev == b->dev && a->qid.path == b->qid.path;
 }
 
-/*
- * The namespace's mount table. A Pgrp is shared by every process that
- * didn't ask for a copy; the table is read under its lock.
- */
-Pgrp*
-newpgrp(void)
-{
-	Pgrp *pg;
-
-	pg = malloc(sizeof *pg);
-	if(pg == nil)
-		error(Enomem);
-	pg->ref.ref = 1;
-	return pg;
-}
-
-/* a copy of the mount table, for rfork(RFNAMEG) */
-Pgrp*
-duppgrp(Pgrp *old)
-{
-	Pgrp *pg;
-	Mount *mt, *n, **l;
-
-	pg = newpgrp();
-	l = &pg->mnt;
-	ilock(&old->l);
-	for(mt = old->mnt; mt != nil; mt = mt->next){
-		n = malloc(sizeof *n);
-		if(n == nil){
-			iunlock(&old->l);
-			closepgrp(pg);
-			error(Enomem);
-		}
-		incref(&mt->from->ref);
-		incref(&mt->to->ref);
-		n->from = mt->from;
-		n->to = mt->to;
-		*l = n;
-		l = &n->next;
-	}
-	iunlock(&old->l);
-	return pg;
-}
-
-void
-closepgrp(Pgrp *pg)
-{
-	Mount *mt;
-
-	if(pg == nil || decref(&pg->ref) > 0)
-		return;
-	while((mt = pg->mnt) != nil){
-		pg->mnt = mt->next;
-		cclose(mt->from);
-		cclose(mt->to);
-		free(mt);
-	}
-	free(pg);
-}
-
-/* make to appear at from, replacing what was mounted there before */
-void
-cmount(Chan *to, Chan *from)
-{
-	Pgrp *pg;
-	Mount *mt, *old;
-
-	if((to->qid.type & QTDIR) != (from->qid.type & QTDIR))
-		error("mount: a directory and a file");
-	mt = malloc(sizeof *mt);
-	if(mt == nil)
-		error(Enomem);
-	incref(&to->ref);
-	incref(&from->ref);
-	mt->to = to;
-	mt->from = from;
-	pg = up->pgrp;
-	ilock(&pg->l);
-	for(old = pg->mnt; old != nil; old = old->next)
-		if(eqchan(old->from, from))
-			break;
-	if(old != nil){
-		mt->to = old->to;
-		old->to = to;
-		mt->from = from;	/* the new from is the same file: drop it, and the old to, below */
-	}else{
-		mt->next = pg->mnt;
-		pg->mnt = mt;
-		mt = nil;
-	}
-	iunlock(&pg->l);
-	if(mt != nil){
-		cclose(mt->to);
-		cclose(mt->from);
-		free(mt);
-	}
-}
-
-/* what's mounted on c, with a reference, or nil */
+/* a device's walk from c, and the new Chan's fields that aren't the device's */
 static Chan*
-mounted(Chan *c)
+devwalk1(Chan *c, char *elem)
 {
-	Pgrp *pg;
-	Mount *mt;
-	Chan *to;
+	Chan *nc, *mr;
 
-	pg = up->pgrp;
-	if(pg == nil)
+	mr = nil;
+	if(c->umh != nil)
+		nc = unionwalk(c, elem, &mr);
+	else{
+		nc = devtab[c->type]->walk(c, elem);
+		mr = c->mroot;
+		if(mr != nil)
+			incref(&mr->ref);
+	}
+	if(nc == nil){
+		cclose(mr);
 		return nil;
-	to = nil;
-	ilock(&pg->l);
-	for(mt = pg->mnt; mt != nil; mt = mt->next)
-		if(eqchan(mt->from, c)){
-			to = mt->to;
-			incref(&to->ref);
-			break;
-		}
-	iunlock(&pg->l);
-	return to;
-}
-
-/* c, or the root of what's mounted on it; c is used up either way */
-static Chan*
-domount(Chan *c)
-{
-	Chan *to, *nc;
-
-	to = mounted(c);
-	if(to == nil)
-		return c;
-	if(waserror()){
-		cclose(to);
-		cclose(c);
-		nexterror();
 	}
-	nc = cclone(to);
-	poperror();
-	cclose(to);
-	cclose(nc->mtpt);
-	nc->mtpt = c;		/* our reference to c moves here */
-	return nc;
-}
-
-/* one step of a walk: a new Chan, or nil if c has no such name. c is left as it was */
-static Chan*
-walk1(Chan *c, char *elem)
-{
-	Chan *nc, *up1;
-
-	if(!(c->qid.type & QTDIR))
-		error(Enotdir);
-	nc = devtab[c->type]->walk(c, elem);
-	if(nc == nil)
-		return nil;
 	nc->flag = 0;
 	nc->offset = 0;
 	nc->dri = 0;
 	nc->name = nil;
-	nc->mtpt = nil;
-	if(strcmp(elem, "..") == 0 && eqchan(nc, c) && c->mtpt != nil){
-		/* the root of a mounted tree: .. of where it's mounted */
+	nc->umh = nil;
+	nc->ur = nil;
+	nc->mroot = mr;
+	nc->mtpt = c->mtpt;
+	if(nc->mtpt != nil)
+		incref(&nc->mtpt->ref);
+	return nc;
+}
+
+/*
+ * One step of a walk: a new Chan, or nil if c has no such name; c is left
+ * as it was. From a mount's root, the step is taken in each member of its
+ * union in turn. .. at a mount's root is .. of what it's mounted on, and
+ * .. arriving back at the member a Chan came in through (mroot) gives the
+ * mount point with what is mounted there now: the mount the walk crossed
+ * is climbed back out of even if it has gone since, so .. never reaches
+ * above what was bound. .. arriving at / gives / with what's bound on it.
+ */
+Chan*
+walk1(Chan *c, char *elem)
+{
+	Chan *volatile nc;
+	Chan *cov;
+
+	if(!(c->qid.type & QTDIR))
+		error(Enotdir);
+	if(strcmp(elem, "..") != 0){
+		nc = devwalk1(c, elem);
+		return nc != nil ? domount(nc) : nil;
+	}
+	if(c->umh != nil)
+		return walk1(c->mtpt, "..");
+	nc = devwalk1(c, "..");
+	if(nc == nil)
+		return nil;
+	if(nc->mtpt != nil && nc->mroot != nil && eqchan(nc, nc->mroot)){
+		if(waserror()){
+			cclose(nc);
+			nexterror();
+		}
+		cov = cclone(nc->mtpt);
+		poperror();
 		cclose(nc);
-		up1 = walk1(c->mtpt, "..");
-		if(up1 == nil)
-			error(Enonexist);
-		return up1;
+		return domount(cov);
 	}
-	if(c->mtpt != nil){
-		incref(&c->mtpt->ref);
-		nc->mtpt = c->mtpt;
-	}
-	if(strcmp(elem, "..") == 0)
-		return nc;
-	return domount(nc);
+	if(nc->mtpt == nil && up->slash != nil && eqchan(nc, up->slash))
+		return domount(nc);
+	return nc;
 }
 
 /*
@@ -388,6 +295,8 @@ namec(char *aname, int amode, int omode, u32 perm)
 		t = devno(dc);
 		if(t < 0)
 			error(Enonexist);
+		if(!devallowed(up, dc))
+			error(Enoattach);
 		c = devtab[t]->attach(elem);
 		snprint(nbuf, Maxpath+1, "#%c%s", dc, elem);
 		p = e;
@@ -397,6 +306,12 @@ namec(char *aname, int amode, int omode, u32 perm)
 			error(Enonexist);
 		incref(&c->ref);
 		kstrcpy(nbuf, c->name != nil ? c->name : "/", Maxpath+1);
+		if(*p == '/'){
+			/* something bound at / itself */
+			nc = c;
+			c = nil;
+			c = domount(nc);
+		}
 	}
 
 	for(;;){
@@ -435,7 +350,14 @@ namec(char *aname, int amode, int omode, u32 perm)
 			cclose(c);
 			c = nc;
 		}
+		nc = c;
 		c = devtab[c->type]->open(c, omode & ~(OCEXEC|ORCLOSE));
+		if(c != nc){
+			/* an open file the device handed back (a post in #s): shared, so left as it is */
+			poperror();
+			free(nbuf);
+			return c;
+		}
 		if(omode & OCEXEC)
 			c->flag |= CCEXEC;
 		if(omode & ORCLOSE)
@@ -455,6 +377,13 @@ namec(char *aname, int amode, int omode, u32 perm)
 			c = nc;
 			addname(nbuf, elem);
 			c = devtab[c->type]->open(c, (omode | OTRUNC) & ~(OCEXEC|ORCLOSE|OEXCL));
+		}else if(c->umh != nil){
+			/* a mount's root: in the member bound to take creates */
+			nc = createdir(c);
+			cclose(c);
+			c = nc;
+			devtab[c->type]->create(c, elem, omode & ~(OCEXEC|ORCLOSE|OEXCL), perm);
+			addname(nbuf, elem);
 		}else{
 			if(c->ref.ref > 1){
 				nc = cclone(c);
@@ -470,6 +399,8 @@ namec(char *aname, int amode, int omode, u32 perm)
 			c->flag |= CRCLOSE;
 		break;
 	case Aremove:
+		if(c->umh != nil)
+			error(Eismtpt);		/* it would remove what's bound there, not the name */
 		if(c->ref.ref > 1){
 			nc = cclone(c);
 			cclose(c);
