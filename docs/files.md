@@ -231,17 +231,28 @@ A sandbox is three things, all set before the program is `exec`'d:
    all of `/`); binds of names it can already reach still work.
 
 Then the program can name only what was bound, and the kernel enforces it in `namec` alone; there's no second
-permission system to get wrong. The `sandbox` command does the three steps from its options:
+permission system to get wrong. The `sandbox` command does the three steps from its options, then `exec`s the
+program:
 
 ```
 % sandbox -bind /home/downloads /tmp -nonet -ro / hget https://example.com/x.tar
 ```
 
-`-ro dir` binds a read-only view (a small file server, `rofs`, that refuses writes) over `dir`; `-nonet` takes
-`#I`, `#l` and `/net` away; `-bind a b` binds `a` at `b`. With no options it gives a copy of the namespace without
-`#S`, `#u`, `#P`, `#k`, `#s`, `/proc` and `/srv`, and with `nomount`. `/srv` goes because posts are one directory for
-the whole machine: a program that can open one has the server's whole tree over 9P without mounting anything, and
-one that can remove one can post its own in its place. A sandbox that needs a server gets it mounted, not posted.
+With no options it gives a copy of the namespace and of the environment without `#S`, `#u`, `#P`, `#k`, `#s`,
+`/proc` and `/srv` (the devices masked, their binds and what's at the two directories taken out), and with
+`nomount`. `/srv` goes because posts are one directory for the whole machine: a program that can open one has the
+server's whole tree over 9P without mounting anything, and one that can remove one can post its own in its place. A
+sandbox that needs a server gets it mounted, not posted. `-nonet` takes `#I`, `#l` and what's at `/net` away too.
+
+`-ro dir` mounts a read-only view of `dir` over it: `rofs`, a small file server that passes reads through to the
+tree as its own copy of the namespace shows it and refuses every change (`file system read-only`), its files showing
+no `w`. Everything under `dir` is then seen through it, servers mounted there (`/tmp`) and directories bound there
+included, except devices: each `bind` that `ns` shows from a `#` name below `dir` is made again over the view, so
+`/dev/cons` is still the console and `/env` still the environment. `-bind new old` binds the directory `new` at `old`
+with creates allowed (`MREPL|MCREATE`), after the `-ro`s but with `new` named as it was before any of them, so in the
+example `/tmp` is the writable downloads directory in a tree that is otherwise read-only. (Each `new` is held as
+the current directory of a process sharing the namespace while the views are mounted: a name can't be kept any
+other way.)
 
 ## Permissions
 

@@ -1,0 +1,52 @@
+# os_sandbox: confining a program (N4). rofs alone: reads through, every change refused, .. by name, the tree
+# under it unchanged after. Then sandbox: what a sandbox's namespace has and hasn't (/proc, /srv, # names, mount,
+# unmount); -ro / with the console and /env still devices and /tmp read-only; -bind under it, writable and named as it
+# was; -ro of a directory; -nonet; the mistakes; and every rofs gone when its sandbox is.
+cmdline: root=rom
+---
+mkdir /tmp/v /tmp/v/d
+echo hello >/tmp/v/f
+rofs -m /n /tmp/v
+ls /n
+cat /n/f
+echo x >/n/f
+echo y >/n/g
+echo z >>/n/f
+rm /n/f
+mkdir /n/e
+cd /n/d
+cd ..
+pwd
+ls
+cd /
+unmount /n
+echo more >>/tmp/v/f
+cat /tmp/v/f
+sandbox -bind '#p' /proc ns
+sandbox ls /proc /srv
+sandbox rc -c 'cat ''#c/pid'''
+sandbox bind '#e' /n
+sandbox mount /srv/tmp /n
+sandbox unmount /tmp
+sandbox bind /lib /n
+sandbox -ro / rc -c 'echo z >/tmp/z; echo z >>/tmp/v/f; mkdir /lib/x; echo console >/dev/cons; x=kept; ls /env/x'
+cat /env/x
+ls /tmp
+sandbox -ro / -bind /tmp/v /tmp rc -c 'echo w >/tmp/w; ls /tmp; cat /tmp/f; echo no >/lib/w'
+sandbox -ro / -bind /tmp/v /tmp -bind '#p' /proc ns
+sandbox -ro / -bind /dev /n rc -c 'ls /n/cons /n/mouse /dev/mouse'
+sandbox -ro '#c' ls
+ls /tmp/v
+sandbox -ro /tmp/v rc -c 'echo r >/tmp/r; echo v >/tmp/v/v; cd /tmp/v/d; cd ..; cd ..; pwd'
+ls /tmp
+sandbox -ro / -ro /dev rc -c 'echo c >/dev/cons; ls /dev/cons'
+sandbox -ro / -ro /dev -bind '#p' /proc ns
+sandbox -nonet -bind '#p' /proc rc -c 'ns; cat /proc/$pid/ctl'
+sandbox -ro /nonesuch ls
+sandbox -bind /nonesuch /n ls
+sandbox -bind /lib/motd /n ls
+sandbox -ro
+sandbox /bin/nonesuch
+for(i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20) if(! ~ `{ps | wc -l} 6) sleep 0.1
+ps | wc -l
+exit

@@ -1,0 +1,143 @@
+.TH SANDBOX 1
+.SH NAME
+sandbox \- run a program confined
+.SH SYNOPSIS
+.B sandbox
+[
+.B -nonet
+]
+[
+.B -ro
+.I dir
+]
+\&...
+[
+.B -bind
+.I new
+.I old
+]
+\&...
+.I cmd
+[
+.I arg ...
+]
+.SH DESCRIPTION
+.I Sandbox
+runs
+.I cmd
+in place of itself, in a copy of the namespace and of the environment that has less in it.
+A program can only reach what it can name, so that is the whole of the confinement.
+In order:
+.IP 1.
+The devices
+.BR #S ,
+.BR #u ,
+.BR #P ,
+.BR #k
+and
+.B #s
+are taken away: their binds are undone, and the device mask
+.RB ( devmask
+in
+.IR proc (3))
+keeps them away. What's at
+.B /proc
+and
+.B /srv
+is unmounted.
+.B -nonet
+does the same for
+.BR #I ,
+.B #l
+and
+.BR /net .
+.IP 2.
+Each
+.B -ro
+.I dir
+gets a read-only view
+.RI ( rofs (4))
+mounted over it. Everything under
+.I dir
+is then read-only, servers mounted there (such as
+.BR /tmp )
+included, except devices: each
+.B bind
+of a
+.B #
+name below
+.I dir
+that
+.IR ns (1)
+shows is made again over the view, so
+.B /dev/cons
+is still the console.
+.IP 3.
+Each
+.B -bind
+binds the directory
+.I new
+at
+.IR old ,
+with files allowed to be created in it.
+.I New
+is named as it was before step 2, so it can be a writable directory under a read-only one.
+.IP 4.
+.B nomount
+is set: no more mounts, no
+.B #
+names, no
+.IR unmount .
+Binds of what's already reachable still work.
+.PP
+Then the current directory is what it was, by name, if that's still there, and
+.I cmd
+is run:
+from
+.B /bin
+unless its name has a
+.BR / .
+.SH EXAMPLES
+A program that can read everything and write only one directory, with no network:
+.EX
+% sandbox -bind /home/downloads /tmp -nonet -ro / prog
+.EE
+What a sandbox's namespace holds, giving it
+.B /proc
+back to see:
+.EX
+% sandbox -ro / -bind '#p' /proc ns
+mount -c '#|/data' /
+bind '#c' /dev
+bind -a '#m' /dev
+bind -c '#e' /env
+bind -c '#p' /proc
+.EE
+.SH DIAGNOSTICS
+.I Sandbox
+says what it couldn't do and doesn't run
+.IR cmd :
+a
+.I dir
+or
+.I new
+that doesn't exist, a
+.I new
+that isn't a directory.
+.SH SEE ALSO
+.IR rofs (4),
+.IR bind (1),
+.IR ns (1),
+.IR proc (3)
+.SH BUGS
+Each
+.I new
+is held, until the views are mounted, as the current directory of a process sharing the namespace: so for a
+moment there is one such process for each
+.BR -bind .
+A
+.I new
+that is itself a
+.B -ro
+.I dir
+with something mounted on it is seen through the view.

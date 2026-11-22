@@ -39,6 +39,8 @@ ramfs
 rc
 read
 rm
+rofs
+sandbox
 script
 sleep
 torture

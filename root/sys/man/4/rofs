@@ -1,0 +1,71 @@
+.TH ROFS 4
+.SH NAME
+rofs \- a read-only view of a directory
+.SH SYNOPSIS
+.B rofs
+[
+.B -i
+|
+.B -s
+.I name
+|
+.B -m
+.I mtpt
+]
+.I dir
+.SH DESCRIPTION
+.I Rofs
+serves the tree under
+.I dir
+over 9P2000 as its own copy of the namespace shows it, taken when it starts: mount points below
+.I dir
+included, its own mount not. Reads go through to the files; every change is refused with
+.BR "file system read-only" :
+opening to write, truncate or remove on close, creating, removing and
+.IR wstat .
+Its files show no
+.B w
+in their modes.
+.PP
+With no option it's mounted over
+.I dir
+itself (files may be created, so that it says why they can't).
+.B -m
+mounts it at
+.I mtpt
+instead;
+.B -s
+posts it as
+.BI /srv/ name
+for others to mount.
+.B -i
+serves on standard input, in the process itself, for a program that started it with a pipe and mounts the other
+end (as
+.IR sandbox (1)
+does). Otherwise
+.I rofs
+returns at once: the server is a child in a note group of its own.
+.PP
+The files under
+.I dir
+come from many devices and servers, whose qids may be alike, so
+.I rofs
+gives each file it sees a qid of its own; names it walks are kept as path names, so
+.B ..
+goes back by name and never above
+.IR dir .
+.SH EXAMPLES
+.EX
+% rofs -m /n /tmp
+% cat /n/notes
+\&...
+% echo x >/n/notes
+rc: /n/notes: file system read-only
+.EE
+.SH SEE ALSO
+.IR sandbox (1),
+.IR ramfs (4),
+.IR 9p (2)
+.SH BUGS
+It serves one request at a time: a read of something slow (a pipe, the console) through it holds up every other.
+The qids it gives are remembered until it ends.

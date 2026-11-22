@@ -11,7 +11,8 @@ What was done, what was found, and what moved, milestone by milestone, newest la
 | N1 Memory and traps | Done: QEMU and VirtualBox, BIOS and UEFI. **Owed**: `lastlog` on a machine that keeps memory over a reset other than QEMU (VirtualBox clears it); the per-CPU page cache (N6); `smalloc` (N3) |
 | N2 Interrupts, time, keyboard, console | Done: QEMU and VirtualBox, BIOS and UEFI. **Owed**: `#c` as files, keymaps loaded through `kbmap`, and `^C` as a note (all N3, with processes and files); the keyboard's lights; the PS/2 mouse and Shift+PageUp on VirtualBox (seen only in QEMU) |
 | N3 Processes, the first programs, rc | Done in QEMU, BIOS and UEFI: processes, the scheduler, files, user mode, exec, rfork, await, pipes, notes, `#p`, `#e`, `limit procs` and `limit fds`, `killtree`; libc and libbio; `init`, `rc`, `echo cat ls wc pwd ps kill sleep date mkdir`, `fault`, `count`, `torture`; Flare's `os_boot`, `os_calls`, `os_faults`, `os_rc`, `os_rc2`, `os_proc`, `os_notes` in native form, and `os_torture`. `torture all` passes in VirtualBox (BIOS, EFI). **Owed**: the other sessions in VirtualBox; `limit mem` (N4, with commit); the monitor's cases moved to rc and the monitor gone; rc's functions in `/env`, `<{}` and here documents |
-| N4 onwards | Not started |
+| N4 Namespaces, 9P, copy-on-write, commit, shared text | In progress, QEMU, BIOS and UEFI: namespaces, `bind`/`mount`/`unmount`, unions, `#s`, `devmask`/`nomount`, `/proc/n/ns`; `#M` and 9P, `wstat`, `lib9p`, `ramfs` and `/tmp`, `rofs`, `sandbox`; Flare's `os_ns`, `os_mount`, `os_srv` in native form. **Owed**: copy-on-write `rfork`, commit, `RFMEM`, `#g`, `rendezvous`, `libthread`, shared text, the replay test, `os_heap` |
+| N5 onwards | Not started |
 
 ## 2026-11-16: N0, and the first part of N1
 
@@ -862,3 +863,68 @@ runner for VirtualBox.
 
 `rofs` and `sandbox`, copy-on-write `rfork` and commit; the framebuffer's slow
 stores; a case runner for VirtualBox.
+
+## 2026-11-22: rofs and sandbox
+
+### Done
+
+- **`rofs`** (`cmd/rofs.c`, on `lib9p`): a read-only view of a directory, served from the server's own copy of the
+  namespace (mount points below included). Reads pass through; opening to write, `OTRUNC`, `ORCLOSE`, create, remove
+  and `wstat` give `file system read-only`, and modes show no `w`. A fid is a path name, walked again by each
+  operation; `..` goes by name and stops at the root. Each (type, dev, qid.path) seen gets a qid path of rofs's own.
+  Mounted `MREPL|MCREATE`, so a create reaches rofs and is refused with its reason rather than `mounted directory
+  forbids creation`. `-s`, `-m`, and `-i` (9P on standard input, Plan 9's `ramfs -i`, for `sandbox`).
+- **`sandbox [-nonet] [-ro dir]... [-bind new old]... cmd`** (`cmd/sandbox.c`), as files.md's "Confining a program"
+  now says in full: `rfork(RFNAMEG|RFENVG)`; reads its own `/proc/n/ns` to know what is bound where; unbinds the masked
+  devices (`#PSksu`, with `-nonet` `#Il`) and unmounts `/proc`, `/srv` (and `/net`); for each `-ro`, starts `rofs -i`
+  (which copies the namespace as it is), unmounts everything below `dir` deepest first, mounts the view, and binds
+  again each `#` bind below `dir`, so `/dev/cons` and `/env` stay devices; then the `-bind`s with `MREPL|MCREATE`;
+  then `devmask` and `nomount` written to `ctl` together; then `exec`.
+- Manual pages `sandbox(1)`, `rofs(4)`.
+- **Tests**: `os_sandbox` (rofs alone; a sandbox's namespace and `ctl`, read by giving it `/proc` back with `-bind
+  '#p' /proc`; `#` names, `mount`, `unmount` refused and `bind` of reachable names allowed; `-ro /` with the console
+  and environment working and `/tmp` read-only; `-bind` under `-ro /`, writable, and of a union (`/dev`), whole; `-ro`
+  of a directory, and nested; `-nonet`; the mistakes; every rofs gone after). `os_boot` and `os_rc` re-recorded:
+  two more programs in `/bin`. `test-all`: 78 runs, BIOS and UEFI.
+
+### Found
+
+- **A name can't be kept across a namespace change except as a channel someone holds**, and userland can hold only
+  one per process, as its current directory: there is no bind from a file descriptor. `-bind new old` with `old`
+  under a `-ro` must name `new` as it was before the view covered it, so each `new` is the current directory of one
+  process in a chain sharing the namespace; the innermost mounts the views, and each binds its own as the chain
+  unwinds, in the order given.
+- **A mount table entry is keyed on the covered file's qid**, so anything mounted below a `-ro dir` is invisible once
+  the view covers `dir` (the walk now meets rofs's qids), yet stays in the table: `ns` showed the old `/dev` and
+  `/tmp` entries beside the new. Hence `rofs -i`: sandbox holds the connection, so it can unmount below `dir` after
+  rofs has copied the namespace and before mounting the view. And hence rofs's own qids: two files from different
+  devices with one qid path would make a bind on one show on the other.
+- **Unmounting a union empties it for everyone holding it**: a `-bind` source that was itself a mount point below a
+  `-ro dir` (held as a current directory, whose `umh` is that union) lost all but its first member once `unmountbelow`
+  ran. Such mount points are left mounted.
+- `ps | wc -l` counts `ps` and `wc`: the clean state after the cases is 6. A wait loop aimed at the wrong number
+  costs its whole timeout silently.
+- `rc`'s `cat /env/x` shows a value with its stored terminator; `ls /env/x` tests that it exists.
+
+### Moved
+
+- [files.md](files.md), "Confining a program": what `sandbox` takes out (binds and mount points as well as the mask),
+  the copy of the environment, what `-ro` covers and what it binds again, `-bind`'s `new` named as before the views and
+  a directory, and the `exec`.
+
+### Accepted for now
+
+- `rofs` serves one request at a time (`lib9p` has one process): a slow read through it (a pipe) holds up the rest,
+  until `libthread`. Its qid map grows with every file it sees, until it ends.
+- `-bind`'s `new` must be a directory; one that is itself a `-ro dir` with something mounted on it is seen through
+  the view (sandbox(1), BUGS). Its mount entries left by `heldmount` cover files nothing can name.
+- `ns` shows a sandbox's view as `mount -c '#|/data' /`, a pipe that can't be mounted again by name (as last entry).
+- `-nonet` takes away devices and a mount point that don't exist yet (N7): what it does is tested only as far as
+  `devmask` reads.
+- `sandbox -ro dir` costs a process and a 9P hop for every file under `dir`; programs run through it are read
+  over 9P.
+
+### Next
+
+Copy-on-write `rfork` and commit, `RFMEM` and `#g`, `rendezvous`, `libthread`; the framebuffer's slow stores; a case
+runner for VirtualBox.
