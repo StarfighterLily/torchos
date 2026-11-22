@@ -398,6 +398,9 @@ pexit(char *msg)
 	freesegs(up);
 	mmurelease(up);
 	if(up == initproc){
+		/* on a line of its own, after a prompt left by a shell that ended on Ctrl+D */
+		if(conscol() != 0)
+			print("\n");
 		print("torch: init ended: %s\n", buf[0] ? buf : "ok");
 		archexit(0);
 		print("torch: halted\n");
@@ -702,16 +705,4 @@ procnth(int i)
 		}
 	iunlock(&proclock);
 	return pid;
-}
-
-void
-procdump(void)
-{
-	Proc *p;
-
-	ilock(&proclock);
-	for(p = procs; p != nil; p = p->next)
-		print("%6d %-12s %-9s %-9s %3d\n", p->pid, p->name, statename[p->state],
-			p->psstate != nil ? p->psstate : "", p->pri);
-	iunlock(&proclock);
 }

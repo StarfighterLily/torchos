@@ -7,7 +7,7 @@
  * main: from the boot path's Bootinfo to process 1.
  * The steps are docs/kernel.md's "From boot to process 1"; so far the
  * console, traps, memory, interrupts, the clock and the keyboard exist,
- * and in place of process 1 there is the kernel monitor.
+ * then process 1, /bin/init.
  *
  * Lines that begin "torch: " are boot diagnostics. They may differ from one
  * machine or firmware to the next, and the test harness leaves them out of
@@ -132,8 +132,7 @@ testproc(void *name)
 
 /*
  * Process 1 is /bin/init, or the program init=PATH names, a user process
- * in the namespace above. The word monitor on the command line runs the
- * kernel monitor instead, for the console's cases until they move to rc.
+ * in the namespace above.
  */
 static char initpath[Maxpath+1] = "/bin/init";
 
@@ -177,14 +176,6 @@ userinit(void)
 	return p;
 }
 
-static void
-monitorproc(void *v)
-{
-	USED(v);
-	firstproc();
-	monitor();
-}
-
 /* the rest of main, on a stack of the kernel's own, which becomes this CPU's scheduler's */
 static void
 main2(void)
@@ -200,11 +191,9 @@ main2(void)
 	archdevices();
 	devreset();
 
-	/* 8. process 1; or a self-test, or the monitor, in a kernel process */
+	/* 8. process 1; or a self-test in a kernel process */
 	if(bootarg("test", test, sizeof test) != nil)
 		p = kproc("ktest", testproc, test);
-	else if(bootarg("monitor", test, sizeof test) != nil)
-		p = kproc("kmonitor", monitorproc, nil);
 	else{
 		bootarg("init", initpath, sizeof initpath);
 		p = userinit();

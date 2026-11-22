@@ -41,7 +41,7 @@ manage many units (disks, network interfaces, serial ports) list them as directo
 | `#H` Hearth | `/` | `ctl`; a directory per attached file system |
 | `#S` storage | `/dev` | `sdC0/` (AHCI controller C, port 0), `sdN0/` (NVMe), `sdV0/` (virtio), `sdU0/` (USB), `sdD0/` (IDE): `ctl`, `data`, and one file per partition by GPT name (`esp`, `hearth`, `p3`...) |
 | `#v` video | `/dev` | `fb` (the pixels), `fbctl`, `backlight` |
-| `#m` pointer | `/dev` | `mouse`, `touch`, `cursor`, `pointerctl` |
+| `#m` pointer | `/dev` | `mouse`, `touch`, `cursor`, `pointerctl` (only `mouse` until N8; opened as `#m/mouse` until there is `bind`, N4) |
 | `#A` audio | `/dev` | `audio`, `audioctl`, `audiostat` |
 | `#t` serial | `/dev` | `eia0`, `eia0ctl`, `eia0status`... |
 | `#l` Ethernet | `/net` | `ether0/`: `clone`, `addr`, `stats`, `ifstats`, `N/data`, `N/ctl` |

@@ -260,8 +260,10 @@ What can only be tested inside the kernel is a self-test in `kernel/port/test.c`
 command line (`test=null` writes through a nil pointer and must panic). `init=/bin/NAME` makes a program process 1
 instead, which is how user-mode cases run (`os_calls`, `os_notes`): the machine ends when it does. With neither,
 process 1 is `/bin/init`, which gives rc's `% ` prompt on the console, and a case's script is typed at it (`os_boot`,
-`os_rc`, `os_proc`...); `exit` ends the shell and so the machine. `monitor` on the command line gives the kernel
-monitor's `% ` instead, for the console's cases (`cons_*`, `kbd_*`) until they move to rc. The default command line
+`os_rc`, `os_proc`, and the console's `cons_*` and `kbd_*`); `exit` or Ctrl+D ends the shell and so the machine.
+Every line typed ends with a newline, `\e` lines too: one typed at a program that stops before reading it is an empty
+line for rc, and so an extra prompt, which puts the lines after it one prompt early (`\u` puts them back in step,
+`cons_ctl`). The default command line
 has `test=exit`, so such a case sets `cmdline: root=rom`. A line that continues a command at rc's second prompt
 (two spaces, not `% `) is typed with `\e`. `\u text` in a script waits until a program has printed `text`, for typing at a program once
 it's ready (`os_notes` presses ^C so).

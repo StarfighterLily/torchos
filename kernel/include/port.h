@@ -445,7 +445,6 @@ extern int nproc;
 Proc*	newproc(char *name);	/* not yet runnable; nil if there's no memory for it */
 Proc*	kproc(char *name, void (*fn)(void*), void *arg);	/* nil if there's no memory for it */
 noreturn void	pexit(char *msg);	/* this process ends; msg is its status, nil or "" for success */
-void	procdump(void);		/* ps, on the console */
 Proc*	pidproc(int pid);	/* nil if there's none */
 extern Proc *initproc;
 int	krfork(int flags);	/* the child's pid, or 0 in the child */
@@ -756,7 +755,7 @@ void	lastloginit(void);
 char*	lastlog(usize *n);		/* the boot before this one's kmesg, or nil */
 void	consadd(void (*puts)(char*, int));
 void	consputs(char*, int);		/* the kernel's own words: to kmesg and the console */
-void	conswrite(char*, int);		/* a program's (so far the monitor's): to the console only */
+void	conswrite(char*, int);		/* #c/cons: to the console only, not kmesg */
 int	conscol(void);			/* the column the next character goes in, counting from 0 */
 long	kmesgread(char *buf, long n, u64 off);
 extern void (*consscrollfn)(int);	/* set by a console that keeps scrollback */
@@ -799,12 +798,9 @@ void	kbdopen(void);			/* #c/kbd: take the keyboard from the console */
 void	kbdclose(void);
 int	kbdread(char *buf, int n);	/* the next event as a line: "d a A", "u a" */
 
-/* mouse.c: the pointer, which #m will serve (N8) */
+/* mouse.c: the pointer, which #m serves */
 void	mousetrack(int dx, int dy, int buttons);
 int	mouseread(char *buf, int n);	/* "m x y buttons", waiting for a change */
-
-/* monitor.c: the kernel's own command line, until there are processes */
-noreturn void	monitor(void);
 
 /* a bitmap font: one cell size, glyphs sorted by rune (build/ARCH/gen/font.c) */
 struct Font {

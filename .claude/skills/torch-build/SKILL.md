@@ -64,13 +64,14 @@ echo abd\x08c                       \xHH is that byte: \x08 backspace, \x1b[A up
 \K q                                the same without waiting
 \m 30 20 left                       move the mouse, with these buttons down
 \u waiting for ^C                   wait until a program has printed this (then ^C, \e... can be typed at it)
-exit                                ends rc, and so the machine (the monitor's exit does too)
+exit                                ends rc, and so the machine
 ```
 
 A case typed at rc needs `cmdline: root=rom` (the default has `test=exit`) and ends with `exit`; process 1 is then
-`/bin/init`, which prints the motd (`/lib/startup`) and runs `rc -i`. `cmdline: root=rom monitor` types at the
-kernel monitor instead (the `cons_*` and `kbd_*` cases). A line that continues a command (rc's second prompt is two
-spaces) is typed with `\e`. Lines the console edited are compared as a terminal shows them (backspaces applied).
+`/bin/init`, which prints the motd (`/lib/startup`) and runs `rc -i`. Every line typed ends with a newline: one
+typed with `\e` at a program that ends before reading the newline (`\eq` at `keys`) leaves rc an empty line and an
+extra prompt, after which the lines are typed one prompt early; a `\u` puts them back in step (`cons_ctl`). A line
+that continues a command (rc's second prompt is two spaces) is typed with `\e`. Lines the console edited are compared as a terminal shows them (backspaces applied).
 What moves with the build (a pid in `$apid`, `ps`'s memory column, a fault's `pc=`) stays out of the transcript:
 test it with `~ $status 'pattern'*` or count lines (`ps | wc -l`).
 
@@ -91,7 +92,8 @@ Rules (from docs/build.md, learned on Flare):
   runs, machines or builds (addresses, sizes, times, counts of ranges) must be on a `torch: ` line, and is checked with
   `expect:` if it matters.
 - Test well inside a limit, never on its edge.
-- A case that interrupts something must first wait until it has started (`kbd 6`, then `\w500;`, then the keys;
+- A case that interrupts something must first wait until it has started (`read -m -n 6 /dev/kbd`, then `\w500;`,
+  then the keys;
   or `\u` a line the program prints when it's ready).
 - A key pressed on the PS/2 keyboard is released 40 ms later, which a busy host can make later still: wait (`\w300;`)
   before something that would see the release.

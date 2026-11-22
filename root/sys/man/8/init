@@ -23,9 +23,7 @@ ignores notes.
 .PP
 .B init=
 .I path
-on the kernel's command line runs another program as process 1, and
-.B monitor
-the kernel's own monitor.
+on the kernel's command line runs another program as process 1.
 .SH FILES
 .B /lib/startup
 .SH BUGS

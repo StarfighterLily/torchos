@@ -7,7 +7,7 @@
                                                  with another kernel command line
     python tools/vbox.py --timeout 60 --expect "mem: heap: ok"
     python tools/vbox.py --cmdline root=rom --type "echo hello" --type "{up}" --type exit
-                                                 type each line at the monitor's next prompt, on the
+                                                 type each line at rc's next prompt, on the
                                                  PS/2 keyboard; {up} {down} {left} {right} {home} {end}
                                                  {bs} {del} are those keys
 

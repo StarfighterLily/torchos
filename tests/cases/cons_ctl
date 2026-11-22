@@ -1,21 +1,27 @@
-# cons_ctl: consctl's settings, Ctrl+D and Ctrl+C (N2).
-cmdline: root=rom monitor
+# cons_ctl: /dev/consctl's settings, Ctrl+D and Ctrl+C (N2, at rc since N3).
+# keys shows each read in raw mode as hex; \x03 there is a byte, not an interrupt. The newline after q makes an
+# extra prompt, so the \u after cat puts the typing back in step with rc's prompts before the ^C.
+# The wait before typing at keys lets it set raw mode first, or the \x03 would be an interrupt.
+cmdline: root=rom
 ---
-consctl
-consctl echo off
+cat /dev/consctl
+echo echo off >/dev/consctl
 echo typed unseen
-consctl
-consctl echo on
-consctl history off
+cat /dev/consctl
+echo echo on >/dev/consctl
+echo history off >/dev/consctl
 echo not remembered
-consctl history on
+echo history on >/dev/consctl
 \x1b[A
-consctl bogus
-raw
+echo history on >/dev/consctl
+echo bogus >/dev/consctl
+keys
+\w500;
 \eaZ\x1b[A\x03é
 \w300;
 \eq
+cat /dev/consctl
+\u history on
 echo no newline\x04
 echo dropped\x03
 \x04
-exit

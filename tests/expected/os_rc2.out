@@ -12,7 +12,7 @@ a1 b2 c3
 0
 rc: null list in concatenation
 % echo /lib/* /bin/[e-k]*
-/lib/motd /lib/startup /bin/echo /bin/fault /bin/hello /bin/init /bin/kill
+/lib/motd /lib/startup /bin/echo /bin/fault /bin/hello /bin/init /bin/keys /bin/kill
 % echo /nothing/* 'quoted*' /bin/[^a-r]?
 /nothing/* quoted* /bin/ls /bin/ps /bin/rc
 % echo `{echo one two; echo three}

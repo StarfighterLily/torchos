@@ -83,7 +83,7 @@ C; then what native Torch adds. Each has a manual page (`man 1 name`).
 | Group | Programs |
 |-|-|
 | Files | `ls`, `cat`, `cp`, `mv`, `rm`, `mkdir`, `chmod`, `touch`, `cmp`, `diff`, `du`, `df`, `xd`, `tar`, `gzip`, `gunzip`, `walk` (find), `mtime`, `test` |
-| Text | `echo`, `wc`, `grep`, `sed`, `sort`, `uniq`, `tail`, `head`, `tee`, `seq`, `tr`, `awk` (port of the one true awk), `fmt`, `cut`, `join` |
+| Text | `echo`, `read`, `wc`, `grep`, `sed`, `sort`, `uniq`, `tail`, `head`, `tee`, `seq`, `tr`, `awk` (port of the one true awk), `fmt`, `cut`, `join` |
 | Editing | `ed` (as on Flare, plus `libregexp`); a mouse-driven editor in the sam/acme tradition, under Lantern (later; name open) |
 | Processes | `ps`, `kill`, `slay` (prints the kill commands, Plan 9's), `sleep`, `time`, `date`, `cal`, `cron`, `sandbox` |
 | Names | `bind`, `unmount`, `mount`, `ns`, `ramfs`, `srv`, `rofs`, `newns` |
@@ -94,7 +94,7 @@ C; then what native Torch adds. Each has a manual page (`man 1 name`).
 | Devices | `usb/start` and the USB class drivers (`usb/kb`, `usb/mouse`, `usb/disk`, `usb/ether`), `pci`, `cpuinfo`, `power` |
 | Programming | `lisp` (from Flare), `man`, and later `ec` (Ember), `as`, `ld` (N14) |
 | System | `init`, `login`, `rc`, `inst`, `sysinfo` |
-| Tests | `torture` (every limit, every table, a system-call fuzzer: Flare's, extended), `retest`, `tcptest`, `fstest`, `replay` (the ctl replay test), and the per-call checkers (`calls`, `fcalls`, `mcalls`, `heap`, `notes`) as on Flare |
+| Tests | `torture` (every limit, every table, a system-call fuzzer: Flare's, extended), `retest`, `tcptest`, `fstest`, `replay` (the ctl replay test), and the per-call checkers (`calls`, `fcalls`, `mcalls`, `heap`, `notes`) as on Flare; `keys` (raw keys, as hex) |
 
 ### Writing a program
 

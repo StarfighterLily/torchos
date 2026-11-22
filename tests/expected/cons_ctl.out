@@ -1,21 +1,23 @@
 Torch x86_64
-% consctl
+Torch: light it and see.
+% cat /dev/consctl
 rawoff
 echo on
 history on
-% consctl echo off
+% echo echo off >/dev/consctl
 % typed unseen
 % rawoff
 echo off
 history on
-% % consctl history off
+% % echo history off >/dev/consctl
 % echo not remembered
 not remembered
-% consctl history on
-% consctl history off
-% consctl bogus
-consctl: bad consctl command
-% raw
+% echo history on >/dev/consctl
+% echo history off >/dev/consctl
+% echo history on >/dev/consctl
+% echo bogus >/dev/consctl
+echo: write error: bad consctl command
+% keys
 61
 5a
 ef 80 a2
@@ -23,11 +25,12 @@ ef 80 a2
 c3 a9
 0a
 % 
+% cat /dev/consctl
+rawoff
+echo on
+history on
 % echo no newline
 no newline
-% 
 % echo dropped
 % 
 % 
-% 
-% exit

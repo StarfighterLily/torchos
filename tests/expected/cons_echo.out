@@ -1,26 +1,21 @@
 Torch x86_64
+Torch: light it and see.
 % echo hello, world
 hello, world
 % echo   blanks   between   words
 blanks between words
 % nonesuch
-nonesuch: no such command
-% help
-help     this list
-echo     print its arguments
-time     seconds and nanoseconds since 1970, ticks since boot, ticks a second
-date     the time, for people
-sysstat  interrupts, ticks, switches and memory
-ps       the processes
-kmesg    what the kernel has printed
-lastlog  what it printed the boot before, if memory kept it
-consctl  read the console's settings, or set one: rawon rawoff, echo on|off, history on|off
-raw      show keys as they come, unechoed, until q
-kbd      show the next n key events (10)
-mouse    show the next n changes of the pointer (1)
-test     run a kernel self-test by name
-reboot   restart the machine
-exit     stop: leave the virtual machine, or halt
-% ps
-     1 kmonitor     Running              13
+nonesuch: file does not exist
+% read
+one line for read
+one line for read
+% {echo one; echo two; echo three} | read -n 2
+one
+two
+% {echo one; echo two} | {read >/dev/null; read}
+two
+% read </dev/null; echo $status
+eof
+% read -m -n 2 /dev/sysname; echo
+torch
 % exit

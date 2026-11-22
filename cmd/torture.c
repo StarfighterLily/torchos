@@ -1143,18 +1143,25 @@ hangup(void *u, char *n)
 	noted(NDFLT);
 }
 
+/*
+ * The children are made before the handler is set, so none of them can
+ * catch the hangup in the moment before it would have cleared the one it
+ * inherited (and live on, with group1 waiting for it); the write says the
+ * handler is set, so the hangup can't come before it either.
+ */
 static void
-group1(void)
+group1(int ready)
 {
 	Waitmsg *w;
 	int n;
 
-	notify(hangup);
 	for(int i = 0; i < 10; i++)
-		if(rfork(RFPROC|RFFDG) == 0){
-			notify(nil);
+		if(rfork(RFPROC|RFFDG) == 0)
 			forever();
-		}
+	notify(hangup);
+	if(write(ready, "x", 1) != 1)
+		exits("ready");
+	close(ready);
 	while(!hungup)
 		sleep(1000);
 	n = 0;
@@ -1170,12 +1177,23 @@ group1(void)
 static void
 groups(void)
 {
-	int pid;
+	int pid, p[2];
+	char c;
 
 	base = nprocs();
+	if(pipe(p) < 0){
+		bad("pipe", lasterr());
+		return;
+	}
 	pid = rfork(RFPROC|RFFDG|RFNOTEG);
-	if(pid == 0)
-		group1();
+	if(pid == 0){
+		close(p[0]);
+		group1(p[1]);
+	}
+	close(p[1]);
+	if(read(p[0], &c, 1) != 1)
+		bad("a group of 11 made", "it never said it was ready");
+	close(p[0]);
 	settle(base + 11);
 	postnote(PNGROUP, pid, "hangup");
 	expect("hangup to a group of 11: the 10 that don't catch it end", waitfor(pid), "10");

@@ -33,7 +33,9 @@ main(int argc, char *argv[])
 	}
 	if(!nflag)
 		*p++ = '\n';
-	if(p > buf && write(1, buf, p - buf) != p - buf)
+	if(p > buf && write(1, buf, p - buf) != p - buf){
+		fprint(2, "echo: write error: %r\n");
 		exits("write error");
+	}
 	exits(nil);
 }

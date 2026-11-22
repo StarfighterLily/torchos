@@ -1,0 +1,43 @@
+.TH READ 1
+.SH NAME
+read \- copy a line, and no more
+.SH SYNOPSIS
+.B read
+[
+.B -m
+] [
+.B -n
+.I lines
+] [
+.I file
+]
+.SH DESCRIPTION
+.I Read
+copies one line of its standard input, or of the
+.IR file ,
+to standard output, and stops. It reads a byte at a time, so what
+follows the line is left for the next reader: a shell can take
+a file's first line and hand the rest on.
+.IP
+.EX
+{echo one; echo two} | {read >/dev/null; read}
+.EE
+.PP
+.B -n
+copies that many lines.
+.B -m
+copies messages instead of lines: each is what one read gives, as from
+a device whose reads give one event apiece.
+.IP
+.EX
+read -m -n 6 /dev/kbd
+m=`{read -m '#m/mouse'}
+.EE
+.SH DIAGNOSTICS
+The status is
+.B eof
+if there was nothing to read. A line longer than 8,192 bytes is
+copied in pieces, each counted as a line.
+.SH SEE ALSO
+.IR rc (1),
+.IR mouse (3)

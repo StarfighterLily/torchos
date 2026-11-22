@@ -611,3 +611,66 @@ sessions in VirtualBox; then N4.
 
 The `cons_*`/`kbd_*` cases rewritten for rc (reading `/dev/consctl`, a `kbd` program) so the monitor can go; a
 case runner for VirtualBox; then N4.
+
+## 2026-11-21: the monitor goes; #m, read and keys
+
+### Done
+
+- **The kernel monitor is gone** (`port/monitor.c`, the `monitor` boot word, and `procdump`, which only its `ps`
+  used). The six cases that typed at it, `cons_ctl`, `cons_echo`, `cons_edit`, `cons_history`, `kbd_keys` and
+  `kbd_mouse`, type at rc: `cat /dev/consctl` and `echo echo off >/dev/consctl` for its `consctl`,
+  `read -m -n 6 /dev/kbd` for `kbd 6`, `` m=`{read -m '#m/mouse'}; echo $m(1-4) `` for `mouse 1` (rc's subscript
+  drops the time), `keys` for `raw`. `cons_echo` also tests `read`. Every line of the new transcripts was read.
+- **`#m`** (`port/devmouse.c`) with `mouse` only, as graphics.md describes it. Open once at a time, as Plan 9's
+  (`file in use`, which `kbd_mouse` checks), and read by one process at a time (a QLock, for a fork sharing the open
+  file: mouse.c has one Rendez, and a second sleeper on it is a panic). Opened as `#m/mouse` until `bind` (N4) puts
+  it in `/dev`. Manual page `mouse(3)`.
+- **`read`** (`cmd/read.c`), Plan 9's: one line a byte at a time so the rest stays for the next reader, `-n` lines,
+  `-m` a message per read (for `/dev/kbd`, `#m/mouse`), status `eof` when there was nothing. **`keys`**
+  (`cmd/keys.c`), a test program: raw mode, each read of the console in hex until `q`, raw mode off again (also on
+  a note). Manual pages `read(1)`, `keys(1)`.
+- `echo` says why a write failed (`echo: write error: bad consctl command`) instead of only setting its status.
+
+### Found
+
+- **The harness ends every typed line with a newline, `\e` lines too**. `\eq` at `keys` ends it at the `q`, and
+  the newline is then an empty line for rc: an extra prompt, after which every line was typed one prompt early.
+  That stayed hidden until a `^C`: `echo dropped\x03` then arrived while `echo no newline` still ran and killed it,
+  one run in two. A `\u` after the next command's output puts the typing back in step (`cons_ctl`; build.md and the
+  `torch-build` skill say so).
+- A `^C` typed before a program has set raw mode is an interrupt, since the tty acts on it as it arrives: the case
+  waits (`\w500;`) before typing at `keys`, as `kbd_keys` waits before pressing keys at `read`.
+- rc reads `'` as a quote, which the monitor didn't: `kbd_keys` types `echo 'ABcD /?;''"'`, the same keys and two
+  quotes more, where it typed `echo ABcD /?;'"`.
+- **`torture`'s note-group test could hang** (`os_torture` timed out once in a parallel `test-all`, older than this
+  change): the group's leader set a `hangup` handler and then forked ten children, each of which cleared the handler
+  it inherited as its first act, and the parent posted `hangup` once the processes existed. A child that hadn't run
+  yet caught the note and lived on, so the leader's `wait` never ended. The children are now made before the handler
+  is set, and the leader says over a pipe when it's ready.
+- **The kernel review** found, and these were fixed: a second reader of `#m/mouse` queued in the QLock behind one
+  waiting for a mouse that never moves couldn't be killed (`postnote` wakes only `Wakeme`), hence the one open;
+  `init(8)` still described `monitor`; and a shell ended by Ctrl+D left `% ` before `torch: init ended`, so that
+  diagnostic was on a compared line. `pexit` now starts it on a line of its own.
+
+### Moved
+
+- [kernel.md](kernel.md): the monitor is history; `monitor.c` is out of the source layout.
+- [files.md](files.md): `#m` has only `mouse` until N8, opened as `#m/mouse` until N4.
+- [userland.md](userland.md): `read` among the text programs, `keys` among the tests.
+- [build.md](build.md), `CLAUDE.md`, the `torch-build` and `torch-run` skills: no `monitor`; the extra prompt.
+
+### Accepted for now
+
+- Nothing reads `/dev/kmesg`, `/dev/time` or `/dev/kmesg.last` from rc in a case; no monitor case used its commands
+  for them either (`boot_lastlog` and `time_*` are self-tests).
+- Console settings outlast the program that set them (graphics.md says nothing else): a program killed in raw mode
+  without catching the note leaves the console raw. Plan 9 ties raw mode to the open `consctl`; worth deciding
+  before Lantern.
+- A process waiting in a QLock can't be interrupted: two processes sharing one open `/dev/cons`, `/dev/kbd` or
+  `#m/mouse` (after a fork) wait for each other's read. The console always gets more input; the others may not.
+- `test-all`: 70 runs, BIOS and UEFI, green. `os_boot`, `os_rc` and `os_rc2` were re-recorded for `keys` and `read`
+  in `/bin` (an `ls`, a count, a glob).
+
+### Next
+
+A case runner for VirtualBox; then N4.

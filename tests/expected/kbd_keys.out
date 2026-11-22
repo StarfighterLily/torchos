@@ -1,7 +1,8 @@
 Torch x86_64
+Torch: light it and see.
 % echo Hello, !@# -_=+
 Hello, !@# -_=+
-% echo ABcD /?;'"
+% echo 'ABcD /?;''"'
 ABcD /?;'"
 % echo xbAc
 % echo 12+3
@@ -10,7 +11,7 @@ ABcD /?;'"
 12+3
 % echo kept
 kept
-% kbd 6
+% read -m -n 6 /dev/kbd
 d lshift
 d a A
 u a

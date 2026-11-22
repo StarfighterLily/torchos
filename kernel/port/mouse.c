@@ -6,8 +6,8 @@
 /*
  * The pointer (docs/graphics.md, "Pointer"): where it is and which buttons
  * are down. Drivers of relative devices (a PS/2 mouse) report movement,
- * which is added up into a position kept on the screen. #m serves this as
- * a file at N8; until then the monitor's `mouse` reads it.
+ * which is added up into a position kept on the screen, which #m/mouse
+ * serves (devmouse.c).
  */
 
 static struct {

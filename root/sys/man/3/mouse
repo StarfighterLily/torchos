@@ -1,0 +1,39 @@
+.TH MOUSE 3
+.SH NAME
+mouse \- the pointer
+.SH SYNOPSIS
+.nf
+.B bind -a #m /dev
+.B #m/mouse
+.fi
+.SH DESCRIPTION
+Each read of
+.B mouse
+waits until the pointer moves or a button changes, then gives where it
+is, as Plan 9's does: the letter
+.B m
+and four numbers, the
+.I x
+and
+.I y
+of the pointer on the screen (0, 0 at the top left), the buttons down
+(1 left, 2 middle, 4 right, added), and the milliseconds since the
+machine started, each field 12 characters wide. A read gives one whole
+message, cut to what was asked for. The file is open once at a time:
+a second open fails with
+.BR "file in use" .
+.PP
+A mouse that reports movement (PS/2) moves the pointer by that much,
+and the pointer stays on the screen.
+.PP
+Until there is
+.IR bind ,
+programs open it as
+.BR #m/mouse .
+.B touch ,
+.B cursor
+and
+.B pointerctl
+come with the window system.
+.SH SEE ALSO
+.IR read (1)

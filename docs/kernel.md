@@ -13,7 +13,7 @@ The kernel's vocabulary is Plan 9's where Plan 9 had a word for it (`Proc`, `Mac
 kernel/
   port/        portable: proc.c sched.c sysproc.c sysfile.c chan.c ns.c mnt.c (9P client) dev*.c
                page.c segment.c commit.c image.c alloc.c error.c rendez.c timer.c hearth/*.c ip/*.c
-               lock.c cons.c tty.c (the line discipline) kbd.c mouse.c monitor.c (until N3)
+               lock.c cons.c tty.c (the line discipline) kbd.c mouse.c
   x86_64/      entry.S trap.c mmu.c apic.c ioapic.c acpi.c pci.c hpet.c tsc.c rtc.c smp.c fpu.c boot-limine.c
   arm64/       entry.S trap.c mmu.c gic.c timer.c dtb.c smp.c fpu.c boot-limine.c boot-linux.c
   drivers/     virtio.c ahci.c nvme.c ide.c e1000.c rtl8169.c xhci.c ehci.c i8042.c uart16550.c pl011.c
@@ -40,12 +40,9 @@ privilege level, interrupts off, on a boot stack, with the kernel mapped high. `
 | 7. Other CPUs | Started, each to `schedinit()` on its own idle stack |
 | 8. Process 1 | Made by hand: an empty address space, a namespace with `#R` at `/`, `#c` at `/dev`, `#e` at `/env` and `#p` at `/proc` (until `init` can bind them itself, N4), then `exec("/bin/init")`. `init` does the rest ([userland.md](userland.md), "Startup") |
 
-Before rc (N3), step 8 was the **kernel monitor** (`port/monitor.c`), a kernel process (`kmonitor`): a command line
-inside the kernel that reads the console through the line discipline as a program would, with a command for each
-thing `#c` serves as a file (`time`, `kmesg`, `lastlog`, `sysstat`, `consctl`, `kbd`, `mouse`), `ps`, `echo`,
-`test NAME`, `reboot` and `exit`. It stays, behind `monitor` on the command line, until the console's cases that use
-it are rewritten for rc and programs; then it goes. `init=PATH` on the command line makes process 1 that program
-instead of `/bin/init`, which is how the user-mode tests run (`init=/bin/calls`); and `test=NAME` runs a kernel
+Before rc (N3), step 8 was the **kernel monitor**, a command line inside the kernel with a command for each thing
+`#c` serves as a file; it went when its cases moved to rc, `read` and `keys` (N3). `init=PATH` on the command line
+makes process 1 that program instead of `/bin/init`, which is how the user-mode tests run (`init=/bin/calls`); and `test=NAME` runs a kernel
 self-test in a kernel process (`ktest`) in its place.
 
 Process 1 starts with `/dev/cons` open as file descriptors 0 (to read), 1 and 2, in a note group of its own, so any

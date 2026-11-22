@@ -1,5 +1,6 @@
-# cons_echo: the kernel monitor reads lines typed on the serial line and echoes them (N2).
-cmdline: root=rom monitor
+# cons_echo: rc reads lines typed on the serial line through the line discipline, which echoes them (N2, at rc
+# since N3); read takes one line of what is typed and leaves the rest.
+cmdline: root=rom
 expect: torch: acpi \d: \d+ tables, 1 cpus, [1-9]\d* ioapics
 expect: torch: clock (tsc|hpet), timed by the (hpet|pit)
 expect: torch: i8042: keyboard
@@ -8,6 +9,10 @@ echo hello, world
 echo   blanks   between   words
 nonesuch
 
-help
-ps
+read
+\eone line for read
+{echo one; echo two; echo three} | read -n 2
+{echo one; echo two} | {read >/dev/null; read}
+read </dev/null; echo $status
+read -m -n 2 /dev/sysname; echo
 exit

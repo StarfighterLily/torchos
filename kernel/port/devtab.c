@@ -7,7 +7,7 @@
  * Dev in its own file; reset and init are called in this order.
  */
 
-extern Dev consdevtab, rootdevtab, pipedevtab, procdevtab, envdevtab;
+extern Dev consdevtab, rootdevtab, pipedevtab, procdevtab, envdevtab, mousedevtab;
 
 Dev *devtab[] = {
 	&rootdevtab,
@@ -15,5 +15,6 @@ Dev *devtab[] = {
 	&pipedevtab,
 	&procdevtab,
 	&envdevtab,
+	&mousedevtab,
 	nil,
 };

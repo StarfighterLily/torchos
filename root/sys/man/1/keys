@@ -1,0 +1,27 @@
+.TH KEYS 1
+.SH NAME
+keys \- show the keys typed, raw
+.SH SYNOPSIS
+.B keys
+.SH DESCRIPTION
+.I Keys
+writes
+.B rawon
+to
+.BR /dev/consctl ,
+then shows what each read of the console gives, in hex, a line a read,
+until
+.B q
+is typed; then it writes
+.BR rawoff .
+In raw mode nothing is echoed or edited and Ctrl+C is a byte, 03,
+not an interrupt. Keys with no character of their own, such as the
+arrows, come as runes from Unicode's private area: Up is
+.BR "ef 80 a2" .
+.PP
+A note (a kill) leaves the console as it was before raw mode.
+It is a test program: the
+.B cons_ctl
+case uses it.
+.SH SEE ALSO
+.IR read (1)

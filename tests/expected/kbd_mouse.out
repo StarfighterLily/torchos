@@ -1,10 +1,14 @@
 Torch x86_64
-% mouse 1
-m         30          20           0
-% mouse 1
-m         20          25           1
-% mouse 1
-m          0           0           6
-% mouse 1
-m          0           0           0
+Torch: light it and see.
+% fn m { m=`{read -m '#m/mouse'}; echo $m(1-4) }
+% m
+m 30 20 0
+% m
+m 20 25 1
+% m
+m 0 0 6
+% m
+m 0 0 0
+% read -m '#m/mouse' <'#m/mouse'
+read: #m/mouse: file in use
 % exit

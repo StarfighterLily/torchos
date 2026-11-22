@@ -21,9 +21,8 @@ python tools/vbox.py --cmdline root=rom --type "echo hi" --type exit     type at
 ```
 
 With no `test=` on its command line the kernel runs `/bin/init`, which runs `/lib/startup` and then `rc -i` on the
-console (a `% ` prompt on the screen and the serial line); `exit` or Ctrl+D at rc ends the machine. `monitor` on the
-command line gives the kernel monitor instead (`help` lists its commands), which the `cons_*` and `kbd_*` cases still
-use. `init=/bin/calls` makes that program process 1 (the machine ends when it does):
+console (a `% ` prompt on the screen and the serial line); `exit` or Ctrl+D at rc ends the machine.
+`init=/bin/calls` makes that program process 1 (the machine ends when it does):
 `python tools/qemu.py --headless --cmdline "root=rom init=/bin/calls"` runs the user-mode tests by hand.
 
 The userland: `lib/libc`, `lib/libbio`; a program is `cmd/NAME.c`, or every `.c` in `cmd/NAME/` (rc).
