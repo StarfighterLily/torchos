@@ -261,6 +261,149 @@ procs(void)
 	print("brk below BSS: %d %r\n", brk((void*)0x1000));
 }
 
+/* from /dev/sysstat: free pages, the commit limit and the pages committed */
+static void
+sysstat(long *nfree, long *limit, long *comm)
+{
+	char *p;
+	int fd;
+	long n;
+
+	fd = open("/dev/sysstat", OREAD);
+	n = read(fd, buf, sizeof buf - 1);
+	close(fd);
+	buf[n > 0 ? n : 0] = 0;
+	p = strstr(buf, " free ");
+	*nfree = p != nil ? strtol(p + 6, nil, 10) : -1;
+	p = strstr(buf, "commit limit ");
+	*limit = p != nil ? strtol(p + 13, nil, 10) : -1;
+	p = strstr(buf, " committed ");
+	*comm = p != nil ? strtol(p + 11, nil, 10) : -1;
+}
+
+/* three pages, written by the parent and children after rfork has shared them */
+static char cow[3*4096] __attribute__((aligned(4096)));
+
+/* n children, each writing on all of cow and some stack; then free pages and commit */
+static void
+writers(int n, long *nfree, long *comm)
+{
+	long limit;
+	int pid;
+
+	for(int i = 0; i < n; i++){
+		pid = rfork(RFPROC|RFFDG);
+		if(pid == 0){
+			memset(cow, 'c', sizeof cow);
+			forever = 0;
+			deep(0);	/* one frame, 64 KB down the stack */
+			exits(nil);
+		}
+		waitfor(pid);
+	}
+	sysstat(nfree, &limit, comm);
+}
+
+/*
+ * Memory: copy-on-write rfork and commit (docs/kernel.md). What's
+ * committed moves with the build, so only how it moves is printed.
+ */
+static void
+memory(void)
+{
+	char *top, *args[] = {"hello", nil};
+	long f0, f1, c0, c1, limit, c, n;
+	int p[2], pid;
+
+	/* each side's writes after rfork, its own and the kernel's for a read, are its alone */
+	strcpy(cow, "parent");
+	cow[4096] = 'P';
+	strcpy(cow + 8192, "kernel");
+	pipe(p);
+	pid = rfork(RFPROC|RFFDG);
+	if(pid == 0){
+		close(p[1]);
+		if(read(p[0], cow + 4096, 5) != 5)
+			exits("read");
+		if(strcmp(cow, "parent") != 0)
+			exits("the parent's write reached the child");
+		if(memcmp(cow + 4096, "hello", 5) != 0)
+			exits("the read didn't reach the child");
+		strcpy(cow, "child");
+		strcpy(cow + 8192, "child's");
+		exits(nil);
+	}
+	close(p[0]);
+	strcpy(cow, "PARENT");
+	write(p[1], "hello", 5);
+	close(p[1]);
+	print("copy-on-write: the child's end: %s\n", waitfor(pid));
+	print("the parent's pages after: %s %c %s\n", cow, cow[4096], cow + 8192);
+
+	/* the parent's kernel write while the child holds the page */
+	strcpy(cow, "shared");
+	pipe(p);
+	pid = rfork(RFPROC|RFFDG);
+	if(pid == 0){
+		close(p[1]);
+		read(p[0], buf, 1);	/* until the parent has read */
+		exits(strcmp(cow, "shared") == 0 ? nil : "the parent's read reached the child");
+	}
+	write(p[1], "x", 1);
+	close(p[1]);
+	pipe(p);
+	write(p[1], "mine", 5);
+	read(p[0], cow, 5);
+	close(p[0]);
+	close(p[1]);
+	print("the parent reads into a shared page: %s, the child's end: %s\n", cow, waitfor(pid));
+
+	/* children writing on everything they were given leave nothing behind, frames or commit */
+	writers(150, &f0, &c0);
+	writers(150, &f1, &c1);
+	print("150 children writing on shared pages, twice: free the same %s, committed the same %s\n",
+		f0 == f1 ? "ok" : "bad", c0 == c1 ? "ok" : "bad");
+
+	/* commit */
+	sysstat(&f0, &limit, &c);
+	print("commit: a limit, and less than it committed: %s\n", limit > 0 && c > 0 && c < limit ? "ok" : "bad");
+	top = (char*)((((uintptr)&end) + 4095) & ~4095UL);
+	print("brk past the limit: %d %r\n", brk(top + (limit - c + 16) * 4096));
+	sysstat(&f1, &limit, &c1);
+	print("and nothing committed for it: %s\n", c1 == c ? "ok" : "bad");
+
+	/* more than half what's left: the child's copy can't be committed */
+	n = (limit - c) * 3 / 5;
+	print("brk up three fifths of what's left: %d\n", brk(top + n * 4096));
+	pid = rfork(RFPROC|RFFDG);
+	if(pid == 0)
+		exits(nil);
+	print("rfork then: %d %r\n", pid < 0 ? -1 : 0);
+	if(pid > 0)
+		waitfor(pid);
+	print("brk back: %d; ", brk(top));
+	pid = rfork(RFPROC|RFFDG);
+	if(pid == 0)
+		exits(nil);
+	print("rfork: %s\n", waitfor(pid));
+
+	/* a child leaving itself almost nothing: exec fails and it's still there to say so; its stack can't grow */
+	pid = rfork(RFPROC|RFFDG);
+	if(pid == 0){
+		sysstat(&f0, &limit, &c);
+		if(brk(top + (limit - c - 8) * 4096) < 0)
+			exits("brk");
+		exec("/bin/hello", args);
+		print("exec with 8 pages left: %r\n");
+		forever = 1;
+		deep(0);
+		exits("deep returned");
+	}
+	print("then recursion: %s\n", waitfor(pid));
+	sysstat(&f1, &limit, &c1);
+	print("all of it given back: %s\n", c1 == c0 ? "ok" : "bad");
+}
+
 static void
 pipes(void)
 {
@@ -799,6 +942,8 @@ main(int argc, char **argv)
 	errors();
 	print("calls: processes\n");
 	procs();
+	print("calls: memory\n");
+	memory();
 	print("calls: pipes\n");
 	pipes();
 	fpu();

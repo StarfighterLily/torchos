@@ -162,6 +162,7 @@ extern usize npage;		/* frames below the top of memory, holes included */
 void	pageinit(void);
 Page*	pagealloc(int order, int owner);	/* 4 KB << order, contents undefined; nil if there is none */
 void	pagefree(Page*);
+void	putpage(Page*);		/* one reference fewer: freed with the last */
 usize	pagesfree(void);
 usize	pagestotal(void);
 usize	pagesfreeorder(int order);		/* free blocks of exactly that order */
@@ -169,6 +170,13 @@ usize	pagesfreeorder(int order);		/* free blocks of exactly that order */
 #define pageva(p)	KADDR(pagepa(p))
 #define papage(pa)	(&pages[(uintptr)(pa) >> PGSHIFT])
 
+/*
+ * Commit (docs/kernel.md, "Commit"), in pages: what user memory, kernel
+ * stacks and pipes might need, never more than the limit.
+ */
+int	commit(usize n);	/* -1 if that would pass the limit */
+void	uncommit(usize n);
+usize	committed(usize *limit);
 /* alloc.c: the kernel heap */
 void*	malloc(usize);		/* zeroed; nil if there is no memory */
 void	free(void*);		/* free(nil) does nothing */
@@ -288,6 +296,12 @@ enum {
 	Nseg,
 
 	Ptesize	= 512,		/* pages in a Pte: 2 MB of address space */
+	Stackcommit	= 256*KB,	/* a stack's commit when made; more is committed as it grows */
+
+	/* what fault returns: 0 if the page is there now */
+	Fbad	= -1,		/* not an address the process may use that way */
+	Fnomem	= -2,		/* no frame, or no memory for tables */
+	Fstack	= -3,		/* the stack can't grow: its commit would pass the limit */
 };
 
 struct Pte {
@@ -297,7 +311,8 @@ struct Pte {
 /*
  * A segment: a range of the address space and the pages in it, found by
  * address through a two-level map. Pages appear as the process touches
- * them (zeros), or as exec puts them there.
+ * them (zeros), or as exec puts them there. A page in more than one
+ * segment (Page.ref > 1) is copy-on-write.
  */
 struct Segment {
 	Ref	ref;
@@ -305,6 +320,7 @@ struct Segment {
 	uintptr	base, top;	/* [base, top), page-aligned */
 	Pte	**map;		/* (top-base)/(Ptesize*PGSIZE) of them, rounded up */
 	int	nmap;
+	usize	ncommit;	/* pages it has committed */
 };
 
 /* the top of a user's stack (docs/abi.md, "What a program starts with") */
@@ -466,15 +482,17 @@ int	procnth(int);		/* the pid of the i-th live process, newest first; 0 past the
 /* segment.c, fault.c */
 Segment*	newseg(int type, uintptr base, uintptr top);	/* error if there's no memory */
 void	putseg(Segment*);
-Segment*	dupseg(Segment*);	/* a copy of each page (copy-on-write is N4) */
+Segment*	dupseg(Segment*);	/* for rfork: its pages shared copy-on-write; error if there's no memory */
+void	segunshare(Segment*, uintptr va);	/* va's page its own, for a write through the direct map; error if no frame */
 Page**	segslot(Segment*, uintptr va, int alloc);	/* where va's Page goes; nil if not allocated and !alloc */
-void	segresize(Segment*, uintptr top);	/* move its top; pages beyond it are freed */
+void	segresize(Segment*, uintptr top);	/* move its top; pages beyond it are freed; error if it can't be committed */
+int	stackgrow(Segment*, uintptr va);	/* commit the stack down to va; -1 if that passes the limit */
 Segment*	seg(Proc*, uintptr va);	/* the segment holding va, or nil */
-int	fault(uintptr va, int write, int exec);	/* make va present for up; -1 if it can't be */
+int	fault(uintptr va, int write, int exec);	/* make va present for up: 0, or Fbad... */
 void	validaddr(uintptr va, usize len, int write);	/* error unless up may use it all */
 char*	validname(uintptr va);		/* a user's string, checked; error if it runs off its memory or Maxpath */
 void	freesegs(Proc*);	/* every segment, and the page tables */
-usize	segmemsize(Proc*);	/* its committed memory in KB, for #p's status */
+usize	segmemsize(Proc*);	/* its pages present in KB, for #p's status */
 
 /* exec.c */
 void	kexec(char *path, char **argv, int argc);	/* replace up's program; argv in kernel memory */

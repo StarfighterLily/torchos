@@ -115,7 +115,9 @@ in the background, in a note group of its own;
 is its pid
 .TP
 .B a | b
-a pipeline;
+a pipeline, its commands started last first, so all of them exist before the first runs
+.RB ( "ps | wc -l"
+counts both);
 .B |[2]
 pipes file descriptor 2,
 .B |[5=3]

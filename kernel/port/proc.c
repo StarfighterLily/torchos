@@ -41,8 +41,13 @@ newproc(char *name)
 	p = malloc(sizeof *p);
 	if(p == nil)
 		return nil;
+	if(commit(Kstack >> PGSHIFT) < 0){
+		free(p);
+		return nil;
+	}
 	p->kstack = stackalloc();
 	if(p->kstack == nil){
+		uncommit(Kstack >> PGSHIFT);
 		free(p);
 		return nil;
 	}
@@ -85,6 +90,7 @@ procfree(Proc *p)
 	nproc--;
 	iunlock(&proclock);
 	stackfree(p->kstack);
+	uncommit(Kstack >> PGSHIFT);
 	free(p->note);
 	free(p);
 }
@@ -562,6 +568,9 @@ krfork(int flags)
 	for(int i = 0; i < Nseg; i++)
 		if(up->seg[i] != nil)
 			p->seg[i] = dupseg(up->seg[i]);
+	flushmmu();		/* the pages are shared now: our writes must fault, to copy them */
+	if(up->tos != 0 && p->seg[Sstack] != nil)
+		segunshare(p->seg[Sstack], up->tos);	/* settospid writes the child's through the direct map */
 	if(flags & (RFFDG|RFCFDG))
 		p->fgrp = flags & RFFDG ? dupfgrp(up->fgrp) : newfgrp();
 	else{

@@ -307,7 +307,7 @@ ctl(Proc *p, char *line)
 				errorf("limit fds is %d: it can be lowered, not raised", p->fdlimit);
 			p->fdlimit = v;
 		}else if(strcmp(f[1], "mem") == 0 && strcmp(f[2], "none") == 0)
-			;		/* as it is: commit, and a limit on it, are N4's */
+			;		/* as it is, until commit is charged to process trees */
 		else
 			errorf("bad limit: %s", copy);
 	}else if(nf == 2 && strcmp(f[0], "devmask") == 0)

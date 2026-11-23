@@ -210,7 +210,7 @@ userfault(Ureg *u, u64 addr)
 	int r;
 
 	if(up == nil || up->kp || addr >= USTKTOP)
-		return -1;
+		return Fbad;
 	if(u->flags & Flagsif)
 		spllo();		/* fault may sleep for memory */
 	m->faults++;
@@ -232,10 +232,19 @@ usertrap(Ureg *u)
 	switch(u->type){
 	case Vpage:
 		addr = getcr2();
-		if(userfault(u, addr) == 0)
+		switch(userfault(u, addr)){
+		case 0:
 			return;
-		snprint(note, sizeof note, "sys: trap: fault %s addr=%#llx pc=%#llx",
-			(u->error & 0x10) ? "exec" : (u->error & 2) ? "write" : "read", addr, u->pc);
+		case Fstack:
+			snprint(note, sizeof note, "sys: out of memory: stack");
+			break;
+		case Fnomem:
+			snprint(note, sizeof note, "sys: out of memory: fault addr=%#llx pc=%#llx", addr, u->pc);
+			break;
+		default:
+			snprint(note, sizeof note, "sys: trap: fault %s addr=%#llx pc=%#llx",
+				(u->error & 0x10) ? "exec" : (u->error & 2) ? "write" : "read", addr, u->pc);
+		}
 		break;
 	default:
 		if(excname[u->type] != nil)

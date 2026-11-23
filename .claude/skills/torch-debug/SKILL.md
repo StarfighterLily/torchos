@@ -62,6 +62,15 @@ its `IP` to `llvm-symbolizer`. (Two `CPU Reset` lines at the top of the log are 
 
 A hang with no exception: add `--shot build/shot.png` to see the screen, and use the debugger to see where it is.
 
+**Slow, or a case that times out without hanging**: sample the machine while it runs, from a Python script that
+starts `qemu.Qemu` as `tools/torchrun.py` does, types at it with `q.send(b"...\r")`, and asks QEMU's monitor every
+fraction of a second: `q.command("human-monitor-command", **{"command-line": "info registers"})` (RIP, and RFL: bit
+0x200 is IF, `HLT=1` is idle), `info lapic` (IRR pending, ISR in service, the timer's count) and `info jit`
+(retranslations, TLB flushes). Symbolise RIPs with `llvm-symbolizer -e build/x86_64/torch 0xADDR`. Run it with
+`python -I`, and print monitor text as ASCII (`info jit` has block characters the console's cp1252 can't print).
+Few clock ticks in `/dev/sysstat` don't mean a late timer: interrupts may just be off (see the log, 2026-11-22,
+"copy-on-write rfork and commit"). `/dev/sysstat` also counts syscalls and faults per CPU.
+
 ## 4. The debugger (lldb; this host's gdb can't read ELF)
 
 Scripted, so it works without a terminal. Start QEMU stopped at reset, in the background, then attach:

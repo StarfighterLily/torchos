@@ -312,7 +312,7 @@ pipeline(Node *n)
 {
 	Node *cmds[64], *pipes[64];
 	char *status, *s;
-	int pids[64], fd[2], prev, ncmd, i, k;
+	int pids[64], fd[2], next, ncmd, i, k;
 
 	/* the tree leans left: ((a|b)|c) */
 	ncmd = 0;
@@ -334,38 +334,43 @@ pipeline(Node *n)
 		pipes[i] = pipes[ncmd-2-i];
 		pipes[ncmd-2-i] = n;
 	}
-	prev = -1;
-	for(i = 0; i < ncmd; i++){
+	/*
+	 * Started from the last to the first, so every command in the
+	 * pipeline exists before the first one runs: ps | wc -l always
+	 * counts both. next is the writing end of the pipe to cmds[i]'s right.
+	 */
+	next = -1;
+	for(i = ncmd - 1; i >= 0; i--){
 		fd[0] = fd[1] = -1;
-		if(i < ncmd - 1 && pipe(fd) < 0){
+		if(i > 0 && pipe(fd) < 0){
 			fprint(2, "rc: pipe: %r\n");
 			break;
 		}
 		if((pids[i] = dofork(0)) == 0){
-			if(prev >= 0){
-				dup(prev, pipes[i-1]->fd1);
-				close(prev);
-			}
-			if(fd[1] >= 0){
-				dup(fd[1], pipes[i]->fd0);
+			if(fd[0] >= 0){
+				dup(fd[0], pipes[i-1]->fd1);
 				close(fd[0]);
 				close(fd[1]);
 			}
+			if(next >= 0){
+				dup(next, pipes[i]->fd0);
+				close(next);
+			}
 			runlast(cmds[i]);
 		}
-		if(prev >= 0)
-			close(prev);
-		if(fd[1] >= 0)
-			close(fd[1]);
-		prev = fd[0];
+		if(next >= 0)
+			close(next);
+		if(fd[0] >= 0)
+			close(fd[0]);
+		next = fd[1];
 	}
-	k = i;
-	if(prev >= 0)
-		close(prev);
+	k = i + 1;		/* the first command started */
+	if(next >= 0)
+		close(next);
 	status = nil;
-	for(i = 0; i < k; i++){
+	for(i = k; i < ncmd; i++){
 		waitfor(pids[i]);
-		s = smprint("%s%s%s", status != nil ? status : "", i > 0 ? "|" : "", lastmsg);
+		s = smprint("%s%s%s", status != nil ? status : "", i > k ? "|" : "", lastmsg);
 		free(status);
 		status = s;
 	}

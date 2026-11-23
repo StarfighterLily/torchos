@@ -90,7 +90,8 @@ int	await(char*, int);
 int	errstr(char*, uint);
 int	sleep(long);
 vlong	nsec(void);
-int	brk(void*);
+int	brk(void*);		/* the end of BSS: page-aligned up; malloc's arena moves with it */
+void*	sbrk(usize);		/* n bytes more (to a page): the old end, or (void*)-1 */
 int	notify(void (*)(void*, char*));
 int	noted(int);
 long	alarm(long);

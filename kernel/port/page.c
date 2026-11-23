@@ -30,6 +30,19 @@ static usize nfreeorder[Maxorder+1];
 static usize nfree, ntotal;
 static Lock pagelock;
 
+/*
+ * Commit (docs/kernel.md, "Commit"): every frame user memory, a kernel
+ * stack or a pipe might come to need is counted when it's promised, and
+ * the count never passes the limit, so a copy-on-write fault always finds
+ * a frame. What isn't counted (the kernel's own heap and tables) comes out
+ * of the floor kept back from the limit.
+ */
+enum {
+	Commitfloor	= (256*MB) >> PGSHIFT,	/* the most kept back for the kernel; else an eighth */
+};
+static usize commitlimit, ncommitted;
+static Lock commitlock;
+
 static void
 listadd(int order, Page *p)
 {
@@ -114,7 +127,7 @@ pageinit(void)
 {
 	Memrange *r, *big, *log;
 	u64 top, base, lim;
-	usize size;
+	usize size, floor;
 
 	top = 0;
 	big = log = nil;
@@ -152,7 +165,11 @@ pageinit(void)
 			addrange(base >> PGSHIFT, lim >> PGSHIFT);
 	}
 	ntotal = nfree;
-	print("torch: pages %lu free of %lu, page array %lu KB\n", nfree, npage, size >> 10);
+	floor = ntotal / 8;
+	if(floor > Commitfloor)
+		floor = Commitfloor;
+	commitlimit = ntotal - floor;
+	print("torch: pages %lu free of %lu, page array %lu KB, commit limit %lu\n", nfree, npage, size >> 10, commitlimit);
 }
 
 Page*
@@ -226,6 +243,45 @@ pagefree(Page *p)
 	}
 	listadd(order, &pages[pfn]);
 	iunlock(&pagelock);
+}
+
+/* user pages are shared copy-on-write: the last reference frees it */
+void
+putpage(Page *p)
+{
+	if(__atomic_sub_fetch(&p->ref, 1, __ATOMIC_ACQ_REL) == 0)
+		pagefree(p);
+}
+
+int
+commit(usize n)
+{
+	ilock(&commitlock);
+	if(n > commitlimit - ncommitted){
+		iunlock(&commitlock);
+		return -1;
+	}
+	ncommitted += n;
+	iunlock(&commitlock);
+	return 0;
+}
+
+void
+uncommit(usize n)
+{
+	ilock(&commitlock);
+	if(n > ncommitted)
+		panic("uncommit: %lu of %lu", n, ncommitted);
+	ncommitted -= n;
+	iunlock(&commitlock);
+}
+
+usize
+committed(usize *limit)
+{
+	if(limit != nil)
+		*limit = commitlimit;
+	return ncommitted;
 }
 
 usize

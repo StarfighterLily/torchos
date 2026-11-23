@@ -93,11 +93,11 @@ loadseg(Segment *s, Chan *c, Phdr *ph)
 
 	end = ph->vaddr + ph->filesz;
 	for(va = PGTRUNC(ph->vaddr); va < s->top; va += PGSIZE){
+		slot = segslot(s, va, 1);	/* first: if it fails, there's no page to lose */
 		p = pagealloc(0, Ouser);
 		if(p == nil)
 			error(Enomem);
 		memset(pageva(p), 0, PGSIZE);
-		slot = segslot(s, va, 1);
 		*slot = p;
 		if(va >= end)
 			continue;
@@ -316,6 +316,8 @@ kexec(char *path, char **argv, int argc)
 	strva = tosva - strsize;
 	argvp = (strva - (argc+1)*sizeof(uintptr)) & ~(uintptr)15;
 	sp = argvp;
+	if(stackgrow(ns[Sstack], sp) < 0)
+		error(Enomem);		/* arguments past Stackcommit */
 	uargv = malloc((argc+1) * sizeof(uintptr));
 	if(uargv == nil)
 		error(Enomem);

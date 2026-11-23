@@ -11,7 +11,7 @@ What was done, what was found, and what moved, milestone by milestone, newest la
 | N1 Memory and traps | Done: QEMU and VirtualBox, BIOS and UEFI. **Owed**: `lastlog` on a machine that keeps memory over a reset other than QEMU (VirtualBox clears it); the per-CPU page cache (N6); `smalloc` (N3) |
 | N2 Interrupts, time, keyboard, console | Done: QEMU and VirtualBox, BIOS and UEFI. **Owed**: `#c` as files, keymaps loaded through `kbmap`, and `^C` as a note (all N3, with processes and files); the keyboard's lights; the PS/2 mouse and Shift+PageUp on VirtualBox (seen only in QEMU) |
 | N3 Processes, the first programs, rc | Done in QEMU, BIOS and UEFI: processes, the scheduler, files, user mode, exec, rfork, await, pipes, notes, `#p`, `#e`, `limit procs` and `limit fds`, `killtree`; libc and libbio; `init`, `rc`, `echo cat ls wc pwd ps kill sleep date mkdir`, `fault`, `count`, `torture`; Flare's `os_boot`, `os_calls`, `os_faults`, `os_rc`, `os_rc2`, `os_proc`, `os_notes` in native form, and `os_torture`. `torture all` passes in VirtualBox (BIOS, EFI). **Owed**: the other sessions in VirtualBox; `limit mem` (N4, with commit); the monitor's cases moved to rc and the monitor gone; rc's functions in `/env`, `<{}` and here documents |
-| N4 Namespaces, 9P, copy-on-write, commit, shared text | In progress, QEMU, BIOS and UEFI: namespaces, `bind`/`mount`/`unmount`, unions, `#s`, `devmask`/`nomount`, `/proc/n/ns`; `#M` and 9P, `wstat`, `lib9p`, `ramfs` and `/tmp`, `rofs`, `sandbox`; Flare's `os_ns`, `os_mount`, `os_srv` in native form. **Owed**: copy-on-write `rfork`, commit, `RFMEM`, `#g`, `rendezvous`, `libthread`, shared text, the replay test, `os_heap` |
+| N4 Namespaces, 9P, copy-on-write, commit, shared text | In progress, QEMU, BIOS and UEFI: namespaces, `bind`/`mount`/`unmount`, unions, `#s`, `devmask`/`nomount`, `/proc/n/ns`; `#M` and 9P, `wstat`, `lib9p`, `ramfs` and `/tmp`, `rofs`, `sandbox`; copy-on-write `rfork` and commit; Flare's `os_ns`, `os_mount`, `os_srv` in native form. **Owed**: `limit mem`, `RFMEM`, `#g`, `rendezvous`, `libthread`, shared text, the replay test, `os_heap` |
 | N5 onwards | Not started |
 
 ## 2026-11-16: N0, and the first part of N1
@@ -928,3 +928,90 @@ stores; a case runner for VirtualBox.
 
 Copy-on-write `rfork` and commit, `RFMEM` and `#g`, `rendezvous`, `libthread`; the framebuffer's slow stores; a case
 runner for VirtualBox.
+
+## 2026-11-22: copy-on-write rfork and commit
+
+### Done
+
+- **Copy-on-write `rfork`** (`port/segment.c`): `dupseg` gives the child's segment one more reference on each page
+  instead of a copy, and `rfork` flushes the parent's mappings. A page with `Page.ref` above 1 is mapped read-only
+  whoever faults on it; a write copies it, or maps it writable once the other holder has let go. No page-table bit:
+  the segments say what's shared. `putpage` drops a reference and frees with the last.
+- **Commit** (kernel.md, "Commit"): a count of pages for the whole machine, its limit the free frames at boot less
+  an eighth (at most 256 MB) kept for the kernel. Each segment commits what it could need and records it
+  (`Segment.ncommit`): text, data and BSS their size, a stack 256 KB then what it grows into, a child's segments as
+  much again as the parent's. `brk` commits and gives back; a kernel stack and a pipe's two buffers commit too.
+  `rfork`, `exec` (before the old program goes), `brk` and `pipe` fail with `out of memory`; a stack that can't grow
+  posts `sys: out of memory: stack`. `/dev/sysstat` has `commit limit L committed C`.
+- **libc**: `sbrk`, and `brk` as a wrapper that keeps malloc's break, Plan 9's.
+- **rc starts a pipeline's commands last first**, so all of them exist before the first runs.
+- **Tests**: `calls` has a `memory` section (each side's writes after `rfork`, its own and the kernel's for a `read`,
+  stay its own; 150 children writing on shared pages, twice, leave frames and commit as they were; `brk` past the
+  limit, `rfork` with three fifths committed and `exec` with 8 pages left refused, and a stack that can't grow).
+  Mutation-tested: mapping a shared page writable hangs the case; dropping the `putpage` after a copy fails two
+  checks. `torture mem` commits and writes everything that's left, then a page more, a process and a pipe are
+  refused, a file opens, and a process made before writes on all 4 MB it shared; twice, the same memory after.
+  `os_calls` and `os_torture` re-recorded with those sections added, nothing else changed. `test-all`: 78 runs.
+
+### Found
+
+- **`os_mount` failed once on UEFI before any change today**: `ps | wc -l` counted 6 where 7 were alive. On one CPU
+  a tick between rc's fork of `ps` and its fork of `wc` lets `ps` read `/proc` before `wc` exists. Every case's
+  process counts depend on that idiom, hence rc's pipeline order rather than thirteen edited cases.
+- **A test that moves the break from the end of BSS wrecks malloc's arena** if the program has malloc'd: torture's
+  first `mem` faulted with a general protection fault in `wait`. Hence `sbrk`. And with memory full, `wait`
+  (which mallocs its `Waitmsg`) can fail: torture reaps that child with `await`.
+- A stack's `sys: out of memory: stack` can't usually be caught: the handler's frame goes below the fault, which is
+  past what's committed. kernel.md says so now.
+- `time_tsc` failed once under `test-all` (a second measured outside ±5% with four QEMUs running) and passed three
+  times alone: load, not the change.
+- **The kernel review** found `settospid` writing the child's pid into its `Tos` through the direct map, into the
+  frame the parent shares since `dupseg`: the parent's `Tos.pid` became the child's, put right only by the parent's
+  next `uret` writing it through the user address, which fails quietly if that copy finds no frame (then the
+  parent's `getpid` names its child). `rfork` now gives the child its own copy of that page first (`segunshare`,
+  inside its error handling; the frame was committed by `dupseg`). Also fixed from it: `/dev/sysstat`'s 512-byte
+  buffer would have cut off the commit line beyond about five CPUs (now sized from `Maxmach`); `loadseg` lost a page
+  when `segslot` failed after it (older than today); stale comments; abi.md's notes table lacked the fault note.
+- **The console's slowness in QEMU, looked at again** (the last entries blamed "the framebuffer's slow stores"): with
+  `segunshare` in, `os_mount` on BIOS took over a minute and timed out, and without it took 6 s, every time. But the
+  same source later ran in 5 s, and other builds were slow again: it follows the build and the run, not the change.
+  Measured in a slow run: the guest's clock moved about 2 s in 65 s (207 ticks); QEMU's `info lapic` showed the
+  timer interrupt pending, nothing in service, and the CPU running with interrupts off in `setpixel`/`drawrune`,
+  every sample on the one store instruction; `info jit` showed no retranslation (invalidations steady) and few TLB
+  flushes. Not the UART's wait (cut to 100 reads: as slow), not halting (spinning instead: as slow). So: the paint
+  runs with interrupts off (which is why the clock seems to stop), each of `cat`'s writes repaints the whole screen
+  once it has scrolled, and in some builds QEMU takes a slow path on those stores. Why QEMU does is still not known.
+  Two wrong turns cost time and are worth not repeating: a no-op store in `setpixel` that still stored (to the
+  stack) proved nothing, and reading "few ticks" as "the timer is late" was wrong until `info lapic` showed IRR.
+  The tools that settled it: `human-monitor-command` over QMP with `info registers`, `info lapic` and `info jit`,
+  sampled while a case runs (`qemu.Qemu` from a script, as `tools/torchrun.py` uses it).
+- `/dev/sysstat`'s cpu lines now show `syscalls` and `faults`, as kernel.md's table always said.
+
+### Moved
+
+- [kernel.md](kernel.md): how sharing is recorded; text is committed until the image cache; the stack note's
+  handler; the fault note when frames run out under a commit; `/dev/sysstat`'s line; `limit mem` waits for commit
+  to be charged to trees. [userland.md](userland.md): `sbrk`.
+
+### Accepted for now
+
+- **Committing a stack's 256 KB per process** makes `fork` expensive in commit: with its kernel stack, each process
+  commits at least 272 KB, so the 1,024 of `torture procs` commit over 272 MB. Fine at 512 MB (the tests'); a
+  smaller machine reaches the commit limit before `limit procs`.
+- The kernel's heap, page tables and `Chan`s aren't committed; they come out of the floor, and a fault that finds
+  no frame for a committed page posts `sys: out of memory: fault`. Nothing tests the floor, and the review reckons
+  it is near the margin: a small process holds about 11 uncommitted pages (page tables, `Pte` maps, its `Proc`)
+  against about 68 committed, 14% to the floor's 12.5%, so a 256 MB machine full of small processes could run out
+  of frames before commit. To measure, and then commit page tables or raise the floor.
+- `exec` doesn't read the ELF `TORCH` note's stack commit (abi.md says so now).
+- **`os_mount`'s timeout is 180 s**, for the slow console above. The fix belongs in the console: paint at most once a
+  tick (from a kproc, or the clock), so a burst of writes costs one repaint, not one each, and not with interrupts
+  off for seconds. That's a change to graphics.md's console, for its own slice.
+- `limit mem` still reads `none`.
+- No `stackcommit` in libc yet.
+- `segmemsize` (`ps`'s memory) counts a page shared copy-on-write in each process holding it.
+
+### Next
+
+The console's paints coalesced (above); `RFMEM`, shared segments and `#g`, `rendezvous`, `libthread`; the image
+cache; `limit mem`; a case runner for VirtualBox.

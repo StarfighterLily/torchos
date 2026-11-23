@@ -57,6 +57,20 @@ pid in Tos and /dev/pid agree: ok
 children leave nothing behind: ok
 brk up a megabyte: 0; written; brk back: 0
 brk below BSS: -1 bad arg in system call
+calls: memory
+copy-on-write: the child's end: ''
+the parent's pages after: PARENT P kernel
+the parent reads into a shared page: mine, the child's end: ''
+150 children writing on shared pages, twice: free the same ok, committed the same ok
+commit: a limit, and less than it committed: ok
+brk past the limit: -1 out of memory
+and nothing committed for it: ok
+brk up three fifths of what's left: 0
+rfork then: -1 out of memory
+brk back: 0; rfork: ''
+exec with 8 pages left: out of memory
+then recursion: 'sys: out of memory: stack'
+all of it given back: ok
 calls: pipes
 pipe: 0; one way; the other
 pipe's ends: #|/data #|/data1

@@ -40,7 +40,7 @@ SYS(await, 24)
 SYS(errstr, 25)
 SYS(sleep, 28)
 SYS(nsec, 30)
-SYS(brk, 31)
+SYS(brk_, 31)		/* brk and sbrk are malloc.c's */
 SYS(notify, 26)
 SYS(noted, 27)
 SYS(alarm, 29)

@@ -122,18 +122,34 @@ consclose(Chan *c)
 static long
 sysstatread(char *buf, long n, vlong off)
 {
-	char tmp[512];
+	enum { Linesize = 128 };	/* a cpu line is under 100 bytes */
+	char *tmp;
+	usize c, limit, size;
+	long r;
 	int k;
 
+	size = (Maxmach + 2) * Linesize;	/* every CPU's line, then memory and commit */
+	tmp = malloc(size);
+	if(tmp == nil)
+		error(Enomem);
 	k = 0;
 	for(int i = 0; i < Maxmach; i++){
 		if(machs[i] == nil)
 			continue;
-		k += snprint(tmp + k, sizeof tmp - k, "cpu %d switches %llu interrupts %llu ticks %llu idle %llu\n",
-			i, machs[i]->cs, machs[i]->intr, machs[i]->ticks, machs[i]->idle);
+		k += snprint(tmp + k, size - k, "cpu %d switches %llu interrupts %llu syscalls %llu faults %llu ticks %llu idle %llu\n",
+			i, machs[i]->cs, machs[i]->intr, machs[i]->syscalls, machs[i]->faults, machs[i]->ticks, machs[i]->idle);
 	}
-	snprint(tmp + k, sizeof tmp - k, "memory pages %lu free %lu\n", pagestotal(), pagesfree());
-	return readstr(off, buf, n, tmp);
+	k += snprint(tmp + k, size - k, "memory pages %lu free %lu\n", pagestotal(), pagesfree());
+	c = committed(&limit);
+	snprint(tmp + k, size - k, "commit limit %lu committed %lu\n", limit, c);
+	if(waserror()){
+		free(tmp);
+		nexterror();
+	}
+	r = readstr(off, buf, n, tmp);
+	poperror();
+	free(tmp);
+	return r;
 }
 
 static long

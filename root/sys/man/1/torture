@@ -55,6 +55,14 @@ reaching a process asleep, on a pipe, in
 spinning, and in its note handler; fifty alarms; a long note; notes to processes that are gone; process 1 ignoring
 .BR kill .
 .TP
+.B mem
+everything that can be committed, committed with
+.I sbrk
+and written; then a page more, a process and a pipe refused with
+.BR "out of memory" ,
+while a file still opens and a process made before writes on every page it shared, as its copies were committed
+when it was made.
+.TP
 .B all
 every section, in that order.
 .PP
@@ -66,4 +74,6 @@ is a bug. Everything else printed is the same on every run. The status is
 if there were any.
 .SH SEE ALSO
 .IR proc (3),
-.IR kill (1)
+.IR kill (1),
+.B /dev/sysstat
+for the commit limit

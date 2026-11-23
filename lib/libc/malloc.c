@@ -6,6 +6,10 @@
  * in shape (docs/userland.md, "Libraries"). Blocks are free or in use,
  * and free() coalesces a block with its neighbours. The arena starts at
  * the end of BSS, where brk begins.
+ *
+ * brk and sbrk are here, as Plan 9's are, so that the break malloc knows
+ * is the break: a program that takes memory with sbrk takes it above the
+ * arena, and malloc grows from wherever brk last left it.
  */
 
 union Hdr {
@@ -24,8 +28,19 @@ extern char end[];
 
 #define NALLOC 1024	/* header units from the system at once */
 
-static void *
-sbrkup(usize nb)
+int	brk_(void*);
+
+int
+brk(void *p)
+{
+	if(brk_(p) < 0)
+		return -1;
+	curbrk = (void*)(((uintptr)p + 4095) & ~4095UL);	/* as the kernel rounds it */
+	return 0;
+}
+
+void *
+sbrk(usize nb)
 {
 	char *old, *top;
 
@@ -35,11 +50,10 @@ sbrkup(usize nb)
 	top = (char*)curbrk + nb;
 	if(((uintptr)top & 4095) != 0)
 		top = (char*)(((uintptr)top + 4095) & ~4095UL);
-	if(top <= (char*)old)
+	if(top < (char*)old)
 		return (void*)-1;
 	if(brk(top) < 0)
 		return (void*)-1;
-	curbrk = top;
 	return old;
 }
 
@@ -52,7 +66,7 @@ morecore(usize nu)
 	if(nu < NALLOC)
 		nu = NALLOC;
 	n = nu * sizeof(union Hdr);
-	up = sbrkup(n);
+	up = sbrk(n);
 	if(up == (void*)-1)
 		return nil;
 	up->s.n = nu;

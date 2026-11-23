@@ -141,6 +141,10 @@ copy: the page is copied if others still hold it, or just made writable again if
 design unchanged, except that a copy is `memmove` through the direct map rather than DMA. The kernel's own writes to
 user memory (a `read` into a buffer) take the same path, through `validaddr` and the fault handler.
 
+Which pages are shared is in the segments alone: a page whose `Page.ref` is above 1 is mapped read-only whoever
+faults on it, so the page tables need no copy-on-write bit. `rfork` gives each of the child's segments one more
+reference on every page, then flushes the parent's mappings, which fault back in read-only.
+
 ### Commit: memory is never overcommitted
 
 Torch on Flare's hardening found that copy-on-write without accounting meant that once memory ran out, the next
@@ -154,14 +158,23 @@ process to write on a shared page died, whoever had used the memory. Torch keeps
 - Every operation that adds to it checks first and fails with `out of memory` if it would pass the limit: `rfork`
   (counting the parent's writable pages), `exec` (before the old image is released, so the failure is reported to a
   program that still exists), `brk`, `segattach`, a pipe's buffer, a kernel stack.
-- **Stacks** commit 256 KB when made. Growing past what's committed commits more at the fault; this is the one place
-  a commit can fail outside a call, and it posts the note `sys: out of memory: stack` (which a handler can catch).
-  A program that knows it will recurse deeply commits its stack ahead with `stackcommit(n)` (a library call that
-  touches the pages).
+- **Stacks** commit 256 KB when made (more if `exec`'s arguments need it). Growing past what's committed commits
+  more at the fault; this is the one place a commit can fail outside a call, and it posts the note
+  `sys: out of memory: stack`. A handler can catch it only if its frame fits in what's already committed, which,
+  since the fault was below that, it usually doesn't: the process ends with the note as its status. A program that
+  knows it will recurse deeply commits its stack ahead with `stackcommit(n)` (a library call that touches the
+  pages).
+- **Text** is committed too, once per segment (`rfork` shares a text segment outright), until the image cache
+  makes its pages ones that can be read again.
 - **The image cache and the block cache** are not counted: their pages can be dropped and read again, and they give
   memory back when commit needs it.
 
-`/dev/sysstat` shows the limit, what's committed, and what's free.
+Each segment knows what it has committed (`Segment.ncommit`), and gives it back when its last reference goes. A
+fault that finds no frame for a committed page (the kernel's own use has gone past its floor) posts
+`sys: out of memory: fault addr=...`.
+
+`/dev/sysstat` shows the limit and what's committed, in pages: `commit limit 110000 committed 3400`, after the line
+`memory pages N free M`.
 
 ### Images: shared text
 
@@ -234,7 +247,8 @@ would pass it, with an error naming the limit (`limit procs 16 reached`); a writ
   until enough have ended.
 - **`limit fds`** is the caller's own: a process sharing a file table with another (`rfork` without `RFFDG`) is held
   by its own limit when it opens.
-- **`limit mem`** reads `none` and takes only `none` until commit accounting exists (N4).
+- **`limit mem`** reads `none` and takes only `none` until commit is charged to process trees (N4: commit itself is
+  counted for the whole machine).
 - `ctl` reads `pri N`, then the three limits, then `devmask` (the devices taken away, `-` for none) and `nomount`
   when it is set, a line each ([files.md](files.md), "Confining a program"). Both are inherited and never undone;
   `rfork(RFNOMNT)` sets `nomount` too.

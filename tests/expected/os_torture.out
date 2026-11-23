@@ -98,6 +98,17 @@ notes: a note to a pid that never was: file does not exist
 notes: hangup, kill and a sys: note to process 1: it waits on: ok
 notes: after it, a file opens, a pipe carries and a child runs: ok
 notes: notes and kills twice: the same memory free after each: ok
+mem: all that's left can be committed: ok
+mem: then a page more: out of memory
+mem: committed: everything: 0
+mem: a process can't be made: out of memory
+mem: a pipe can't be made: out of memory
+mem: a file opens: ok
+mem: the process made before writes on all it shared: ok
+mem: and what filled memory is still there: ok
+mem: brk back, the child gone: more than that can be committed again: ok
+mem: after it, a file opens, a pipe carries and a child runs: ok
+mem: filling memory twice: the same memory free after each: ok
 status 
 % ps | wc -l
       6

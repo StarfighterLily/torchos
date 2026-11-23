@@ -65,12 +65,14 @@ static Dirtab pipedir[] = {
 #define PIPE(c)	((Pipe*)(c)->aux)
 #define TYPE(q)	((int)((q).path & 3))
 
+/* both buffers are committed (docs/kernel.md, "Commit") from attach until here */
 static void
 freepipe(Pipe *p)
 {
 	free(p->q[0].buf);
 	free(p->q[1].buf);
 	free(p);
+	uncommit(2*Pipesize >> PGSHIFT);
 }
 
 static Chan*
@@ -79,9 +81,13 @@ pipeattach(char *spec)
 	Pipe *p;
 	Chan *c;
 
-	p = malloc(sizeof *p);
-	if(p == nil)
+	if(commit(2*Pipesize >> PGSHIFT) < 0)
 		error(Enomem);
+	p = malloc(sizeof *p);
+	if(p == nil){
+		uncommit(2*Pipesize >> PGSHIFT);
+		error(Enomem);
+	}
 	p->q[0].buf = malloc(Pipesize);
 	p->q[1].buf = malloc(Pipesize);
 	if(p->q[0].buf == nil || p->q[1].buf == nil){

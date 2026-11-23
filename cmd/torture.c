@@ -10,7 +10,7 @@
  * carries, a child runs. A line starting BAD is a bug. What it prints is
  * the same on every run: no pids, times or addresses.
  *
- *	torture [all | procs | fds | pipes | notes]...
+ *	torture [all | procs | fds | pipes | notes | mem]...
  *
  * Tests that lower a limit do it in a child, since a limit is only ever
  * lowered. A child reports what went wrong by its status, which sub()
@@ -1425,10 +1425,149 @@ notes(void)
 	leak("notes and kills", flood);
 }
 
+/*
+ * Memory (docs/kernel.md, "Commit"). Commit, not free frames, is what
+ * runs out: once everything that can be committed is, and touched, new
+ * processes and pipes are refused, and every process already running can
+ * still write on each page it shares, since its copy was committed when it
+ * was made.
+ */
+extern char end[];
+
+/* the commit limit and what's committed, from /dev/sysstat; -1 if it can't be read */
+static long
+commitleft(void)
+{
+	char *p, *q;
+
+	if(readfile("/dev/sysstat", buf, sizeof buf) < 0)
+		return -1;
+	p = strstr(buf, "commit limit ");
+	q = strstr(buf, " committed ");
+	if(p == nil || q == nil)
+		return -1;
+	return strtol(p + 13, nil, 10) - strtol(q + 11, nil, 10);
+}
+
+enum {
+	Shared	= 4*1024*1024,		/* what the early child shares with the filler */
+};
+
+/*
+ * child's end, by await rather than wait, which would malloc with no
+ * memory to be had; "" for success
+ */
+static char*
+reaped(int child)
+{
+	static char msg[ERRMAX+64];
+	char *s;
+	int n;
+
+	while((n = await(msg, sizeof msg - 1)) >= 0){
+		msg[n] = 0;
+		if(atoi(msg) != child)
+			continue;
+		s = msg;
+		for(int f = 0; f < 4; f++){	/* pid utime stime realtime */
+			while(*s != ' ' && *s != 0)
+				s++;
+			while(*s == ' ')
+				s++;
+		}
+		if(s[0] == '\'' && s[1] == '\'')
+			return "";
+		return s;
+	}
+	return "no such child";
+}
+
+static void
+memfill(void)
+{
+	char *top, *fill;
+	long left, ok;
+	int p[2], q[2], pid, child, fd;
+
+	top = sbrk(Shared);
+	if(top == (char*)-1){
+		bad("sbrk 4 MB", lasterr());
+		return;
+	}
+	memset(top, 'a', Shared);
+	if(pipe(p) < 0){
+		bad("pipe", lasterr());
+		return;
+	}
+	child = rfork(RFPROC|RFFDG);
+	if(child == 0){
+		/* its 4 MB are shared with the parent until it writes, after the parent has filled memory */
+		close(p[1]);
+		read(p[0], buf, 1);
+		memset(top, 'b', Shared);
+		for(long i = 0; i < Shared; i += 4096)
+			if(top[i] != 'b')
+				exits("its write didn't stay");
+		exits(nil);
+	}
+	close(p[0]);
+	if(child < 0){
+		bad("fork", lasterr());
+		return;
+	}
+
+	/* everything left, committed and touched */
+	left = commitleft();
+	fill = left > 0 ? sbrk(left*4096) : (char*)-1;
+	check("all that's left can be committed", fill != (char*)-1);
+	if(fill == (char*)-1)
+		return;
+	expect("then a page more", sbrk(4096) == (char*)-1 ? lasterr() : "given", "out of memory");
+	memset(fill, 'f', left*4096);
+	expectn("committed: everything", commitleft(), 0);
+	pid = rfork(RFPROC|RFFDG);
+	if(pid == 0)
+		exits(nil);
+	expect("a process can't be made", pid < 0 ? lasterr() : "made", "out of memory");
+	expect("a pipe can't be made", pipe(q) < 0 ? lasterr() : "made", "out of memory");
+	fd = open("/lib/motd", OREAD);
+	check("a file opens", fd >= 0 && read(fd, buf, 1) == 1);
+	close(fd);
+
+	/* the child still copies every page it shared; so does this side, writing on its own */
+	write(p[1], "x", 1);
+	close(p[1]);
+	expect("the process made before writes on all it shared", reaped(child), "");
+	memset(top, 'c', Shared);
+	ok = 1;
+	for(long i = 0; i < left*4096; i += 4096)
+		if(fill[i] != 'f')
+			ok = 0;
+	check("and what filled memory is still there", ok);
+
+	brk(fill);
+	check("brk back, the child gone: more than that can be committed again", commitleft() > left);
+}
+
+static void
+memfillsub(void)
+{
+	sub(memfill);
+}
+
+static void
+mem(void)
+{
+	sect = "mem";
+	sub(memfill);
+	alive();
+	leak("filling memory", memfillsub);
+}
+
 static void
 usage(void)
 {
-	fprint(2, "usage: torture [all | procs | fds | pipes | notes]...\n");
+	fprint(2, "usage: torture [all | procs | fds | pipes | notes | mem]...\n");
 	exits("usage");
 }
 
@@ -1443,6 +1582,7 @@ main(int argc, char **argv)
 		{"fds", fds},
 		{"pipes", pipes},
 		{"notes", notes},
+		{"mem", mem},
 	};
 	int i, k;
 
