@@ -1,0 +1,56 @@
+.TH SEGATTACH 2
+.SH NAME
+segattach, segdetach, segfree \- shared memory
+.SH SYNOPSIS
+.EX
+#include <u.h>
+#include <libc.h>
+
+void* segattach(int attr, char *class, void *va, usize len)
+int   segdetach(void *va)
+int   segfree(void *va, usize len)
+.EE
+.SH DESCRIPTION
+.I Segattach
+adds a segment of
+.I len
+bytes (rounded up to pages) to the caller's memory. The only
+.I class
+so far is
+.BR shared :
+memory of zeros, shared with every child
+.IR rfork (2)
+makes after, with
+.B RFMEM
+or without, so that a write by any of them is seen by all.
+.I Attr
+is 0. With
+.I va
+nil the segment goes below the segments already placed, down from
+.BR 0x700000000000 ;
+otherwise at
+.IR va ,
+which it must not overlap. It returns the segment's address. The segment is committed whole when it's attached,
+and attaching fails if that would pass the machine's commit limit. A process has at most eight attached segments;
+.I exec
+detaches them.
+.PP
+.I Segdetach
+takes the attached segment holding
+.I va
+out of the caller's memory; others still holding it keep it.
+.PP
+.I Segfree
+gives back the whole pages in the range, in any segment but the text: touched again, they are zeros. What they
+committed stays committed.
+.SH DIAGNOSTICS
+.I Segattach
+returns nil, and the others -1, setting the error string:
+.BR "unknown segment class" ,
+.BR "segment overlaps another" ,
+.BR "too many segments" ,
+.BR "no such segment" ,
+.BR "out of memory" .
+.SH SEE ALSO
+.IR rfork (2),
+.IR semacquire (2)

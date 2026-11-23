@@ -13,13 +13,18 @@
  * kernel.md, "Copy-on-write rfork"): a page in more than one segment has
  * Page.ref > 1 and is mapped read-only, and the first write to it from
  * either side copies it, or just maps it writable if the other has let go.
+ * Text, attached segments, and with RFMEM data and BSS, are shared whole
+ * instead: one Segment in several processes. Its lock keeps their faults
+ * and changes apart, and a change one makes to the pages (a copy, a page
+ * given back) makes the others forget their mappings (procflushseg).
  *
  * Every segment commits what it might come to need (docs/kernel.md,
  * "Commit"), when it's made and as it grows, and gives it back when it
  * goes: text, data and BSS their size (text until the image cache, when
  * it will be pages that can be read again), a stack Stackcommit and then
- * what it grows into. A segment shared by rfork counts again in the child,
- * since either may write every page.
+ * what it grows into. A segment rfork copies counts again in the child,
+ * since either may write every page; one shared whole (text, attached,
+ * RFMEM's data and BSS) counts once.
  */
 
 /* what a segment of this type and size commits when it's made */
@@ -41,6 +46,7 @@ newseg(int type, uintptr base, uintptr top)
 	s = malloc(sizeof *s);
 	if(s == nil)
 		error(Enomem);
+	memset(s, 0, sizeof *s);
 	s->ncommit = segcommit(type, base, top);
 	if(commit(s->ncommit) < 0){
 		free(s);
@@ -62,23 +68,26 @@ newseg(int type, uintptr base, uintptr top)
 	return s;
 }
 
-/* free the pages at or above va */
+/* free the pages in [from, to), and each Pte the range empties: one it covers, or ends at the segment's top */
 static void
-freefrom(Segment *s, uintptr va)
+freerange(Segment *s, uintptr from, uintptr to)
 {
 	Pte *pt;
-	usize first;
+	usize first, last, lo, hi;
 
-	first = (va - s->base) >> PGSHIFT;
-	for(int i = first / Ptesize; i < s->nmap; i++){
+	first = (from - s->base) >> PGSHIFT;
+	last = (to - s->base) >> PGSHIFT;
+	for(usize i = first / Ptesize; i < (usize)s->nmap && i*Ptesize < last; i++){
 		if((pt = s->map[i]) == nil)
 			continue;
-		for(int j = (usize)i*Ptesize >= first ? 0 : first % Ptesize; j < Ptesize; j++)
+		lo = i*Ptesize >= first ? 0 : first % Ptesize;
+		hi = (i+1)*Ptesize <= last ? Ptesize : last % Ptesize;
+		for(usize j = lo; j < hi; j++)
 			if(pt->pages[j] != nil){
 				putpage(pt->pages[j]);
 				pt->pages[j] = nil;
 			}
-		if((usize)i*Ptesize >= first){
+		if(lo == 0 && (hi == Ptesize || to >= s->top)){
 			free(pt);
 			s->map[i] = nil;
 		}
@@ -90,7 +99,7 @@ putseg(Segment *s)
 {
 	if(s == nil || decref(&s->ref) > 0)
 		return;
-	freefrom(s, s->base);
+	freerange(s, s->base, s->top);
 	uncommit(s->ncommit);
 	free(s->map);
 	free(s);
@@ -119,8 +128,9 @@ segslot(Segment *s, uintptr va, int alloc)
 
 /*
  * rfork: the child's copy of s. Its pages are shared, each with one
- * reference more; the caller flushes its own mappings, so that from now on
- * both sides map them read-only until they write.
+ * reference more; the caller flushes its own mappings, and those of any
+ * process sharing s whole, so that from now on all map them read-only
+ * until they write. Text and attached segments aren't copied but shared.
  */
 Segment*
 dupseg(Segment *s)
@@ -129,12 +139,14 @@ dupseg(Segment *s)
 	Page **from, **to, *p;
 	usize more;
 
-	if(s->type == Stext){
-		incref(&s->ref);	/* read-only: one copy does for both */
+	if(s->type == Stext || s->type == Sshared){
+		incref(&s->ref);
 		return s;
 	}
 	n = newseg(s->type, s->base, s->top);
+	qlock(&s->lk);
 	if(waserror()){
+		qunlock(&s->lk);
 		putseg(n);
 		nexterror();
 	}
@@ -158,6 +170,7 @@ dupseg(Segment *s)
 		*to = p;
 	}
 	poperror();
+	qunlock(&s->lk);
 	return n;
 }
 
@@ -182,7 +195,7 @@ segunshare(Segment *s, uintptr va)
 	putpage(p);
 }
 
-/* brk: the top moves up (the map grows) or down (pages past it go) */
+/* brk: the top moves up (the map grows) or down (pages past it go); the caller holds s->lk */
 void
 segresize(Segment *s, uintptr top)
 {
@@ -194,7 +207,7 @@ segresize(Segment *s, uintptr top)
 		panic("segresize");
 	nmap = (top - s->base + Ptesize*PGSIZE - 1) / (Ptesize*PGSIZE);
 	if(top < s->top){
-		freefrom(s, top);
+		freerange(s, top, s->top);
 		uncommit((s->top - top) >> PGSHIFT);
 		s->ncommit -= (s->top - top) >> PGSHIFT;
 		s->top = top;
@@ -262,19 +275,14 @@ freesegs(Proc *p)
  * of zeros; one shared copy-on-write is mapped read-only, and a write to
  * it copies it unless this segment is the last to hold it.
  */
-int
-fault(uintptr va, int write, int exec)
+static int
+fault1(Segment *s, uintptr va, int write)
 {
-	Segment *s;
 	Page **slot, *p, *np;
 	int prot;
 
-	s = seg(up, va);
-	if(s == nil)
-		return Fbad;
-	if(s->type == Stext ? write : exec)
-		return Fbad;
-	va = PGTRUNC(va);
+	if(va >= s->top)
+		return Fbad;		/* brk moved the top while we waited for the lock */
 	if(waserror())
 		return Fnomem;
 	slot = segslot(s, va, 1);
@@ -303,8 +311,26 @@ fault(uintptr va, int write, int exec)
 		putpage(p);
 		p = np;
 		prot = Mapwrite;
+		procflushseg(s);	/* any sharing s whole may have the old page mapped */
 	}
 	return putmmu(va, pagepa(p), prot) < 0 ? Fnomem : 0;
+}
+
+int
+fault(uintptr va, int write, int exec)
+{
+	Segment *s;
+	int r;
+
+	s = seg(up, va);
+	if(s == nil)
+		return Fbad;
+	if(s->type == Stext ? write : exec)
+		return Fbad;
+	qlock(&s->lk);
+	r = fault1(s, PGTRUNC(va), write);
+	qunlock(&s->lk);
+	return r;
 }
 
 /* every byte of [va, va+len) in up's segments, and writable if it's to be written */
@@ -370,4 +396,99 @@ segmemsize(Proc *p)
 		}
 	}
 	return np * (PGSIZE/1024);
+}
+
+/* does [base, top) overlap any of up's segments? The stack's is its whole reservation */
+static Segment*
+overlap(uintptr base, uintptr top)
+{
+	Segment *s;
+
+	for(int i = 0; i < Nseg; i++)
+		if((s = up->seg[i]) != nil && s->base < top && s->top > base)
+			return s;
+	return nil;
+}
+
+/*
+ * segattach (docs/abi.md): anonymous memory, shared with the children
+ * rfork makes from now on, with or without RFMEM. With va 0 it goes below
+ * the lowest segment already placed under USEGTOP, the way down from
+ * there; else at va, which must not overlap anything. Committed whole.
+ */
+uintptr
+ksegattach(int attr, char *class, uintptr va, usize len)
+{
+	Segment *s;
+	uintptr top;
+	int slot;
+
+	if(attr != 0 || len == 0 || len > USEGTOP)
+		error(Ebadarg);
+	if(strcmp(class, "shared") != 0)
+		error(Esegclass);
+	len = PGROUND(len);
+	for(slot = Sattach; slot < Nseg && up->seg[slot] != nil; slot++)
+		;
+	if(slot == Nseg)
+		error(Enovmem);
+	if(va == 0){
+		top = USEGTOP;
+		while(top >= UTZERO + len && (s = overlap(top - len, top)) != nil)
+			top = s->base;
+		if(top < UTZERO + len)
+			error(Enomem);
+		va = top - len;
+	}else{
+		len = PGROUND(va + len) - PGTRUNC(va);
+		va = PGTRUNC(va);
+		if(va < UTZERO || va + len < va || va + len > USEGTOP)
+			error(Ebadarg);
+		if(overlap(va, va + len) != nil)
+			error(Esoverlap);
+	}
+	up->seg[slot] = newseg(Sshared, va, va + len);
+	return va;
+}
+
+/* segdetach: the attached segment holding va goes from up */
+void
+ksegdetach(uintptr va)
+{
+	Segment *s;
+
+	for(int i = Sattach; i < Nseg; i++)
+		if((s = up->seg[i]) != nil && va >= s->base && va < s->top){
+			up->seg[i] = nil;
+			flushmmu();
+			putseg(s);
+			return;
+		}
+	error(Enoseg);
+}
+
+/*
+ * segfree: the whole pages in [va, va+len) are given back; touched again,
+ * they're zeros. What they committed stays committed: they may be.
+ */
+void
+ksegfree(uintptr va, usize len)
+{
+	Segment *s;
+	uintptr from, to;
+
+	from = PGROUND(va);
+	to = PGTRUNC(va + len);
+	if(va + len < va)
+		error(Ebadarg);
+	s = seg(up, va);
+	if(s == nil || s->type == Stext || to > s->top)
+		error(Ebadaddr);
+	if(from >= to)
+		return;
+	qlock(&s->lk);
+	freerange(s, from, to);
+	qunlock(&s->lk);
+	flushmmu();
+	procflushseg(s);
 }

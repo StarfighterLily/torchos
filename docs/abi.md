@@ -55,13 +55,13 @@ which `errstr` retrieves. There's no `errno`. Each library stub is the instructi
 | 29 | alarm | `long alarm(ulong ms)` | Posts the note `alarm`; 0 cancels; returns what was left |
 | 30 | nsec | `vlong nsec(void)` | Nanoseconds since 1970 |
 | 31 | brk | `int brk(void *addr)` | Moves the end of BSS; `sbrk` is the library's |
-| 32 | segattach | `void *segattach(int attr, char *class, void *va, ulong len)` | Classes: `shared`, `fb`, a `#g` name, a driver's named physical range |
+| 32 | segattach | `void *segattach(int attr, char *class, void *va, usize len)` | Classes: `shared` (anonymous memory); later `fb`, a `#g` name, a driver's named physical range. `attr` 0. `va` nil places it below the segments already under `0x7000_0000_0000`. At most 8 attached; `exec` detaches them |
 | 33 | segdetach | `int segdetach(void *va)` | |
-| 34 | segfree | `int segfree(void *va, ulong len)` | Gives pages back; they read as zeros if touched again |
-| 35 | rendezvous | `void *rendezvous(void *tag, void *value)` | Plan 9's: two processes meet on a tag and swap values |
-| 36 | semacquire | `int semacquire(long *addr, int block)` | Plan 9's user semaphores, on shared memory |
-| 37 | tsemacquire | `int tsemacquire(long *addr, ulong ms)` | With a timeout |
-| 38 | semrelease | `long semrelease(long *addr, long count)` | |
+| 34 | segfree | `int segfree(void *va, usize len)` | Gives the whole pages in the range back; they read as zeros if touched again. Their commit stays |
+| 35 | rendezvous | `void *rendezvous(void *tag, void *value)` | Plan 9's: two processes in one rendezvous group (`RFREND`) meet on a tag and swap values; `(void*)-1` if a note interrupts |
+| 36 | semacquire | `int semacquire(long *addr, int block)` | Plan 9's user semaphores: takes one from `*addr` (aligned, writable), waiting while it's 0 if `block`. 1 if taken, 0 if not; -1 if a note interrupts |
+| 37 | tsemacquire | `int tsemacquire(long *addr, long ms)` | Waits `ms` at most: 0 if they pass first |
+| 38 | semrelease | `long semrelease(long *addr, long count)` | Adds `count` (not negative) and wakes as many waiters; the value after |
 
 Call 0, and any number past the table, fails with `bad system call` and posts the note `sys: bad sys call`.
 

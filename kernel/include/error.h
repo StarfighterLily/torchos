@@ -40,3 +40,7 @@
 #define Eversion	"server does not speak 9P2000"
 #define Emountbusy	"too many requests to one server"
 #define Emountdeep	"mounts nested too deep"
+#define Enoseg		"no such segment"
+#define Esegclass	"unknown segment class"
+#define Esoverlap	"segment overlaps another"
+#define Enovmem		"too many segments"

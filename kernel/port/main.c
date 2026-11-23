@@ -99,6 +99,7 @@ firstproc(void)
 	up->pgrp = newpgrp();
 	up->fgrp = newfgrp();
 	up->egrp = newegrp();
+	up->rgrp = newrgrp();
 	up->slash = namec("#R", Aaccess, 0, 0);
 	free(up->slash->name);
 	up->slash->name = kstrdup("/");
@@ -115,6 +116,7 @@ testproc(void *name)
 {
 	firstproc();
 	kerneltest(name);
+	consflush(Csync);
 	archexit(0);
 	print("torch: halted\n");
 	archhalt();

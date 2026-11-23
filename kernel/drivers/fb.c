@@ -1,6 +1,7 @@
 #include "u.h"
 #include "lib.h"
 #include "port.h"
+#include "archfns.h"
 
 /*
  * The framebuffer console: text drawn with a bitmap font on whatever
@@ -16,6 +17,15 @@
  * screen already shows. Scrolling, and looking back with Shift+PageUp, are
  * the same repaint, and nothing reads video memory, which is slow on real
  * hardware.
+ *
+ * The paint comes later than the write (consflush): a write marks the
+ * text changed, the tick makes a change due, and the idle loop paints it a
+ * row at a time with interrupts on in between; or, if the machine is too
+ * busy to be idle for Overdue ticks, a process on its way back to user
+ * mode does. So a burst of writes costs one paint, and a slow screen
+ * doesn't stop the clock: in QEMU, some runs take a slow path
+ * on every store to the framebuffer, and a whole screen took 2.4 s instead
+ * of 22 ms (docs/log.md, 2026-11-23).
  */
 
 enum {
@@ -25,6 +35,7 @@ enum {
 	Runeerror = 0xfffd,
 
 	Nlines	= 2000,		/* of scrollback */
+	Overdue	= 5,		/* ticks a change waits for the idle loop before a process paints it */
 };
 
 #define Cursor	0x80000000U	/* in a cell of shown: drawn as the cursor */
@@ -43,6 +54,10 @@ static struct {
 	int	count;		/* rows in use */
 	int	scroll;		/* how many rows back from the newest the screen is looking */
 	Rune	*shown;		/* what each cell of the screen shows */
+	int	dirty;		/* the text has changed since the last paint */
+	int	age;		/* ticks the text has been changed and not painted */
+	int	painting;	/* a process is painting (and may have let others run) */
+	int	sync;		/* paint at each write: after a panic, and at the end */
 } c;
 
 /* eight bits of a colour as the framebuffer's `size` bits of it: fewer on old screens, ten on some new ones */
@@ -141,9 +156,9 @@ line(int i)
 	return c.text + (usize)((c.top + i) % Nlines) * c.cols;
 }
 
-/* make the screen show its rows of the text, and the cursor if its row is among them */
+/* make row r of the screen show its row of the text, and the cursor if it's there */
 static void
-paint(void)
+paintrow(int r)
 {
 	Rune *l, *s, want;
 	int base, cx;
@@ -151,19 +166,24 @@ paint(void)
 	base = c.count > c.rows ? c.count - c.rows : 0;
 	base -= c.scroll;
 	cx = c.x < c.cols ? c.x : c.cols - 1;
-	s = c.shown;
-	for(int r = 0; r < c.rows; r++){
-		l = base + r < c.count ? line(base + r) : nil;
-		for(int i = 0; i < c.cols; i++, s++){
-			want = l != nil && l[i] != 0 ? l[i] : ' ';
-			if(base + r == c.y && i == cx)
-				want |= Cursor;
-			if(*s != want){
-				drawrune(i, r, want & ~Cursor, want & Cursor);
-				*s = want;
-			}
+	s = c.shown + (usize)r * c.cols;
+	l = base + r < c.count ? line(base + r) : nil;
+	for(int i = 0; i < c.cols; i++, s++){
+		want = l != nil && l[i] != 0 ? l[i] : ' ';
+		if(base + r == c.y && i == cx)
+			want |= Cursor;
+		if(*s != want){
+			drawrune(i, r, want & ~Cursor, want & Cursor);
+			*s = want;
 		}
 	}
+}
+
+static void
+paint(void)
+{
+	for(int r = 0; r < c.rows; r++)
+		paintrow(r);
 }
 
 static void
@@ -260,6 +280,76 @@ putbyte(uchar b)
 		putrune(Runeerror);
 }
 
+/*
+ * A change waits to be painted, so a program writing a line at a time
+ * costs a paint a tick rather than one a line: once the screen has
+ * scrolled, each paint redraws most of it. Until the clock runs, and once
+ * a panic or the end has said sync, it's painted at once.
+ */
+static void
+changed(void)
+{
+	if(c.sync || ticks == 0)
+		paint();
+	else
+		c.dirty = 1;
+}
+
+/*
+ * Cpaint: called with interrupts on, by a process or the idle loop. Each
+ * row is painted with them off, since an interrupt handler may print; one
+ * that does sets dirty again, and the next tick has it painted. Between
+ * rows, a process lets any other that's ready run first, and the idle
+ * loop stops: a slow screen slows the one painting, not everything.
+ */
+static void
+fbflush(int how)
+{
+	int s;
+
+	if(c.text == nil)
+		return;
+	switch(how){
+	case Ctick:
+		if(!c.dirty)
+			break;
+		if(++c.age >= Overdue)
+			consdue = Cpaintnow;
+		else if(consdue == 0)
+			consdue = Cpaintidle;
+		break;
+	case Cpaint:
+		if(c.painting)
+			break;
+		c.painting = 1;
+		consdue = 0;
+		c.dirty = 0;
+		c.age = 0;
+		for(int r = 0; r < c.rows; r++){
+			s = splhi();
+			paintrow(r);
+			splx(s);
+			if(!anyready())
+				continue;
+			if(up == nil){
+				/* the idle loop: run what's ready; the rest is painted the next time */
+				c.dirty = 1;
+				consdue = Cpaintidle;
+				break;
+			}
+			yield();
+		}
+		c.painting = 0;
+		break;
+	case Csync:
+		c.sync = 1;
+		s = splhi();
+		paint();
+		splx(s);
+		break;
+	}
+}
+
 static void
 fbputs(char *s, int n)
 {
@@ -268,7 +358,7 @@ fbputs(char *s, int n)
 	if(c.text != nil){
 		/* new output brings the view back to it */
 		c.scroll = 0;
-		paint();
+		changed();
 	}
 }
 
@@ -284,7 +374,7 @@ fbscroll(int dir)
 		c.scroll = max;
 	if(c.scroll < 0)
 		c.scroll = 0;
-	paint();
+	changed();
 }
 
 void
@@ -347,4 +437,5 @@ fbconsinit2(void)
 			putbyte(buf[i]);
 	paint();
 	consscrollfn = fbscroll;
+	consflushfn = fbflush;
 }

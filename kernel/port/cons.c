@@ -48,6 +48,7 @@ static usize nlast;
 
 static int col;			/* where on its line the next character goes: the line discipline asks */
 void (*consscrollfn)(int);
+void (*consflushfn)(int);
 
 void
 consadd(void (*puts)(char*, int))
@@ -118,6 +119,24 @@ consscroll(int dir)
 	if(consscrollfn != nil)
 		consscrollfn(dir);
 	splx(x);
+}
+
+/*
+ * The framebuffer console paints later than it's written (drivers/fb.c):
+ * the tick makes a change due (Ctick), and the idle loop paints it
+ * (Cpaint), or a process on its way back to user mode (uret) if it has
+ * waited a while, so a burst of writes costs one paint and a slow screen
+ * never holds up the clock. A
+ * panic, and the machine's end, paint at once and from then on at each
+ * write (Csync), since no tick or process may come to do it.
+ */
+int consdue;
+
+void
+consflush(int how)
+{
+	if(consflushfn != nil)
+		consflushfn(how);
 }
 
 /* kmesg as a file: up to n bytes from off, where 0 is the oldest byte still kept */

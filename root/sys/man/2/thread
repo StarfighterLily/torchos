@@ -1,0 +1,126 @@
+.TH THREAD 2
+.SH NAME
+threadmain, threadcreate, proccreate, threadexits, threadexitsall, yield, threadid, threadpid, threadsetname, threadgetname, chancreate, chanfree, alt, send, recv, nbsend, nbrecv, sendp, recvp, nbsendp, nbrecvp, sendul, recvul \- procs, threads and channels
+.SH SYNOPSIS
+.EX
+#include <u.h>
+#include <libc.h>
+#include <thread.h>
+
+void     threadmain(int argc, char *argv[])
+usize    mainstacksize
+int      threadcreate(void (*fn)(void*), void *arg, usize stack)
+int      proccreate(void (*fn)(void*), void *arg, usize stack)
+void     threadexits(char *status)
+void     threadexitsall(char *status)
+int      yield(void)
+int      threadid(void)
+int      threadpid(int id)
+void     threadsetname(char *name)
+char*    threadgetname(void)
+
+Channel* chancreate(int elemsize, int bufsize)
+void     chanfree(Channel *c)
+int      alt(Alt *alts)
+int      send(Channel *c, void *v)
+int      recv(Channel *c, void *v)
+int      nbsend(Channel *c, void *v)
+int      nbrecv(Channel *c, void *v)
+int      sendp(Channel *c, void *p)
+void*    recvp(Channel *c)
+int      nbsendp(Channel *c, void *p)
+void*    nbrecvp(Channel *c)
+int      sendul(Channel *c, uintptr v)
+uintptr  recvul(Channel *c)
+.EE
+.SH DESCRIPTION
+Plan 9's thread library. A program is
+.I procs
+and each proc runs
+.IR threads .
+A proc is a process; the procs of a program share their memory
+.RB ( rfork (2)'s
+.BR RFMEM ),
+all but their stacks. A thread is a coroutine within a proc: it has a stack of its own, from
+.IR malloc ,
+and leaves the processor only when it waits on a channel, yields, or ends, so the threads of one proc never run at
+once and need no lock between them. Threads in different procs do run at once, and share memory with each other.
+.PP
+A program using the library defines
+.I threadmain
+instead of
+.IR main :
+the library's
+.I main
+makes the first proc and runs
+.I threadmain
+in its first thread, on a stack of
+.I mainstacksize
+bytes (64 KB unless the program defines it).
+.I Threadcreate
+makes a thread in the caller's proc, running
+.IR fn ( arg )
+on a stack of
+.I stack
+bytes, and returns its id;
+.I proccreate
+makes a new proc with one such thread. A thread that returns from its function ends as if it had called
+.IR threadexits ;
+a proc whose last thread ends exits, with that thread's
+.I status
+as its own.
+.I Threadexitsall
+kills every other proc of the program and exits.
+.I Yield
+lets the other threads of the proc that are ready run first, and returns how many there were.
+.I Threadpid
+gives the process running a thread.
+.PP
+A
+.B Channel
+carries values of
+.I elemsize
+bytes, and holds
+.I bufsize
+of them that nobody has received yet. A send to an unbuffered channel, or a full one, waits for a receiver; a
+receive waits for a sender or a value in the buffer.
+.I Nbsend
+and
+.I nbrecv
+don't wait: they return 0 when they would have.
+.I Sendp
+and
+.IR recvp ,
+and
+.I sendul
+and
+.IR recvul ,
+are for channels of pointers and of integers.
+.PP
+.I Alt
+waits on several channels at once. Each
+.B Alt
+names a channel, an operation
+.RB ( CHANSND ,
+.BR CHANRCV ,
+or
+.B CHANNOP
+to skip it) and where the value is; the array ends with
+.BR CHANEND .
+The first entry that can go now does, and
+.I alt
+returns its index; if none can, it waits for one. An array ended with
+.B CHANNOBLK
+doesn't wait: then
+.I alt
+returns that entry's index.
+.SH SOURCE
+.B lib/libthread
+.SH SEE ALSO
+.IR rendezvous (2),
+.IR threads (1)
+.SH BUGS
+.I Alt
+takes the first entry that can go, not one chosen at random as Plan 9's does: a program's runs are the same every
+time, but a thread that always finds its first channel ready never looks at the rest. One lock guards every
+channel. A thread left waiting on a channel when its program ends stays waiting.

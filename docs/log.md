@@ -11,7 +11,7 @@ What was done, what was found, and what moved, milestone by milestone, newest la
 | N1 Memory and traps | Done: QEMU and VirtualBox, BIOS and UEFI. **Owed**: `lastlog` on a machine that keeps memory over a reset other than QEMU (VirtualBox clears it); the per-CPU page cache (N6); `smalloc` (N3) |
 | N2 Interrupts, time, keyboard, console | Done: QEMU and VirtualBox, BIOS and UEFI. **Owed**: `#c` as files, keymaps loaded through `kbmap`, and `^C` as a note (all N3, with processes and files); the keyboard's lights; the PS/2 mouse and Shift+PageUp on VirtualBox (seen only in QEMU) |
 | N3 Processes, the first programs, rc | Done in QEMU, BIOS and UEFI: processes, the scheduler, files, user mode, exec, rfork, await, pipes, notes, `#p`, `#e`, `limit procs` and `limit fds`, `killtree`; libc and libbio; `init`, `rc`, `echo cat ls wc pwd ps kill sleep date mkdir`, `fault`, `count`, `torture`; Flare's `os_boot`, `os_calls`, `os_faults`, `os_rc`, `os_rc2`, `os_proc`, `os_notes` in native form, and `os_torture`. `torture all` passes in VirtualBox (BIOS, EFI). **Owed**: the other sessions in VirtualBox; `limit mem` (N4, with commit); the monitor's cases moved to rc and the monitor gone; rc's functions in `/env`, `<{}` and here documents |
-| N4 Namespaces, 9P, copy-on-write, commit, shared text | In progress, QEMU, BIOS and UEFI: namespaces, `bind`/`mount`/`unmount`, unions, `#s`, `devmask`/`nomount`, `/proc/n/ns`; `#M` and 9P, `wstat`, `lib9p`, `ramfs` and `/tmp`, `rofs`, `sandbox`; copy-on-write `rfork` and commit; Flare's `os_ns`, `os_mount`, `os_srv` in native form. **Owed**: `limit mem`, `RFMEM`, `#g`, `rendezvous`, `libthread`, shared text, the replay test, `os_heap` |
+| N4 Namespaces, 9P, copy-on-write, commit, shared text | In progress, QEMU, BIOS and UEFI: namespaces, `bind`/`mount`/`unmount`, unions, `#s`, `devmask`/`nomount`, `/proc/n/ns`; `#M` and 9P, `wstat`, `lib9p`, `ramfs` and `/tmp`, `rofs`, `sandbox`; copy-on-write `rfork` and commit; `RFMEM`, `segattach`, `rendezvous`, semaphores, libc's `Lock`, `libthread`; Flare's `os_ns`, `os_mount`, `os_srv` in native form. **Owed**: `limit mem`, `#g`, shared text and `/proc/n/segment`, the ctl grammar and the replay test, `os_heap` |
 | N5 onwards | Not started |
 
 ## 2026-11-16: N0, and the first part of N1
@@ -1015,3 +1015,86 @@ runner for VirtualBox.
 
 The console's paints coalesced (above); `RFMEM`, shared segments and `#g`, `rendezvous`, `libthread`; the image
 cache; `limit mem`; a case runner for VirtualBox.
+
+## 2026-11-23: the console paints later; RFMEM, shared segments, rendezvous, semaphores, libthread
+
+### Done
+
+- **The framebuffer console paints later than it's written** (graphics.md, "The kernel's console"): a write changes
+  the text; the tick makes a change due; the idle loop paints it a row at a time with interrupts on between rows,
+  stopping when a process is ready; if the machine is too busy to idle for 5 ticks, a process on its way back to
+  user mode paints it, stepping aside between rows for any other ready. A panic, and the machine's end, paint at once
+  and from then on at each write (`consflush(Csync)`). `os_mount`'s 180 s timeout is gone; `test-all` takes under
+  four minutes.
+- **`RFMEM`**: data and BSS are one `Segment` shared whole; the stack is copied as before. **Shared segments**:
+  `segattach("shared", ...)`, `segdetach`, `segfree`; up to 8 attached, placed down from `USEGTOP`, committed whole,
+  shared with every child, detached by `exec`. A segment has a lock for faults and changes. A change to a shared
+  segment's pages (a copy-on-write copy, `segfree`, `brk` down) marks the other processes holding it to forget their
+  mappings (`procflushseg`, `Proc.newtlb`, acted on in `mmuswitch`).
+- **`rendezvous`** and rendezvous groups (`RFREND`); **`semacquire`, `tsemacquire`, `semrelease`** (Plan 9's: the
+  waiters are on the segment holding the word). `ps` shows `Rendez` and `Semacquire`.
+- **libc**: `Lock` on semaphores (`lock`, `unlock`, `canlock`), `ainc`, `adec`, `cas`; `malloc` takes a lock;
+  `privalloc` (16 words that `_start` keeps on the process's own stack); stubs for the new calls.
+- **`libthread`** (`lib/libthread`, Plan 9's): procs are `RFMEM` processes, threads are coroutines on `malloc`'d
+  stacks switched with `setjmp`/`longjmp`; channels buffered and not, `alt`, `send`/`recv` and the `p`/`ul` forms,
+  `threadcreate`, `proccreate`, `threadexits`, `threadexitsall`, `yield`, `threadid`, `threadpid`. A proc with nothing
+  ready waits in `rendezvous` on its own address. Its `main` calls `threadmain`.
+- Manual pages `threads(1)`, `thread(2)`, `segattach(2)`, `rendezvous(2)`, `semacquire(2)`.
+- **Tests**: `calls` has a `shared` section (a shared segment written by a child; placement, `segfree`, `segdetach`
+  and writing after it; every refusal of `segattach`, the slot limit, commit taken and given back; `RFMEM`'s data, BSS,
+  heap and break shared and its stack not; copy-on-write beside `RFMEM`; `rendezvous` and two groups that don't meet;
+  semaphores waiting, timing out, interrupted and refused; a page taken away by a sibling under a waiting
+  `tsemacquire`, and the break refused over a sibling's segment; four processes counting under a `Lock`). Mutation-tested:
+  without `procflushseg`, the copy-on-write check fails. New case `os_thread` (`threads`). `os_boot` and `os_rc`
+  re-recorded for one more program in `/bin`.
+
+### Found
+
+- **The slow console wasn't where the last entry left it.** A case that took 65 s was idle 95% of the time. Timing
+  each line alone showed only the first command after boot was slow, and only when it printed much: `mcalls | cat`
+  first took 65 s, after any other command (even `echo`) 0.7 s. Reading `ticks` over the monitor showed the clock
+  standing still for seconds, and a backtrace taken by walking frame pointers with the machine stopped showed the
+  CPU in `setpixel`, painting from the tick: the timer interrupt was in service (`info lapic`: ISR 240) while
+  the paint ran, so no tick came, and every `sleep` waited for one. A paint timed with `archns()` takes 22 ms
+  normally and up to 2.4 s in those runs: in some states QEMU takes a slow path on every store to the framebuffer.
+  Why that state comes and goes is still QEMU's secret; what matters is that painting never holds up the clock now.
+  The torch-debug skill has the method.
+- Painting in `uret` whenever a change was due made the process returning to user mode do others' painting and
+  step aside: `os_proc` saw `sleep` `Ready` instead of `Sleep`. Hence the idle loop first, and processes only after
+  50 ms.
+- **`rep stosq` in `_start` clobbered `rdi`**, `main`'s `argc`: every program saw a nonsense `argc`, `/lib/startup`
+  failed quietly, and the first sign was `sleep 2` printing its usage. `_start` zeroes the private words with a loop.
+- The first copy-on-write test beside `RFMEM` passed with `procflushseg` disabled: the parent's mapping had already
+  gone at its own `rfork` of the child. The parent has to write the page after making the child and before the
+  child forks.
+- `calls` is process 1, which hears no alarm: a wait to be interrupted has to be a child's.
+- **The kernel review** found: a user program could panic the kernel, since an `RFMEM` sibling's `brk` can take a
+  page away while a call sleeps after `validaddr` (a `tsemacquire` timing out then read a word with no segment,
+  and the trap handler panicked); now that's `bad address in system call`. A panic in the console's paint would have
+  lost its message, since `Csync` came before the print: now it comes after the backtrace. The shared break could
+  grow over a segment a sibling attached (`segclash` now asks every process holding the BSS). `tsemacquire`'s
+  milliseconds wrapped in nanoseconds (capped at a century). `calls` tests the first and third.
+- A new proc can't be `rfork`ed by the thread that asks for it: the child of `RFMEM` would run on the same thread
+  stack, which is shared memory. The scheduler, on the process's own stack, forks it (Plan 9 does the same).
+
+### Moved
+
+- [graphics.md](graphics.md): when the console paints. [kernel.md](kernel.md): sharing a segment whole and
+  `procflushseg`; the Shared segment row; rendezvous and semaphores; `RFREND`. [abi.md](abi.md): what the segment,
+  rendezvous and semaphore calls take and return (`usize` lengths, `tsemacquire`'s `long ms`). [userland.md](userland.md):
+  `Lock` and the atomics.
+
+### Accepted for now
+
+- `procflushseg` marks the others and relies on there being one CPU: with N6 it becomes a TLB shootdown to the CPUs
+  running them. The console's paint, likewise, is guarded by `splhi` alone.
+- `exec` detaches attached segments (Plan 9 kept them across `exec`). `segattach` knows only `shared`: `#g`, `fb`
+  and drivers' ranges are to come.
+- `alt` takes the first entry that can go, not a random one (thread(2), BUGS); one lock guards every channel; a
+  thread blocked on a channel when its program ends stays so.
+- In the slow QEMU state the screen lags behind (a paint takes seconds), though everything else runs at speed.
+
+### Next
+
+`#g`; the image cache (shared text) and `/proc/n/segment`; `limit mem`; the ctl grammar and the replay test;
+`os_heap`; a case runner for VirtualBox.

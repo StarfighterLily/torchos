@@ -1,0 +1,25 @@
+.TH THREADS 1
+.SH NAME
+threads \- try libthread
+.SH SYNOPSIS
+.B threads
+.SH DESCRIPTION
+.I Threads
+is a test of
+.IR thread (2).
+Its
+.I threadmain
+receives from a thread over an unbuffered channel; lets two threads take turns with
+.IR yield ;
+fills a channel with a buffer of three and empties it without waiting; runs
+.I alt
+over two channels, waiting and not; starts procs, each another process sharing its memory, and passes values to
+them and back, a thousand round trips; has fifty threads in another proc send to it; and ends with
+.IR threadexitsall ,
+which ends a proc it left waiting.
+.PP
+Everything it prints is the same on every run;
+.B tests/cases/os_thread
+runs it.
+.SH SEE ALSO
+.IR thread (2)

@@ -34,6 +34,8 @@ typedef struct Plimit	Plimit;
 typedef struct Proc	Proc;
 typedef struct QLock	QLock;
 typedef struct Rendez	Rendez;
+typedef struct Rgrp	Rgrp;
+typedef struct Sema	Sema;
 typedef struct Timer	Timer;
 typedef struct Union	Union;
 typedef struct Uread	Uread;
@@ -286,22 +288,38 @@ enum {
 #define USEGTOP	0x700000000000UL	/* what exec's segments must stay under */
 #define USTKTOP	0x7ffffffff000UL	/* the stack's top, where Tos is */
 #define USTKSIZE (16*MB)		/* the stack's reservation */
+#define Maxsemwait (100LL*365*86400*1000)	/* tsemacquire's longest, in ms: a century */
 
 enum {
-	/* Segment.type, and the index in Proc.seg */
+	/* Segment.type; the first four are also their places in Proc.seg */
 	Stext	= 0,
 	Sdata,
 	Sbss,
 	Sstack,
-	Nseg,
+	Sshared,	/* segattach's: anonymous memory, never copy-on-write */
+	Sattach	= Sstack+1,	/* Proc.seg from here on: attached segments */
+	Nattach	= 8,
+	Nseg	= Sattach + Nattach,
 
 	Ptesize	= 512,		/* pages in a Pte: 2 MB of address space */
+	Rgrphash = 32,		/* chains in a rendezvous group */
 	Stackcommit	= 256*KB,	/* a stack's commit when made; more is committed as it grows */
 
 	/* what fault returns: 0 if the page is there now */
 	Fbad	= -1,		/* not an address the process may use that way */
 	Fnomem	= -2,		/* no frame, or no memory for tables */
 	Fstack	= -3,		/* the stack can't grow: its commit would pass the limit */
+};
+
+struct Rendez {
+	Lock	l;
+	Proc	*p;		/* the one process asleep on it */
+};
+
+struct QLock {
+	Lock	use;
+	Proc	*head, *tail;	/* waiting for it, in order */
+	int	locked;
 };
 
 struct Pte {
@@ -312,15 +330,35 @@ struct Pte {
  * A segment: a range of the address space and the pages in it, found by
  * address through a two-level map. Pages appear as the process touches
  * them (zeros), or as exec puts them there. A page in more than one
- * segment (Page.ref > 1) is copy-on-write.
+ * segment (Page.ref > 1) is copy-on-write. A segment in more than one
+ * process (ref > 1: text, RFMEM's data and BSS, attached ones) is the same
+ * memory for all of them.
  */
 struct Segment {
 	Ref	ref;
+	QLock	lk;		/* the map and the pages in it, for a fault or a change */
 	int	type;
 	uintptr	base, top;	/* [base, top), page-aligned */
 	Pte	**map;		/* (top-base)/(Ptesize*PGSIZE) of them, rounded up */
 	int	nmap;
 	usize	ncommit;	/* pages it has committed */
+	Lock	semalock;
+	Sema	*sema;		/* processes in semacquire on a word in it */
+};
+
+/* a process waiting in semacquire, on its own kernel stack */
+struct Sema {
+	Rendez	r;
+	long	*addr;
+	int	waiting;	/* cleared by semrelease's wakeup */
+	Sema	*next;
+};
+
+/* a rendezvous group (rfork's RFREND): the processes waiting in rendezvous, by tag */
+struct Rgrp {
+	Ref	ref;
+	Lock	l;
+	Proc	*hash[Rgrphash];
 };
 
 /* the top of a user's stack (docs/abi.md, "What a program starts with") */
@@ -357,17 +395,6 @@ struct Mach {
 #define up	(m->proc)
 
 extern Mach *machs[Maxmach];
-
-struct Rendez {
-	Lock	l;
-	Proc	*p;		/* the one process asleep on it */
-};
-
-struct QLock {
-	Lock	use;
-	Proc	*head, *tail;	/* waiting for it, in order */
-	int	locked;
-};
 
 enum {
 	Fpsize	= 528,		/* the floating point and SIMD registers: x86's fxsave area (512), AArch64's (520) */
@@ -416,6 +443,11 @@ struct Proc {
 	Fgrp	*fgrp;		/* open files */
 	Pgrp	*pgrp;		/* the namespace */
 	Egrp	*egrp;		/* the environment (#e) */
+	Rgrp	*rgrp;		/* rendezvous: the group it meets others in */
+	Proc	*rendnext;	/* waiting in rendezvous: on its group's chain */
+	uintptr	rendtag;
+	uintptr	rendval;	/* what it offered, then what it was given */
+	int	rendok;		/* its partner came */
 	Chan	*slash;		/* its root, where / starts */
 	Chan	*dot;		/* the current directory */
 
@@ -423,6 +455,7 @@ struct Proc {
 	Segment	*seg[Nseg];	/* the address space: Stext... */
 	Page	*mmuroot;	/* the architecture's: the page tables' root, and */
 	Page	*mmutables;	/* the tables under it, to be freed with the address space */
+	int	newtlb;		/* its mappings are stale (a shared segment changed): forgotten when it next runs */
 	Ureg	*ureg;		/* the user's registers, at the top of the kernel stack, while in the kernel */
 	uintptr	tos;		/* where the Tos is in user memory */
 
@@ -477,6 +510,8 @@ void	killtree(Proc*);	/* kill it and every descendant */
 int	proclimit(Proc*);	/* its limit procs: the least of its tree's and those above */
 void	setproclimit(Proc*, int);	/* lower it; error if that would raise it */
 Plimit*	newplimit(Plimit *outer, int max, int owner);	/* nil if there's no memory */
+void	procflushseg(Segment*);	/* every other process holding it forgets its mappings */
+int	segclash(Segment*, uintptr base, uintptr top);	/* would it, there, overlap a segment of any process holding it? */
 int	procnth(int);		/* the pid of the i-th live process, newest first; 0 past the end */
 
 /* segment.c, fault.c */
@@ -493,6 +528,9 @@ void	validaddr(uintptr va, usize len, int write);	/* error unless up may use it 
 char*	validname(uintptr va);		/* a user's string, checked; error if it runs off its memory or Maxpath */
 void	freesegs(Proc*);	/* every segment, and the page tables */
 usize	segmemsize(Proc*);	/* its pages present in KB, for #p's status */
+uintptr	ksegattach(int attr, char *class, uintptr va, usize len);	/* the address; error if it can't */
+void	ksegdetach(uintptr va);
+void	ksegfree(uintptr va, usize len);
 
 /* exec.c */
 void	kexec(char *path, char **argv, int argc);	/* replace up's program; argv in kernel memory */
@@ -516,6 +554,11 @@ int	return0(void*);
 void	qlock(QLock*);
 void	qunlock(QLock*);
 int	canqlock(QLock*);
+Rgrp*	newrgrp(void);		/* error if there's no memory */
+void	closergrp(Rgrp*);
+uintptr	krendezvous(uintptr tag, uintptr val);	/* the partner's val; error(Eintr) on a note */
+int	ksemacquire(long *addr, int block, long ms);	/* 1 if acquired, 0 if not (or timed out: ms > 0) */
+long	ksemrelease(long *addr, long count);	/* the value after */
 
 /*
  * error.c: errors (docs/kernel.md, "Errors in the kernel").
@@ -857,6 +900,20 @@ int	conscol(void);			/* the column the next character goes in, counting from 0 *
 long	kmesgread(char *buf, long n, u64 off);
 extern void (*consscrollfn)(int);	/* set by a console that keeps scrollback */
 void	consscroll(int dir);		/* back (-1) or forward (1) half a screen; 0: to the newest */
+enum {
+	/* consflush */
+	Ctick,		/* from the tick: what has changed is due to be painted */
+	Cpaint,		/* paint what's due, interrupts on: a process on its way to user mode, the idle loop */
+	Csync,		/* paint now, and at each write from now on: a panic, the machine's end */
+};
+enum {
+	/* consdue */
+	Cpaintidle = 1,	/* a change to paint: by the idle loop */
+	Cpaintnow,	/* one that has waited long enough: by a process too, on its way to user mode */
+};
+extern int consdue;
+extern void (*consflushfn)(int);	/* set by a console that paints later than it's written */
+void	consflush(int how);
 
 /*
  * tty.c: the line discipline (docs/graphics.md). Keys arrive at interrupt

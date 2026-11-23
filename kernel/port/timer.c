@@ -124,4 +124,6 @@ tick(Ureg *u)
 	}else
 		m->idle++;
 	timersrun();
+	if(m->machno == 0)
+		consflush(Ctick);
 }

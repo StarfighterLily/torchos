@@ -11,7 +11,7 @@
  * words; one the library declares int is cast, since the calling
  * convention leaves a 32-bit argument's upper half undefined.
  *
- * Calls not built yet fail with Enotyet: fauth, segments and rendezvous (N4).
+ * Calls not built yet fail with Enotyet: fauth.
  */
 
 typedef long Syscall(u64*);
@@ -279,12 +279,86 @@ sysbrk(u64 *a)
 	for(int i = 0; i < Nseg; i++)
 		if((t = up->seg[i]) != nil && t != s && t->base < top && t->top > s->base)
 			error(Enomem);		/* would run into another segment */
+	if(s->ref.ref > 1 && top > s->top && segclash(s, s->base, top))
+		error(Enomem);		/* or into one of a process sharing it (RFMEM) */
+	qlock(&s->lk);		/* shared with RFMEM, another may be faulting in it */
+	if(waserror()){
+		qunlock(&s->lk);
+		nexterror();
+	}
 	if(top < s->top){
 		segresize(s, top);
 		flushmmu();
+		procflushseg(s);
 	}else
 		segresize(s, top);
+	poperror();
+	qunlock(&s->lk);
 	return 0;
+}
+
+/* segattach returns the address, nil (the library's -1 made nil) if it fails */
+static long
+syssegattach(u64 *a)
+{
+	return ksegattach((int)a[0], validname(a[1]), a[2], a[3]);
+}
+
+static long
+syssegdetach(u64 *a)
+{
+	ksegdetach(a[0]);
+	return 0;
+}
+
+static long
+syssegfree(u64 *a)
+{
+	ksegfree(a[0], a[1]);
+	return 0;
+}
+
+static long
+sysrendezvous(u64 *a)
+{
+	return krendezvous(a[0], a[1]);
+}
+
+/* a semaphore is a long, aligned, in memory the program may write */
+static long*
+semaddr(u64 va)
+{
+	if(va & (sizeof(long)-1))
+		error(Ebadarg);
+	validaddr(va, sizeof(long), 1);
+	return (long*)va;
+}
+
+static long
+syssemacquire(u64 *a)
+{
+	return ksemacquire(semaddr(a[0]), (int)a[1] != 0, 0);
+}
+
+/* tsemacquire(addr, ms): 1 if taken, 0 if ms passed first; ms 0 or less doesn't wait */
+static long
+systsemacquire(u64 *a)
+{
+	long ms;
+
+	ms = (long)a[1];
+	return ksemacquire(semaddr(a[0]), ms > 0, ms);
+}
+
+static long
+syssemrelease(u64 *a)
+{
+	long *addr;
+
+	addr = semaddr(a[0]);
+	if((long)a[1] < 0)
+		error(Ebadarg);
+	return ksemrelease(addr, (long)a[1]);
 }
 
 static long
@@ -471,13 +545,13 @@ static Syscall *systab[] = {
 	[29] = sysalarm,
 	[30] = sysnsec,
 	[31] = sysbrk,
-	[32] = sysnotyet,	/* segattach */
-	[33] = sysnotyet,	/* segdetach */
-	[34] = sysnotyet,	/* segfree */
-	[35] = sysnotyet,	/* rendezvous */
-	[36] = sysnotyet,	/* semacquire */
-	[37] = sysnotyet,	/* tsemacquire */
-	[38] = sysnotyet,	/* semrelease */
+	[32] = syssegattach,
+	[33] = syssegdetach,
+	[34] = syssegfree,
+	[35] = sysrendezvous,
+	[36] = syssemacquire,
+	[37] = systsemacquire,
+	[38] = syssemrelease,
 };
 
 long
@@ -518,7 +592,8 @@ popnote1(char *note)
  * user mode. A note is taken: by the process's handler if it has one and
  * isn't in it already, else by the end of the process; kill can't be
  * caught, and isn't queued (postnote). A slice that's over lets the next
- * process run. Tos is brought up to date.
+ * process run. Tos is brought up to date. First, if the machine has been
+ * too busy to idle, it may paint the console's screen (cons.c).
  */
 void
 uret(Ureg *u)
@@ -527,6 +602,8 @@ uret(Ureg *u)
 	Tos *t;
 
 	spllo();
+	if(consdue == Cpaintnow)
+		consflush(Cpaint);	/* the console's paint, when the machine is too busy to idle (cons.c); it may let others run */
 	if(up->killed)
 		pexit("kill");
 	if(up->nnote > 0 && !up->notified){

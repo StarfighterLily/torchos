@@ -95,11 +95,19 @@ void*	sbrk(usize);		/* n bytes more (to a page): the old end, or (void*)-1 */
 int	notify(void (*)(void*, char*));
 int	noted(int);
 long	alarm(long);
+void*	segattach(int, char*, void*, usize);	/* "shared": memory its children share, RFMEM or not; nil if it fails */
+int	segdetach(void*);
+int	segfree(void*, usize);	/* the whole pages in it read as zeros again */
+void*	rendezvous(void*, void*);	/* (void*)-1 if interrupted */
+int	semacquire(long*, int);	/* 1 if taken; 0 if not and not to wait; -1 interrupted */
+int	tsemacquire(long*, long);	/* 1 if taken, 0 if the milliseconds passed first */
+long	semrelease(long*, long);
 
 /* sys.c */
 long	read(int, void*, long);
 long	write(int, void*, long);
 int	getpid(void);
+void**	privalloc(void);	/* a word each process has its own of, though they share memory */
 void	werrstr(const char*, ...);
 noreturn void	sysfatal(const char*, ...);
 extern char *argv0;
@@ -208,6 +216,19 @@ int	runelen(Rune);
 int	fullrune(const char*, int);
 int	utflen(const char*);
 char*	utfrune(const char*, Rune);
+
+/* lock.c: a lock for processes sharing memory; waiting is semacquire's */
+typedef struct Lock Lock;
+struct Lock {
+	long	key;
+	long	sem;
+};
+void	lock(Lock*);
+void	unlock(Lock*);
+int	canlock(Lock*);
+long	ainc(long*);		/* the value after */
+long	adec(long*);
+int	cas(long*, long, long);	/* if *p is old, make it new: 1 if it was */
 
 /* proc.c: processes, as Plan 9's library has them on rfork and await */
 typedef struct Waitmsg Waitmsg;

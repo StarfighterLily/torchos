@@ -399,6 +399,8 @@ pexit(char *msg)
 	closepgrp(pg);
 	closeegrp(up->egrp);
 	up->egrp = nil;
+	closergrp(up->rgrp);
+	up->rgrp = nil;
 	c = up->slash;
 	up->slash = nil;
 	cclose(c);
@@ -412,6 +414,7 @@ pexit(char *msg)
 		if(conscol() != 0)
 			print("\n");
 		print("torch: init ended: %s\n", buf[0] ? buf : "ok");
+		consflush(Csync);
 		archexit(0);
 		print("torch: halted\n");
 		archhalt();
@@ -506,12 +509,12 @@ krfork(int flags)
 	Fgrp *f;
 	Pgrp *pg, *opg;
 	Egrp *eg;
+	Rgrp *rg;
+	Segment *s;
 	Plimit *l;
 
 	if((flags & (RFFDG|RFCFDG)) == (RFFDG|RFCFDG) || (flags & (RFNAMEG|RFCNAMEG)) == (RFNAMEG|RFCNAMEG))
 		error(Ebadarg);
-	if(flags & (RFMEM|RFREND))
-		error(Enotyet);		/* shared memory, rendezvous groups: N4 */
 	if((flags & RFCNAMEG) && up->nomount)
 		error(Enoattach);	/* a clean namespace shows all of / again */
 	if(!(flags & RFPROC)){
@@ -533,11 +536,16 @@ krfork(int flags)
 			closeegrp(up->egrp);
 			up->egrp = eg;
 		}
+		if(flags & RFREND){
+			rg = newrgrp();
+			closergrp(up->rgrp);
+			up->rgrp = rg;
+		}
 		if(flags & RFNOTEG)
 			up->noteid = up->pid;
 		if(flags & RFNOMNT)
 			up->nomount = 1;
-		return 0;
+		return 0;		/* RFMEM without RFPROC: nothing to share with */
 	}
 
 	l = charge();
@@ -560,15 +568,26 @@ krfork(int flags)
 		iunlock(&p->rlock);
 		closepgrp(pg);
 		closeegrp(p->egrp);
+		closergrp(p->rgrp);
 		cclose(p->slash);
 		cclose(p->dot);
 		procfree(p);
 		nexterror();
 	}
+	for(int i = 0; i < Nseg; i++){
+		if((s = up->seg[i]) == nil)
+			continue;
+		if((flags & RFMEM) && (i == Sdata || i == Sbss)){
+			incref(&s->ref);	/* the same memory: how threads are made */
+			p->seg[i] = s;
+		}else
+			p->seg[i] = dupseg(s);
+	}
+	/* the pages copied are shared now: our writes, and any sharing them whole, must fault to copy them */
+	flushmmu();
 	for(int i = 0; i < Nseg; i++)
-		if(up->seg[i] != nil)
-			p->seg[i] = dupseg(up->seg[i]);
-	flushmmu();		/* the pages are shared now: our writes must fault, to copy them */
+		if(p->seg[i] != up->seg[i])
+			procflushseg(up->seg[i]);
 	if(up->tos != 0 && p->seg[Sstack] != nil)
 		segunshare(p->seg[Sstack], up->tos);	/* settospid writes the child's through the direct map */
 	if(flags & (RFFDG|RFCFDG))
@@ -588,6 +607,12 @@ krfork(int flags)
 	else{
 		incref(&up->egrp->ref);
 		p->egrp = up->egrp;
+	}
+	if(flags & RFREND)
+		p->rgrp = newrgrp();
+	else{
+		incref(&up->rgrp->ref);
+		p->rgrp = up->rgrp;
 	}
 	poperror();
 	incref(&up->slash->ref);
@@ -710,6 +735,61 @@ procstate(Proc *p)
 	if(p->state == Wakeme && p->psstate != nil)
 		return p->psstate;
 	return statename[p->state];
+}
+
+/*
+ * s has changed in a way other processes holding it may have mapped: a
+ * page copied or given back. Each forgets its mappings when it next runs
+ * (mmuswitch). Only one CPU runs processes until N6, so none is running
+ * now; then this becomes a TLB shootdown to the CPUs running them.
+ */
+void
+procflushseg(Segment *s)
+{
+	Proc *p;
+
+	if(s->ref.ref <= 1)
+		return;
+	ilock(&proclock);
+	for(p = procs; p != nil; p = p->next){
+		if(p == up || p->kp)
+			continue;
+		for(int i = 0; i < Nseg; i++)
+			if(p->seg[i] == s){
+				p->newtlb = 1;
+				break;
+			}
+	}
+	iunlock(&proclock);
+}
+
+/*
+ * Would s, grown to [base, top), overlap another segment of a process
+ * holding it? brk asks for a BSS that RFMEM shares: each process attaches
+ * segments of its own, where the others' break may come to.
+ */
+int
+segclash(Segment *s, uintptr base, uintptr top)
+{
+	Proc *p;
+	Segment *t;
+	int clash;
+
+	clash = 0;
+	ilock(&proclock);
+	for(p = procs; p != nil && !clash; p = p->next){
+		if(p->kp)
+			continue;
+		for(int i = 0; i < Nseg; i++)
+			if(p->seg[i] == s){
+				for(int j = 0; j < Nseg; j++)
+					if((t = p->seg[j]) != nil && t != s && t->base < top && t->top > base)
+						clash = 1;
+				break;
+			}
+	}
+	iunlock(&proclock);
+	return clash;
 }
 
 /* the pid of the i-th live process, newest first; 0 past the end */

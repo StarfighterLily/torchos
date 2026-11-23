@@ -404,6 +404,274 @@ memory(void)
 	print("all of it given back: %s\n", c1 == c0 ? "ok" : "bad");
 }
 
+/* a process's state, as #p's status has it */
+static char*
+pstate(int pid)
+{
+	static char st[32];
+	char name[64], *p, *q;
+	long n;
+	int fd;
+
+	snprint(name, sizeof name, "#p/%d/status", pid);
+	fd = open(name, OREAD);
+	n = read(fd, st, sizeof st - 1);
+	close(fd);
+	st[n > 0 ? n : 0] = 0;
+	p = strchr(st, ' ');
+	if(p == nil)
+		return "gone";
+	q = strchr(++p, ' ');
+	if(q != nil)
+		*q = 0;
+	return p;
+}
+
+/* wait (a while at most) for pid to be in state */
+static char*
+waitstate(int pid, char *state)
+{
+	for(int i = 0; i < 200 && strcmp(pstate(pid), state) != 0; i++)
+		sleep(10);
+	return pstate(pid);
+}
+
+static void
+alarmed(void *u, char *note)
+{
+	USED(u);
+	noted(strcmp(note, "alarm") == 0 ? NCONT : NDFLT);
+}
+
+static long counter;
+static Lock counterlock;
+static char *handed;		/* set by an RFMEM child, read by its parent */
+static int word = 1;		/* in data */
+static char bsschar;
+
+/*
+ * Shared memory (docs/kernel.md, "Segments"): segattach's segments, which
+ * every child shares, RFMEM's data and BSS, copy-on-write among processes
+ * sharing memory, rendezvous, semaphores, and libc's Lock on them.
+ */
+static void
+shared(void)
+{
+	char *seg, *s2, *segs[9];
+	long *sem, f0, c0, c1, limit;
+	vlong t;
+	int a[2], b[2], pid, pid2, local, n;
+	Waitmsg *w;
+
+	/* a shared segment: a child, with or without RFMEM, writes the same memory */
+	seg = segattach(0, "shared", nil, 3*4096);
+	print("segattach: %s\n", seg != nil && ((uintptr)seg & 4095) == 0 && (uintptr)seg < 0x700000000000UL ? "ok" : "bad");
+	strcpy(seg, "parent");
+	strcpy(seg + 2*4096, "third page");
+	pid = rfork(RFPROC|RFFDG);
+	if(pid == 0){
+		if(strcmp(seg, "parent") != 0)
+			exits("the child doesn't see the parent's write");
+		strcpy(seg, "child");
+		exits(nil);
+	}
+	print("a child writes in it: %s; the parent sees %s\n", waitfor(pid), seg);
+	s2 = segattach(0, "shared", nil, 4096);
+	print("a second goes below it: %s\n", s2 != nil && s2 + 4096 <= seg ? "ok" : "bad");
+	print("segfree of part of a page: %d, kept: %s\n", segfree(seg + 2*4096 + 1, 4096), seg + 2*4096);
+	print("segfree of the page: %d, reads zeros: %s\n", segfree(seg + 2*4096, 4096), seg[2*4096] == 0 ? "ok" : "bad");
+	print("segdetach: %d", segdetach(s2));
+	print("; again: %d %r\n", segdetach(s2));
+	pid = rfork(RFPROC|RFFDG);
+	if(pid == 0){
+		*s2 = 1;
+		exits("wrote a detached segment");
+	}
+	print("writing it after: %s\n", cut(waitfor(pid), "addr="));
+
+	/* what segattach refuses */
+	print("class nonesuch: %p %r\n", segattach(0, "nonesuch", nil, 4096));
+	print("length 0: %p %r\n", segattach(0, "shared", nil, 0));
+	print("an attribute: %p %r\n", segattach(1, "shared", nil, 4096));
+	print("over the text: %p %r\n", segattach(0, "shared", (void*)0x400000, 4096));
+	print("over the first: %p %r\n", segattach(0, "shared", seg + 4096, 4096));
+	n = 0;
+	for(int i = 0; i < 9; i++)
+		if((segs[i] = segattach(0, "shared", nil, 4096)) != nil)
+			n++;
+	print("nine more: %d attached, then %r\n", n);
+	for(int i = 0; i < 9; i++)
+		if(segs[i] != nil)
+			segdetach(segs[i]);
+
+	/* commit: a segment is committed whole when attached and given back when detached */
+	sysstat(&f0, &limit, &c0);
+	s2 = segattach(0, "shared", nil, 100*4096);
+	sysstat(&f0, &limit, &c1);
+	print("100 pages attached commit 100: %s", c1 - c0 == 100 ? "ok" : "bad");
+	segdetach(s2);
+	sysstat(&f0, &limit, &c1);
+	print("; detached, given back: %s\n", c1 == c0 ? "ok" : "bad");
+	print("more than the limit: %p %r\n", segattach(0, "shared", nil, (limit - c0 + 16) * 4096));
+
+	/* RFMEM: data, BSS and the heap are the child's too; its stack is its own */
+	local = 1;
+	word = 1;
+	pid = rfork(RFPROC|RFMEM|RFFDG);
+	if(pid == 0){
+		word = 2;
+		bsschar = 'b';
+		local = 3;
+		handed = malloc(64);
+		strcpy(handed, "from the child's malloc");
+		exits(nil);
+	}
+	print("RFMEM: %s; data %d, bss %c, its stack not ours %d, %s\n", waitfor(pid), word, bsschar, local,
+		handed != nil ? handed : "nil");
+	free(handed);
+	pid = rfork(RFPROC|RFMEM|RFFDG);
+	if(pid == 0){
+		handed = sbrk(4096);
+		strcpy(handed, "past the break");
+		exits(nil);
+	}
+	print("the child's sbrk: %s %s\n", waitfor(pid), handed);
+
+	/* a word of the heap taken away by an RFMEM child while we wait on it: the call fails, the kernel goes on */
+	handed = sbrk(4096);
+	*(long*)handed = 0;
+	pid = rfork(RFPROC|RFMEM|RFFDG);
+	if(pid == 0){
+		sleep(50);
+		exits(brk(handed) == 0 ? nil : "brk");
+	}
+	print("tsemacquire on a page an RFMEM child gives back: %d %r", tsemacquire((long*)handed, 300));
+	print("; the child: %s\n", waitfor(pid));
+
+	/* the shared break can't grow into a segment an RFMEM child attached */
+	pipe(a);
+	pid = rfork(RFPROC|RFMEM|RFFDG);
+	if(pid == 0){
+		s2 = segattach(0, "shared", handed + 8*4096, 4096);
+		write(a[1], s2 != nil ? "y" : "n", 1);
+		read(a[1], buf, 1);
+		exits(nil);
+	}
+	read(a[0], buf, 1);
+	print("the child attached above the break: %c; brk past it: %d %r\n", buf[0], brk(handed + 16*4096));
+	write(a[0], "x", 1);
+	waitfor(pid);
+	close(a[0]);
+	close(a[1]);
+
+	/*
+	 * Copy-on-write among processes sharing memory: an RFMEM child forks
+	 * a copy (G), and then the parent writes. The parent had the page
+	 * mapped writable, written after the child was made; unless G's fork
+	 * made the parent forget that, the write reaches G's copy.
+	 */
+	pipe(a);
+	pipe(b);
+	pid = rfork(RFPROC|RFMEM|RFFDG);
+	if(pid == 0){
+		read(b[0], buf, 1);
+		pid2 = rfork(RFPROC|RFFDG);
+		if(pid2 == 0){
+			read(b[0], buf, 1);
+			exits(word == 1 ? nil : "the copy saw the parent's write");
+		}
+		write(a[1], "f", 1);
+		s2 = waitfor(pid2);
+		exits(strcmp(s2, "''") == 0 ? nil : s2);
+	}
+	word = 1;
+	write(b[1], "c", 1);
+	read(a[0], buf, 1);
+	word = 2;
+	write(b[1], "g", 1);
+	print("copy-on-write beside RFMEM: %s; the parent's word %d\n", waitfor(pid), word);
+	close(a[0]);
+	close(a[1]);
+	close(b[0]);
+	close(b[1]);
+
+	/* rendezvous: two processes swap values on a tag */
+	pid = rfork(RFPROC|RFFDG);
+	if(pid == 0){
+		snprint(buf, sizeof buf, "got %ld", (long)rendezvous((void*)1, (void*)100));
+		exits(buf);
+	}
+	print("rendezvous: waiting: %s; ", waitstate(pid, "Rendez"));
+	print("the parent got %ld, the child %s\n", (long)rendezvous((void*)1, (void*)200), waitfor(pid));
+	/* (process 1 hears no alarm: children wait to be interrupted) */
+	for(int i = 0; i < 2; i++){
+		pid = rfork(RFPROC|RFFDG|RFREND);
+		if(pid == 0){
+			notify(alarmed);
+			alarm(300);
+			snprint(buf, sizeof buf, "%ld %r", (long)rendezvous((void*)2, (void*)1));
+			exits(buf);
+		}
+	}
+	print("two groups don't meet:");
+	for(int i = 0; i < 2; i++){
+		w = wait();		/* in either order */
+		print(" '%s'", w != nil ? w->msg : "wait failed");
+		free(w);
+	}
+	print("\n");
+
+	/* semaphores, on a word in the shared segment */
+	sem = (long*)(seg + 4096);
+	*sem = 0;
+	print("semacquire of 0, not waiting: %d\n", semacquire(sem, 0));
+	print("semrelease: %ld; semacquire: %d; now %ld\n", semrelease(sem, 1), semacquire(sem, 0), *sem);
+	pid = rfork(RFPROC|RFFDG);
+	if(pid == 0)
+		exits(semacquire(sem, 1) == 1 ? nil : "semacquire");
+	print("a child waiting: %s; ", waitstate(pid, "Semacquire"));
+	semrelease(sem, 1);
+	print("released: %s, left %ld\n", waitfor(pid), *sem);
+	t = nsec();
+	n = tsemacquire(sem, 100);
+	t = nsec() - t;
+	print("tsemacquire for 100 ms: %d, waited %s\n", n, t >= 90000000 && t < 2000000000 ? "ok" : "bad");
+	pid = rfork(RFPROC|RFFDG);
+	if(pid == 0){
+		notify(alarmed);
+		alarm(100);
+		snprint(buf, sizeof buf, "%d %r", semacquire(sem, 1));
+		exits(buf);
+	}
+	print("semacquire interrupted: %s\n", waitfor(pid));
+	print("unaligned: %d %r\n", semacquire((long*)(seg + 1), 0));
+	print("in the text: %d %r\n", semacquire((long*)main, 0));
+	print("semrelease of -1: %ld %r\n", semrelease(sem, -1));
+
+	/* Lock: four RFMEM children add to one counter, each 2000 times */
+	counter = 0;
+	for(int i = 0; i < 4; i++){
+		pid = rfork(RFPROC|RFMEM|RFFDG);
+		if(pid == 0){
+			for(int j = 0; j < 2000; j++){
+				lock(&counterlock);
+				n = counter;
+				if(j % 100 == 0)
+					sleep(0);	/* give up the CPU holding it */
+				counter = n + 1;
+				unlock(&counterlock);
+			}
+			exits(nil);
+		}
+	}
+	for(int i = 0; i < 4; i++)
+		free(wait());
+	print("four processes counting under a Lock: %ld; canlock now %d, then %d\n", counter, canlock(&counterlock),
+		canlock(&counterlock));
+	unlock(&counterlock);
+	segdetach(seg);
+}
+
 static void
 pipes(void)
 {
@@ -944,6 +1212,8 @@ main(int argc, char **argv)
 	procs();
 	print("calls: memory\n");
 	memory();
+	print("calls: shared\n");
+	shared();
 	print("calls: pipes\n");
 	pipes();
 	fpu();

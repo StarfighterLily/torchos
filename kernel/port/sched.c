@@ -92,6 +92,13 @@ runproc(void)
 		p = dequeue();
 		if(p != nil)
 			return p;
+		if(consdue){
+			/* the console's paint (cons.c), with interrupts on; then look again */
+			spllo();
+			consflush(Cpaint);
+			splhi();
+			continue;
+		}
 		archidle();
 		splhi();
 	}

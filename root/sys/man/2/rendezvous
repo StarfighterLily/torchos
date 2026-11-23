@@ -1,0 +1,29 @@
+.TH RENDEZVOUS 2
+.SH NAME
+rendezvous \- two processes meet
+.SH SYNOPSIS
+.EX
+#include <u.h>
+#include <libc.h>
+
+void* rendezvous(void *tag, void *value)
+.EE
+.SH DESCRIPTION
+The first process to call
+.I rendezvous
+with a
+.I tag
+waits until a second calls it with the same tag. Then each returns the other's
+.IR value .
+Only processes of one rendezvous group meet: a child is in its parent's unless
+.IR rfork (2)
+was given
+.BR RFREND ,
+which starts a new one.
+.SH DIAGNOSTICS
+.B (void*)-1
+if a note interrupts the wait
+.RB ( interrupted ).
+.SH SEE ALSO
+.IR semacquire (2),
+.IR thread (2)

@@ -124,7 +124,7 @@ A process's address space is a list of **segments** (Plan 9's), not a list of ar
 | Data | Initialised data, copied from the image on first touch, then private |
 | BSS | Zeros, private; extended upward by `brk` |
 | Stack | Private, grows down on fault within its reservation |
-| Shared | `segattach("shared", ...)`: anonymous memory shared by the processes that inherit it through `rfork(RFMEM)` or attach it by name from `#g` |
+| Shared | `segattach("shared", ...)`: anonymous memory, committed whole when attached, shared with every child `rfork` makes after (with `RFMEM` or not), or attached by name from `#g`. Up to 8 attached segments a process; `exec` detaches them |
 | Physical | `segattach` of a named physical range a driver offers (the framebuffer, a DMA buffer); only within the device mask |
 
 Each segment has a page table of its own (a two-level map of `Page*`), and the hardware page tables are a cache
@@ -144,6 +144,15 @@ user memory (a `read` into a buffer) take the same path, through `validaddr` and
 Which pages are shared is in the segments alone: a page whose `Page.ref` is above 1 is mapped read-only whoever
 faults on it, so the page tables need no copy-on-write bit. `rfork` gives each of the child's segments one more
 reference on every page, then flushes the parent's mappings, which fault back in read-only.
+
+**Sharing a segment whole** is the other way: text, attached segments, and with `RFMEM` data and BSS, are one
+`Segment` held by several processes, and a page in it is the same memory for all of them. Each process still has
+page tables of its own, so a change to such a segment's pages (a page copied for copy-on-write, given back by
+`segfree` or `brk`) is a change to what the others may have mapped: the one making it marks each of them to forget
+its mappings when it next runs (`procflushseg`; with more CPUs, a TLB shootdown to those running them). The case
+that needs it: an `RFMEM` child forks a copy, which shares the data's pages copy-on-write; the parent, which had them
+mapped writable, must fault before its next write, or the write reaches the copy. Faults and changes in one segment
+take its lock.
 
 ### Commit: memory is never overcommitted
 
@@ -200,10 +209,18 @@ why (`ps` shows it: `Read`, `Pipe`, `Await`, `Sleep`, `Rendez`, `Semacquire`...)
 
 | Operation | Behaviour |
 |-|-|
-| `rfork(flags)` | Plan 9's flags ([abi.md](abi.md)). `RFPROC` makes a child; without it, the flags change the caller. `RFMEM` shares the data, BSS and heap (not the stack): that's how threads are made. Fails cleanly on the commit limit or on the parent's tree process limit |
+| `rfork(flags)` | Plan 9's flags ([abi.md](abi.md)). `RFPROC` makes a child; without it, the flags change the caller. `RFMEM` shares the data, BSS and heap (not the stack): that's how threads are made. `RFREND` gives a new rendezvous group. Fails cleanly on the commit limit or on the parent's tree process limit |
 | `exec(path, argv)` | Checks the ELF header and segments, checks commit, then releases the old image, maps the new one, builds the stack (strings at the top, `argv`, `Tos`), and returns into the entry point. `#!` scripts run their interpreter with the script as the first argument. Notes' handler is cleared |
 | `exits(msg)` | Closes files, releases memory, the namespace and the environment if last, leaves `pid msg` for the parent's `await`; orphans have no parent and are freed as they end |
 | `await(buf, n)` | The next child's `pid utime stime realtime 'msg'` (Plan 9's format), sleeping until one ends |
+
+**Rendezvous and semaphores** are what programs wait for each other with (Plan 9's). `rendezvous(tag, value)`
+meets another process of the same rendezvous group (`rfork(RFREND)` starts one; children share their parent's) that
+comes with the same tag: the first waits on its group's chain, the second takes its value and gives it its own.
+A semaphore is a `long` in the program's memory that it takes and gives back with atomic instructions of its own;
+the kernel is asked only to wait (`semacquire`, `tsemacquire`) while it's 0 and to wake waiters (`semrelease`), which
+it finds by the segment holding the word, so processes sharing memory find each other. libc's `Lock` is built on
+them and costs no call when nobody else holds it.
 
 **Killing and notes** follow Torch on Flare ([original kernel.md](../original%20docs/kernel.md), "Killing", "Notes")
 with Plan 9's limits raised:

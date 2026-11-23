@@ -10,6 +10,9 @@
  * brk and sbrk are here, as Plan 9's are, so that the break malloc knows
  * is the break: a program that takes memory with sbrk takes it above the
  * arena, and malloc grows from wherever brk last left it.
+ *
+ * One lock for the arena: processes made with RFMEM share it, and the
+ * break, which is the BSS segment's top for all of them.
  */
 
 union Hdr {
@@ -23,6 +26,9 @@ union Hdr {
 static union Hdr base;
 static union Hdr *freep;
 static void *curbrk;
+static Lock arena;
+
+static void	free1(void*);
 
 extern char end[];
 
@@ -70,12 +76,12 @@ morecore(usize nu)
 	if(up == (void*)-1)
 		return nil;
 	up->s.n = nu;
-	free(up + 1);
+	free1(up + 1);
 	return freep;
 }
 
-void *
-malloc(usize nbytes)
+static void *
+malloc1(usize nbytes)
 {
 	union Hdr *p, *prev;
 	usize nunits;
@@ -106,13 +112,32 @@ malloc(usize nbytes)
 	}
 }
 
+void *
+malloc(usize nbytes)
+{
+	void *p;
+
+	lock(&arena);
+	p = malloc1(nbytes);
+	unlock(&arena);
+	return p;
+}
+
 void
 free(void *ap)
 {
-	union Hdr *bp, *p;
-
 	if(ap == nil)
 		return;
+	lock(&arena);
+	free1(ap);
+	unlock(&arena);
+}
+
+static void
+free1(void *ap)
+{
+	union Hdr *bp, *p;
+
 	bp = (union Hdr*)ap - 1;
 	for(p = freep; !(bp > p && bp < p->s.next); p = p->s.next)
 		if(p >= p->s.next && (bp > p || bp < p->s.next))

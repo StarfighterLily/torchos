@@ -34,6 +34,12 @@ Before Lantern, and whenever it isn't running, `/dev/cons` is a text console dra
   cell where it differs from what is already shown, so nothing reads video memory. (Before the kernel has a heap the
   console draws straight to the framebuffer; what it printed by then is put through again from `kmesg`, so the
   scrollback starts at the banner.) The cursor is a cell with its colours exchanged.
+- **Painted later than it's written**: a write changes the text; the tick makes a change due; and the idle loop
+  paints it, a row at a time with interrupts on between rows, stopping for any process that's ready. If the machine
+  is too busy to be idle for 50 ms, a process on its way back to user mode paints it instead, stepping aside between
+  rows for any other that's ready. So a program writing a line at a time costs a paint a tick, not one a line
+  (once the screen has scrolled, a paint redraws most of it), and a slow screen never stops the clock. A panic, and
+  the machine's end, paint at once and from then on at each write.
 - **No escape sequences.** `cons` is a stream of text: `\n`, `\t`, `\b` and `\r` do what they say, and nothing else
   moves the cursor. Programs that want a screen use Lantern's files ([design.md](design.md), §5).
 

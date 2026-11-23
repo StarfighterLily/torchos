@@ -3,11 +3,9 @@
 # waiting (flushed), requests outstanding at once, unmount ending the server, a dead server hung up, a union, the
 # refusals. Then ramfs: /tmp, which /lib/startup posts and mounts, used by the usual programs; a second ramfs
 # mounted at /n and unmounted, ps showing its server gone; the mounts as ns prints them. mcalls prints through cat:
-# a line at a time at the console is slow in QEMU once the screen scrolls (docs/log.md, 2026-11-22). Even so, in
-# some builds each of cat's writes repaints the whole screen through a slow path in QEMU (docs/log.md, "copy-on-write
-# rfork and commit"), and the case takes over a minute: hence the timeout, until the console coalesces its paints.
+# a line at a time at the console, which in some QEMU runs took over a minute until the console painted once a
+# tick, outside interrupts (docs/log.md, 2026-11-23).
 cmdline: root=rom
-timeout: 180
 ---
 mcalls | cat
 ns

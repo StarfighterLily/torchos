@@ -1,0 +1,86 @@
+.TH SEMACQUIRE 2
+.SH NAME
+semacquire, tsemacquire, semrelease, lock, unlock, canlock, ainc, adec, cas \- semaphores and locks for processes sharing memory
+.SH SYNOPSIS
+.EX
+#include <u.h>
+#include <libc.h>
+
+int   semacquire(long *addr, int block)
+int   tsemacquire(long *addr, long ms)
+long  semrelease(long *addr, long count)
+
+void  lock(Lock *l)
+void  unlock(Lock *l)
+int   canlock(Lock *l)
+
+long  ainc(long *p)
+long  adec(long *p)
+int   cas(long *p, long old, long new)
+.EE
+.SH DESCRIPTION
+A semaphore is a
+.B long
+in memory the program may write, aligned, whose value is how many may take it.
+.I Semacquire
+takes one: it returns 1 at once if the value was above 0; if it was 0 it returns 0 if
+.I block
+is 0, or else waits until it can take one.
+.I Tsemacquire
+waits
+.I ms
+milliseconds at most, and returns 0 if they pass first.
+.I Semrelease
+adds
+.I count
+and wakes as many processes waiting, and returns the value after. The kernel finds those waiting by the segment
+holding the word, so a semaphore works between processes that share the memory it's in: those made with
+.BR RFMEM ,
+or with a segment from
+.IR segattach (2).
+.PP
+A
+.B Lock
+(zeroed to begin with) is a count with one of those beside it:
+.I lock
+takes it, waiting on the semaphore only if another process holds it, and
+.I unlock
+lets it go, waking one waiting;
+.I canlock
+takes it only if nobody holds it, and says whether it did. Neither costs a system call when nobody else wants the
+lock.
+.I Malloc
+takes one, so processes sharing memory share the heap.
+.PP
+.IR Ainc ,
+.I adec
+and
+.I cas
+are atomic:
+.I ainc
+and
+.I adec
+add or take one and return the value after;
+.I cas
+makes
+.BI * p
+.I new
+if it is
+.IR old ,
+and returns 1 if it did.
+.SH DIAGNOSTICS
+.I Semacquire
+returns -1 if a note interrupts the wait
+.RB ( interrupted ).
+An unaligned
+.I addr
+or a negative
+.I count
+is
+.BR "bad arg in system call" ;
+memory the program may not write,
+.BR "bad address in system call" .
+.SH SEE ALSO
+.IR rendezvous (2),
+.IR segattach (2),
+.IR thread (2)

@@ -6,7 +6,8 @@
 
 /*
  * Waiting (docs/kernel.md, "Locks"): sleep and wakeup on a Rendez, Plan
- * 9's, and the sleeping lock, QLock.
+ * 9's, and the sleeping lock, QLock. Then what a program waits with
+ * (docs/abi.md): rendezvous, and semaphores on words in shared memory.
  *
  * sleep tests its condition holding the Rendez's lock, and wakeup takes the
  * same lock, so a wakeup can't fall between the test and the sleep: either
@@ -14,8 +15,8 @@
  * the waker looks. The locks are ilocks because the waker is often an
  * interrupt handler. One process sleeps on a Rendez at a time.
  *
- * Lock order: a Rendez's lock, then the process's rlock, then the run
- * queue's.
+ * Lock order: a rendezvous group's lock or a segment's semalock, then a
+ * Rendez's lock, then the process's rlock, then the run queue's.
  */
 
 int
@@ -182,4 +183,221 @@ qunlock(QLock *q)
 	}else
 		q->locked = 0;
 	iunlock(&q->use);
+}
+
+/*
+ * Rendezvous groups (rfork's RFREND). A process waiting in rendezvous is
+ * on its group's chain for the tag, and sleeps on its sleepr (the sleep
+ * call's: a process makes one call at a time).
+ */
+Rgrp*
+newrgrp(void)
+{
+	Rgrp *g;
+
+	g = malloc(sizeof *g);
+	if(g == nil)
+		error(Enomem);
+	memset(g, 0, sizeof *g);
+	g->ref.ref = 1;
+	return g;
+}
+
+void
+closergrp(Rgrp *g)
+{
+	if(g != nil && decref(&g->ref) == 0)
+		free(g);	/* nobody can be waiting: a waiter holds a reference */
+}
+
+static int
+rendok(void *v)
+{
+	return ((Proc*)v)->rendok;
+}
+
+/*
+ * Plan 9's rendezvous: the first of two processes to come with a tag
+ * waits; the second takes the first's value, gives it its own, and both
+ * go on. The partner is woken holding the group's lock, so it can't be
+ * leaving on a note at the same moment: it either got the value or is
+ * still on the chain to be taken off.
+ */
+uintptr
+krendezvous(uintptr tag, uintptr val)
+{
+	Rgrp *g;
+	Proc *p, **l;
+	uintptr r;
+
+	g = up->rgrp;
+	ilock(&g->l);
+	for(l = &g->hash[tag % Rgrphash]; (p = *l) != nil; l = &p->rendnext)
+		if(p->rendtag == tag){
+			*l = p->rendnext;
+			r = p->rendval;
+			p->rendval = val;
+			p->rendok = 1;
+			wakeup(&p->sleepr);
+			iunlock(&g->l);
+			return r;
+		}
+	up->rendtag = tag;
+	up->rendval = val;
+	up->rendok = 0;
+	up->rendnext = g->hash[tag % Rgrphash];
+	g->hash[tag % Rgrphash] = up;
+	iunlock(&g->l);
+
+	up->psstate = "Rendez";
+	if(waserror()){
+		up->psstate = nil;
+		ilock(&g->l);
+		if(up->rendok){
+			/* the partner came as the note did: the meeting happened */
+			iunlock(&g->l);
+			return up->rendval;
+		}
+		for(l = &g->hash[tag % Rgrphash]; *l != nil; l = &(*l)->rendnext)
+			if(*l == up){
+				*l = up->rendnext;
+				break;
+			}
+		iunlock(&g->l);
+		nexterror();
+	}
+	sleep(&up->sleepr, rendok, up);
+	poperror();
+	up->psstate = nil;
+	return up->rendval;
+}
+
+/*
+ * Semaphores (Plan 9's): a count in a word of the program's memory, taken
+ * and given back by atomic operations on it; the kernel is asked only to
+ * wait for it and to wake the waiters. Waiters are found by the segment
+ * holding the word, so processes sharing memory find each other. The
+ * word is touched with interrupts on: it may fault.
+ */
+static int
+canacquire(long *addr)
+{
+	long v;
+
+	while((v = __atomic_load_n(addr, __ATOMIC_ACQUIRE)) > 0)
+		if(__atomic_compare_exchange_n(addr, &v, v - 1, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE))
+			return 1;
+	return 0;
+}
+
+static int
+semawoke(void *v)
+{
+	return !__atomic_load_n(&((Sema*)v)->waiting, __ATOMIC_ACQUIRE);
+}
+
+/* wake n of the processes waiting on addr */
+static void
+semwakeup(Segment *s, long *addr, long n)
+{
+	Sema *p;
+
+	ilock(&s->semalock);
+	for(p = s->sema; p != nil && n > 0; p = p->next)
+		if(p->addr == addr && p->waiting){
+			__atomic_store_n(&p->waiting, 0, __ATOMIC_RELEASE);
+			wakeup(&p->r);
+			n--;
+		}
+	iunlock(&s->semalock);
+}
+
+static void
+semdequeue(Segment *s, Sema *phore)
+{
+	Sema **l;
+
+	ilock(&s->semalock);
+	for(l = &s->sema; *l != nil; l = &(*l)->next)
+		if(*l == phore){
+			*l = phore->next;
+			break;
+		}
+	iunlock(&s->semalock);
+}
+
+/*
+ * Take one from *addr, waiting if it's 0 and block is set: 1 if taken, 0
+ * if not. With ms > 0, wait that long at most. A wakeup that a waiter
+ * leaving without the count would waste (it timed out, or a note came) is
+ * passed on to the next.
+ */
+int
+ksemacquire(long *addr, int block, long ms)
+{
+	Segment *s;
+	Sema phore;
+	int acquired;
+	u64 deadline, now;
+
+	if(canacquire(addr))
+		return 1;
+	if(!block)
+		return 0;
+	s = seg(up, (uintptr)addr);
+	if(s == nil)
+		error(Ebadaddr);
+	memset(&phore, 0, sizeof phore);
+	phore.addr = addr;
+	ilock(&s->semalock);
+	phore.next = s->sema;
+	s->sema = &phore;
+	iunlock(&s->semalock);
+	if(ms > Maxsemwait)
+		ms = Maxsemwait;	/* in nanoseconds it would wrap */
+	deadline = ms > 0 ? archns() + (u64)ms*1000000 : 0;
+	acquired = 0;
+	up->psstate = "Semacquire";
+	if(waserror()){
+		up->psstate = nil;
+		semdequeue(s, &phore);
+		if(!phore.waiting)
+			semwakeup(s, addr, 1);
+		nexterror();
+	}
+	for(;;){
+		__atomic_store_n(&phore.waiting, 1, __ATOMIC_RELEASE);
+		if(canacquire(addr)){
+			acquired = 1;
+			break;
+		}
+		if(ms > 0){
+			now = archns();
+			if(now >= deadline)
+				break;
+			tsleep(&phore.r, semawoke, &phore, (deadline - now + 999999) / 1000000);
+		}else
+			sleep(&phore.r, semawoke, &phore);
+	}
+	poperror();
+	up->psstate = nil;
+	semdequeue(s, &phore);
+	if(!phore.waiting)
+		semwakeup(s, addr, 1);
+	return acquired;
+}
+
+/* give count back to *addr and wake as many waiters: the value after */
+long
+ksemrelease(long *addr, long count)
+{
+	Segment *s;
+	long v;
+
+	s = seg(up, (uintptr)addr);
+	if(s == nil)
+		error(Ebadaddr);
+	v = __atomic_add_fetch(addr, count, __ATOMIC_ACQ_REL);
+	semwakeup(s, addr, count);
+	return v;
 }

@@ -290,9 +290,19 @@ mkroot(Proc *p)
 	return 0;
 }
 
+static void freetables(Proc*);
+
 void
 mmuswitch(Proc *p)
 {
+	if(p->newtlb){
+		/* a segment it shares changed while it was off the CPU (procflushseg) */
+		p->newtlb = 0;
+		if(p->mmuroot != nil){
+			memset(pageva(p->mmuroot), 0, PGSIZE/2);
+			freetables(p);
+		}
+	}
 	putcr3(p->mmuroot != nil ? pagepa(p->mmuroot) : PADDR(pml4));
 	tssrsp0((uintptr)p->kstack);
 	m->kstack = (uintptr)p->kstack;

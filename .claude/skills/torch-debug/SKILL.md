@@ -71,6 +71,14 @@ fraction of a second: `q.command("human-monitor-command", **{"command-line": "in
 Few clock ticks in `/dev/sysstat` don't mean a late timer: interrupts may just be off (see the log, 2026-11-22,
 "copy-on-write rfork and commit"). `/dev/sysstat` also counts syscalls and faults per CPU.
 
+To see where time goes, read a kernel variable while it runs: `llvm-nm build/x86_64/torch | grep ' ticks'` gives its
+address, and `x /1gx ADDR` over the monitor reads it (`ticks` standing still means no clock interrupts are arriving).
+When it stands still, `stop`, `info registers`, then walk the frame pointers (`x /1gx RBP` is the caller's RBP,
+`x /1gx RBP+8` its return address) and symbolise each: a backtrace of the stuck moment; `cont` after. That is how
+the log's 2026-11-23 entry found the console painting inside the tick handler. Keep a time and a count of the thing
+you suspect in a global the same way (`archns()` before and after), rather than guessing from samples. And time each
+command of a case alone before blaming the slow one: the slowness may depend on what ran before it.
+
 ## 4. The debugger (lldb; this host's gdb can't read ELF)
 
 Scripted, so it works without a terminal. Start QEMU stopped at reset, in the background, then attach:

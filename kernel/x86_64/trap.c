@@ -268,7 +268,7 @@ void
 trap(Ureg *u)
 {
 	u64 addr;
-	int user;
+	int user, r;
 
 	user = (u->cs & 3) != 0;
 	if(user)
@@ -306,16 +306,19 @@ trap(Ureg *u)
 		/*
 		 * The kernel touching user memory for a system call: a data
 		 * access, not at interrupt level, in one of the process's
-		 * segments (which validaddr checked). If the page can't be had
-		 * the call fails. Anything else is the kernel's own mistake.
+		 * segments (which validaddr checked; but a process sharing the
+		 * segment whole may have shrunk it since, while this call
+		 * slept). If the page can't be had the call fails. Anything
+		 * else is the kernel's own mistake.
 		 */
 		addr = getcr2();
 		if(addr < USTKTOP && up != nil && !up->kp && !(u->error & 0x10) && intrlevel == 0
-		&& up->nerrlab > 0 && seg(up, addr) != nil){
-			if(userfault(u, addr) == 0)
+		&& up->nerrlab > 0){
+			r = seg(up, addr) != nil ? userfault(u, addr) : Fbad;
+			if(r == 0)
 				return;
 			spllo();
-			error(Enomem);
+			error(r == Fbad ? Ebadaddr : Enomem);
 		}
 		panicureg(u, "fault %s addr=%#llx", (u->error & 0x10) ? "exec" : (u->error & 2) ? "write" : "read", addr);
 	}

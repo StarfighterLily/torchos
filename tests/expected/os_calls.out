@@ -71,6 +71,38 @@ brk back: 0; rfork: ''
 exec with 8 pages left: out of memory
 then recursion: 'sys: out of memory: stack'
 all of it given back: ok
+calls: shared
+segattach: ok
+a child writes in it: ''; the parent sees child
+a second goes below it: ok
+segfree of part of a page: 0, kept: third page
+segfree of the page: 0, reads zeros: ok
+segdetach: 0; again: -1 no such segment
+writing it after: 'sys: trap: fault write'
+class nonesuch: 0x0 unknown segment class
+length 0: 0x0 bad arg in system call
+an attribute: 0x0 bad arg in system call
+over the text: 0x0 segment overlaps another
+over the first: 0x0 segment overlaps another
+nine more: 7 attached, then too many segments
+100 pages attached commit 100: ok; detached, given back: ok
+more than the limit: 0x0 out of memory
+RFMEM: ''; data 2, bss b, its stack not ours 1, from the child's malloc
+the child's sbrk: '' past the break
+tsemacquire on a page an RFMEM child gives back: -1 bad address in system call; the child: ''
+the child attached above the break: y; brk past it: -1 out of memory
+copy-on-write beside RFMEM: ''; the parent's word 2
+rendezvous: waiting: Rendez; the parent got 100, the child 'got 200'
+two groups don't meet: '-1 interrupted' '-1 interrupted'
+semacquire of 0, not waiting: 0
+semrelease: 1; semacquire: 1; now 0
+a child waiting: Semacquire; released: '', left 0
+tsemacquire for 100 ms: 0, waited ok
+semacquire interrupted: '-1 interrupted'
+unaligned: -1 bad arg in system call
+in the text: -1 bad address in system call
+semrelease of -1: -1 bad arg in system call
+four processes counting under a Lock: 8000; canlock now 1, then 0
 calls: pipes
 pipe: 0; one way; the other
 pipe's ends: #|/data #|/data1

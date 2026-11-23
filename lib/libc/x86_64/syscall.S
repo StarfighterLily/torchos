@@ -44,3 +44,10 @@ SYS(brk_, 31)		/* brk and sbrk are malloc.c's */
 SYS(notify, 26)
 SYS(noted, 27)
 SYS(alarm, 29)
+SYS(segattach_, 32)	/* -1 made nil by sys.c */
+SYS(segdetach, 33)
+SYS(segfree, 34)
+SYS(rendezvous, 35)
+SYS(semacquire, 36)
+SYS(tsemacquire, 37)
+SYS(semrelease, 38)

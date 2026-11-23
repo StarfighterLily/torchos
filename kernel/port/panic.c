@@ -101,6 +101,12 @@ dopanic(Ureg *u, uintptr pc, uintptr fp, const char *fmt, va_list ap)
 		fp = uregfp(u);
 	}
 	backtrace(pc, fp);
+	/*
+	 * No tick or process may come to paint it: the screen is painted
+	 * now. Last, so that a panic in the painting itself has reached the
+	 * serial line whole first.
+	 */
+	consflush(Csync);
 
 	/* a test wants the machine to end; a person wants to read the screen */
 	if(bootarg("test", buf, sizeof buf) != nil)
