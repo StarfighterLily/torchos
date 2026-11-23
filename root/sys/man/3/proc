@@ -10,6 +10,7 @@ proc \- processes
 .BI /proc/ n /notepg
 .BI /proc/ n /noteid
 .BI /proc/ n /ns
+.BI /proc/ n /segment
 .fi
 .SH DESCRIPTION
 The
@@ -117,6 +118,32 @@ reads its note group.
 reads its namespace, as
 .IR ns (1)
 prints it.
+.TP
+.B segment
+reads its address space, a line a segment: its kind
+.RB ( Text ,
+.BR Data ,
+.BR Bss ,
+.BR Stack ,
+.BR Shared ),
+.B R
+if it is read-only, where it starts and where it ends, and how many hold it:
+.IP
+.EX
+Text   R 0000000000400000 0000000000409000    4
+Data     0000000000409000 000000000040a000    1
+Bss      000000000040a000 000000000040c000    1
+Stack    00007ffffefff000 00007ffffffff000    1
+.EE
+.IP
+Processes running the same program share its text, which the image cache
+holds too: the text above is three processes' and the cache's. Data, BSS and
+stack are each process's own; a
+.B Shared
+segment, or with
+.I rfork
+.RB ( RFMEM )
+data and BSS, count every process that holds them.
 .PP
 Process 1 can't be killed, and ignores notes other than its own faults.
 .SH SEE ALSO
@@ -124,4 +151,5 @@ Process 1 can't be killed, and ignores notes other than its own faults.
 .IR kill (1),
 .IR ns (1),
 .IR ps (1),
-.IR torture (1)
+.IR torture (1),
+.IR segattach (2)

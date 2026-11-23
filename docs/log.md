@@ -1098,3 +1098,57 @@ cache; `limit mem`; a case runner for VirtualBox.
 
 `#g`; the image cache (shared text) and `/proc/n/segment`; `limit mem`; the ctl grammar and the replay test;
 `os_heap`; a case runner for VirtualBox.
+
+## 2026-11-23: the image cache (shared text), /proc/n/segment
+
+### Done
+
+- **The image cache** (`port/image.c`; kernel.md, "Images: shared text"): an `Image` per executable, keyed by its
+  `Chan`'s type, `dev` and qid (version included), holds the text segment and the data as read. `exec` of a cached
+  program reads nothing from the file: the text `Segment` is shared whole (its references are the processes and the
+  cache), the data is a copy-on-write `dupseg` of the image's. The ELF checks moved from `exec.c` with the reading.
+  An image is read under its own `QLock`; the list is a spin lock's. A program written while cached gets a new image
+  at its next `exec`; the old one stays with those running it and goes at the first `exec` that finds it unused.
+- **Commit**: an image's pages are committed once, however many run it, and stay so while it's cached; `commit`
+  drops images no process runs, least recently used first, when it would otherwise fail. `/dev/sysstat`'s
+  `committed` leaves out what the cache could give back, and a new line `images N pages M` follows it.
+- **`/proc/n/segment`**: a line a segment, Plan 9's (kind, `R`, base, top, references). proc(3).
+- **Tests**: `calls` has an `image` section: three `rc`s share one text with 4 references and have their own data,
+  BSS and stacks; rc stays cached when they've gone; a program copied into a ramfs, run twice, is one image; written
+  while running, the next run is a new image and the first two keep theirs; the old one goes at the next run; a file
+  that isn't a program leaves no image.
+  `torture mem` checks that filling memory takes the cache's unused images (mutation-tested: with `commit` not
+  reclaiming, the fill fails). `os_ns` and `os_proc` re-recorded for `segment` in `/proc/n`.
+
+### Found
+
+- A child `exec`ing from a ramfs is in state `Pipe` while it waits for the 9P reply over the server's pipe, so
+  "wait until it's reading its pipe" by state alone passed before the `exec` was done, and the check after it was
+  flaky. `calls` waits for the program's name in `status` first.
+- **The kernel review** found: the cache had no bound, and an image's segment maps and `Pte`s are uncounted kernel
+  heap, so running endless distinct programs (a fresh qid each) could eat the kernel's floor; now 256 images at most
+  beyond those running. A commit that would fail anyway emptied the whole cache first; now it checks what the
+  cache could give before dropping anything. Only one stale version went per `exec`; now all unused ones.
+  `/proc/n/segment`'s buffer lost the last newline with all 12 segments.
+- With reclaimable images counted as committed, torture's "fill all that's left, then one page more fails" broke: the
+  page more succeeded by dropping an image. Hence `committed` in `/dev/sysstat` without them.
+
+### Moved
+
+- [kernel.md](kernel.md): the image cache's pages are committed and given back on demand (it said "not counted",
+  which would have let cached text eat the frames behind commit's promises); the Data row (copy-on-write from the
+  image); the Images section; `/dev/sysstat`'s new line.
+
+### Accepted for now
+
+- Images are read whole at the first `exec`, not page by page at faults; an image in use can't be dropped.
+- Images of a server that has gone stay until commit wants their memory (their `dev` is never reused).
+- At N6: `/proc/n/segment` (and `status`'s memory) read another process's segments with no lock or reference, safe
+  only while one CPU runs a kernel that isn't preempted; and `/dev/sysstat` reads committed and the cache's unused
+  pages under different locks (clamped at 0 meanwhile).
+- `#M`'s `dev` is the connection: a server offering two trees by aname with overlapping qid paths would have one
+  tree's program found in the other's image. ramfs and rofs refuse a non-empty aname.
+
+### Next
+
+`#g`; `limit mem`; the ctl grammar and the replay test; `os_heap`; a case runner for VirtualBox.

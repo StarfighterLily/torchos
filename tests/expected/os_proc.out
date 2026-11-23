@@ -50,6 +50,7 @@ note
 noteid
 notepg
 ns
+segment
 status
 % echo `{cat /proc/1/noteid}
 1

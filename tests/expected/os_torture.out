@@ -101,6 +101,7 @@ notes: notes and kills twice: the same memory free after each: ok
 mem: all that's left can be committed: ok
 mem: then a page more: out of memory
 mem: committed: everything: 0
+mem: the image cache gave up what no process runs: ok
 mem: a process can't be made: out of memory
 mem: a pipe can't be made: out of memory
 mem: a file opens: ok

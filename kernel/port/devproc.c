@@ -13,7 +13,8 @@
  * killtree, pri N, limit (docs/kernel.md, "Limits"), devmask and nomount
  * (docs/files.md, "Confining a program"); note and notepg post a note to
  * the process or to its whole note group; noteid is its note group; ns
- * reads its namespace as the binds that make it.
+ * reads its namespace as the binds that make it; segment its address
+ * space, a line a segment.
  *
  * A file's qid path keeps both whose process it is and which file it is:
  * (path >> PQSHIFT) is the pid and (path & PQIDX) the file's index, so a
@@ -29,6 +30,7 @@ enum {
 	Qnotepg,
 	Qnoteid,
 	Qns,
+	Qsegment,
 
 	PQSHIFT = 4,
 	PQIDX	= (1<<PQSHIFT)-1,
@@ -43,6 +45,7 @@ static Dirtab procfiles[] = {
 	{"notepg",	{Qnotepg, 0, QTFILE},	0,	0222},
 	{"noteid",	{Qnoteid, 0, QTFILE},	0,	0444},
 	{"ns",		{Qns, 0, QTFILE},	0,	0444},
+	{"segment",	{Qsegment, 0, QTFILE},	0,	0444},
 };
 
 static Qid
@@ -197,6 +200,34 @@ ctlread(Proc *p, char *buf, int n)
 		p->pri, proclimit(p), p->fdlimit, mask, p->nomount ? "nomount\n" : "");
 }
 
+/*
+ * segment: a line for each segment, Plan 9's: its kind, R if it's read-only,
+ * where it starts and ends, and how many hold it (processes, and for text
+ * the image cache too).
+ */
+static void
+segread(Proc *p, char *buf, int n)
+{
+	static char *names[] = {
+	[Stext] = "Text",
+	[Sdata] = "Data",
+	[Sbss] = "Bss",
+	[Sstack] = "Stack",
+	[Sshared] = "Shared",
+	};
+	Segment *s;
+	int k;
+
+	k = 0;
+	buf[0] = 0;
+	for(int i = 0; i < Nseg; i++){
+		if((s = p->seg[i]) == nil)
+			continue;
+		k += snprint(buf + k, n - k, "%-6s %c %016lx %016lx %4ld\n",
+			names[s->type], s->type == Stext ? 'R' : ' ', s->base, s->top, s->ref.ref);
+	}
+}
+
 /* devmask -xyz: take devices x, y and z away from p; - alone takes none */
 static void
 setdevmask(Proc *p, char *arg)
@@ -220,7 +251,7 @@ setdevmask(Proc *p, char *arg)
 static long
 procread(Chan *c, void *buf, long n, vlong off)
 {
-	char tmp[KNAMELEN + 300];
+	char tmp[KNAMELEN + 300], sbuf[Nseg*64];
 	Proc *p;
 	int pid, idx;
 
@@ -246,6 +277,12 @@ procread(Chan *c, void *buf, long n, vlong off)
 		if(p == nil)
 			error(Enoproc);
 		return nsread(p, buf, n, off);
+	case Qsegment:
+		p = pidproc(pid);
+		if(p == nil)
+			error(Enoproc);
+		segread(p, sbuf, sizeof sbuf);
+		return readstr(off, buf, n, sbuf);
 	case Qnoteid:
 		p = pidproc(pid);
 		if(p == nil)

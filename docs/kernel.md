@@ -121,7 +121,7 @@ A process's address space is a list of **segments** (Plan 9's), not a list of ar
 | Segment | Contents |
 |-|-|
 | Text | The program's code and read-only data, from the image cache, shared by every process running that program |
-| Data | Initialised data, copied from the image on first touch, then private |
+| Data | Initialised data: the image's pages, copy-on-write, so each page is copied at its first write, then private |
 | BSS | Zeros, private; extended upward by `brk` |
 | Stack | Private, grows down on fault within its reservation |
 | Shared | `segattach("shared", ...)`: anonymous memory, committed whole when attached, shared with every child `rfork` makes after (with `RFMEM` or not), or attached by name from `#g`. Up to 8 attached segments a process; `exec` detaches them |
@@ -173,25 +173,40 @@ process to write on a shared page died, whoever had used the memory. Torch keeps
   since the fault was below that, it usually doesn't: the process ends with the note as its status. A program that
   knows it will recurse deeply commits its stack ahead with `stackcommit(n)` (a library call that touches the
   pages).
-- **Text** is committed too, once per segment (`rfork` shares a text segment outright), until the image cache
-  makes its pages ones that can be read again.
-- **The image cache and the block cache** are not counted: their pages can be dropped and read again, and they give
-  memory back when commit needs it.
+- **The image cache's** pages (each program's text and data as read) are committed once per image, however many
+  processes run it, and stay committed while the image is cached. An image no process runs can be given back: when
+  a commit would fail, `commit` drops such images, least recently used first, until it fits (unless even all of them
+  wouldn't be enough: then it fails without touching the cache). So the frames behind
+  every promise stay real (a fault still finds one), and cached programs cost nothing that's wanted.
+- **The block cache** (N5) isn't counted: its pages can be dropped and read again.
 
 Each segment knows what it has committed (`Segment.ncommit`), and gives it back when its last reference goes. A
 fault that finds no frame for a committed page (the kernel's own use has gone past its floor) posts
 `sys: out of memory: fault addr=...`.
 
 `/dev/sysstat` shows the limit and what's committed, in pages: `commit limit 110000 committed 3400`, after the line
-`memory pages N free M`.
+`memory pages N free M`. What the image cache could give back isn't shown as committed, so the limit less what's
+committed is what a program can still have. Then `images N pages M`: the images cached and the pages they hold.
 
 ### Images: shared text
 
-The **image cache** (V6's text table, Plan 9's image cache) maps an executable, by the file's qid and its device, to
-the pages of its text already read. `exec` of a program another process is running shares those pages; when the last
-process using it exits, the pages stay in the cache until memory is wanted. A program file that's written while cached
-(its qid version changes) gets a new image; processes running the old one keep it. This is what makes static linking
-cheap ([design.md](design.md), D6) and what Torch on Flare's three `wm` windows ran out of memory for want of.
+The **image cache** (V6's text table, Plan 9's image cache; `port/image.c`) maps an executable, by its `Chan`'s
+device, `dev` (for `#M`, the connection) and qid, to an `Image`: the text segment and the initialised data as read from the file, and the
+entry point and BSS range. `exec` of a cached program reads nothing from the file: the process gets the text segment
+itself (one `Segment` shared whole, its references counting the processes and the cache) and a copy-on-write copy of
+the data (`dupseg`), so a data page is copied at its first write and an unwritten one stays shared. When the last
+process running it exits, the image stays until commit wants its memory (above). A program file that's written while
+cached (its qid version changes) gets a new image at its next `exec`; processes running the old one keep it, and the
+old images go at the first `exec` of the file that finds them unused. Past 256 images, making one drops the least
+recently used that no process runs: an image's segment maps and tables are the kernel's heap, which commit doesn't
+count, so the cache mustn't grow without end. `/proc/n/segment` shows the sharing: a text
+segment held by three processes and the cache has 4 references.
+
+Images are read whole at the first `exec` (not page by page at faults), under the image's own `QLock`, so a slow file
+server holds up only the `exec`s of its own programs; the list is guarded by a spin lock, since `commit` may drop
+images while its caller holds a segment's lock. An image whose file couldn't be read goes with its last `exec`.
+This is what makes static linking cheap ([design.md](design.md), D6) and what Torch on Flare's three `wm` windows ran
+out of memory for want of.
 
 ### TLB maintenance
 
@@ -403,7 +418,7 @@ names in `ps` start with `k`), can sleep, and are killed only at shutdown.
 | UBSan | The kernel is built with `-fsanitize=undefined` in debug builds (`DEBUG=1`, the default); each report is two `kmesg` lines, `ubsan: what` and `torch:   file:line:column`, and the kernel carries on. After 32 reports it says so and stops reporting |
 | `#k/prof` | Sampling profiler: the pc on each tick on every CPU, kernel and user, read as `function count` lines; `prof start`, `prof stop` written to `#k/profctl` (Flare's `--profile`, inside the machine) |
 | `#k/trace` | Tracepoints in the scheduler, system calls and drivers, streamed as text lines while open |
-| `/dev/sysstat` | Per CPU: context switches, interrupts, system calls, faults, TLB shootdowns, ticks busy and idle, `biglock` waits; plus commit and memory lines. Writing zeroes the counts |
+| `/dev/sysstat` | Per CPU: context switches, interrupts, system calls, faults, TLB shootdowns, ticks busy and idle, `biglock` waits; plus memory, commit and image-cache lines. Writing zeroes the counts |
 | `/proc/n/` | `status`, `ns`, `segment`, `regs` (the user registers of a stopped process), `mem`, `text`, `ctl` (`stop`, `start`, `kill`...), `note`, `noteid`, `fd` |
 | QEMU's GDB stub | Source-level debugging of the kernel in QEMU ([build.md](build.md)) |
 

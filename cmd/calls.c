@@ -1199,6 +1199,225 @@ srv(void)
 	print("srv: /srv/calls removed: %d; the pipe's reader reads %ld\n", exists("/srv/calls"), n);
 }
 
+/*
+ * From #p's segment file for pid: the references to its segment of this
+ * kind ("Text"...) and where it starts; 0 if it has none.
+ */
+static long
+segref(int pid, char *kind, long *base)
+{
+	char name[64], sbuf[1024], *p;
+	long n;
+	int fd, k;
+
+	snprint(name, sizeof name, "#p/%d/segment", pid);
+	fd = open(name, OREAD);
+	n = read(fd, sbuf, sizeof sbuf - 1);
+	close(fd);
+	sbuf[n > 0 ? n : 0] = 0;
+	k = strlen(kind);
+	for(p = sbuf; p != nil && *p != 0; p = strchr(p, '\n') ? strchr(p, '\n') + 1 : nil){
+		if(strncmp(p, kind, k) != 0 || p[k] != ' ')
+			continue;
+		p += 9;		/* the kind, padded to six, and R or a blank */
+		*base = strtol(p, &p, 16);
+		strtol(p, &p, 16);
+		return strtol(p, nil, 10);
+	}
+	return 0;
+}
+
+/* /dev/sysstat's images line: how many */
+static long
+nimages(void)
+{
+	char *p;
+	long n;
+	int fd;
+
+	fd = open("/dev/sysstat", OREAD);
+	n = read(fd, buf, sizeof buf - 1);
+	close(fd);
+	buf[n > 0 ? n : 0] = 0;
+	p = strstr(buf, "images ");
+	return p != nil ? atoi(p + 7) : -1;
+}
+
+/* is pid running a program of this name? */
+static int
+named(int pid, char *name)
+{
+	char file[64], st[64];
+	long n;
+	int fd, k;
+
+	snprint(file, sizeof file, "#p/%d/status", pid);
+	fd = open(file, OREAD);
+	n = read(fd, st, sizeof st - 1);
+	close(fd);
+	st[n > 0 ? n : 0] = 0;
+	k = strlen(name);
+	return strncmp(st, name, k) == 0 && st[k] == ' ';
+}
+
+/*
+ * A child running prog with fd as its standard input, waited for until
+ * it's reading it. Its name first: while exec reads from a 9P server on a
+ * pipe, it's in state Pipe too.
+ */
+static int
+runon(int fd[2], char *prog)
+{
+	char *args[] = {prog, nil};
+	int pid;
+
+	pid = rfork(RFPROC|RFFDG);
+	if(pid == 0){
+		dup(fd[0], 0);
+		close(fd[0]);
+		close(fd[1]);
+		exec(prog, args);
+		exits("exec");
+	}
+	for(int i = 0; i < 200 && !named(pid, strrchr(prog, '/') + 1); i++)
+		sleep(10);
+	waitstate(pid, "Pipe");
+	return pid;
+}
+
+/* the ends of n children, whatever their order */
+static void
+waitn(int n)
+{
+	while(n-- > 0)
+		await(buf, sizeof buf);
+}
+
+/* copy the file from to a new file to, executable */
+static int
+copy(char *from, char *to)
+{
+	int in, out;
+	long n;
+
+	in = open(from, OREAD);
+	out = create(to, OWRITE, 0777);
+	if(in < 0 || out < 0)
+		return -1;
+	while((n = read(in, buf, sizeof buf)) > 0)
+		if(write(out, buf, n) != n)
+			return -1;
+	close(in);
+	close(out);
+	return n;
+}
+
+/*
+ * The image cache (N4): processes running one program share its text, and
+ * the cache keeps it when the last ends; a program written while it runs
+ * gets a new image, and those running the old one keep theirs.
+ */
+static void
+image(void)
+{
+	char *ramfs[] = {"ramfs", "-m", "/n", nil};
+	int p[2], pid[3], ok, okd, okb;
+	long base[3], b, n, n0, r0, r1, r2;
+
+	pipe(p);
+	for(int i = 0; i < 3; i++)
+		pid[i] = runon(p, "/bin/rc");
+	ok = okd = okb = 1;
+	for(int i = 0; i < 3; i++){
+		if(segref(pid[i], "Text", &base[i]) != 4 || base[i] != base[0])
+			ok = 0;
+		if(segref(pid[i], "Data", &b) != 1)
+			okd = 0;
+		if(segref(pid[i], "Bss", &b) != 1 || segref(pid[i], "Stack", &b) != 1)
+			okb = 0;
+	}
+	print("image: three shells share one text, which the cache holds too: %s\n", ok ? "ok" : "bad");
+	print("image: their data, BSS and stacks are their own: %s\n", okd && okb ? "ok" : "bad");
+	close(p[0]);
+	close(p[1]);
+	waitn(3);
+	n = nimages();
+	pipe(p);
+	pid[0] = runon(p, "/bin/rc");
+	r0 = segref(pid[0], "Text", &b);
+	print("image: the shells gone, rc stays cached: %s\n", r0 == 2 && nimages() == n ? "ok" : "bad");
+	close(p[0]);
+	close(p[1]);
+	waitn(1);
+
+	/* a program of its own in a ramfs, to write while it runs */
+	pid[0] = rfork(RFPROC|RFFDG);
+	if(pid[0] == 0){
+		exec("/bin/ramfs", ramfs);
+		exits("exec");
+	}
+	waitn(1);
+	if(copy("/bin/cat", "/n/cat") < 0){
+		print("image: copy cat to a ramfs: %r\n");
+		unmount(nil, "/n");
+		return;
+	}
+	n0 = nimages();
+	pipe(p);
+	pid[0] = runon(p, "/n/cat");
+	pid[1] = runon(p, "/n/cat");
+	print("image: a new program, run twice, is one image more: %s\n", nimages() == n0 + 1 ? "ok" : "bad");
+	{
+		int fd;
+		char c;
+
+		fd = open("/n/cat", ORDWR);
+		pread(fd, &c, 1, 0);
+		pwrite(fd, &c, 1, 0);
+		close(fd);
+	}
+	pid[2] = runon(p, "/n/cat");
+	r0 = segref(pid[0], "Text", &b);
+	r1 = segref(pid[1], "Text", &b);
+	r2 = segref(pid[2], "Text", &b);
+	print("image: written, the next run is a new image: %s\n", r2 == 2 && nimages() == n0 + 2 ? "ok" : "bad");
+	print("image: those running the old one keep it: %s\n", r0 == 3 && r1 == 3 ? "ok" : "bad");
+	close(p[0]);
+	close(p[1]);
+	waitn(3);
+	pipe(p);
+	pid[0] = runon(p, "/n/cat");
+	print("image: run again, the old one goes: %s\n", nimages() == n0 + 1 ? "ok" : "bad");
+	close(p[0]);
+	close(p[1]);
+	waitn(1);
+
+	/* a file that isn't a program: refused, and no image left of it */
+	{
+		char *args[] = {"bad", nil};
+		int fd;
+
+		fd = create("/n/bad", OWRITE, 0777);
+		write(fd, "not a program, but long enough to be read as a header and more besides, so: junk junk junk", 90);
+		close(fd);
+		n = nimages();
+		pid[0] = rfork(RFPROC|RFFDG);
+		if(pid[0] == 0){
+			char e[ERRMAX];
+
+			exec("/n/bad", args);
+			e[0] = 0;
+			errstr(e, sizeof e);
+			exits(e);
+		}
+		print("image: a file that isn't a program: %s; ", waitfor(pid[0]));
+		print("no image left of it: %s\n", nimages() == n ? "ok" : "bad");
+		remove("/n/bad");
+	}
+	remove("/n/cat");
+	unmount(nil, "/n");
+}
+
 void
 main(int argc, char **argv)
 {
@@ -1227,6 +1446,8 @@ main(int argc, char **argv)
 	names();
 	print("calls: srv\n");
 	srv();
+	print("calls: image\n");
+	image();
 	print("calls: done\n");
 	exits(nil);
 }

@@ -170,4 +170,13 @@ srv: and to read: ok
 srv: an ORCLOSE post: 1
 srv: its descriptor closed: 0
 srv: /srv/calls removed: 0; the pipe's reader reads 0
+calls: image
+image: three shells share one text, which the cache holds too: ok
+image: their data, BSS and stacks are their own: ok
+image: the shells gone, rc stays cached: ok
+image: a new program, run twice, is one image more: ok
+image: written, the next run is a new image: ok
+image: those running the old one keep it: ok
+image: run again, the old one goes: ok
+image: a file that isn't a program: 'bad executable'; no image left of it: ok
 calls: done

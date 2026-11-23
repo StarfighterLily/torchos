@@ -20,6 +20,7 @@ typedef struct Qid	Qid;
 typedef struct Ref	Ref;
 typedef struct Fbinfo	Fbinfo;
 typedef struct Font	Font;
+typedef struct Image	Image;
 typedef struct Label	Label;
 typedef struct Lock	Lock;
 typedef struct Mach	Mach;
@@ -532,6 +533,18 @@ uintptr	ksegattach(int attr, char *class, uintptr va, usize len);	/* the address
 void	ksegdetach(uintptr va);
 void	ksegfree(uintptr va, usize len);
 
+/*
+ * image.c: the image cache (docs/kernel.md, "Images: shared text"). An
+ * executable's text, shared whole, and its data as read, which each exec
+ * copies on write, kept by the file's device, tree and qid. The struct
+ * is after Qid's.
+ */
+Image*	imageget(Chan*, int make);	/* the file's image, busy; nil if none and !make */
+void	imageread(Image*, Chan*);	/* its segments, read from the file if not yet; error if they can't be */
+void	imageput(Image*);	/* no longer busy */
+int	imagereclaim(void);	/* drop the least recently used image no process runs: 1 if there was one */
+int	imagestat(usize *npages, usize *nunused);	/* images cached, their pages, and those of images no process runs */
+
 /* exec.c */
 void	kexec(char *path, char **argv, int argc);	/* replace up's program; argv in kernel memory */
 
@@ -583,6 +596,20 @@ struct Qid {
 	u64	path;		/* unique within the device */
 	u32	vers;		/* changed by each write */
 	u8	type;		/* QTDIR... */
+};
+
+/* image.c's */
+struct Image {
+	Image	*next;
+	int	busy;		/* execs using it now; imagelock guards this and next */
+	QLock	lk;		/* held while its segments are read */
+	int	type;		/* the file's Chan: type, dev and qid (with its version) */
+	u32	dev;
+	Qid	qid;
+	Segment	*text;		/* nil until read; the cache holds a reference */
+	Segment	*data;		/* nil if it has none */
+	uintptr	entry;
+	uintptr	bss, ebss;	/* the BSS: [bss, ebss) */
 };
 
 enum {

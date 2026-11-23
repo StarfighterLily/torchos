@@ -20,11 +20,11 @@
  *
  * Every segment commits what it might come to need (docs/kernel.md,
  * "Commit"), when it's made and as it grows, and gives it back when it
- * goes: text, data and BSS their size (text until the image cache, when
- * it will be pages that can be read again), a stack Stackcommit and then
- * what it grows into. A segment rfork copies counts again in the child,
- * since either may write every page; one shared whole (text, attached,
- * RFMEM's data and BSS) counts once.
+ * goes: text, data and BSS their size, a stack Stackcommit and then what
+ * it grows into. A segment rfork or exec copies (data, from a process or
+ * from the image cache's) counts again in the copy, since either may
+ * write every page; one shared whole (text, from the image cache;
+ * attached; RFMEM's data and BSS) counts once.
  */
 
 /* what a segment of this type and size commits when it's made */

@@ -1449,6 +1449,36 @@ commitleft(void)
 	return strtol(p + 13, nil, 10) - strtol(q + 11, nil, 10);
 }
 
+/* how many images the cache holds, from /dev/sysstat */
+static long
+images(void)
+{
+	char *p;
+
+	if(readfile("/dev/sysstat", buf, sizeof buf) < 0)
+		return -1;
+	p = strstr(buf, "images ");
+	return p != nil ? strtol(p + 7, nil, 10) : -1;
+}
+
+/* hello, run and ended, quietly: the cache keeps its image, which no process runs */
+static void
+hello(void)
+{
+	char *args[] = {"hello", nil};
+	int pid;
+
+	pid = rfork(RFPROC|RFFDG);
+	if(pid == 0){
+		close(1);
+		open("/dev/null", OWRITE);
+		exec("/bin/hello", args);
+		exits("exec");
+	}
+	if(pid > 0)
+		waitfor(pid);
+}
+
 enum {
 	Shared	= 4*1024*1024,		/* what the early child shares with the filler */
 };
@@ -1486,7 +1516,7 @@ static void
 memfill(void)
 {
 	char *top, *fill;
-	long left, ok;
+	long left, ok, nimg;
 	int p[2], q[2], pid, child, fd;
 
 	top = sbrk(Shared);
@@ -1516,7 +1546,9 @@ memfill(void)
 		return;
 	}
 
-	/* everything left, committed and touched */
+	/* everything left, committed and touched; what the image cache can give back counts as left */
+	hello();
+	nimg = images();
 	left = commitleft();
 	fill = left > 0 ? sbrk(left*4096) : (char*)-1;
 	check("all that's left can be committed", fill != (char*)-1);
@@ -1525,6 +1557,7 @@ memfill(void)
 	expect("then a page more", sbrk(4096) == (char*)-1 ? lasterr() : "given", "out of memory");
 	memset(fill, 'f', left*4096);
 	expectn("committed: everything", commitleft(), 0);
+	check("the image cache gave up what no process runs", images() < nimg);
 	pid = rfork(RFPROC|RFFDG);
 	if(pid == 0)
 		exits(nil);

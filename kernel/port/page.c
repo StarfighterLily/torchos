@@ -35,7 +35,9 @@ static Lock pagelock;
  * stack or a pipe might come to need is counted when it's promised, and
  * the count never passes the limit, so a copy-on-write fault always finds
  * a frame. What isn't counted (the kernel's own heap and tables) comes out
- * of the floor kept back from the limit.
+ * of the floor kept back from the limit. The image cache's pages are
+ * counted too, while it keeps them; it drops images no process is running
+ * when a commit would fail without their frames.
  */
 enum {
 	Commitfloor	= (256*MB) >> PGSHIFT,	/* the most kept back for the kernel; else an eighth */
@@ -253,17 +255,34 @@ putpage(Page *p)
 		pagefree(p);
 }
 
+/*
+ * n more frames promised, or -1. If that's needed, the image cache gives
+ * back what programs nobody runs hold; but not if even all of it wouldn't
+ * be enough, so a request that must fail doesn't empty the cache.
+ */
 int
 commit(usize n)
 {
-	ilock(&commitlock);
-	if(n > commitlimit - ncommitted){
+	usize npages, nunused;
+
+	for(;;){
+		ilock(&commitlock);
+		if(n <= commitlimit - ncommitted){
+			ncommitted += n;
+			iunlock(&commitlock);
+			return 0;
+		}
 		iunlock(&commitlock);
-		return -1;
+		imagestat(&npages, &nunused);
+		ilock(&commitlock);
+		if(n > commitlimit - ncommitted + nunused){
+			iunlock(&commitlock);
+			return -1;
+		}
+		iunlock(&commitlock);
+		if(!imagereclaim())
+			return -1;
 	}
-	ncommitted += n;
-	iunlock(&commitlock);
-	return 0;
 }
 
 void
