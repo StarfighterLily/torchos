@@ -1,0 +1,41 @@
+Torch x86_64
+# model virtio-blk
+# sectors 2048 512
+# partitions hearth ash
+readonly
+part: the first sector: -1
+part: the last bytes: -1
+part: read past the end: 10
+part: write while read-only: disk is read-only
+part: wrote at the end: 100
+part: the disk there: -1
+part: the next partition: -1
+part: written past the end: 0
+# model virtio-blk
+# sectors 2048 512
+# partitions hearth ash
+writable
+part: the open file, the same table: ok
+# model virtio-blk
+# sectors 2048 512
+# partitions hearth ash
+writable
+part: the open file, the same table: ok
+# model virtio-blk
+# sectors 2048 512
+writable
+part: the open file, no table: partition table changed
+part: hearth, no table: file does not exist
+# model virtio-blk
+# sectors 2048 512
+# partitions hearth ash
+writable
+part: the open file, the table again: partition table changed
+part: opened again: -1
+# model virtio-blk
+# sectors 2048 512
+# partitions p1
+writable
+# model virtio-blk
+# sectors 2048 512
+writable

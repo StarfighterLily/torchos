@@ -251,7 +251,12 @@ within that many seconds of the host's clock), `reboot: yes` (a reset restarts t
 instead of ending QEMU, and the transcript is the last boot's: `boot_lastlog` resets on purpose), and `disk: 1M` (a
 raw disk of that size made new for each run, QEMU's drive `disk0`, which the case's `qemu:` line puts on a controller:
 `-device virtio-blk-pci,drive=disk0`; its sector n is `sector n`, a newline, dots and a newline, so what's read can
-be checked and what's written seen).
+be checked and what's written seen). `disk: 1M gpt` (or `mbr`) writes a partition table over that pattern, one
+`part:` line a partition in order: its type (`esp`, `data`, `linux` for a GPT; a byte in hex for an MBR), its first
+and last sector, and for a GPT its name, the rest of the line; `part: -` leaves an entry empty (`part: - 600`, that
+many). A GPT has 128 entries, or `disk: 2M gpt entries=1024`. `tools/mkpart.py`
+writes the table, with Python's own CRC32, so the kernel's reading of it is checked against code it shares nothing
+with.
 
 A QEMU that dies as it starts for want of host memory (a large guest beside three others) has its case run again,
 alone, once the rest are done; only if that fails too does the case fail, with QEMU's own message. Keep `-m` in a

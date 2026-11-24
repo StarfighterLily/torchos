@@ -6,6 +6,7 @@ sd \- the disks
 .B bind -a #S /dev
 .BI /dev/sd Cn /ctl
 .BI /dev/sd Cn /data
+.BI /dev/sd Cn / partition
 .fi
 .SH DESCRIPTION
 .B #S
@@ -19,18 +20,33 @@ is the first virtio disk.
 is the whole disk as one file, read and written at any offset and in
 any length; a read or write past the end stops there.
 .PP
+Each partition is a file the same way, its own sectors and no others.
+They come from the disk's GPT (its backup, if the first copy is
+damaged) when sector 0 is the protective MBR a GPT disk has, and
+otherwise from an MBR's four primary partitions. A
+partition is named by its GPT name if that is a plain file name of at
+most 27 bytes that no other partition has; otherwise the EFI system
+partition is
+.BR esp ,
+and others are
+.B p
+and the number of their entry in the table, counting from 1:
+.BR p3 .
+A disk shows at most 16.
+.PP
 .B ctl
-says what the disk is and whether it may be written:
+says what the disk is, its partitions, and whether it may be written:
 .IP
 .EX
 # model virtio-blk
 # sectors 2048 512
+# partitions esp hearth ash
 readonly
 .EE
 .PP
 Every disk starts read-only, and a write to its
 .B data
-fails with
+or a partition fails with
 .B "disk is read-only"
 until
 .B writable
@@ -40,5 +56,15 @@ is written to its
 stops writes again. A disk the device itself won't let be written
 refuses
 .BR writable .
+.PP
+The partition table is read when the disk is first looked at, and
+again when
+.B partitions
+is written to
+.BR ctl ,
+after a new table has been written through
+.BR data .
+If it has changed, a partition's file opened before fails with
+.BR "partition table changed" .
 .SH SEE ALSO
 .IR platform (3)

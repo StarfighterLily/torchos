@@ -1054,8 +1054,14 @@ extern Pcidrv pcidrivers[];
  * the disk fails, and may sleep.
  */
 typedef struct SDunit SDunit;
+typedef struct SDpart SDpart;
 enum {
 	Sdmaxio	= 64*KB,
+	Npart	= 16,		/* partitions a disk; the rest are left out */
+};
+struct SDpart {
+	char	name[KNAMELEN];	/* esp, hearth, p3 */
+	uvlong	start, end;	/* sectors, end not included */
 };
 struct SDunit {
 	char	name[KNAMELEN];	/* sdV0: the controller's letter and the unit's number */
@@ -1067,11 +1073,16 @@ struct SDunit {
 	void	*ctlr;		/* the driver's */
 
 	/* devsd.c's */
-	QLock	lk;		/* one request at a time; writable */
+	QLock	lk;		/* one request at a time; writable; the partitions */
 	int	writable;
 	int	n;		/* its index in #S */
+	SDpart	part[Npart];
+	int	npart;
+	int	partsread;	/* part is the table's, read when the disk is first looked at */
+	u32	partvers;	/* changes with the table: files opened under an older one fail */
 };
 int	sdadd(SDunit*);		/* -1 if #S has no room for more */
+void	sdreadparts(SDunit*);	/* sdpart.c: with u->lk held */
 long	pciread(char *buf, long n, vlong off);	/* #P/pci */
 
 /* mouse.c: the pointer, which #m serves */

@@ -1,0 +1,32 @@
+Torch x86_64
+Torch: light it and see.
+% ls /dev/sdV0
+ash
+ctl
+data
+esp
+hearth
+% cat /dev/sdV0/ctl
+# model virtio-blk
+# sectors 2048 512
+# partitions esp hearth ash
+readonly
+% read /dev/sdV0/esp
+sector 34
+% read /dev/sdV0/hearth
+sector 100
+% read /dev/sdV0/ash
+sector 600
+% wc -c /dev/sdV0/esp /dev/sdV0/hearth
+  33792 /dev/sdV0/esp
+ 256000 /dev/sdV0/hearth
+ 289792 total
+% echo hello >/dev/sdV0/hearth
+echo: write error: disk is read-only
+% echo writable >/dev/sdV0/ctl
+% echo hello >/dev/sdV0/hearth
+% read /dev/sdV0/hearth
+hello
+% read /dev/sdV0/esp
+sector 34
+% exit

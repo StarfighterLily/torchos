@@ -24,8 +24,27 @@ and aligns), and one file per partition.
 A driver gives `#S` (`port/devsd.c`) an `SDunit` for each disk with `sdadd`: its name, model, sector count and
 sector size, and a `bio` function that reads or writes whole sectors through a buffer of at most 64 KB that `#S`
 gives it, physically contiguous so the device can be handed it. `#S` does the rest: byte offsets cut into sectors,
-a part of a sector read before it's written, one request at a time on a disk, and the write protection below. Partitions come from the GPT (or an MBR, read-only) and are named by their
-GPT names where they're unique and short (`esp`, `hearth`, `ash`), otherwise `p1`, `p2`...
+a part of a sector read before it's written, one request at a time on a disk, and the write protection below.
+
+**Partitions** (`port/sdpart.c`) are found through sector 0. Behind a protective MBR (an entry of type `EE`, as UEFI
+requires of a GPT disk; a hybrid MBR has one too) they come from the GPT: its primary header, or the backup in the last
+sector if the primary's header or entries fail their CRC. Behind any other MBR they are its four primary partitions
+(extended ones aren't followed); Torch reads MBRs but never writes one. A GPT without a protective MBR is not
+believed: an MBR image written over a disk that had a GPT leaves the old backup GPT whole in the last sectors, and
+those partitions are not the disk's. A partition's file is its sectors and no others, under the
+disk's write protection. A partition is named by its GPT name where that is a plain file name (ASCII letters, digits,
+`.` `-` `_`, starting with a letter or digit, at most 27 bytes, not `ctl`, `data` or `p` and digits) and no other
+partition's: `hearth`, `ash`. Otherwise the EFI system partition is `esp` (by its type, so Windows' "EFI system
+partition" is found too) if no other would be, and anything else is `p` and its entry's number counting from 1, which
+another partition changing doesn't move. A disk has at most 16 partitions in `#S`; entries past those, or outside the
+disk's usable sectors, are left out with a `torch:` line saying so.
+
+The table is read when the disk's directory or `ctl` is first looked at (drivers find disks before there are
+processes to wait for one), and again when `partitions` is written to `ctl`, as the installer does after writing a
+GPT. If what's read differs from before, files opened under the old table fail (`partition table changed`) rather
+than reach sectors that now belong to something else. If the disk fails while the table is read, the error is
+returned (to the `ls`, the `ctl` read or the `partitions` write) and the table stays as it was, so the next look tries
+again.
 
 ### Write protection
 
@@ -269,7 +288,7 @@ The kernel's command line (from `limine.conf`, or the Android boot image) says w
    whole disk, or any disk that has partitions of another system, needs the disk's name typed back.
 2. Writes `writable` to that disk's `ctl`, and only that one.
 3. Writes the GPT (adding to an existing one in free space, or a new one), making `esp` (FAT32, 256 MB) if there's none,
-   `hearth` (the rest, or what was chosen) and optionally `ash`.
+   `hearth` (the rest, or what was chosen) and optionally `ash`; then `partitions` to the disk's `ctl`.
 4. `mkfat` (if new), `mkhearth`, then copies the boot image's tree to Hearth and the kernel, `root.tar` and Limine to the
    ESP, and writes `limine.conf` with `root=hearth:UUID`.
 5. For BIOS machines, writes Limine's boot sector to the disk (the port of `limine bios-install`); for UEFI, adds

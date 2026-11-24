@@ -1,0 +1,20 @@
+# sd_mbr: an MBR's primary partitions in #S (N5), p and the slot's number: an extended partition
+# (not followed) left out, one past the end of the disk left out.
+cmdline: root=rom
+vm: qemu
+disk: 1M mbr
+part: 0c 63 99
+part: 05 100 199
+part: 83 200 2047
+part: 07 300 2048
+qemu: -device virtio-blk-pci,drive=disk0
+expect: torch: sdV0: 1 partitions outside the disk, left out
+expect: torch: sdV0: mbr p1 63 100\r?\n
+expect: torch: sdV0: mbr p3 200 2048\r?\n
+---
+ls /dev/sdV0
+cat /dev/sdV0/ctl
+read /dev/sdV0/p1
+read /dev/sdV0/p3
+wc -c /dev/sdV0/p1
+exit

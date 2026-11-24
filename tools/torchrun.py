@@ -21,10 +21,16 @@ A case is tests/cases/NAME: a header, a line of ---, then what to type.
                                 transcript is then the last boot's
     expect: torch: cpus \\d+     a regular expression the raw log must match; may repeat
     clock: 60                   the kernel's "torch: time N" must be within 60 s of this host's clock
-    disk: 1M [readonly]         a disk of this size (K or M), made new for each run, QEMU's drive disk0:
-                                the case's qemu: line puts it on a controller
+    disk: 1M [gpt|mbr] [readonly]  a disk of this size (K or M), made new for each run, QEMU's drive
+                                disk0: the case's qemu: line puts it on a controller
                                 (-device virtio-blk-pci,drive=disk0). Sector n (of 512 bytes) is
-                                "sector n" and a newline, then dots, then a newline
+                                "sector n" and a newline, then dots, then a newline; then the
+                                partition table, if one is named (mkpart.py), over that; a GPT
+                                has 128 entries, or entries=N
+    part: esp 34 99 EFI system  a partition in the table, in order: its type (mkpart.TYPES for a
+                                GPT, a byte in hex for an MBR), first and last sector, and its
+                                name (GPT), the rest of the line; "part: - 5" leaves 5 entries
+                                empty (1 if no number is given)
     ---
     echo hello                  typed on the serial line after the next "% " prompt
     echo abd\\x08c               \\xHH anywhere in a typed line is that byte (here a backspace)
@@ -56,6 +62,7 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import mkimage
+import mkpart
 import qemu
 import vbox
 
@@ -81,6 +88,9 @@ class Case:
         self.clock = None
         self.disk = None
         self.diskro = False
+        self.table = None
+        self.parts = []
+        self.nent = mkpart.NENT
         self.script = []
         with open(path, encoding="utf-8") as f:
             lines = f.read().split("\n")
@@ -115,10 +125,21 @@ class Case:
                 elif key == "expect":
                     self.expect.append(value)
                 elif key == "disk":
-                    size, _, how = value.partition(" ")
+                    size, *how = value.split()
                     n = int(size.rstrip("KMkm"))
                     self.disk = n * (1024 * 1024 if size[-1] in "Mm" else 1024 if size[-1] in "Kk" else 1)
-                    self.diskro = how.strip() == "readonly"
+                    self.diskro = "readonly" in how
+                    self.table = "gpt" if "gpt" in how else "mbr" if "mbr" in how else None
+                    self.nent = mkpart.NENT
+                    for h in how:
+                        if h.startswith("entries="):
+                            self.nent = int(h[len("entries="):])
+                elif key == "part":
+                    if value.split()[0] == "-":
+                        self.parts += [(None, 0, 0, "")] * int(value[1:] or "1")
+                        continue
+                    kind, first, last, *name = value.split(" ", 3)
+                    self.parts.append((kind, int(first), int(last), name[0] if name else ""))
                 elif key == "clock":
                     self.clock = float(value)
                 else:
@@ -241,12 +262,18 @@ def discard(path):
     os.remove(path)
 
 
-def mkdisk(path, size):
-    """A disk of size bytes whose sector n is "sector n", a newline, dots, and a newline."""
+def mkdisk(path, size, table=None, parts=(), nent=mkpart.NENT):
+    """A disk of size bytes whose sector n is "sector n", a newline, dots, and a newline; then the table."""
+    disk = bytearray()
+    for n in range(size // 512):
+        head = f"sector {n}\n".encode()
+        disk += head + b"." * (511 - len(head)) + b"\n"
+    if table == "gpt":
+        mkpart.gpt(disk, parts, nent)
+    elif table == "mbr":
+        mkpart.mbr(disk, [(int(k, 16) if k is not None else None, f, l, n) for k, f, l, n in parts])
     with open(path, "wb") as f:
-        for n in range(size // 512):
-            head = f"sector {n}\n".encode()
-            f.write(head + b"." * (511 - len(head)) + b"\n")
+        f.write(disk)
 
 
 def machine(case, image, arch, fw, vm, work, tag, extra):
@@ -276,7 +303,7 @@ def run(case, fw, arch, update, vm="qemu"):
     disk = None
     if case.disk:
         disk = os.path.join(work, tag + "-disk.img")
-        mkdisk(disk, case.disk)
+        mkdisk(disk, case.disk, case.table, case.parts, case.nent)
         extra = ["-drive", f"file={disk},if=none,id=disk0,format=raw" + (",readonly=on" if case.diskro else "")]
 
     # QEMU can die as it starts: on this host, when there's no memory for a large guest beside the

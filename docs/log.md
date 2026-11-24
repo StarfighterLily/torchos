@@ -1487,3 +1487,59 @@ The virtio core (PCI transport, split virtqueues) and virtio-blk; `#S` with `ctl
 ### Next
 
 GPT partitions in `#S`; AHCI (VirtualBox's disk); then the block cache and Hearth.
+
+## 2026-11-24: partitions in #S
+
+### Done
+
+- **Partitions** (`port/sdpart.c`), through sector 0: behind a protective MBR (an `EE` entry), the GPT from its
+  primary header, or its backup in the last sector when the primary's header or entry array fails its CRC32; behind
+  any other MBR (status bytes 00 or 80), its four primaries (extended ones not followed). A file each in the disk's directory, its own sectors and no others, under the
+  disk's write protection; `# partitions` in `ctl`. Named by GPT name where that is a plain file name of at most 27
+  bytes, not `ctl`, `data` or `p` and digits, and no other's; else `esp` by type; else `p` and the entry's number.
+  At most 16 a disk; the rest, and those outside the usable sectors, left out with a `torch:` line. sd(3).
+- The table is read when the disk's directory or `ctl` is first looked at, not in `sdadd`: drivers find disks in
+  `pciinit`, before there's a process to sleep while the disk answers. `partitions` in `ctl` reads it again (for the
+  installer); if it changed, files opened under the old one fail with `partition table changed` (the qid's `vers`).
+- **`disk: 1M gpt`** (or `mbr`, `entries=N`) and `part:` lines in a case: `tools/mkpart.py` writes the table over the pattern,
+  with `zlib.crc32`, so the kernel's CRC and layout are checked against code it shares nothing with.
+- **Tests**: `sd_gpt` (esp by type, hearth, ash; sizes; a write to one partition leaves another alone),
+  `sd_gptnames` (every naming rule, one past the last usable sector, two past the sixteenth), `sd_gptbig` (1,024
+  entries: the CRC across two reads, a partition numbered 603), `sd_mbr`, and `test=part` in `sd_part` (a partition
+  read and written to its end and no further, checked through `data`; the primary's entries corrupted, then its
+  header, the backup used each time and an open file going on; the backup corrupted too, no table, the open file
+  failing; the primary mended, the open file still failing, a new open working; a plain MBR written over the
+  protective one, its partition used and not the good GPT behind it; a status byte no MBR has, no table).
+  Mutation-tested: the entry array's CRC not checked, a partition not bounded by its end, a GPT believed behind a
+  plain MBR, each caught.
+
+### Found
+
+- **The kernel review** found: a GPT was believed whatever sector 0 held, so a stick that once had a GPT and then
+  had `torch.img` (MBR) written to it would show the old backup GPT's partitions, and writes to them would land in
+  the live FAT partition (the reviewer booted such a disk); a GPT now needs a protective MBR, as in Linux. A disk
+  failing during a re-read emptied a good table and `partitions` still succeeded; the error is now returned and the
+  table kept. A stat of a partition file opened under an older table described whichever partition had its index
+  now; it fails like its reads. `part:` lines before `disk:` broke the harness.
+- The Bash tool rewrote `\n` inside a quoted heredoc written to a file, and `\r` given to `printf` became a carriage
+  return in a case's `expect:` line: anything with a backslash goes through the Write or Edit tool, as CLAUDE.md says.
+- `ls -l` in a transcript shows the time (devdir stamps every entry with now): sizes are checked with `wc -c`.
+
+### Moved
+
+- [storage.md](storage.md): how partitions are found and named, when the table is read, `partitions` in `ctl`, and
+  the installer writing it after the GPT; "an MBR, read-only" now says Torch reads MBRs but never writes one (a USB
+  stick's FAT partition can still be written), and a GPT is believed only behind a protective MBR.
+  [build.md](build.md): `disk: ... gpt|mbr` and `part:`.
+  [kernel.md](kernel.md): `port/sdpart.c`.
+
+### Accepted for now
+
+- Partitions may overlap; nothing checks.
+- Only the GPT's first 1 MB of entries is read (8,192 of 128 bytes); MBR extended partitions aren't followed.
+- A GPT whose backup isn't in the disk's last sector (a disk grown after partitioning) is used only from its primary.
+- `test-vbox` not run for this slice: its cases need `disk:`, which VirtualBox skips until AHCI.
+
+### Next
+
+AHCI (VirtualBox's disk, and most laptops'), then the block cache and Hearth.

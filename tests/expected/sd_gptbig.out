@@ -1,0 +1,14 @@
+Torch x86_64
+Torch: light it and see.
+% cat /dev/sdV0/ctl
+# model virtio-blk
+# sectors 4096 512
+# partitions first far p603
+readonly
+% read /dev/sdV0/first
+sector 300
+% read /dev/sdV0/far
+sector 400
+% read /dev/sdV0/p603
+sector 500
+% exit

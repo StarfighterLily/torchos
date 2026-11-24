@@ -1,0 +1,37 @@
+# sd_gptnames: how #S names GPT partitions (N5): a GPT name if it's a plain file name, short, and no other partition's;
+# esp for the EFI system partition if no other would be esp; otherwise p and the entry's number. One outside the
+# usable sectors (inside the disk, past the last usable one) is left out, and so are those past the first 16.
+cmdline: root=rom
+vm: qemu
+disk: 1M gpt
+part: esp 34 39
+part: data 40 49 esp
+part: data 50 59 p4
+part: data 60 69 ctl
+part: data 70 79 twin
+part: data 80 89 twin
+part: data 90 99 données
+part: data 100 109 .hidden
+part: data 110 119 a-name.with_27_characters12
+part: data 120 129 a-name.with_28_characters123
+part: data 130 2016 beyond
+part: linux 140 149 hearth
+part: data 150 159 x
+part: data 160 169 y
+part: data 170 179 z
+part: -
+part: data 180 189 P3
+part: data 190 199 sixteenth
+part: data 200 209 seventeenth
+part: data 210 219 eighteenth
+qemu: -device virtio-blk-pci,drive=disk0
+expect: torch: sdV0: 1 partitions outside the disk, left out
+expect: torch: sdV0: 2 partitions past the first 16, left out
+---
+ls /dev/sdV0
+cat /dev/sdV0/ctl
+read /dev/sdV0/p1
+read /dev/sdV0/p2
+read /dev/sdV0/a-name.with_27_characters12
+read /dev/sdV0/sixteenth
+exit

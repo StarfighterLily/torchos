@@ -45,4 +45,5 @@
 #define Esoverlap	"segment overlaps another"
 #define Enovmem		"too many segments"
 #define Ediskro		"disk is read-only"
+#define Epartvers	"partition table changed"
 #define Eio		"i/o error"

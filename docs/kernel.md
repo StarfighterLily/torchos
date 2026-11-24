@@ -13,7 +13,7 @@ The kernel's vocabulary is Plan 9's where Plan 9 had a word for it (`Proc`, `Mac
 kernel/
   port/        portable: proc.c sched.c sysproc.c sysfile.c chan.c ns.c mnt.c (9P client) dev*.c
                page.c segment.c commit.c image.c alloc.c error.c rendez.c timer.c parse.c (the ctl grammar)
-               pci.c (enumeration, BARs, MSI: the same wherever there is PCI)
+               pci.c (enumeration, BARs, MSI: the same wherever there is PCI) sdpart.c (GPT and MBR, for #S)
                hearth/*.c ip/*.c
                lock.c cons.c tty.c (the line discipline) kbd.c mouse.c
   x86_64/      entry.S trap.c mmu.c apic.c ioapic.c acpi.c pci.c (configuration space) hpet.c tsc.c rtc.c smp.c fpu.c

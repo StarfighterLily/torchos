@@ -1,0 +1,13 @@
+# sd_part: a partition's file is its own sectors (N5): read to its end and no further, written only at the disk's
+# writable and only within it; the GPT read from its backup when the primary's entries or header are bad; files
+# opened under a table fail once it's gone, even when it comes back; a plain MBR over a good GPT is the disk's table,
+# and a sector 0 whose status bytes no MBR has is none (kernel test, test=part).
+cmdline: root=rom test=part
+vm: qemu
+disk: 1M gpt
+part: linux 100 599 hearth
+part: data 600 2014 ash
+qemu: -device virtio-blk-pci,drive=disk0
+expect: torch: sdV0: the GPT's primary header or entries are bad; using the backup
+expect: torch: sdV0: a protective MBR, but no good GPT
+expect: torch: sdV0: mbr p1 63 1024\r?\n

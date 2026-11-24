@@ -10,7 +10,10 @@
  * disk, read and written at any byte offset: here it's cut into whole
  * sectors for the driver, through a buffer of the kernel's, and a write
  * of part of a sector reads the rest first. Every disk starts read-only;
- * writing writable to its ctl allows writes. Partitions (GPT) come later.
+ * writing writable to its ctl allows writes. Each partition (sdpart.c) is
+ * a file too, the same but for its own sectors; the table is read when
+ * the disk's directory is first looked at, and again when its ctl says
+ * partitions.
  */
 
 enum {
@@ -18,16 +21,20 @@ enum {
 	Qunit,
 	Qctl,
 	Qdata,
+	Qpart,
 
 	Nunit	= 16,
 };
 
-#define QID(n, t)	((u64)((n)+1)<<4 | (t))
-#define UNIT(path)	((int)((path)>>4) - 1)
+/* a file's path: the unit, a partition's index, the type */
+#define QID(n, p, t)	((u64)((n)+1)<<16 | (u64)(p)<<4 | (t))
+#define UNIT(path)	((int)((path)>>16) - 1)
+#define PART(path)	((int)((path)>>4 & 0xFFF))
 #define TYPE(path)	((int)((path) & 15))
 
 static SDunit *units[Nunit];
 static int nunit;		/* units are added at boot, before any process reads this */
+static char partname[KNAMELEN];	/* what partgen gives devdir, which keeps the pointer (one CPU runs the kernel, D8) */
 
 int
 sdadd(SDunit *u)
@@ -56,6 +63,40 @@ mkqid(Qid *q, u64 path, int type)
 	q->type = type;
 }
 
+/* u's partition k, or the one called name */
+static int
+partgen(Chan *c, SDunit *u, char *name, int k, Dir *dp)
+{
+	SDpart *p;
+	vlong len;
+	Qid q;
+
+	qlock(&u->lk);
+	if(waserror()){
+		qunlock(&u->lk);
+		nexterror();
+	}
+	if(!u->partsread)
+		sdreadparts(u);
+	if(name != nil)
+		for(k = 0; k < u->npart && strcmp(u->part[k].name, name) != 0; k++)
+			;
+	if(k < 0 || k >= u->npart){
+		poperror();
+		qunlock(&u->lk);
+		return -1;
+	}
+	p = &u->part[k];
+	mkqid(&q, QID(u->n, k, Qpart), QTFILE);
+	q.vers = u->partvers;
+	kstrcpy(partname, p->name, sizeof partname);
+	len = (p->end - p->start) * u->secsize;
+	poperror();
+	qunlock(&u->lk);
+	devdir(c, q, partname, len, eve, 0660, dp);
+	return 1;
+}
+
 static int
 sdgen(Chan *c, char *name, Dirtab *tab, int ntab, int i, Dir *dp)
 {
@@ -76,7 +117,7 @@ sdgen(Chan *c, char *name, Dirtab *tab, int ntab, int i, Dir *dp)
 				;
 		if(i >= nunit)
 			return -1;
-		mkqid(&q, QID(i, Qunit), QTDIR);
+		mkqid(&q, QID(i, 0, Qunit), QTDIR);
 		devdir(c, q, units[i]->name, 0, eve, DMDIR|0555, dp);
 		return 1;
 	}
@@ -87,24 +128,26 @@ sdgen(Chan *c, char *name, Dirtab *tab, int ntab, int i, Dir *dp)
 			mkqid(&q, Qtop, QTDIR);
 			devdir(c, q, "#S", 0, eve, DMDIR|0555, dp);
 		}else{
-			mkqid(&q, QID(n, Qunit), QTDIR);
+			mkqid(&q, QID(n, 0, Qunit), QTDIR);
 			devdir(c, q, u->name, 0, eve, DMDIR|0555, dp);
 		}
 		return 1;
 	}
-	if(name != nil)
-		i = strcmp(name, "ctl") == 0 ? 0 : strcmp(name, "data") == 0 ? 1 : -1;
+	if(name != nil && strcmp(name, "ctl") == 0)
+		i = 0;
+	else if(name != nil && strcmp(name, "data") == 0)
+		i = 1;
 	switch(i){
 	case 0:
-		mkqid(&q, QID(n, Qctl), QTFILE);
+		mkqid(&q, QID(n, 0, Qctl), QTFILE);
 		devdir(c, q, "ctl", 0, eve, 0660, dp);
 		return 1;
 	case 1:
-		mkqid(&q, QID(n, Qdata), QTFILE);
+		mkqid(&q, QID(n, 0, Qdata), QTFILE);
 		devdir(c, q, "data", u->sectors * u->secsize, eve, 0660, dp);
 		return 1;
 	}
-	return -1;
+	return partgen(c, u, name, i - 2, dp);
 }
 
 static Chan*
@@ -122,6 +165,18 @@ sdwalk(Chan *c, char *name)
 static int
 sdstat(Chan *c, uchar *db, int n)
 {
+	SDunit *u;
+	int stale;
+
+	/* a partition's path is its index in the table, which another partition may have now */
+	if(TYPE(c->qid.path) == Qpart){
+		u = units[UNIT(c->qid.path)];
+		qlock(&u->lk);
+		stale = c->qid.vers != u->partvers;
+		qunlock(&u->lk);
+		if(stale)
+			error(Epartvers);
+	}
 	return devstat(c, db, n, nil, 0, sdgen);
 }
 
@@ -138,20 +193,21 @@ sdclose(Chan *c)
 }
 
 /*
- * n bytes of u's data at off, to or from buf, in pieces of at most Sdmaxio
- * through a buffer the driver can hand its device: each piece the whole
- * sectors it touches, read first if it's a write of only part of one.
+ * n bytes of c's file (data, or a partition) at off, to or from buf, in
+ * pieces of at most Sdmaxio through a buffer the driver can hand its
+ * device: each piece the whole sectors it touches, read first if it's a
+ * write of only part of one.
  */
 static long
-sdrw(SDunit *u, char *buf, long n, vlong off, int write)
+sdrw(Chan *c, SDunit *u, char *buf, long n, vlong off, int write)
 {
 	uchar *b;
-	uvlong size, sec;
+	uvlong size, sec, base;
 	long done, k, o;
 	u32 ss, nsec;
+	SDpart *p;
 
 	ss = u->secsize;
-	size = u->sectors * ss;
 	if(off < 0 || n < 0)
 		error(Ebadarg);
 	b = malloc(Sdmaxio);
@@ -165,12 +221,21 @@ sdrw(SDunit *u, char *buf, long n, vlong off, int write)
 	}
 	if(write && !u->writable)
 		error(Ediskro);
+	base = 0;
+	size = u->sectors * ss;
+	if(TYPE(c->qid.path) == Qpart){
+		if(c->qid.vers != u->partvers || PART(c->qid.path) >= u->npart)
+			error(Epartvers);
+		p = &u->part[PART(c->qid.path)];
+		base = p->start;
+		size = (p->end - p->start) * ss;
+	}
 	if((uvlong)off >= size)
 		n = 0;
 	else if((uvlong)n > size - off)
 		n = size - off;
 	for(done = 0; done < n; done += k){
-		sec = (off + done) / ss;
+		sec = base + (off + done) / ss;
 		o = (off + done) % ss;
 		k = Sdmaxio - o;
 		if(k > n - done)
@@ -193,17 +258,34 @@ sdrw(SDunit *u, char *buf, long n, vlong off, int write)
 static long
 sdread(Chan *c, void *buf, long n, vlong off)
 {
-	char tmp[256];
 	SDunit *u;
+	char tmp[128 + sizeof u->model + Npart*KNAMELEN];
+	int k;
 
 	if(c->qid.type & QTDIR)
 		return devdirread(c, buf, n, nil, 0, sdgen);
 	u = units[UNIT(c->qid.path)];
-	if(TYPE(c->qid.path) == Qdata)
-		return sdrw(u, buf, n, off, 0);
-	snprint(tmp, sizeof tmp, "# model %s\n# sectors %llu %u\n%s\n", u->model, u->sectors, u->secsize,
-		u->writable ? "writable" : "readonly");
-	return ctlread(c, buf, n, off, tmp, "writable\nreadonly\n");
+	if(TYPE(c->qid.path) != Qctl)
+		return sdrw(c, u, buf, n, off, 0);
+	qlock(&u->lk);
+	if(waserror()){
+		qunlock(&u->lk);
+		nexterror();
+	}
+	if(!u->partsread)
+		sdreadparts(u);
+	/* snprint gives what it wrote, so the rest is appended within tmp */
+	k = snprint(tmp, sizeof tmp, "# model %s\n# sectors %llu %u\n", u->model, u->sectors, u->secsize);
+	if(u->npart > 0){
+		k += snprint(tmp+k, sizeof tmp - k, "# partitions");
+		for(int i = 0; i < u->npart; i++)
+			k += snprint(tmp+k, sizeof tmp - k, " %s", u->part[i].name);
+		k += snprint(tmp+k, sizeof tmp - k, "\n");
+	}
+	snprint(tmp+k, sizeof tmp - k, "%s\n", u->writable ? "writable" : "readonly");
+	poperror();
+	qunlock(&u->lk);
+	return ctlread(c, buf, n, off, tmp, "writable\nreadonly\npartitions\n");
 }
 
 static void
@@ -218,6 +300,8 @@ sdctl(void *arg, int nf, char **f, char *line)
 		u->writable = 1;
 	}else if(nf == 1 && strcmp(f[0], "readonly") == 0)
 		u->writable = 0;
+	else if(nf == 1 && strcmp(f[0], "partitions") == 0)
+		sdreadparts(u);
 	else
 		errorf("unknown control message: %s", line);
 }
@@ -230,9 +314,9 @@ sdwrite(Chan *c, void *buf, long n, vlong off)
 	if(c->qid.type & QTDIR)
 		error(Eisdir);
 	u = units[UNIT(c->qid.path)];
-	if(TYPE(c->qid.path) == Qdata)
-		return sdrw(u, buf, n, off, 1);
-	qlock(&u->lk);		/* writable doesn't change under a write */
+	if(TYPE(c->qid.path) != Qctl)
+		return sdrw(c, u, buf, n, off, 1);
+	qlock(&u->lk);		/* writable and the partitions don't change under a write */
 	if(waserror()){
 		qunlock(&u->lk);
 		nexterror();

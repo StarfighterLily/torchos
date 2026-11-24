@@ -1241,6 +1241,132 @@ sdtest(void)
 	kclose(ctl);
 }
 
+/* n bytes at off in a file that starts at the disk's byte base, against the pattern; the first wrong offset, or -1 */
+static vlong
+partcheck(int fd, uvlong base, uvlong off, long n)
+{
+	static char buf[4096];
+	long got;
+
+	got = kpread(fd, buf, n, off);
+	if(got != n)
+		return off + (got < 0 ? 0 : got);
+	for(long i = 0; i < n; i++)
+		if(buf[i] != diskbyte(base + off + i))
+			return off + i;
+	return -1;
+}
+
+static void
+printctl(int ctl)
+{
+	char buf[1024];
+	long n;
+
+	n = kpread(ctl, buf, sizeof buf - 1, 0);
+	buf[n < 0 ? 0 : n] = 0;
+	print("%s", buf);
+}
+
+/*
+ * Partitions on sd_part's disk (a GPT: hearth at sectors 100 to 599, ash
+ * after it): a partition's file reads and writes its own sectors and no
+ * others; a table made bad is read from its backup, and the files opened
+ * under it go on working while it's the same; with no good table they
+ * fail, even once it's good again.
+ */
+static void
+parttest(void)
+{
+	char w[700];
+	uchar mbr[16];
+	int data, ctl, h, h2;
+	uvlong size;
+
+	data = ctl = h = h2 = -1;
+	if(waserror()){
+		print("part: %s\n", up->errstr);
+		if(h2 >= 0)
+			kclose(h2);
+		if(h >= 0)
+			kclose(h);
+		if(data >= 0)
+			kclose(data);
+		if(ctl >= 0)
+			kclose(ctl);
+		return;
+	}
+	ctl = kopen("#S/sdV0/ctl", ORDWR);
+	data = kopen("#S/sdV0/data", ORDWR);
+	h = kopen("#S/sdV0/hearth", ORDWR);
+	printctl(ctl);
+	size = 500*512;
+	print("part: the first sector: %lld\n", partcheck(h, 100*512, 0, 512));
+	print("part: the last bytes: %lld\n", partcheck(h, 100*512, size-10, 10));
+	print("part: read past the end: %ld\n", kpread(h, w, 20, size-10));
+	print("part: write while read-only: %s\n", trywrite(h));
+
+	kpwrite(ctl, "writable", 8, 0);
+	memset(w, 'h', sizeof w);
+	print("part: wrote at the end: %ld\n", kpwrite(h, w, sizeof w, size-100));
+	print("part: the disk there: %lld\n", diskcheck(data, 599*512, 512, 600*512-100, 100, w));
+	print("part: the next partition: %lld\n", diskcheck(data, 600*512, 512, 0, 0, nil));
+	print("part: written past the end: %ld\n", kpwrite(h, w, 1, size));
+
+	/* the primary's entries no longer match their CRC: the backup is used, the same table */
+	kpwrite(data, "X", 1, 2*512 + 56);
+	kpwrite(ctl, "partitions", 10, 0);
+	printctl(ctl);
+	print("part: the open file, the same table: %s\n", tryread(h));
+
+	/* the entries mended, the primary's header made bad: the backup again */
+	kpwrite(data, "h", 1, 2*512 + 56);
+	kpwrite(data, "X", 1, 512);
+	kpwrite(ctl, "partitions", 10, 0);
+	printctl(ctl);
+	print("part: the open file, the same table: %s\n", tryread(h));
+
+	/* and the backup's header made bad too: no table, and the protective MBR isn't one */
+	kpwrite(data, "X", 1, 2047*512);
+	kpwrite(ctl, "partitions", 10, 0);
+	printctl(ctl);
+	print("part: the open file, no table: %s\n", tryread(h));
+	print("part: hearth, no table: %s\n", tryopen("#S/sdV0/hearth", OREAD));
+
+	/* the primary mended: the table is back, but not for files opened before */
+	kpwrite(data, "E", 1, 512);
+	kpwrite(ctl, "partitions", 10, 0);
+	printctl(ctl);
+	print("part: the open file, the table again: %s\n", tryread(h));
+	h2 = kopen("#S/sdV0/hearth", OREAD);
+	print("part: opened again: %lld\n", partcheck(h2, 100*512, 0, 512));
+
+	/*
+	 * An MBR of its own over the protective one, as when an MBR image is
+	 * written to a disk that had a GPT: the GPT behind it, good as it is,
+	 * isn't the disk's. One partition, FAT32 (0C), sectors 63 to 1023.
+	 */
+	memset(mbr, 0, sizeof mbr);
+	mbr[4] = 0x0C;
+	mbr[8] = 63;
+	mbr[12] = (1023-63+1) & 0xFF;
+	mbr[13] = (1023-63+1) >> 8;
+	kpwrite(data, mbr, sizeof mbr, 446);
+	kpwrite(ctl, "partitions", 10, 0);
+	printctl(ctl);
+
+	/* a status byte no MBR has (as in a FAT volume's boot sector): no table */
+	kpwrite(data, "\x12", 1, 446);
+	kpwrite(ctl, "partitions", 10, 0);
+	printctl(ctl);
+	kpwrite(ctl, "readonly", 8, 0);
+	poperror();
+	kclose(h2);
+	kclose(h);
+	kclose(data);
+	kclose(ctl);
+}
+
 void
 kerneltest(char *name)
 {
@@ -1287,6 +1413,8 @@ kerneltest(char *name)
 		pciintrtest();
 	else if(strcmp(name, "sd") == 0)
 		sdtest();
+	else if(strcmp(name, "part") == 0)
+		parttest();
 	else
 		panic("no test named %s", name);
 }

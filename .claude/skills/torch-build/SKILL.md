@@ -59,6 +59,9 @@ expect: torch:   [0-9a-f]{16} nullwrite\+0x      regex the raw log must match; m
 clock: 60                           the kernel's "torch: time N" must be within 60 s of the host's clock
 disk: 1M                            a fresh raw disk, QEMU's drive disk0 (qemu: -device virtio-blk-pci,drive=disk0);
                                     sector n reads "sector n\n", dots, "\n" (tests/cases/sd_rw checks against it)
+disk: 1M gpt                        the same with a GPT over it (or mbr; entries=N for a GPT), by tools/mkpart.py
+part: linux 100 599 hearth          one partition: type (esp data linux; hex byte for mbr), first, last, name;
+                                    part: - [N] leaves entries empty (tests/cases/sd_gptnames)
 ---
 echo hello                          typed on the serial line at rc's next "% " prompt (cmdline: root=rom)
 echo abd\x08c                       \xHH is that byte: \x08 backspace, \x1b[A up, \x15 ^U, \x12 ^R

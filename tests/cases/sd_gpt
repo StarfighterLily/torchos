@@ -1,0 +1,26 @@
+# sd_gpt: a disk's GPT partitions in #S (N5): a file each, named by GPT name, esp by type; each the sectors the table
+# gives it and no more; read-only until the disk's ctl says writable. The table is written by tools/mkpart.py.
+cmdline: root=rom
+vm: qemu
+disk: 1M gpt
+part: esp 34 99 EFI system partition
+part: linux 100 599 hearth
+part: -
+part: data 600 2014 ash
+qemu: -device virtio-blk-pci,drive=disk0
+expect: torch: sdV0: gpt esp 34 100\r?\n
+expect: torch: sdV0: gpt hearth 100 600\r?\n
+expect: torch: sdV0: gpt ash 600 2015\r?\n
+---
+ls /dev/sdV0
+cat /dev/sdV0/ctl
+read /dev/sdV0/esp
+read /dev/sdV0/hearth
+read /dev/sdV0/ash
+wc -c /dev/sdV0/esp /dev/sdV0/hearth
+echo hello >/dev/sdV0/hearth
+echo writable >/dev/sdV0/ctl
+echo hello >/dev/sdV0/hearth
+read /dev/sdV0/hearth
+read /dev/sdV0/esp
+exit

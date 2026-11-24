@@ -1,0 +1,19 @@
+Torch x86_64
+Torch: light it and see.
+% ls /dev/sdV0
+ctl
+data
+p1
+p3
+% cat /dev/sdV0/ctl
+# model virtio-blk
+# sectors 2048 512
+# partitions p1 p3
+readonly
+% read /dev/sdV0/p1
+sector 63
+% read /dev/sdV0/p3
+sector 200
+% wc -c /dev/sdV0/p1
+  18944 /dev/sdV0/p1
+% exit

@@ -1,0 +1,17 @@
+# sd_gptbig: a GPT of 1,024 entries (N5), 128 KB, more than #S reads at once: its CRC taken across the reads, and
+# partitions found in the second part, named and numbered by their entry.
+cmdline: root=rom
+vm: qemu
+disk: 2M gpt entries=1024
+part: data 300 399 first
+part: - 600
+part: linux 400 499 far
+part: data 500 599
+qemu: -device virtio-blk-pci,drive=disk0
+expect: torch: sdV0: gpt p603 500 600\r?\n
+---
+cat /dev/sdV0/ctl
+read /dev/sdV0/first
+read /dev/sdV0/far
+read /dev/sdV0/p603
+exit
