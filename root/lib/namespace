@@ -3,6 +3,7 @@
 # '#x' names are quoted, since # starts a comment. Devices join as their milestones bring them.
 bind '#c' /dev
 bind -a '#m' /dev
+bind -a '#P' /dev
 bind '#p' /proc
 bind -c '#e' /env
 bind -c '#s' /srv

@@ -43,9 +43,9 @@ it. Don't leave the code quietly different. Decisions that are the owner's to ma
 
 ## 4. Done means
 
-- `mingw32-make test-all` passes (BIOS and UEFI).
-- The milestone's "Done when" is met, or `docs/log.md` says exactly which part isn't and why (for example: no
-  VirtualBox on this host).
+- `mingw32-make test-all` passes (BIOS and UEFI), and `mingw32-make test-vbox` (VirtualBox, BIOS and EFI); a case
+  VirtualBox skips says why, and a failure only there is a real bug until shown otherwise.
+- The milestone's "Done when" is met, or `docs/log.md` says exactly which part isn't and why.
 - `mingw32-make budget` is within budget.
 - Manual pages for anything a user can now type or open (`root/sys/man/`, from N3 on).
 - An entry in `docs/log.md`: what was done, what was found, what moved. Short, factual, dated. Things that cost time

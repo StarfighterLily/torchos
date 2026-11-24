@@ -156,10 +156,18 @@ qemu-system-x86_64 -M q35 -m 1G -smp 4 -cdrom build/x86_64/torch.iso \
 `make vbox` (`tools/vbox.py`) boots `torch.img` under VirtualBox's BIOS and then its EFI with no window, prints
 each serial log, and saves the screens as `build/vbox/bios.png` and `efi.png`. `python tools/vbox.py --cmdline
 "root=rom test=mem" --expect "heap: ok"` runs a kernel self-test there. VirtualBox has no `isa-debug-exit`, so the
-script watches the serial log for the kernel's last line (`torch: halted`, or a panic's backtrace) instead of
-waiting for the machine to end. Its settings, the VM and the converted disk all live under `build/vbox`
-(`VBOX_USER_HOME`), and the VM is removed after each run. It isn't part of `make test-all` yet: the cases are
-run by hand before a milestone is called done ([log.md](log.md)).
+script watches the serial line for the kernel's last line instead of waiting for the machine to end: `torch: halted`,
+which a panic ends with too (`torch: halted: panic`, printed where QEMU would have ended with status 35). The serial
+line is a TCP connection VirtualBox makes to the script (`--uartmode1 tcpclient`), as QEMU's is to `torchrun.py`.
+Its settings, the VMs and the converted disks all live under `build/vbox` (`VBOX_USER_HOME`), and each VM is removed
+after its run.
+
+`make test-vbox` (`torchrun.py --vm vbox --fw all`) runs the transcript cases in VirtualBox, BIOS and EFI, two at a
+time, against the same expected transcripts as QEMU (they are recorded only in QEMU). Typing goes over the serial
+line, and `\k` keys become set-1 scan codes for VirtualBox's PS/2 keyboard. A case VirtualBox can't run is skipped
+with the reason: a warm reset that keeps memory (`reboot:`), the mouse (`\m`: `VBoxManage` can't move it), or a
+`qemu:` option other than `-smp` and `-m`. Each case gets twice its `timeout:`. The logs are
+`build/ARCH/test/NAME-vbox-FW.log`, and VirtualBox's own `build/vbox/NAME-vbox-FW-vbox.log`.
 
 `--type "echo hello" --type "{up}" --type exit` types each line at rc's next prompt on the PS/2 keyboard
 (`{up} {down} {left} {right} {home} {end} {bs} {del}` are those keys). The VM's clock is set to UTC, and
@@ -176,7 +184,7 @@ What it does with `VBoxManage` (today with the raw image converted to a VDI in p
 VBoxManage createvm --name torch --ostype Other_64 --register
 VBoxManage modifyvm torch --memory 1024 --cpus 2 --chipset ich9 --ioapic on --firmware efi \
     --graphicscontroller vmsvga --nic1 nat --nictype1 82540EM \
-    --uart1 0x3F8 4 --uartmode1 file "$PWD/build/vbox-serial.log"
+    --uart1 0x3F8 4 --uartmode1 tcpclient 127.0.0.1:PORT
 VBoxManage storagectl torch --name SATA --add sata --controller IntelAhci
 VBoxManage storageattach torch --storagectl SATA --port 0 --device 0 --type dvddrive \
     --medium build/x86_64/torch.iso
@@ -237,7 +245,7 @@ every other line byte for byte.
 
 The header's keys: `qemu:` (more QEMU options; the default machine is 1 CPU and 512 MB), `cmdline:` (the kernel's
 command line; default `root=rom test=exit`), `exit:` (the status QEMU must end with: 33, the default, is the kernel
-leaving through `isa-debug-exit` content with how things went; 35 is a panic), `fw:` (`bios` or `uefi` only), `timeout:` (seconds), and
+leaving through `isa-debug-exit` content with how things went; 35 is a panic), `fw:` (`bios` or `uefi` only), `vm:` (`qemu` only: a transcript that shows QEMU's hardware), `timeout:` (seconds), and
 `expect:` (a regular expression the raw log must match; may repeat), `clock:` (the kernel's `torch: time N` must be
 within that many seconds of the host's clock), and `reboot: yes` (a reset restarts the machine
 instead of ending QEMU, and the transcript is the last boot's: `boot_lastlog` resets on purpose).
@@ -272,7 +280,8 @@ it's ready (`os_notes` presses ^C so).
 make test                  # every case on x86-64 in QEMU (BIOS), in parallel
 make test ONLY=os_rc       # one, or a prefix
 make test UPDATE=1         # re-record expected output for cases that already have it, after looking at the diff
-make test-all              # x86-64 BIOS and UEFI, arm64, VirtualBox BIOS and EFI: the full matrix, before a milestone is done
+make test-all              # x86-64 BIOS and UEFI (arm64 from N11): before calling any change done
+make test-vbox             # the same cases in VirtualBox, BIOS and EFI: with test-all, the full matrix, before a milestone is done
 ```
 
 Cases that write a disk get a fresh copy of `disk.img`, and `hearthck` of it is appended to their output, as Flare's

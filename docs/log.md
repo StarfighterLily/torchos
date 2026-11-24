@@ -9,10 +9,11 @@ What was done, what was found, and what moved, milestone by milestone, newest la
 |-|-|
 | N0 Toolchain and "hello" | Done: QEMU and VirtualBox, BIOS and UEFI. The ISO is built (`make iso`) and boots in QEMU. **Owed**: the ISO in VirtualBox and on a real stick (`vbox.py` still boots `torch.img`) |
 | N1 Memory and traps | Done: QEMU and VirtualBox, BIOS and UEFI. **Owed**: `lastlog` on a machine that keeps memory over a reset other than QEMU (VirtualBox clears it); the per-CPU page cache (N6); `smalloc` (N3) |
-| N2 Interrupts, time, keyboard, console | Done: QEMU and VirtualBox, BIOS and UEFI. **Owed**: `#c` as files, keymaps loaded through `kbmap`, and `^C` as a note (all N3, with processes and files); the keyboard's lights; the PS/2 mouse and Shift+PageUp on VirtualBox (seen only in QEMU) |
-| N3 Processes, the first programs, rc | Done in QEMU, BIOS and UEFI: processes, the scheduler, files, user mode, exec, rfork, await, pipes, notes, `#p`, `#e`, `limit procs` and `limit fds`, `killtree`; libc and libbio; `init`, `rc`, `echo cat ls wc pwd ps kill sleep date mkdir`, `fault`, `count`, `torture`; Flare's `os_boot`, `os_calls`, `os_faults`, `os_rc`, `os_rc2`, `os_proc`, `os_notes` in native form, and `os_torture`. `torture all` passes in VirtualBox (BIOS, EFI). **Owed**: the other sessions in VirtualBox; the monitor's cases moved to rc and the monitor gone; rc's functions in `/env`, `<{}` and here documents |
-| N4 Namespaces, 9P, copy-on-write, commit, shared text | Done in QEMU, BIOS and UEFI: namespaces, `bind`/`mount`/`unmount`, unions, `#s`, `devmask`/`nomount`, `/proc/n/ns`; `#M` and 9P, `wstat`, `lib9p`, `ramfs` and `/tmp`, `rofs`, `sandbox`; copy-on-write `rfork` and commit; `RFMEM`, `segattach`, `rendezvous`, semaphores, libc's `Lock`, `libthread`; the image cache (shared text) and `/proc/n/segment`; `#g`; `limit mem`; the ctl grammar and the replay test (`replay`, `os_replay`); Flare's `os_ns`, `os_mount`, `os_srv` and `os_heap` (its `heap` half) in native form; `heap` also in VirtualBox (BIOS, EFI). **Owed**: `os_heap`'s `ed` half (with `ed`, N5); the other sessions in VirtualBox (no case runner for it yet) |
-| N5 onwards | Not started |
+| N2 Interrupts, time, keyboard, console | Done: QEMU and VirtualBox, BIOS and UEFI. **Owed**: `#c` as files, keymaps loaded through `kbmap`, and `^C` as a note (all N3, with processes and files); the keyboard's lights; the PS/2 mouse and Shift+PageUp on VirtualBox (seen only in QEMU; the keyboard's case, `kbd_keys`, passes there) |
+| N3 Processes, the first programs, rc | Done in QEMU, BIOS and UEFI: processes, the scheduler, files, user mode, exec, rfork, await, pipes, notes, `#p`, `#e`, `limit procs` and `limit fds`, `killtree`; libc and libbio; `init`, `rc`, `echo cat ls wc pwd ps kill sleep date mkdir`, `fault`, `count`, `torture`; Flare's `os_boot`, `os_calls`, `os_faults`, `os_rc`, `os_rc2`, `os_proc`, `os_notes` in native form, and `os_torture`. Every session passes in VirtualBox too (BIOS, EFI; `make test-vbox`). **Owed**: the monitor's cases moved to rc and the monitor gone; rc's functions in `/env`, `<{}` and here documents |
+| N4 Namespaces, 9P, copy-on-write, commit, shared text | Done in QEMU, BIOS and UEFI: namespaces, `bind`/`mount`/`unmount`, unions, `#s`, `devmask`/`nomount`, `/proc/n/ns`; `#M` and 9P, `wstat`, `lib9p`, `ramfs` and `/tmp`, `rofs`, `sandbox`; copy-on-write `rfork` and commit; `RFMEM`, `segattach`, `rendezvous`, semaphores, libc's `Lock`, `libthread`; the image cache (shared text) and `/proc/n/segment`; `#g`; `limit mem`; the ctl grammar and the replay test (`replay`, `os_replay`); Flare's `os_ns`, `os_mount`, `os_srv` and `os_heap` (its `heap` half) in native form; every session also in VirtualBox (BIOS, EFI). **Owed**: `os_heap`'s `ed` half (with `ed`, N5) |
+| N5 Disks and Hearth | Started: PCI enumeration (ECAM and the ports), `#P/pci`, `pci`. **Next**: MSI and MSI-X, virtio and virtio-blk, AHCI, `#S`... |
+| N6 onwards | Not started |
 
 ## 2026-11-16: N0, and the first part of N1
 
@@ -1313,3 +1314,68 @@ VirtualBox.
 ### Next
 
 N4 is done in QEMU. A case runner for VirtualBox (the sessions there); then N5: PCI, virtio-blk, `#S`, Hearth.
+
+## 2026-11-24: the cases in VirtualBox; N5 begins: PCI
+
+### Done
+
+- **`make test-vbox`** (`torchrun.py --vm vbox`): the transcript cases in VirtualBox, BIOS and EFI, two at a time,
+  against the transcripts recorded in QEMU. `vbox.py`'s VM became a `Machine` that `torchrun.py` drives as it does a
+  `qemu.Qemu`: the serial line is a TCP connection VirtualBox makes to the harness (`--uartmode1 tcpclient`), so typing
+  is as in QEMU, and `\k` keys are set-1 scan codes through `keyboardputscancode`. A case it can't run is skipped
+  with the reason (`reboot:`, the mouse, a `qemu:` option other than `-smp` and `-m`); `vm: qemu` keeps a case whose
+  transcript shows QEMU's hardware to QEMU. Each case gets twice its timeout. **All 80 runnable cases pass** (6
+  skipped: `boot_lastlog`, `kbd_mouse`, `mem_gbpages`), so every N3 and N4 session passes in VirtualBox, and
+  `kbd_keys` does: the PS/2 keyboard works there.
+- A panic's last line is `torch: halted: panic` when the machine goes on (no `test=`, or VirtualBox, which can't be
+  left), so a harness knows the backtrace is all out.
+- **PCI** (N5's first bullet, but MSI): `x86_64/pci.c` reaches configuration space through ECAM from the MCFG, a bus
+  mapped as the walk first touches it, or through `0xCF8`/`0xCFC` (`pci=legacy`, or no MCFG); accesses are aligned
+  and of width 1, 2 or 4, and ECAM's go through `eax`. `port/pci.c` walks from bus 0 through bridges (below a PCI
+  Express root or downstream port, device 0 only), measures BARs (I/O, 32- and 64-bit; the size is the lowest bit
+  that sticks; a host bridge's decode is never turned off), keeps the functions in address order, and finds
+  capabilities (`pcicap`, for MSI next). `#P` (devplat.c) serves `pci`, bound on `/dev`; `debug=pci` prints its lines
+  at boot. `pci` (pci(1)) lists the functions with what kind each is, without the firmware's addresses (`-v` adds
+  them). platform(3), pci(1).
+- **Tests**: `pci_list` (q35 with two root ports, a PCI Express to PCI bridge behind one, virtio devices behind both:
+  bridges two deep, 64-bit BARs that OVMF puts above 4G), `pci_legacy` (the same machine through the ports: the same
+  list), `pci_pc` (QEMU's i440FX, which has no MCFG: the ports without asking). Mutation-tested: dropping a 64-bit
+  BAR's top half fails `pci_list` on UEFI. `os_boot`, `os_mount`, `os_ns`, `os_rc`, `os_srv` re-recorded for
+  `/bin/pci` and `#P` on `/dev`. In VirtualBox (ICH9), ECAM and the ports find the same six functions, AHCI
+  (`8086/2829`) among them.
+
+### Found
+
+- **The kernel review** found: a failed ECAM read (bus outside the window, `vmap` failing) gave 32 ones for a 2-byte
+  read, so the walk would have seen `ffff/ffff` at all 32 devices and 8 functions of a bus; reads now give ones of
+  their width, and ECAM is used only when its window starts at bus 0. Turning off decode to size a host bridge's
+  BARs can turn off memory on some chipsets (Linux never does). A 64-bit size of `~mask + 1` is enormous for a
+  device that wires its top address bits to zero. Some PCI Express ports pass configuration cycles to every device
+  number, so a device behind one appears 32 times. ECAM on AMD's families 10h to 15h must be through `eax`.
+- VirtualBox's ICH9 has no function at 0.0.0 (no host bridge in the list), by ECAM or ports alike.
+- On Windows a killed QEMU's handle on its image lingers for a moment: `torchrun.py` crashed removing it once while
+  another QEMU had the same case's image; removal now retries.
+- The Bash tool's `\\`-to-`\` rewriting reached a Python heredoc's `\r` again (a case file got a carriage return in
+  an `expect:` line): scripts with backslashes are written with the Write tool and run from a file.
+
+### Moved
+
+- [build.md](build.md): `make test-vbox`, and VirtualBox's serial line as a TCP connection; `make test-all` is QEMU's
+  half of the matrix and `test-vbox` the other, before a milestone is done (the torch-milestone skill says so).
+  [kernel.md](kernel.md): `port/pci.c` (the walk, BARs, MSI: portable, since AArch64's ECAM is walked the same way)
+  beside `x86_64/pci.c` (configuration space). [platforms.md](platforms.md): how the walk goes, `pci=legacy`,
+  `debug=pci`.
+
+### Accepted for now
+
+- Only the MCFG's first entry is used (segment 0); firmware that splits segment 0 over entries, or a second segment,
+  isn't reached.
+- The walk follows bridges' bus numbers as firmware left them; nothing is renumbered or assigned. Functions behind
+  a bridge firmware didn't number are not found.
+- Nothing yet tests ECAM failing or a 64-bit BAR of 4 GB or more.
+- `#P/pci` is made whole for each read (308 bytes a function).
+
+### Next
+
+MSI and MSI-X through `pcicap` (tested with QEMU's `edu` device, which raises an interrupt when asked), with
+`intrenable` taking a PCI function; then the virtio core and virtio-blk; AHCI; `#S`.

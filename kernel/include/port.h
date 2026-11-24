@@ -27,6 +27,7 @@ typedef struct Mach	Mach;
 typedef struct Memrange	Memrange;
 typedef struct Module	Module;
 typedef struct Page	Page;
+typedef struct Pcidev	Pcidev;
 typedef struct Pte	Pte;
 typedef struct Segment	Segment;
 typedef struct Tos	Tos;
@@ -1004,6 +1005,31 @@ void	kbdkey(int key, int down);
 void	kbdopen(void);			/* #c/kbd: take the keyboard from the console */
 void	kbdclose(void);
 int	kbdread(char *buf, int n);	/* the next event as a line: "d a A", "u a" */
+
+/*
+ * pci.c: the PCI functions found at boot, in address order. bdf is
+ * bus<<8 | device<<3 | function; each mem[] with a size is a window a BAR
+ * asks for, in memory or (io) I/O space.
+ */
+struct Pcidev {
+	u32	bdf;
+	u16	vid, did;	/* vendor, device */
+	u8	ccrb, ccru, ccrp;	/* class, subclass, programming interface */
+	u8	rid;		/* revision */
+	u8	hdr;		/* header type: 0 a device, 1 a bridge */
+	struct {
+		u64	bar;
+		u64	size;
+		u8	io;
+	} mem[6];
+	char	*driver;	/* the driver that has it, or nil */
+	Pcidev	*next;
+};
+extern Pcidev *pcilist;
+extern int npci;
+void	pciinit(void);		/* find them all, once, at boot */
+int	pcicap(Pcidev*, int id);	/* where capability id is in its configuration space, or -1 */
+long	pciread(char *buf, long n, vlong off);	/* #P/pci */
 
 /* mouse.c: the pointer, which #m serves */
 void	mousetrack(int dx, int dy, int buttons);

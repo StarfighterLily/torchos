@@ -14,6 +14,7 @@ mingw32-make iso                build/x86_64/torch.iso (builds xorriso with Cygw
 mingw32-make test               transcript tests in QEMU, BIOS        ONLY=name-or-prefix   UPDATE=1 to record
 mingw32-make test-all           the same on BIOS and UEFI: run before calling anything done
 mingw32-make budget             line counts against docs/design.md §6
+mingw32-make test-vbox          the same cases in VirtualBox, BIOS and EFI (ONLY= too): before a milestone is done
 mingw32-make vbox               boot in VirtualBox (BIOS, EFI): serial logs and screens in build/vbox
 python tools/qemu.py --headless --timeout 20 --shot build/shot.png      boot, print the serial log, save the screen
 python tools/qemu.py --headless --smp 1 --cmdline "root=rom test=null"  boot with another kernel command line

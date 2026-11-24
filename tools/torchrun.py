@@ -5,6 +5,8 @@
     python tools/torchrun.py --fw all            BIOS and UEFI
     python tools/torchrun.py --only os_rc        one case, or every case with that prefix
     python tools/torchrun.py --update            record tests/expected/NAME.out (read the diff first)
+    python tools/torchrun.py --vm vbox --fw all  in VirtualBox (vbox.py), against the same transcripts;
+                                                 cases needing what only QEMU can do are skipped
 
 A case is tests/cases/NAME: a header, a line of ---, then what to type.
 
@@ -12,6 +14,7 @@ A case is tests/cases/NAME: a header, a line of ---, then what to type.
     qemu: -smp 2 -m 256M        more QEMU options (default: 1 CPU, 512M)
     cmdline: root=rom test=exit the kernel's command line (this is the default)
     fw: bios                    only this firmware (default: whichever is asked for)
+    vm: qemu                    only this virtual machine: for a transcript that shows its hardware
     timeout: 60                 seconds for the whole case (default 60)
     exit: 35                    the status QEMU must end with (default 33; 35 is a panic)
     reboot: yes                 a reset restarts the machine instead of ending QEMU; the
@@ -50,11 +53,14 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import mkimage
 import qemu
+import vbox
 
 ROOT = qemu.ROOT
 PROMPT = "% "
 BANNER = "Torch "
 NOSTART = "QEMU didn't start"
+SKIP = "skip"
+VBOX = None             # vbox.Vbox, with --vm vbox
 
 
 class Case:
@@ -63,6 +69,7 @@ class Case:
         self.qemu = []
         self.cmdline = "root=rom test=exit"
         self.fw = None
+        self.vm = None
         self.timeout = 60.0
         self.exit = qemu.EXIT_OK
         self.reboot = False
@@ -91,6 +98,8 @@ class Case:
                     self.cmdline = value
                 elif key == "fw":
                     self.fw = value
+                elif key == "vm":
+                    self.vm = value
                 elif key == "timeout":
                     self.timeout = float(value)
                 elif key == "exit":
@@ -139,28 +148,37 @@ def typed(line):
     return data + b"\n"
 
 
-def press(q, chords):
-    """Press each chord (keys joined by -) on QEMU's keyboard, one after another."""
-    for chord in chords.split():
-        names = chord.split("-") if len(chord) > 1 else [chord]
-        keys = [{"type": "qcode", "data": k} for k in names]
-        reply = q.command("send-key", keys=keys, **{"hold-time": 40})
-        if reply is None or "error" in reply:
-            return f"QEMU wouldn't press {chord}: {reply}"
-        time.sleep(0.1)         # QEMU holds a chord for hold-time, and the next mustn't overlap it
+def unrunnable(case, vm):
+    """Why case can't run in vm, or None. QEMU runs everything; VirtualBox lacks a few of its tools."""
+    if case.vm not in (None, vm):
+        return f"{case.vm}'s hardware (vm: {case.vm})"
+    if vm == "qemu":
+        return None
+    if case.reboot:
+        return "a warm reset that keeps memory (VirtualBox clears it)"
+    if any(line.startswith("\\m ") for line in case.script):
+        return "the mouse (VBoxManage can't move it)"
+    opts = list(case.qemu)
+    while opts:
+        o = opts.pop(0)
+        if o in ("-smp", "-m") and opts:
+            opts.pop(0)
+        else:
+            return f"QEMU's {o}"
     return None
 
 
-def mouse(q, words):
-    """Move QEMU's mouse by dx, dy with the named buttons down (and the others up)."""
-    dx, dy, down = int(words[0]), int(words[1]), words[2:]
-    events = [{"type": "btn", "data": {"down": b in down, "button": b}} for b in ("left", "middle", "right")]
-    events += [{"type": "rel", "data": {"axis": "x", "value": dx}},
-               {"type": "rel", "data": {"axis": "y", "value": dy}}]
-    reply = q.command("input-send-event", events=events)
-    if reply is None or "error" in reply:
-        return f"QEMU wouldn't move the mouse: {reply}"
-    return None
+def vmsize(case):
+    """The case's CPUs and memory (MB), from its qemu: line."""
+    cpus, mem = 1, 512
+    opts = list(case.qemu)
+    for o, v in zip(opts, opts[1:]):
+        if o == "-smp":
+            cpus = int(v)
+        elif o == "-m":
+            n = int(v.rstrip("MGmg"))
+            mem = n * 1024 if v[-1] in "Gg" else n
+    return cpus, mem
 
 
 def type_script(q, case, deadline):
@@ -176,9 +194,9 @@ def type_script(q, case, deadline):
         elif line.startswith("\\e"):
             q.send(typed(line[2:]))
         elif line.startswith("\\K "):
-            problem = press(q, line[3:])
+            problem = q.press(line[3:])
         elif line.startswith("\\m "):
-            problem = mouse(q, line[3:].split())
+            problem = q.mouse(line[3:].split())
         elif line.startswith("\\u "):
             # until a program says something: for typing at it once it's ready
             seen = q.wait_for(line[3:], seen, deadline)
@@ -189,7 +207,7 @@ def type_script(q, case, deadline):
             if seen < 0:
                 return f"no prompt before: {line}"
             if line.startswith("\\k "):
-                problem = press(q, line[3:])
+                problem = q.press(line[3:])
             else:
                 q.send(typed(line))
         if problem:
@@ -197,13 +215,39 @@ def type_script(q, case, deadline):
     return None
 
 
-def run(case, fw, arch, update):
+def discard(path):
+    """Remove a file a virtual machine just let go of: on Windows a killed process's handles close a moment later."""
+    for _ in range(50):
+        try:
+            os.remove(path)
+            return
+        except FileNotFoundError:
+            return
+        except PermissionError:
+            time.sleep(0.1)
+    os.remove(path)
+
+
+def machine(case, image, arch, fw, vm, work, tag):
+    """The virtual machine to run case in, and the seconds it is given."""
+    if vm == "vbox":
+        cpus, mem = vmsize(case)
+        # VirtualBox here runs on Hyper-V: slower to start and steadily slower to run than QEMU
+        return vbox.Machine(VBOX, image, tag, fw, cpus, mem), case.timeout * 2
+    return qemu.Qemu(image, arch, fw, smp=1, mem="512M", extra=case.qemu, workdir=work,
+                     reboot=case.reboot), case.timeout
+
+
+def run(case, fw, arch, update, vm="qemu"):
     """Run one case; returns (label, problem or None, detail)."""
-    label = f"{case.name} ({fw})"
+    label = f"{case.name} ({fw})" if vm == "qemu" else f"{case.name} ({vm} {fw})"
     build = os.path.join(ROOT, "build", arch)
     work = os.path.join(build, "test")
     os.makedirs(work, exist_ok=True)
-    tag = f"{case.name}-{fw}"
+    tag = f"{case.name}-{fw}" if vm == "qemu" else f"{case.name}-{vm}-{fw}"
+    why = unrunnable(case, vm)
+    if why:
+        return label, SKIP, why
     image = os.path.join(work, tag + ".img")
     mkimage.build(image, os.path.join(build, "torch"), [os.path.join(build, "root.tar")], case.cmdline,
                   limine_dir=os.path.join(ROOT, "third_party", "limine"))
@@ -211,8 +255,8 @@ def run(case, fw, arch, update):
     # QEMU can die as it starts: on this host, when there's no memory for a large guest beside the
     # other cases running. Those end within seconds, so try again a few times before calling it a failure.
     for attempt in range(2):
-        q = qemu.Qemu(image, arch, fw, smp=1, mem="512M", extra=case.qemu, workdir=work, reboot=case.reboot)
-        deadline = time.time() + case.timeout
+        q, timeout = machine(case, image, arch, fw, vm, work, tag)
+        deadline = time.time() + timeout
         try:
             q.start()
             break
@@ -220,7 +264,7 @@ def run(case, fw, arch, update):
             q.kill()
             time.sleep(5)
     else:
-        os.remove(image)
+        discard(image)
         why = ""
         if os.path.exists(q.errlog):
             with open(q.errlog, errors="replace") as f:
@@ -238,12 +282,12 @@ def run(case, fw, arch, update):
         f.write(raw.replace("\r", ""))
     with open(os.path.join(work, tag + ".out"), "w", encoding="utf-8", newline="\n") as f:
         f.write(got)
-    os.remove(image)
+    discard(image)
 
     if problem is None and status is None:
-        problem = f"still running after {case.timeout:g} s"
+        problem = f"still running after {timeout:g} s"
     if problem is None and status != case.exit:
-        problem = f"QEMU ended with status {status}, not {case.exit}"
+        problem = f"{'QEMU' if vm == 'qemu' else 'the kernel'} ended with status {status}, not {case.exit}"
     if problem is None:
         for pattern in case.expect:
             if not re.search(pattern, raw):
@@ -274,13 +318,21 @@ def run(case, fw, arch, update):
 
 
 def main():
-    ap = argparse.ArgumentParser(description="run Torch's transcript tests in QEMU")
+    ap = argparse.ArgumentParser(description="run Torch's transcript tests in QEMU or VirtualBox")
     ap.add_argument("--arch", default="x86_64")
     ap.add_argument("--fw", choices=["bios", "uefi", "all"], default="bios")
     ap.add_argument("--only", default="", help="a case's name, or a prefix of several")
     ap.add_argument("--update", action="store_true", help="record the expected transcripts")
-    ap.add_argument("-j", type=int, default=min(4, os.cpu_count() or 1), help="cases at once")
+    ap.add_argument("--vm", choices=["qemu", "vbox"], default="qemu", help="the virtual machine")
+    ap.add_argument("-j", type=int, default=None, help="cases at once (default 4 in QEMU, 2 in VirtualBox)")
     a = ap.parse_args()
+    if a.j is None:
+        a.j = min(4 if a.vm == "qemu" else 2, os.cpu_count() or 1)
+    if a.update and a.vm != "qemu":
+        sys.exit("torchrun.py: transcripts are recorded in QEMU; VirtualBox is checked against them")
+    if a.vm == "vbox":
+        global VBOX
+        VBOX = vbox.Vbox(os.path.join(ROOT, "build", "vbox"))
 
     if not os.path.exists(os.path.join(ROOT, "build", a.arch, "torch")):
         sys.exit("torchrun.py: no kernel: build first")
@@ -296,18 +348,22 @@ def main():
 
     failed = 0
     with concurrent.futures.ThreadPoolExecutor(a.j) as pool:
-        results = list(zip(jobs, pool.map(lambda j: run(j[0], j[1], a.arch, a.update), jobs)))
+        results = list(zip(jobs, pool.map(lambda j: run(j[0], j[1], a.arch, a.update, a.vm), jobs)))
+    skipped = 0
     for job, (label, problem, detail) in results:
         if problem == NOSTART:
             # no memory for it beside the others: it has the host to itself now
-            label, problem, detail = run(job[0], job[1], a.arch, a.update)
-        if problem is None:
+            label, problem, detail = run(job[0], job[1], a.arch, a.update, a.vm)
+        if problem == SKIP:
+            skipped += 1
+            print(f"skip  {label}: needs {detail}")
+        elif problem is None:
             print(f"ok    {label}" + (f"  {detail}" if detail else ""))
         else:
             failed += 1
             print(f"FAIL  {label}: {problem}")
             sys.stdout.write(detail)
-    print(f"{len(jobs) - failed} passed, {failed} failed")
+    print(f"{len(jobs) - failed - skipped} passed, {failed} failed" + (f", {skipped} skipped" if skipped else ""))
     sys.exit(1 if failed else 0)
 
 

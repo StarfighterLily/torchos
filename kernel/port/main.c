@@ -182,6 +182,7 @@ main2(void)
 	timeinit();
 	archdevices();
 	devreset();
+	pciinit();
 
 	/* 8. process 1; or a self-test in a kernel process */
 	if(bootarg("test", test, sizeof test) != nil)

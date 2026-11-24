@@ -82,6 +82,7 @@ mcalls: done
 % ns
 bind '#c' /dev
 bind -a '#m' /dev
+bind -a '#P' /dev
 bind '#p' /proc
 bind -c '#e' /env
 bind -c '#s' /srv
@@ -136,6 +137,7 @@ x
 % ns
 bind '#c' /dev
 bind -a '#m' /dev
+bind -a '#P' /dev
 bind '#p' /proc
 bind -c '#e' /env
 bind -c '#s' /srv
@@ -143,7 +145,7 @@ bind -c '#g' /n/seg
 mount -c '#s/tmp' /tmp
 mount -c '#|/data' /n
 % cat /proc/$pid/ns | wc -l
-      8
+      9
 % ramfs -s two
 % ls /srv
 tmp
@@ -168,6 +170,7 @@ third
 % ns
 bind '#c' /dev
 bind -a '#m' /dev
+bind -a '#P' /dev
 bind '#p' /proc
 bind -c '#e' /env
 bind -c '#s' /srv

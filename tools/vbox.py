@@ -12,18 +12,22 @@
                                                  {bs} {del} are those keys
 
 Each run makes a VM, boots build/ARCH/torch.img (converted to a VDI) without
-a window, waits for the kernel's last line ("torch: halted", or a panic's
-backtrace) or the timeout, saves the screen as build/vbox/FW.png and the
+a window, waits for the kernel's last line ("torch: halted", which a panic
+also ends with) or the timeout, saves the screen as build/vbox/FW.png and the
 serial line as build/vbox/FW.log, then powers the VM off and removes it.
 The exit status is 0 if every run reached its end and matched --expect.
 
-VirtualBox has no isa-debug-exit, so the kernel doesn't end the machine as
-it does in QEMU: this script watches the serial log instead.
+Also a module: torchrun.py --vm vbox runs the transcript tests through the
+Machine class below, which looks like qemu.Qemu to it.
 
-Everything VirtualBox keeps (its settings, the VM, the disk) is under
+VirtualBox has no isa-debug-exit, so the kernel doesn't end the machine as
+it does in QEMU: the end is seen on the serial line, which is a TCP
+connection VirtualBox makes to us (uartmode tcpclient), as QEMU's is.
+
+Everything VirtualBox keeps (its settings, the VMs, the disks) is under
 build/vbox, through VBOX_USER_HOME, so the host's own VirtualBox setup is
 left alone -- unless VirtualBox is already running: its service then serves
-this script too, and the VM appears in (and is removed from) its list.
+this script too, and the VMs appear in (and are removed from) its list.
 
 VBoxManage is looked for in $VBOX_DIR, then on PATH, then in E:/VirtualBox
 and C:/Program Files/Oracle/VirtualBox.
@@ -32,20 +36,60 @@ import argparse
 import os
 import re
 import shutil
+import socket
 import subprocess
 import sys
+import threading
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import mkimage  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-END = ("torch: halted", "torch: backtrace:")
+END = "torch: halted"
+PANICKED = "torch: halted: panic"
+EXIT_OK = 33            # what QEMU's isa-debug-exit would have said (qemu.py)
+EXIT_PANIC = 35
 PROMPT = "% "
 
-# scan codes (set 1, press then release) for the keys --type names in braces
-KEYS = {"up": "e0 48 e0 c8", "down": "e0 50 e0 d0", "left": "e0 4b e0 cb", "right": "e0 4d e0 cd",
-        "home": "e0 47 e0 c7", "end": "e0 4f e0 cf", "bs": "0e 8e", "del": "e0 53 e0 d3", "enter": "1c 9c"}
+# PC scan codes, set 1 (what a PS/2 keyboard sends through the i8042's translation), by QEMU's names for
+# the keys (qcodes), so that a case's \k lines mean the same here. A key's release is its code | 0x80;
+# an extended key's codes follow e0 both times. From the IBM PC AT Technical Reference's scan code table.
+SCAN = {
+    "esc": "01", "1": "02", "2": "03", "3": "04", "4": "05", "5": "06", "6": "07", "7": "08", "8": "09",
+    "9": "0a", "0": "0b", "minus": "0c", "equal": "0d", "backspace": "0e", "tab": "0f",
+    "q": "10", "w": "11", "e": "12", "r": "13", "t": "14", "y": "15", "u": "16", "i": "17", "o": "18",
+    "p": "19", "bracket_left": "1a", "bracket_right": "1b", "ret": "1c", "ctrl": "1d",
+    "a": "1e", "s": "1f", "d": "20", "f": "21", "g": "22", "h": "23", "j": "24", "k": "25", "l": "26",
+    "semicolon": "27", "apostrophe": "28", "grave_accent": "29", "shift": "2a", "backslash": "2b",
+    "z": "2c", "x": "2d", "c": "2e", "v": "2f", "b": "30", "n": "31", "m": "32", "comma": "33",
+    "dot": "34", "slash": "35", "shift_r": "36", "kp_multiply": "37", "alt": "38", "spc": "39",
+    "caps_lock": "3a", "f1": "3b", "f2": "3c", "f3": "3d", "f4": "3e", "f5": "3f", "f6": "40",
+    "f7": "41", "f8": "42", "f9": "43", "f10": "44", "num_lock": "45", "scroll_lock": "46",
+    "kp_7": "47", "kp_8": "48", "kp_9": "49", "kp_subtract": "4a", "kp_4": "4b", "kp_5": "4c",
+    "kp_6": "4d", "kp_add": "4e", "kp_1": "4f", "kp_2": "50", "kp_3": "51", "kp_0": "52",
+    "kp_decimal": "53", "f11": "57", "f12": "58",
+    "kp_enter": "e0 1c", "ctrl_r": "e0 1d", "kp_divide": "e0 35", "alt_r": "e0 38", "home": "e0 47",
+    "up": "e0 48", "pgup": "e0 49", "left": "e0 4b", "right": "e0 4d", "end": "e0 4f", "down": "e0 50",
+    "pgdn": "e0 51", "insert": "e0 52", "delete": "e0 53",
+}
+
+# what vbox.py --type names in braces
+BRACED = {"up": "up", "down": "down", "left": "left", "right": "right", "home": "home", "end": "end",
+          "bs": "backspace", "del": "delete", "enter": "ret"}
+
+
+def scancodes(chord):
+    """The bytes for a chord (keys joined by -): each key pressed in order, released in reverse."""
+    names = chord.split("-") if len(chord) > 1 else [chord]
+    down, up = [], []
+    for name in names:
+        if name not in SCAN:
+            return None
+        codes = SCAN[name].split()
+        down += codes
+        up = codes[:-1] + [f"{int(codes[-1], 16) | 0x80:02x}"] + up
+    return down + up
 
 
 def find_vboxmanage():
@@ -57,6 +101,8 @@ def find_vboxmanage():
 
 
 class Vbox:
+    """VBoxManage, with VirtualBox's state kept under work/home."""
+
     def __init__(self, work):
         self.exe = find_vboxmanage()
         self.work = work
@@ -69,72 +115,168 @@ class Vbox:
             raise RuntimeError(f"VBoxManage {' '.join(args)}:\n{r.stdout}{r.stderr}")
         return r
 
-    def remove(self, name):
-        self.manage("controlvm", name, "poweroff", check=False)
-        # VirtualBox's own log of the run says how it ran the machine: kept beside the serial log
-        vmlog = os.path.join(self.work, name, "Logs", "VBox.log")
+
+class Machine:
+    """One headless VirtualBox VM, driven as torchrun.py drives a qemu.Qemu.
+
+    tag names the VM and its files under work: work/tag.vdi (the image), and
+    after it ends work/tag-vbox.log (VirtualBox's own log of the run).
+    """
+
+    def __init__(self, vbox, image, tag, fw="bios", cpus=1, mem=512):
+        self.vbox = vbox
+        self.image = image
+        self.name = f"torch-{tag}"
+        self.tag = tag
+        self.fw = {"uefi": "efi"}.get(fw, fw)
+        self.cpus = cpus
+        self.mem = mem
+        self.vdi = os.path.join(vbox.work, f"{tag}.vdi")
+        self.errlog = os.path.join(vbox.work, f"{tag}-vbox.err")
+        self.output = bytearray()
+        self.lock = threading.Lock()
+        self.serial = None
+        self.started = False
+
+    def manage(self, *args, check=True):
+        return self.vbox.manage(*args, check=check)
+
+    def start(self):
+        self.remove()
+        if os.path.exists(self.vdi):
+            os.remove(self.vdi)
+        listener = socket.socket()
+        listener.bind(("127.0.0.1", 0))
+        listener.listen(1)
+        listener.settimeout(60)
+        port = listener.getsockname()[1]
+        try:
+            self.manage("convertfromraw", self.image, self.vdi, "--format", "VDI")
+            self.manage("createvm", "--name", self.name, "--ostype", "Other_64", "--basefolder", self.vbox.work,
+                        "--register")
+            self.manage("modifyvm", self.name, "--memory", str(self.mem), "--cpus", str(self.cpus),
+                        "--chipset", "ich9", "--ioapic", "on", "--firmware", self.fw,
+                        "--graphicscontroller", "vmsvga", "--vram", "32",
+                        "--nic1", "nat", "--nictype1", "82540EM", "--audio-enabled", "off", "--rtcuseutc", "on",
+                        "--uart1", "0x3F8", "4", "--uartmode1", "tcpclient", f"127.0.0.1:{port}")
+            self.manage("storagectl", self.name, "--name", "SATA", "--add", "sata", "--controller", "IntelAhci")
+            self.manage("storageattach", self.name, "--storagectl", "SATA", "--port", "0", "--device", "0",
+                        "--type", "hdd", "--medium", self.vdi)
+            self.manage("startvm", self.name, "--type", "headless")
+            self.started = True
+            self.serial, _ = listener.accept()
+        except (RuntimeError, socket.timeout) as e:
+            with open(self.errlog, "w", encoding="utf-8") as f:
+                f.write(str(e) if isinstance(e, RuntimeError) else "VirtualBox never opened the serial line\n")
+            self.kill()
+            raise OSError(str(e)) from e
+        finally:
+            listener.close()
+        self.serial.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        threading.Thread(target=self._reader, daemon=True).start()
+
+    def _reader(self):
+        while True:
+            try:
+                data = self.serial.recv(4096)
+            except OSError:
+                return
+            if not data:
+                return
+            with self.lock:
+                self.output += data
+
+    def send(self, data):
+        # VirtualBox's 16550 has a 16-byte FIFO and drops what overruns it, where QEMU's waits for the
+        # guest: a line goes a few bytes at a time
+        for i in range(0, len(data), 8):
+            self.serial.sendall(data[i:i + 8])
+            time.sleep(0.01)
+
+    def text(self):
+        with self.lock:
+            return self.output.decode("utf-8", errors="replace")
+
+    def ended(self):
+        with self.lock:
+            return self.output.find(END.encode()) >= 0
+
+    def status(self):
+        """What QEMU would have ended with: the kernel halted after a panic, or not."""
+        with self.lock:
+            return EXIT_PANIC if self.output.find(PANICKED.encode()) >= 0 else EXIT_OK
+
+    def wait(self, timeout):
+        """Wait for the kernel's last line; QEMU's exit status for it, or None if it's still running."""
+        deadline = time.time() + timeout
+        while not self.ended():
+            if time.time() > deadline:
+                return None
+            time.sleep(0.05)
+        time.sleep(0.2)                                 # the rest of the line, and anything after
+        return self.status()
+
+    def wait_for(self, needle, start, deadline):
+        """Wait until needle appears in the output at or after start; the index past it, or -1."""
+        if isinstance(needle, str):
+            needle = needle.encode()
+        while True:
+            with self.lock:
+                at = self.output.find(needle, start)
+            if at >= 0:
+                return at + len(needle)
+            if self.ended() or time.time() > deadline:
+                return -1
+            time.sleep(0.02)
+
+    def press(self, chords):
+        """Press each chord (keys joined by -, QEMU's names) on the PS/2 keyboard; a problem, or None."""
+        for chord in chords.split():
+            codes = scancodes(chord)
+            if codes is None:
+                return f"no scan code for {chord}"
+            r = self.manage("controlvm", self.name, "keyboardputscancode", *codes, check=False)
+            if r.returncode != 0:
+                return f"VirtualBox wouldn't press {chord}: {r.stderr.strip()}"
+        return None
+
+    def type(self, line):
+        """Type a line and Enter on the keyboard: text as it is, {name} as that key."""
+        for part in re.split(r"(\{[a-z]+\})", line + "{enter}"):
+            if part.startswith("{") and part[1:-1] in BRACED:
+                self.press(BRACED[part[1:-1]])
+            elif part:
+                self.manage("controlvm", self.name, "keyboardputstring", part)
+
+    def screenshot(self, png):
+        return self.manage("controlvm", self.name, "screenshotpng", png, check=False).returncode == 0
+
+    def remove(self):
+        self.manage("controlvm", self.name, "poweroff", check=False)
+        # VirtualBox's own log of the run says how it ran the machine
+        vmlog = os.path.join(self.vbox.work, self.name, "Logs", "VBox.log")
         if os.path.exists(vmlog):
-            shutil.copyfile(vmlog, os.path.join(self.work, name.replace("torch-", "") + "-vbox.log"))
+            shutil.copyfile(vmlog, os.path.join(self.vbox.work, f"{self.tag}-vbox.log"))
         for _ in range(20):        # the VM's session takes a moment to let go of it
-            if self.manage("unregistervm", name, "--delete", check=False).returncode == 0:
+            if self.manage("unregistervm", self.name, "--delete", check=False).returncode == 0:
                 break
-            if "Could not find a registered machine" in self.manage("showvminfo", name, check=False).stderr:
+            if "Could not find a registered machine" in self.manage("showvminfo", self.name, check=False).stderr:
                 break
             time.sleep(0.5)
-        shutil.rmtree(os.path.join(self.work, name), ignore_errors=True)    # its logs
+        shutil.rmtree(os.path.join(self.vbox.work, self.name), ignore_errors=True)    # its logs
 
-    def type(self, name, line):
-        """Type a line and Enter: text as it is, {name} as that key."""
-        for part in re.split(r"(\{[a-z]+\})", line + "{enter}"):
-            if part.startswith("{") and part[1:-1] in KEYS:
-                self.manage("controlvm", name, "keyboardputscancode", *KEYS[part[1:-1]].split())
-            elif part:
-                self.manage("controlvm", name, "keyboardputstring", part)
-
-    def run(self, image, fw, cpus, mem, timeout, lines=()):
-        """Boot image; returns (serial log, whether the kernel reached its end)."""
-        name = f"torch-{fw}"
-        serial = os.path.join(self.work, f"{fw}.log")
-        shot = os.path.join(self.work, f"{fw}.png")
-        vdi = os.path.join(self.work, f"{fw}.vdi")
-        self.remove(name)
-        for f in (serial, shot, vdi):
-            if os.path.exists(f):
-                os.remove(f)
-        self.manage("convertfromraw", image, vdi, "--format", "VDI")
-        try:
-            self.manage("createvm", "--name", name, "--ostype", "Other_64", "--basefolder", self.work, "--register")
-            self.manage("modifyvm", name, "--memory", str(mem), "--cpus", str(cpus), "--chipset", "ich9",
-                        "--ioapic", "on", "--firmware", fw, "--graphicscontroller", "vmsvga", "--vram", "32",
-                        "--nic1", "nat", "--nictype1", "82540EM", "--audio-enabled", "off",
-                        "--rtcuseutc", "on",
-                        "--uart1", "0x3F8", "4", "--uartmode1", "file", serial)
-            self.manage("storagectl", name, "--name", "SATA", "--add", "sata", "--controller", "IntelAhci")
-            self.manage("storageattach", name, "--storagectl", "SATA", "--port", "0", "--device", "0",
-                        "--type", "hdd", "--medium", vdi)
-            self.manage("startvm", name, "--type", "headless")
-            deadline = time.time() + timeout
-            log, done = "", False
-            lines, seen = list(lines), 0
-            while time.time() < deadline and not done:
-                time.sleep(0.5)
-                if os.path.exists(serial):
-                    with open(serial, errors="replace") as f:
-                        log = f.read()
-                    done = any(e in log for e in END)
-                    at = log.find(PROMPT, seen)
-                    if lines and not done and at >= 0:
-                        seen = at + len(PROMPT)
-                        self.type(name, lines.pop(0))
-            time.sleep(1)           # let the last lines reach the file and the screen
-            self.manage("controlvm", name, "screenshotpng", shot, check=False)
-            if os.path.exists(serial):
-                with open(serial, errors="replace") as f:
-                    log = f.read()
-            return log.replace("\r", ""), done
-        finally:
-            self.remove(name)
-            self.manage("closemedium", "disk", vdi, "--delete", check=False)
+    def kill(self):
+        if self.serial:
+            try:
+                self.serial.close()
+            except OSError:
+                pass
+        if self.started:
+            self.remove()
+            self.started = False
+        self.manage("closemedium", "disk", self.vdi, "--delete", check=False)
+        if os.path.exists(self.vdi):
+            os.remove(self.vdi)
 
 
 def main():
@@ -158,12 +300,34 @@ def main():
     vbox = Vbox(work)
     failed = 0
     for fw in (["bios", "efi"] if a.fw == "all" else [a.fw]):
+        serial = os.path.join(work, f"{fw}.log")
+        shot = os.path.join(work, f"{fw}.png")
+        for f in (serial, shot):
+            if os.path.exists(f):
+                os.remove(f)
+        m = Machine(vbox, image, fw, fw, a.cpus, a.mem)
         try:
-            log, done = vbox.run(image, fw, a.cpus, a.mem, a.timeout, a.type)
-        except RuntimeError as e:
+            m.start()
+        except OSError as e:
             print(f"FAIL  vbox {fw}: {e}")
             failed += 1
             continue
+        try:
+            deadline = time.time() + a.timeout
+            seen = 0
+            for line in a.type:
+                seen = m.wait_for(PROMPT, seen, deadline)
+                if seen < 0:
+                    break
+                m.type(line)
+            done = m.wait(max(deadline - time.time(), 0.1)) is not None
+            time.sleep(1)           # let the last lines reach the screen
+            m.screenshot(shot)
+        finally:
+            m.kill()
+        log = m.text().replace("\r", "")
+        with open(serial, "w", encoding="utf-8", newline="\n") as f:
+            f.write(log)
         sys.stdout.write(log if log.endswith("\n") or log == "" else log + "\n")
         problem = None
         if "Torch " not in log:
@@ -174,7 +338,7 @@ def main():
             if problem is None and not re.search(pattern, log):
                 problem = f"the log has nothing matching: {pattern}"
         print(f"{'FAIL' if problem else 'ok  '}  vbox {fw}{': ' + problem if problem else ''}"
-              f"  (build/vbox/{fw}.log, {fw}.png)")
+              f"  (build/vbox/{fw}.log, {fw}.png, {fw}-vbox.log)")
         failed += problem is not None
     return 1 if failed else 0
 

@@ -111,6 +111,8 @@ dopanic(Ureg *u, uintptr pc, uintptr fp, const char *fmt, va_list ap)
 	/* a test wants the machine to end; a person wants to read the screen */
 	if(bootarg("test", buf, sizeof buf) != nil)
 		archexit(1);
+	/* the machine goes on (no test=, or VirtualBox, which can't be left): the line tells a harness the panic is all out */
+	print("torch: halted: panic\n");
 	archhalt();
 }
 

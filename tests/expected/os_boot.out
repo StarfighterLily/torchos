@@ -34,6 +34,7 @@ mkdir
 mount
 notes
 ns
+pci
 ps
 pwd
 ramfs

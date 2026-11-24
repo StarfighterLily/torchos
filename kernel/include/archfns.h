@@ -77,6 +77,19 @@ vlong		archrtc(void);		/* the real-time clock: seconds since 1970, or 0 if it ca
  */
 int		intrenable(int irq, void (*f)(Ureg*, void*), void *arg, char *name);
 
+/*
+ * PCI configuration space (port/pci.c does the rest). A function is named
+ * by bdf, bus<<8 | device<<3 | function; a register by its offset and
+ * width, 1, 2 or 4 bytes, aligned to it. Reading what isn't there (or a
+ * register that can't be) gives all ones of that width; writing it does
+ * nothing. pciarchinit says how it's reached: 1 through PCI
+ * Express's memory-mapped window (4096 bytes a function), 0 through
+ * something older (256 bytes), -1 not at all.
+ */
+int		pciarchinit(void);
+u32		pcicfgr(u32 bdf, int off, int width);
+void		pcicfgw(u32 bdf, int off, int width, u32 v);
+
 /* Ureg access */
 uintptr		uregpc(Ureg*);
 uintptr		uregfp(Ureg*);		/* the frame pointer, for backtraces */

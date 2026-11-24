@@ -15,7 +15,8 @@ mingw32-make test                   # every case in tests/cases, QEMU, BIOS, 4 a
 mingw32-make test ONLY=trap_        # one case, or every case with that prefix
 mingw32-make test-all               # BIOS and UEFI: required before a change is called done
 mingw32-make budget                 # line budget (docs/design.md §6)
-mingw32-make vbox                   # boot in VirtualBox, BIOS and EFI (tools/vbox.py; not part of test-all)
+mingw32-make test-vbox              # the same cases in VirtualBox, BIOS and EFI, 2 at a time: before a milestone is done
+mingw32-make vbox                   # boot in VirtualBox, BIOS and EFI (tools/vbox.py)
 ```
 
 Build output is long because every compile line is echoed; pipe through `grep -v "^clang --target"` or `tail` to see
@@ -52,6 +53,7 @@ qemu: -smp 2 -m 256M                extra QEMU options (default 1 CPU, 512M)
 exit: 35                            status QEMU must end with (default 33)
 reboot: yes                         a reset restarts the machine; the transcript is the last boot's
 fw: bios                            only on this firmware (default: both)
+vm: qemu                            only in QEMU: the transcript shows QEMU's hardware (a PCI list); test-vbox skips it
 timeout: 60
 expect: torch:   [0-9a-f]{16} nullwrite\+0x      regex the raw log must match; may repeat
 clock: 60                           the kernel's "torch: time N" must be within 60 s of the host's clock

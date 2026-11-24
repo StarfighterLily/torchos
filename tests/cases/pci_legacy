@@ -1,0 +1,12 @@
+# pci_legacy: the machine of pci_list, its functions found through the PC's ports 0xCF8 and 0xCFC (pci=legacy, N5):
+# the same list.
+cmdline: root=rom pci=legacy debug=pci
+vm: qemu
+qemu: -device pcie-root-port,id=rp1,chassis=1 -device virtio-rng-pci,bus=rp1 -device pcie-root-port,id=rp2,chassis=2 -device pcie-pci-bridge,id=br1,bus=rp2 -device virtio-rng-pci,bus=br1,addr=1
+expect: torch: pci \d+ functions, ports
+expect: torch: pci 0\.2\.0 02\.00\.00 8086/10d3  bar0 [0-9a-f]+ 128K  bar1 [0-9a-f]+ 128K  bar2 io [0-9a-f]+ 32  bar3 [0-9a-f]+ 16K\r?\n
+expect: torch: pci 1\.0\.0 00\.ff\.00 1af4/1044  bar1 [0-9a-f]+ 4K  bar4 [1-9a-f][0-9a-f]* 16K\r?\n
+expect: torch: pci 3\.1\.0 00\.ff\.00 1af4/1005  bar0 io [0-9a-f]+ 32  bar1 [0-9a-f]+ 4K  bar4 [1-9a-f][0-9a-f]* 16K\r?\n
+---
+pci
+exit

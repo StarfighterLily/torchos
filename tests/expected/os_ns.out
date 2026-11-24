@@ -3,6 +3,7 @@ Torch: light it and see.
 % ns
 bind '#c' /dev
 bind -a '#m' /dev
+bind -a '#P' /dev
 bind '#p' /proc
 bind -c '#e' /env
 bind -c '#s' /srv
@@ -20,6 +21,7 @@ mouse
 nsec
 null
 owner
+pci
 pid
 ppid
 sysname
@@ -64,6 +66,7 @@ startup
 % ns
 bind '#c' /dev
 bind -a '#m' /dev
+bind -a '#P' /dev
 bind '#p' /proc
 bind -c '#e' /env
 bind -c '#s' /srv

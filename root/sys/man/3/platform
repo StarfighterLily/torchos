@@ -1,0 +1,46 @@
+.TH PLATFORM 3
+.SH NAME
+platform \- what the machine is made of
+.SH SYNOPSIS
+.nf
+.B bind -a #P /dev
+.B /dev/pci
+.fi
+.SH DESCRIPTION
+.B #P
+serves what the kernel found when it started.
+.PP
+.B pci
+has a line for each PCI function, in order of address:
+.IP
+.EX
+0.1.0 03.00.00 1234/1111  bar0 fd000000 16M  bar2 febd0000 4K
+0.31.2 01.06.01 8086/2922  bar4 io c040 32  bar5 febd1000 4K
+.EE
+.PP
+The fields are the bus, device and function; the class, subclass and
+programming interface, in hexadecimal; the vendor and device numbers;
+then each window a base address register asks for, as
+.BI bar n,
+.B io
+if it is in I/O space, its address in hexadecimal, and its size (with
+.BR K ,
+.B M
+or
+.B G
+when it is a whole number of them); and last the name of the driver
+that has the function, if one does.
+.PP
+The functions are found by walking from bus 0 through the bridges, in
+PCI Express's memory-mapped configuration space where the firmware says
+where it is, else through the PC's ports
+.B 0xCF8
+and
+.BR 0xCFC .
+.B pci=legacy
+on the kernel's command line uses the ports anyway. The kernel says
+which, and how many functions it found, on the line
+.B torch: pci
+as it starts.
+.SH SEE ALSO
+.IR pci (1)

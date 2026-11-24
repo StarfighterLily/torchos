@@ -198,6 +198,28 @@ class Qemu:
     def send(self, data):
         self.serial.sendall(data)
 
+    def press(self, chords):
+        """Press each chord (keys joined by -, by QEMU's names) on the keyboard; a problem, or None."""
+        for chord in chords.split():
+            names = chord.split("-") if len(chord) > 1 else [chord]
+            keys = [{"type": "qcode", "data": k} for k in names]
+            reply = self.command("send-key", keys=keys, **{"hold-time": 40})
+            if reply is None or "error" in reply:
+                return f"QEMU wouldn't press {chord}: {reply}"
+            time.sleep(0.1)     # QEMU holds a chord for hold-time, and the next mustn't overlap it
+        return None
+
+    def mouse(self, words):
+        """Move the mouse by dx, dy with the named buttons down (and the others up); a problem, or None."""
+        dx, dy, down = int(words[0]), int(words[1]), words[2:]
+        events = [{"type": "btn", "data": {"down": b in down, "button": b}} for b in ("left", "middle", "right")]
+        events += [{"type": "rel", "data": {"axis": "x", "value": dx}},
+                   {"type": "rel", "data": {"axis": "y", "value": dy}}]
+        reply = self.command("input-send-event", events=events)
+        if reply is None or "error" in reply:
+            return f"QEMU wouldn't move the mouse: {reply}"
+        return None
+
     def text(self):
         with self.lock:
             return self.output.decode("utf-8", errors="replace")

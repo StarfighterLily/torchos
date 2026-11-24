@@ -120,9 +120,13 @@ not reset by the driver, only asked to scan: firmware has reset it, laptops' emb
 badly, and VirtualBox's keyboard acknowledges one and never reports its self-test. The mouse is reset, as its
 protocol needs.
 
-**PCI**: configuration space through ECAM (from the MCFG) or, on machines without it, the legacy `0xCF8`/`0xCFC` ports.
-Each function found is matched against the drivers' tables (vendor and device, or class), and `#P/pci` lists them all
-with what drove each:
+**PCI**: configuration space through ECAM (from the MCFG) or, on machines without it, the legacy `0xCF8`/`0xCFC` ports
+(`pci=legacy` uses the ports anyway). The functions are found once at boot by walking from bus 0 through the bridges;
+ECAM is mapped a bus at a time, as the walk reaches one. Reaching configuration space is the architecture's
+(`kernel/x86_64/pci.c`, behind `pcicfgr`/`pcicfgw` in `archfns.h`); the walk, the BARs and MSI are portable
+(`kernel/port/pci.c`), since AArch64's ECAM is walked the same way. Each function found is matched against the
+drivers' tables (vendor and device, or class), and `#P/pci` lists them all with what drove each; `debug=pci` prints
+the same lines at boot, and `pci` (pci(1)) lists them without the windows the firmware placed:
 
 ```
 % cat /dev/pci

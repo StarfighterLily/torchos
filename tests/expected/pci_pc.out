@@ -1,0 +1,10 @@
+Torch x86_64
+Torch: light it and see.
+% pci
+0.0.0 06.00.00 8086/1237  host bridge
+0.1.0 06.01.00 8086/7000  isa bridge
+0.1.1 01.01.80 8086/7010  ide
+0.1.3 06.80.00 8086/7113  bridge
+0.2.0 03.00.00 1234/1111  vga
+0.3.0 02.00.00 8086/100e  ethernet
+% exit

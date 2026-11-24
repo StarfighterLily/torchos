@@ -4,6 +4,7 @@
 #	make iso            torch.iso, the same as a hybrid ISO (builds xorriso first: needs Cygwin on Windows)
 #	make test           the transcript tests in QEMU (BIOS)    ONLY=name  UPDATE=1
 #	make test-all       the same on BIOS and UEFI
+#	make test-vbox      the same cases in VirtualBox, BIOS and EFI    ONLY=name
 #	make run            QEMU with a window; run-uefi for OVMF; run-iso for the ISO; debug to wait for a debugger
 #	make vbox           boot in VirtualBox, BIOS and EFI: serial log and screen in build/vbox
 #	make budget         line counts against docs/design.md §6
@@ -66,7 +67,7 @@ UOBJ	:= $(LIBCOBJ) $(LIBBIOOBJ) $(LIB9POBJ) $(LIBTHREADOBJ) $(CRT0) $(patsubst %
 # The output directories are made here, once, so no recipe needs mkdir.
 $(shell $(PYTHON) -c "import os,sys;[os.makedirs(d,exist_ok=True) for d in sys.argv[1:]]" $(sort $(dir $(KOBJ) $(UOBJ))) $(B)/test $(B)/root/bin)
 
-.PHONY: all kernel iso run run-uefi run-iso debug test test-all vbox budget clean
+.PHONY: all kernel iso run run-uefi run-iso debug test test-all test-vbox vbox budget clean
 
 all: $(B)/torch.img
 
@@ -165,6 +166,9 @@ test: all
 
 test-all: all
 	$(PYTHON) tools/torchrun.py --arch $(ARCH) --fw all $(if $(ONLY),--only $(ONLY))
+
+test-vbox: all
+	$(PYTHON) tools/torchrun.py --arch $(ARCH) --vm vbox --fw all $(if $(ONLY),--only $(ONLY))
 
 vbox: all
 	$(PYTHON) tools/vbox.py --arch $(ARCH)

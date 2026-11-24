@@ -1,0 +1,27 @@
+.TH PCI 1
+.SH NAME
+pci \- the PCI functions
+.SH SYNOPSIS
+.B pci
+[
+.B -v
+]
+.SH DESCRIPTION
+.I Pci
+lists the PCI functions in
+.BR /dev/pci ,
+one a line: the bus, device and function, the class, the vendor and
+device numbers, what kind of thing that class is
+.RB ( sata ,
+.BR ethernet ,
+.BR "usb xhci" ...),
+and the driver that has it, if one does.
+.B -v
+adds each window the function asks for, as
+.B /dev/pci
+gives it. Without it the list has nothing the firmware chose, so it is
+the same on every boot of a machine.
+.SH FILES
+.B /dev/pci
+.SH SEE ALSO
+.IR platform (3)
