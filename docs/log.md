@@ -10,8 +10,8 @@ What was done, what was found, and what moved, milestone by milestone, newest la
 | N0 Toolchain and "hello" | Done: QEMU and VirtualBox, BIOS and UEFI. The ISO is built (`make iso`) and boots in QEMU. **Owed**: the ISO in VirtualBox and on a real stick (`vbox.py` still boots `torch.img`) |
 | N1 Memory and traps | Done: QEMU and VirtualBox, BIOS and UEFI. **Owed**: `lastlog` on a machine that keeps memory over a reset other than QEMU (VirtualBox clears it); the per-CPU page cache (N6); `smalloc` (N3) |
 | N2 Interrupts, time, keyboard, console | Done: QEMU and VirtualBox, BIOS and UEFI. **Owed**: `#c` as files, keymaps loaded through `kbmap`, and `^C` as a note (all N3, with processes and files); the keyboard's lights; the PS/2 mouse and Shift+PageUp on VirtualBox (seen only in QEMU) |
-| N3 Processes, the first programs, rc | Done in QEMU, BIOS and UEFI: processes, the scheduler, files, user mode, exec, rfork, await, pipes, notes, `#p`, `#e`, `limit procs` and `limit fds`, `killtree`; libc and libbio; `init`, `rc`, `echo cat ls wc pwd ps kill sleep date mkdir`, `fault`, `count`, `torture`; Flare's `os_boot`, `os_calls`, `os_faults`, `os_rc`, `os_rc2`, `os_proc`, `os_notes` in native form, and `os_torture`. `torture all` passes in VirtualBox (BIOS, EFI). **Owed**: the other sessions in VirtualBox; `limit mem` (N4, with commit); the monitor's cases moved to rc and the monitor gone; rc's functions in `/env`, `<{}` and here documents |
-| N4 Namespaces, 9P, copy-on-write, commit, shared text | In progress, QEMU, BIOS and UEFI: namespaces, `bind`/`mount`/`unmount`, unions, `#s`, `devmask`/`nomount`, `/proc/n/ns`; `#M` and 9P, `wstat`, `lib9p`, `ramfs` and `/tmp`, `rofs`, `sandbox`; copy-on-write `rfork` and commit; `RFMEM`, `segattach`, `rendezvous`, semaphores, libc's `Lock`, `libthread`; the image cache (shared text) and `/proc/n/segment`; `#g`; Flare's `os_ns`, `os_mount`, `os_srv` in native form. **Owed**: `limit mem`, the ctl grammar and the replay test, `os_heap` |
+| N3 Processes, the first programs, rc | Done in QEMU, BIOS and UEFI: processes, the scheduler, files, user mode, exec, rfork, await, pipes, notes, `#p`, `#e`, `limit procs` and `limit fds`, `killtree`; libc and libbio; `init`, `rc`, `echo cat ls wc pwd ps kill sleep date mkdir`, `fault`, `count`, `torture`; Flare's `os_boot`, `os_calls`, `os_faults`, `os_rc`, `os_rc2`, `os_proc`, `os_notes` in native form, and `os_torture`. `torture all` passes in VirtualBox (BIOS, EFI). **Owed**: the other sessions in VirtualBox; the monitor's cases moved to rc and the monitor gone; rc's functions in `/env`, `<{}` and here documents |
+| N4 Namespaces, 9P, copy-on-write, commit, shared text | In progress, QEMU, BIOS and UEFI: namespaces, `bind`/`mount`/`unmount`, unions, `#s`, `devmask`/`nomount`, `/proc/n/ns`; `#M` and 9P, `wstat`, `lib9p`, `ramfs` and `/tmp`, `rofs`, `sandbox`; copy-on-write `rfork` and commit; `RFMEM`, `segattach`, `rendezvous`, semaphores, libc's `Lock`, `libthread`; the image cache (shared text) and `/proc/n/segment`; `#g`; `limit mem`; the ctl grammar and the replay test (`replay`, `os_replay`); Flare's `os_ns`, `os_mount`, `os_srv` in native form. **Owed**: `os_heap` |
 | N5 onwards | Not started |
 
 ## 2026-11-16: N0, and the first part of N1
@@ -1211,3 +1211,69 @@ cache; `limit mem`; a case runner for VirtualBox.
 
 `limit mem`; the ctl grammar and the replay test; `os_heap` (its `heap` half: `ed` comes with N5); a case runner for
 VirtualBox.
+
+## 2026-11-23: limit mem; the ctl grammar and the replay test
+
+### Done
+
+- **`limit mem`** (kernel.md, "Limits"): commit is charged to process trees. Each `Segment` is counted in the tree of
+  the process that made it (`Segment.mtree`, a reference to the `Plimit` that `limit procs` already used: one tree
+  holds both limits) and in every tree around it, and stays so until it goes. Every change to a segment's commit
+  goes through `trysegcommit`/`segcommit`/`seguncommit` (proc.c), which change the machine's commit and the trees'
+  counts together under `limitlock`. The image cache's text and data are nobody's tree's. `/proc/n/ctl` reads
+  `limit mem none` or bytes, and takes bytes with `k`, `m` or `g`; a commit past it fails with
+  `limit mem N reached`, a stack that can't grow for it gets `sys: limit mem reached: stack` (and a system call
+  faulting on it fails with `limit mem N reached`). Setting either limit gives the process a tree of its own
+  (`owntree`), and `adopt` moves in its descendants, the trees they made, and the segments they and it hold that
+  were counted in the old tree.
+- **The ctl grammar** (files.md) in one place, `port/parse.c`: `ctlwrite` splits a write into lines and words,
+  quoted as rc quotes (`tokenize`), skips `#` lines, and hands each command to the device; `ctlread` gives the state,
+  or the help after `help` was written. `/proc/n/ctl`, `/dev/consctl` and `#g`'s `ctl` use it; each had its own
+  splitter before, and consctl's error is now `unknown control message: bogus` like the others.
+- **`replay`** (replay(1)): every control file in the namespace read, written back, read again; it prints the kinds
+  of file with numbers made `N`.
+- **Tests**: `torture mem` has `limit mem`: the heap, a child and a shared segment refused; attach and detach given
+  back; raising refused; a limit lowered below what's held (`brk` to where it is still works, a page more doesn't);
+  a tree within a tree; a limit set over a child holding memory, and over one with a tree of its own; a `#g`
+  segment's maker outside the tree of a process that attached it and set `limit procs 1`, still free; a stack
+  recursing into the limit; a program in 1 MB. New case `os_replay` (quoting, an unclosed quote, a comment, `help`
+  on three files, a multi-line write stopped at its bad line, `replay`). `os_torture` and `cons_ctl` re-recorded.
+  Mutation-tested: without `adopt` moving segments nine checks fail; without the zero-page case, `brk`'s; with the
+  segment-tree move the review found, the outsider's.
+
+### Found
+
+- **The kernel review** found: `adopt` moved any tree directly within the old one that a held segment was counted
+  in, so a process attaching another tree's `#g` segment and then setting a limit pulled that unrelated tree under
+  its limits (now only segments counted in the old tree itself move; descendants' trees move through the
+  descendants). A child being made by `rfork`, or segments `exec` was building, while a limit was set were missed by
+  `adopt` for good: the child now has its `anc` from the start, and `segsettle` moves copies and `exec`'s new
+  segments in after (both may sleep while making them). Committing zero pages (`brk` to the top, an empty BSS)
+  failed in a tree already past its limit. Two writes at once could raise a limit (each now checks again under
+  `limitlock`). A system call faulting on the stack said `out of memory`.
+- A torture check that `limit procs 1` didn't reach an outsider passed with the bug in place: the outsider waited for
+  each child before making the next, so it never had two. It has three alive at once now.
+- `help` can't be the writer's state: `echo help >ctl; cat ctl` is two processes. It is the file's, until a read
+  reaches its end.
+
+### Moved
+
+- [kernel.md](kernel.md): `limit mem` (what is counted where, adoption, what `exec` needs); commit's list says a
+  tree can refuse first; `parse.c` in the source layout. [files.md](files.md): the grammar's quoting, sizes, `help`
+  being the file's, and the replay test as `replay`. [abi.md](abi.md): the note `sys: limit mem reached: stack`.
+  proc(3), torture(1); replay(1) new.
+
+### Accepted for now
+
+- `exec` commits the new program's segments before it lets the old ones go, so under `limit mem` it needs room for
+  both (as it does under the machine's commit).
+- Kernel stacks and pipe buffers count only in the machine's commit; `limit procs` and `limit fds` bound them.
+- A `#g` segment stays counted in the tree of whoever sized it, after that process has gone, until the segment goes.
+  One counted in a tree inside the old one whose maker has died isn't moved by `adopt`.
+- At N6: `adopt` and `segsettle` rely on one CPU and a kernel that isn't preempted (other processes' `seg[]` read
+  under `limitlock` without references).
+- No `help` for a file server's control files yet; the replay test finds control files by name.
+
+### Next
+
+`os_heap` (its `heap` half); a case runner for VirtualBox; then N4 is done but for VirtualBox, and N5.

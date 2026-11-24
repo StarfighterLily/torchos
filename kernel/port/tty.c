@@ -532,24 +532,25 @@ ttyread(char *buf, long n)
 	return n;
 }
 
-char*
-ttyctl(char *cmd)
+int
+ttyctl(int nf, char **f)
 {
-	if(strcmp(cmd, "rawon") == 0)
+	int on;
+
+	if(nf == 1 && strcmp(f[0], "rawon") == 0)
 		t.raw = 1;
-	else if(strcmp(cmd, "rawoff") == 0)
+	else if(nf == 1 && strcmp(f[0], "rawoff") == 0)
 		t.raw = 0;
-	else if(strcmp(cmd, "echo on") == 0)
-		t.noecho = 0;
-	else if(strcmp(cmd, "echo off") == 0)
-		t.noecho = 1;
-	else if(strcmp(cmd, "history on") == 0)
-		t.nohist = 0;
-	else if(strcmp(cmd, "history off") == 0)
-		t.nohist = 1;
-	else
-		return "bad consctl command";
-	return nil;
+	else if(nf == 2 && ((on = strcmp(f[1], "on") == 0) || strcmp(f[1], "off") == 0)){
+		if(strcmp(f[0], "echo") == 0)
+			t.noecho = !on;
+		else if(strcmp(f[0], "history") == 0)
+			t.nohist = !on;
+		else
+			return -1;
+	}else
+		return -1;
+	return 0;
 }
 
 /* the settings, as the commands that make them (docs/files.md, "The ctl grammar") */

@@ -312,6 +312,7 @@ enum {
 	Fbad	= -1,		/* not an address the process may use that way */
 	Fnomem	= -2,		/* no frame, or no memory for tables */
 	Fstack	= -3,		/* the stack can't grow: its commit would pass the limit */
+	Fstacklimit	= -4,	/* the stack can't grow: a tree's limit mem would be passed */
 };
 
 struct Rendez {
@@ -344,7 +345,8 @@ struct Segment {
 	uintptr	base, top;	/* [base, top), page-aligned */
 	Pte	**map;		/* (top-base)/(Ptesize*PGSIZE) of them, rounded up */
 	int	nmap;
-	usize	ncommit;	/* pages it has committed */
+	usize	ncommit;	/* pages it has committed: changed by segcommit and seguncommit */
+	Plimit	*mtree;		/* the process tree they're counted in (limit mem); nil for the image cache's */
 	Lock	semalock;
 	Sema	*sema;		/* processes in semacquire on a word in it */
 	int	named;		/* #g's: its place is kept until it goes (gsegfreed) */
@@ -485,8 +487,9 @@ struct Proc {
 };
 
 /*
- * A process tree's limit procs (docs/kernel.md, "Limits"): the processes
- * made in it, alive. A tree is within the one above it, and a new process
+ * A process tree's limit procs and limit mem (docs/kernel.md, "Limits"):
+ * the processes made in it, alive, and the pages its segments have
+ * committed. A tree is within the one above it, and a new process or page
  * counts in each up to the top.
  */
 struct Plimit {
@@ -495,7 +498,10 @@ struct Plimit {
 	int	max;
 	int	n;
 	int	owner;		/* the pid whose ctl made it */
+	u64	mmax;		/* limit mem in bytes, or Nomemlimit */
+	usize	mn;		/* pages committed by the segments counted in it and the trees within it */
 };
+#define Nomemlimit	(~0ULL)
 
 /* proc.c */
 extern Proc *procs;		/* every process, newest first */
@@ -514,18 +520,25 @@ void	killtree(Proc*);	/* kill it and every descendant */
 int	proclimit(Proc*);	/* its limit procs: the least of its tree's and those above */
 void	setproclimit(Proc*, int);	/* lower it; error if that would raise it */
 Plimit*	newplimit(Plimit *outer, int max, int owner);	/* nil if there's no memory */
+void	putplimit(Plimit*);
+u64	memlimit(Proc*);	/* its limit mem: the least of its tree's and those above; Nomemlimit for none */
+void	setmemlimit(Proc*, u64);	/* lower it; error if that would raise it */
+int	trysegcommit(Segment*, usize n, u64 *max);	/* n pages more: 0; -1 the machine's limit; 1 a tree's limit mem, *max */
+void	segcommit(Segment*, usize n);	/* the same, or error */
+void	seguncommit(Segment*, usize n);
+void	segsettle(Segment*, Proc*);	/* made for it, counted in a tree it has since left for one within: moved in */
 void	procflushseg(Segment*);	/* every other process holding it forgets its mappings */
 int	segclash(Segment*, uintptr base, uintptr top);	/* would it, there, overlap a segment of any process holding it? */
 int	procnth(int);		/* the pid of the i-th live process, newest first; 0 past the end */
 
 /* segment.c, fault.c */
-Segment*	newseg(int type, uintptr base, uintptr top);	/* error if there's no memory */
+Segment*	newseg(int type, uintptr base, uintptr top, Plimit*);	/* counted in that tree (nil: none); error if no memory */
 void	putseg(Segment*);
 Segment*	dupseg(Segment*);	/* for rfork: its pages shared copy-on-write; error if there's no memory */
 void	segunshare(Segment*, uintptr va);	/* va's page its own, for a write through the direct map; error if no frame */
 Page**	segslot(Segment*, uintptr va, int alloc);	/* where va's Page goes; nil if not allocated and !alloc */
 void	segresize(Segment*, uintptr top);	/* move its top; pages beyond it are freed; error if it can't be committed */
-int	stackgrow(Segment*, uintptr va);	/* commit the stack down to va; -1 if that passes the limit */
+int	stackgrow(Segment*, uintptr va);	/* commit the stack down to va: as trysegcommit */
 Segment*	seg(Proc*, uintptr va);	/* the segment holding va, or nil */
 int	fault(uintptr va, int write, int exec);	/* make va present for up: 0, or Fbad... */
 void	validaddr(uintptr va, usize len, int write);	/* error unless up may use it all */
@@ -772,6 +785,11 @@ int	devwstat(Chan*, uchar*, int);
 void	devdir(Chan*, Qid, char*, vlong, char*, u32, Dir*);
 Devgen	devgen;
 long	readstr(vlong off, char *buf, long n, char *str);
+
+/* parse.c: the ctl grammar (docs/files.md) */
+int	tokenize(char *s, char **f, int nf);	/* words, rc-quoted, in place: how many, nf+1 for too many; error if a quote isn't closed */
+void	ctlwrite(Chan*, void *buf, long n, void (*fn)(void *arg, int nf, char **f, char *line), void *arg);	/* each command to fn; help noted */
+long	ctlread(Chan*, void *buf, long n, vlong off, char *state, char *help);	/* the state, or the help if it was asked for */
 long	readnum(vlong off, char *buf, long n, vlong val, int width);
 uint	convD2M(Dir*, uchar*, uint);	/* a stat record; 0 if it won't fit (BIT16SZ if not even its size) */
 uint	sizeD2M(Dir*);
@@ -973,7 +991,7 @@ enum {
 void	ttyinput(Rune);
 void	ttyserial(uchar);
 long	ttyread(char *buf, long n);	/* a line, or part of one; 0 at end of input; -1 if interrupted */
-char*	ttyctl(char *cmd);		/* consctl: rawon, rawoff, echo on|off, history on|off; nil, or what's wrong */
+int	ttyctl(int nf, char **f);	/* consctl's commands: rawon, rawoff, echo on|off, history on|off; -1 for another */
 int	ttyctlread(char *buf, int n);
 void	consinterrupt(void);		/* devcons.c: ^C typed; post interrupt to the console's note group */
 

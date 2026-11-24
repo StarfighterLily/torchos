@@ -5,7 +5,9 @@ procs: its ctl: pri 8;limit procs 1024;limit fds 1024;limit mem none;devmask -
 procs: written back as it reads: ok
 procs: limit procs -1: bad limit: limit procs -1
 procs: limit procs many: bad limit: limit procs many
-procs: limit mem 1000: bad limit: limit mem 1000
+procs: limit mem lots: bad limit: limit mem lots
+procs: limit mem 4x: bad limit: limit mem 4x
+procs: limit mem 99999999999999999999: bad limit: limit mem 99999999999999999999
 procs: limit cpu 3: bad limit: limit cpu 3
 procs: pri 12: bad priority: 12
 procs: pri 2 3: unknown control message: pri 2 3
@@ -110,6 +112,39 @@ mem: and what filled memory is still there: ok
 mem: brk back, the child gone: more than that can be committed again: ok
 mem: after it, a file opens, a pipe carries and a child runs: ok
 mem: filling memory twice: the same memory free after each: ok
+mem: limit mem 4m: ctl reads: limit mem 4194304
+mem: written back as it reads: ok
+mem: a 1 MB shared segment attached and detached, each time given back: 8
+mem: the heap grows, by less than 4 MB, what it already had counted: ok
+mem: then: limit mem 4194304 reached
+mem: a process can't be made: limit mem 4194304 reached
+mem: nor a shared segment: limit mem 4194304 reached
+mem: raising it to 5m: limit mem is 4194304: it can be lowered, not raised
+mem: or to none: limit mem is 4194304: it can be lowered, not raised
+mem: brk back: the same again: ok
+mem: limit mem 4096k, the same, taken: ok
+mem: limit mem 1m, below what it holds, taken: ok
+mem: brk to where the heap ends: ok
+mem: but a page more: limit mem 1048576 reached
+mem: after it, a file opens, a pipe carries and a child runs: ok
+mem: limit mem 2m inside limit mem 8m: the inner tree grows: less than 2 MB, limit mem 2097152 reached
+mem: and the outer, holding the inner's 2 MB, less than 6 MB: ok
+mem: then: limit mem 8388608 reached
+mem: the inner tree gone: more than 1 MB more: ok
+mem: limit mem 4m set with a child holding 3 MB: less than 1 MB more: ok
+mem: then: limit mem 4194304 reached
+mem: the child: ok
+mem: the child gone, more than 2 MB: ok
+mem: limit mem 4m set with a child holding 3 MB in a tree of its own: less than 1 MB more: ok
+mem: then: limit mem 4194304 reached
+mem: the child: ok
+mem: the child gone, more than 2 MB: ok
+mem: a #g segment's maker, outside the tree of one that attached it and set limit procs 1: has 3 children: ok
+mem: and the one that attached it: ok
+mem: a stack recursing in limit mem 1m: sys: limit mem reached: stack
+mem: a program runs in limit mem 1m: ok
+mem: after it, a file opens, a pipe carries and a child runs: ok
+mem: limit mem 4m twice: the same memory free after each: ok
 status 
 % ps | wc -l
       6

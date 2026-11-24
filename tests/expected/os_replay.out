@@ -1,0 +1,56 @@
+Torch x86_64
+Torch: light it and see.
+% mkdir /n/seg/r
+% echo 'size ''8192''' >/n/seg/r/ctl
+% cat /n/seg/r/ctl
+size 8192
+# va 0x700000000000
+% echo 'size ''8192' >/n/seg/r/ctl
+echo: write error: unbalanced quote
+% echo '  # a comment' >/n/seg/r/ctl
+% echo help >/n/seg/r/ctl
+% cat /n/seg/r/ctl
+size n
+% cat /n/seg/r/ctl
+size 8192
+# va 0x700000000000
+% echo help >/dev/consctl
+% cat /dev/consctl
+rawon
+rawoff
+echo on|off
+history on|off
+% cat /dev/consctl
+rawoff
+echo on
+history on
+% echo help >/proc/1/ctl
+% cat /proc/1/ctl
+kill
+killgrp
+killtree
+pri n
+limit procs n
+limit fds n
+limit mem n|none
+devmask -letters
+nomount
+% echo 'pri ''8'' 9' >/proc/1/ctl
+echo: write error: unknown control message: pri '8' 9
+% echo rawoff >/tmp/c
+% echo bogus >>/tmp/c
+% echo echo off >>/tmp/c
+% cat /tmp/c >/dev/consctl
+cat: write error copying /tmp/c: unknown control message: bogus
+% cat /dev/consctl
+rawoff
+echo on
+history on
+% replay
+/dev/consctl
+/n/seg/r/ctl
+/proc/N/ctl
+% replay /n/seg
+/n/seg/r/ctl
+% rm /n/seg/r
+% exit

@@ -21,7 +21,7 @@ int nproc;
 Proc *initproc;		/* process 1, whose end is the machine's */
 static Lock proclock;	/* procs, nproc, nextpid */
 static Lock famlock;	/* every parent and child: parent, nchild, waitq */
-static Lock limitlock;	/* every Plimit's n and max, and each process's plimit */
+static Lock limitlock;	/* every Plimit's counts and limits, each process's plimit, each Segment's mtree and ncommit */
 static int nextpid = 1;
 
 static char *statename[] = {
@@ -96,12 +96,14 @@ procfree(Proc *p)
 }
 
 /*
- * limit procs (docs/kernel.md, "Limits"). A process's children are counted
- * in its plimit, and in every tree that one is within; a child keeps the
- * tree it was counted in (pcharged) until it ends, and starts with its
- * parent's plimit as its own. A ctl's limit procs gives the process a
- * tree of its own, within the one it had, which its descendants alive
- * join (adopt); or lowers the one it has.
+ * limit procs and limit mem (docs/kernel.md, "Limits"). A process's
+ * children are counted in its plimit, and in every tree that one is
+ * within; a child keeps the tree it was counted in (pcharged) until it
+ * ends, and starts with its parent's plimit as its own. The segments a
+ * process makes are counted in its plimit too (Segment.mtree), and keep
+ * it until they go. A ctl's limit gives the process a tree of its own,
+ * within the one it had, which its descendants alive and the memory they
+ * hold join (adopt); or lowers the one it has.
  */
 Plimit*
 newplimit(Plimit *outer, int max, int owner)
@@ -116,10 +118,12 @@ newplimit(Plimit *outer, int max, int owner)
 	l->max = max;
 	l->n = 0;
 	l->owner = owner;
+	l->mmax = Nomemlimit;
+	l->mn = 0;
 	return l;
 }
 
-static void
+void
 putplimit(Plimit *l)
 {
 	Plimit *outer;
@@ -193,6 +197,32 @@ proclimit(Proc *p)
 
 static void adopt(Proc*, Plimit*);
 
+/* p's own tree, made within the one it had, with its descendants moved in, if it hasn't one */
+static Plimit*
+owntree(Proc *p)
+{
+	Plimit *l;
+
+	ilock(&limitlock);
+	l = p->plimit;
+	if(l != nil && l->owner == p->pid){
+		iunlock(&limitlock);
+		return l;
+	}
+	iunlock(&limitlock);
+	l = newplimit(nil, Maxproc, p->pid);	/* Maxproc: no less than those around it */
+	if(l == nil)
+		error(Enomem);
+	ilock(&proclock);
+	ilock(&limitlock);
+	l->outer = p->plimit;	/* p's reference to it is now l's */
+	p->plimit = l;
+	adopt(p, l);
+	iunlock(&limitlock);
+	iunlock(&proclock);
+	return l;
+}
+
 void
 setproclimit(Proc *p, int max)
 {
@@ -204,69 +234,227 @@ setproclimit(Proc *p, int max)
 		errorf("limit procs is %d: it can be lowered, not raised", cur);
 	if(max == cur)
 		return;		/* what ctl reads, written back, changes nothing */
+	l = owntree(p);
 	ilock(&limitlock);
-	l = p->plimit;
-	if(l != nil && l->owner == p->pid){
+	cur = Maxproc;
+	for(Plimit *x = l; x != nil; x = x->outer)	/* again: another write may have lowered it meanwhile */
+		if(x->max < cur)
+			cur = x->max;
+	if(max < cur)
 		l->max = max;
-		iunlock(&limitlock);
-		return;
-	}
 	iunlock(&limitlock);
-	l = newplimit(nil, max, p->pid);
-	if(l == nil)
-		error(Enomem);
-	ilock(&proclock);
+}
+
+u64
+memlimit(Proc *p)
+{
+	Plimit *x;
+	u64 max;
+
+	max = Nomemlimit;
 	ilock(&limitlock);
-	l->outer = p->plimit;	/* p's reference to it is now l's */
-	p->plimit = l;
-	adopt(p, l);
+	for(x = p->plimit; x != nil; x = x->outer)
+		if(x->mmax < max)
+			max = x->mmax;
 	iunlock(&limitlock);
-	iunlock(&proclock);
+	return max;
+}
+
+void
+setmemlimit(Proc *p, u64 max)
+{
+	Plimit *l;
+	u64 cur;
+
+	cur = memlimit(p);
+	if(max > cur)
+		errorf("limit mem is %llu: it can be lowered, not raised", cur);
+	if(max == cur)
+		return;
+	l = owntree(p);
+	ilock(&limitlock);
+	cur = Nomemlimit;
+	for(Plimit *x = l; x != nil; x = x->outer)	/* again: another write may have lowered it meanwhile */
+		if(x->mmax < cur)
+			cur = x->mmax;
+	if(max < cur)
+		l->mmax = max;
+	iunlock(&limitlock);
 }
 
 /*
- * p's descendants alive now join l, p's new tree, as if made in it: one
- * counted in the tree p had is counted in l instead (within it), and a
- * tree a descendant made there is moved inside l with all it counts.
- * proclock and limitlock are held.
+ * x is the tree one of p's descendants is counted in or counts its
+ * children in, or a tree around that: if x, or a tree x is within, is
+ * directly within old, it moves into l with all it counts (it was made by
+ * a descendant of p's). limitlock is held.
+ */
+static void
+movetree(Plimit *x, Plimit *old, Plimit *l)
+{
+	for(; x != nil && x->outer != old; x = x->outer)
+		;
+	if(x == nil || x == l)		/* outside old, old itself, or moved already */
+		return;
+	decref(&old->ref);	/* never the last: l->outer holds one */
+	incref(&l->ref);
+	x->outer = l;
+	l->n += x->n;
+	l->mn += x->mn;
+}
+
+/*
+ * p's descendants alive now join l, p's new tree, as if made in it, and
+ * the memory they and p hold with them: a process or segment counted in
+ * the tree p had is counted in l instead (within it), and a tree a
+ * descendant made there is moved inside l with all it counts. A segment
+ * one of them shares with a process outside moves too, but only if it was
+ * counted in old itself: one counted in a tree within old is moved with
+ * that tree if that is a descendant's, and not otherwise (a #g segment
+ * sized by a process outside p's tree mustn't bring that process's tree
+ * in with it). proclock and limitlock are held. Other processes' seg[] are
+ * read without a reference: safe because a segment is taken out of its
+ * slot before it goes, and putseg takes limitlock (seguncommit) before it
+ * frees it.
  */
 static void
 adopt(Proc *p, Plimit *l)
 {
-	Plimit *old, *x;
+	Plimit *old;
 	Proc *d, *a;
+	Segment *s;
 
 	old = l->outer;
 	if(old == nil)
 		return;
 	for(d = procs; d != nil; d = d->next){
-		if(d == p || d->kp || d->pcharged == nil)
+		if(d->kp)
 			continue;
-		for(a = d->anc; a != nil && a != p; a = a->anc)
+		for(a = d; a != nil && a != p; a = a->anc)
 			;
 		if(a != p)
 			continue;
-		if(d->pcharged == old){
-			decref(&old->ref);	/* never the last: l->outer holds one */
+		if(d != p && d->pcharged == old){
+			decref(&old->ref);
 			incref(&l->ref);
 			d->pcharged = l;
 			l->n++;
-		}else{
-			for(x = d->pcharged; x != nil && x->outer != old; x = x->outer)
-				;
-			if(x != nil && x != l){		/* l: a tree moved already */
-				decref(&old->ref);
-				incref(&l->ref);
-				x->outer = l;
-				l->n += x->n;
-			}
-		}
-		if(d->plimit == old){
+		}else if(d != p)
+			movetree(d->pcharged, old, l);
+		if(d != p && d->plimit == old){
 			decref(&old->ref);
 			incref(&l->ref);
 			d->plimit = l;
+		}else
+			movetree(d->plimit, old, l);
+		for(int i = 0; i < Nseg; i++){
+			if((s = d->seg[i]) == nil)
+				continue;
+			if(s->mtree == old){
+				decref(&old->ref);
+				incref(&l->ref);
+				s->mtree = l;
+				l->mn += s->ncommit;
+			}
 		}
 	}
+}
+
+/*
+ * s was made for p while p might have slept (rfork's copies, exec's new
+ * segments), counted in the tree p was in then. If p has since been moved
+ * into a tree within that one (adopt, which couldn't see s yet), s moves
+ * in after it, counted in each tree between.
+ */
+void
+segsettle(Segment *s, Proc *p)
+{
+	Plimit *x, *to;
+
+	ilock(&limitlock);
+	to = p->plimit;
+	for(x = to; x != nil && x != s->mtree; x = x->outer)
+		;
+	if(s->mtree != nil && x != nil && to != s->mtree){
+		for(x = to; x != s->mtree; x = x->outer)
+			x->mn += s->ncommit;
+		decref(&s->mtree->ref);	/* never the last: it is around to, which p holds */
+		incref(&to->ref);
+		s->mtree = to;
+	}
+	iunlock(&limitlock);
+}
+
+/* would n pages more pass the limit mem of x or a tree around it? *max, if so. limitlock is held */
+static int
+overmem(Plimit *x, usize n, u64 *max)
+{
+	for(; x != nil; x = x->outer)
+		if(x->mmax != Nomemlimit && (x->mn + n) > (x->mmax >> PGSHIFT)){
+			*max = x->mmax;
+			return 1;
+		}
+	return 0;
+}
+
+/*
+ * Every change to what a segment has committed comes here, so that its
+ * tree's count and its own change together (adopt reads both): the
+ * machine's commit first, then the trees'.
+ */
+int
+trysegcommit(Segment *s, usize n, u64 *max)
+{
+	Plimit *x;
+	int over;
+
+	if(n == 0)
+		return 0;	/* even in a tree already past its limit, which stops more, not what it has */
+	ilock(&limitlock);
+	over = overmem(s->mtree, n, max);
+	iunlock(&limitlock);
+	if(over)
+		return 1;		/* before commit, which might drop cached images for nothing */
+	if(commit(n) < 0)
+		return -1;
+	ilock(&limitlock);
+	if(overmem(s->mtree, n, max)){
+		iunlock(&limitlock);
+		uncommit(n);
+		return 1;
+	}
+	for(x = s->mtree; x != nil; x = x->outer)
+		x->mn += n;
+	s->ncommit += n;
+	iunlock(&limitlock);
+	return 0;
+}
+
+void
+segcommit(Segment *s, usize n)
+{
+	u64 max;
+
+	switch(trysegcommit(s, n, &max)){
+	case -1:
+		error(Enomem);
+	case 1:
+		errorf("limit mem %llu reached", max);
+	}
+}
+
+void
+seguncommit(Segment *s, usize n)
+{
+	Plimit *x;
+
+	ilock(&limitlock);
+	if(n > s->ncommit)
+		panic("seguncommit: %lu of %lu", n, s->ncommit);
+	for(x = s->mtree; x != nil; x = x->outer)
+		x->mn -= n;
+	s->ncommit -= n;
+	iunlock(&limitlock);
+	uncommit(n);
 }
 
 Proc*
@@ -554,10 +742,15 @@ krfork(int flags)
 		discharge(l);
 		error(Enomem);
 	}
+	ilock(&proclock);
+	ilock(&limitlock);
 	p->pcharged = l;
 	if(l != nil)
 		incref(&l->ref);
 	p->plimit = l;
+	p->anc = up;	/* from now on a limit set above it, while it's made, counts it (adopt) */
+	iunlock(&limitlock);
+	iunlock(&proclock);
 	if(waserror()){
 		unlimit(p);
 		freesegs(p);
@@ -629,7 +822,9 @@ krfork(int flags)
 	p->devmask[0] = up->devmask[0];
 	p->devmask[1] = up->devmask[1];
 	p->nomount = up->nomount || (flags & RFNOMNT) != 0;
-	p->anc = up;
+	for(int i = 0; i < Nseg; i++)
+		if(p->seg[i] != nil && p->seg[i] != up->seg[i])
+			segsettle(p->seg[i], p);	/* a copy made before a limit set meanwhile moved p */
 	if(up->treekill)
 		p->killed = p->treekill = 1;	/* a killtree that came while the child was being made */
 	ilock(&famlock);

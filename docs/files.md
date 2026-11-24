@@ -63,15 +63,22 @@ Every control file follows the same rules, so programs and people only learn one
 [design.md](design.md).
 
 1. **Writing** is one command per write: a verb and its arguments, separated by blanks, quoted with `'...'` as rc
-   quotes. A write may hold several lines, each a command, applied in order; the first that fails stops the rest and
-   fails the write with its error.
+   quotes (`''` inside quotes is a quote; a quote left open fails with `unbalanced quote`). A write may hold several
+   lines, each a command, applied in order; the first that fails stops the rest and fails the write with its error.
+   A write is at most 1,023 bytes, a command at most 16 words.
 2. **Reading** gives the current state **as commands**: the lines that, written back to this file (or, where it
    says, a file it names), recreate it. Defaults are included, so the text is complete. Lines that can't be written
    back (counters, read-only facts) start with `#` and are ignored on writing, so the whole text can still be written
    back.
-3. **Errors** are text: an unknown verb gives `unknown control message: foo`, a bad argument says which.
+3. **Errors** are text: an unknown verb gives `unknown control message: foo` (the line as it was written), a bad
+   argument says which.
 4. **`help`**, written, makes the next read give the verbs this file takes, one per line with their arguments, then the
-   state again on the read after.
+   state again on the read after. It's the file's, not the writer's (`echo help >ctl; cat ctl` is two processes):
+   whoever reads it next gets the help, and the state again once a read has reached its end. The kernel remembers
+   help asked of at most 8 files at once, forgetting the oldest.
+
+The kernel's control files share one parser (`port/parse.c`: `ctlwrite` and `ctlread`), so the rules can't drift
+between devices; a file server's control files follow them by convention.
 
 So `cat ctl > saved` and `cat saved > ctl` save and restore any device's state. For example:
 
@@ -102,7 +109,8 @@ nomount
 `devmask -`, which written back changes nothing. A mask only shrinks, so replaying a saved one can't widen it.)
 
 A test boots Torch, reads every control file in the default namespace, writes each back unchanged, and reads it
-again: the two reads must match ([build.md](build.md), "Replay test").
+again: the two reads must match ([build.md](build.md), "Replay test"). That's `replay` (replay(1)), in the case
+`os_replay`: a control file is one whose name is or ends in `ctl`.
 
 ## Namespaces
 

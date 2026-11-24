@@ -163,17 +163,18 @@ kexec(char *path, char **argv, int argc)
 	incref(&img->text->ref);
 	if(img->data != nil)
 		ns[Sdata] = dupseg(img->data);
-	ns[Sbss] = newseg(Sbss, img->bss, img->ebss);
+	ns[Sbss] = newseg(Sbss, img->bss, img->ebss, up->plimit);
 	entry = img->entry;
 
 	/* the stack's top, from high to low: Tos, the strings, argv, then the stack pointer */
-	ns[Sstack] = newseg(Sstack, USTKTOP - USTKSIZE, USTKTOP);
+	ns[Sstack] = newseg(Sstack, USTKTOP - USTKSIZE, USTKTOP, up->plimit);
 	tosva = USTKTOP - sizeof(Tos);
 	strva = tosva - strsize;
 	argvp = (strva - (argc+1)*sizeof(uintptr)) & ~(uintptr)15;
 	sp = argvp;
-	if(stackgrow(ns[Sstack], sp) < 0)
-		error(Enomem);		/* arguments past Stackcommit */
+	strsize = (USTKTOP - PGTRUNC(sp)) >> PGSHIFT;	/* the stack's pages so far */
+	if(strsize > ns[Sstack]->ncommit)
+		segcommit(ns[Sstack], strsize - ns[Sstack]->ncommit);	/* arguments past Stackcommit */
 	uargv = malloc((argc+1) * sizeof(uintptr));
 	if(uargv == nil)
 		error(Enomem);
@@ -203,8 +204,11 @@ kexec(char *path, char **argv, int argc)
 	fpureset();
 	freesegs(up);
 	flushmmu();
-	for(int i = 0; i < Nseg; i++)
+	for(int i = 0; i < Nseg; i++){
 		up->seg[i] = ns[i];
+		if(ns[i] != nil)
+			segsettle(ns[i], up);	/* made before a limit set meanwhile moved up (adopt didn't see them) */
+	}
 	up->tos = tosva;
 	f = up->fgrp;
 	for(int i = 0; i <= f->maxfd; i++)

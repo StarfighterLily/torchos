@@ -1,0 +1,29 @@
+# os_replay: the ctl grammar (N4; docs/files.md, "The ctl grammar") and the replay test. Words quoted as rc quotes
+# them; a quote not closed; a comment line; help, written, makes the next read give the commands the file takes and
+# the read after its state again; several lines in one write, stopped at the first that fails; then replay writes
+# every control file in the namespace back as it reads and reads it again.
+cmdline: root=rom
+---
+mkdir /n/seg/r
+echo 'size ''8192''' >/n/seg/r/ctl
+cat /n/seg/r/ctl
+echo 'size ''8192' >/n/seg/r/ctl
+echo '  # a comment' >/n/seg/r/ctl
+echo help >/n/seg/r/ctl
+cat /n/seg/r/ctl
+cat /n/seg/r/ctl
+echo help >/dev/consctl
+cat /dev/consctl
+cat /dev/consctl
+echo help >/proc/1/ctl
+cat /proc/1/ctl
+echo 'pri ''8'' 9' >/proc/1/ctl
+echo rawoff >/tmp/c
+echo bogus >>/tmp/c
+echo echo off >>/tmp/c
+cat /tmp/c >/dev/consctl
+cat /dev/consctl
+replay
+replay /n/seg
+rm /n/seg/r
+exit

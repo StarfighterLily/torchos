@@ -78,6 +78,40 @@ pidof(char *name)
 	return v;
 }
 
+/* limit mem's argument: none, or bytes with k, m or g for 2^10, 2^20, 2^30 of them; -1 if it's neither */
+static int
+memof(char *s, u64 *v)
+{
+	u64 n, unit;
+	char *p;
+
+	if(strcmp(s, "none") == 0){
+		*v = Nomemlimit;
+		return 0;
+	}
+	if(*s < '0' || *s > '9')
+		return -1;
+	n = 0;
+	for(p = s; *p >= '0' && *p <= '9'; p++){
+		if(n > (Nomemlimit - 9)/10 - 1)
+			return -1;
+		n = n*10 + (*p - '0');
+	}
+	unit = 1;
+	if(*p == 'k')
+		unit = 1ULL<<10;
+	else if(*p == 'm')
+		unit = 1ULL<<20;
+	else if(*p == 'g')
+		unit = 1ULL<<30;
+	if(unit > 1)
+		p++;
+	if(*p != 0 || n > (Nomemlimit - 1) / unit)
+		return -1;
+	*v = n * unit;
+	return 0;
+}
+
 /*
  * procgen fills dp for the device's files or directories. c is the root
  * (qid path 0), a process's directory (path is its pid), or a file (path
@@ -187,17 +221,22 @@ procclose(Chan *c)
 
 /* what ctl reads: lines that, written back, change nothing */
 static void
-ctlread(Proc *p, char *buf, int n)
+procctlread(Proc *p, char *buf, int n)
 {
-	char mask[130], *q;
+	char mask[130], memstr[24], *q;
+	u64 mem;
 
 	q = mask;
 	for(int dc = 1; dc < 128; dc++)
 		if(p->devmask[dc/64] & (1ULL << (dc%64)))
 			*q++ = dc;
 	*q = 0;
-	snprint(buf, n, "pri %d\nlimit procs %d\nlimit fds %d\nlimit mem none\ndevmask -%s\n%s",
-		p->pri, proclimit(p), p->fdlimit, mask, p->nomount ? "nomount\n" : "");
+	if((mem = memlimit(p)) == Nomemlimit)
+		snprint(memstr, sizeof memstr, "none");
+	else
+		snprint(memstr, sizeof memstr, "%llu", mem);
+	snprint(buf, n, "pri %d\nlimit procs %d\nlimit fds %d\nlimit mem %s\ndevmask -%s\n%s",
+		p->pri, proclimit(p), p->fdlimit, memstr, mask, p->nomount ? "nomount\n" : "");
 }
 
 /*
@@ -270,8 +309,9 @@ procread(Chan *c, void *buf, long n, vlong off)
 		p = pidproc(pid);
 		if(p == nil)
 			error(Enoproc);
-		ctlread(p, tmp, sizeof tmp);
-		return readstr(off, buf, n, tmp);
+		procctlread(p, tmp, sizeof tmp);
+		return ctlread(c, buf, n, off, tmp,
+			"kill\nkillgrp\nkilltree\npri n\nlimit procs n\nlimit fds n\nlimit mem n|none\ndevmask -letters\nnomount\n");
 	case Qns:
 		p = pidproc(pid);
 		if(p == nil)
@@ -293,35 +333,15 @@ procread(Chan *c, void *buf, long n, vlong off)
 	return 0;
 }
 
-/* split s at blanks into f, at most nf words; how many there were (nf+1 for too many) */
-static int
-words(char *s, char **f, int nf)
-{
-	int n;
-
-	n = 0;
-	for(;;){
-		while(*s == ' ' || *s == '\t')
-			*s++ = 0;
-		if(*s == 0)
-			return n;
-		if(n == nf)
-			return nf + 1;
-		f[n++] = s;
-		while(*s != 0 && *s != ' ' && *s != '\t')
-			s++;
-	}
-}
-
-/* one line written to ctl */
+/* a command written to ctl (docs/files.md, "The ctl grammar"); line as written, for an error */
 static void
-ctl(Proc *p, char *line)
+ctl(void *arg, int nf, char **f, char *line)
 {
-	char copy[Ctlmax], *f[4];
-	int nf, v;
+	Proc *p;
+	int v;
+	u64 mem;
 
-	kstrcpy(copy, line, sizeof copy);	/* the line as it came, for an error */
-	nf = words(line, f, nelem(f));
+	p = arg;
 	if(nf == 1 && strcmp(f[0], "kill") == 0)
 		postnote(p, "kill");
 	else if(nf == 1 && strcmp(f[0], "killgrp") == 0)
@@ -343,10 +363,10 @@ ctl(Proc *p, char *line)
 			if(v > p->fdlimit)
 				errorf("limit fds is %d: it can be lowered, not raised", p->fdlimit);
 			p->fdlimit = v;
-		}else if(strcmp(f[1], "mem") == 0 && strcmp(f[2], "none") == 0)
-			;		/* as it is, until commit is charged to process trees */
+		}else if(strcmp(f[1], "mem") == 0 && memof(f[2], &mem) == 0)
+			setmemlimit(p, mem);
 		else
-			errorf("bad limit: %s", copy);
+			errorf("bad limit: %s", line);
 	}else if(nf == 2 && strcmp(f[0], "devmask") == 0)
 		setdevmask(p, f[1]);
 	else if(nf == 1 && strcmp(f[0], "nomount") == 0){
@@ -354,13 +374,13 @@ ctl(Proc *p, char *line)
 			errorf("nomount: a kernel process has no use for it");
 		p->nomount = 1;
 	}else
-		errorf("unknown control message: %s", copy);
+		errorf("unknown control message: %s", line);
 }
 
 static long
 procwrite(Chan *c, void *buf, long n, vlong off)
 {
-	char tmp[Ctlmax], *q, *e;
+	char tmp[Ctlmax];
 	Proc *p;
 	int pid, idx, k;
 
@@ -370,27 +390,16 @@ procwrite(Chan *c, void *buf, long n, vlong off)
 	p = pidproc(pid);
 	if(p == nil)
 		error(Enoproc);
+	if(idx == Qctl){
+		ctlwrite(c, buf, n, ctl, p);
+		return n;
+	}
 	if(n >= Ctlmax)
 		error(Etoobig);
 	memmove(tmp, buf, n);
 	tmp[n] = 0;
 
 	switch(idx){
-	case Qctl:
-		for(q = tmp; *q != 0; q = e){
-			e = strchr(q, '\n');
-			if(e != nil)
-				*e++ = 0;
-			else
-				e = q + strlen(q);
-			if(*q == 0 || *q == '#')
-				continue;
-			k = strlen(q);
-			if(k > 0 && q[k-1] == '\r')
-				q[k-1] = 0;
-			ctl(p, q);
-		}
-		return n;
 	case Qnote:
 	case Qnotepg:
 		k = strlen(tmp);

@@ -1,0 +1,35 @@
+.TH REPLAY 1
+.SH NAME
+replay \- write every control file back as it reads
+.SH SYNOPSIS
+.B replay
+[
+.I dir ...
+]
+.SH DESCRIPTION
+.I Replay
+finds every control file under each
+.I dir
+(the whole namespace,
+.BR / ,
+by default): a file whose name is or ends in
+.BR ctl .
+It reads each, writes back what it read, and reads it again; the two reads must be the same, since a control file
+reads as the commands that recreate its state. A line starting
+.B BAD
+is a file that didn't. Then it prints the kinds of file it replayed, in order, with each number in a name made
+.BR N ,
+so that its output is the same on every run:
+.IP
+.EX
+% replay
+/dev/consctl
+/proc/N/ctl
+.EE
+.PP
+A process that ends while it is replayed is passed over. The status is
+.B bad
+if any file was.
+.SH SEE ALSO
+.IR proc (3),
+.IR seg (3)

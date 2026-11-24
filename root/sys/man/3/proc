@@ -71,8 +71,28 @@ or
 past it fails with
 .BI "limit fds " n " reached" .
 .TP
-.B limit mem none
-the only memory limit there is yet.
+.BI "limit mem" " n
+at most
+.I n
+bytes committed by it and its descendants
+.RI ( n
+may end in
+.BR k ,
+.B m
+or
+.BR g ;
+.B none
+for no limit but the machine's), counting what they hold already, but not the text of programs, which is shared.
+A
+.IR brk ,
+.IR rfork ,
+.I exec
+or
+.I segattach
+past it fails with
+.BI "limit mem " n " reached" ;
+a stack that can't grow for it gets the note
+.BR "sys: limit mem reached: stack" .
 .TP
 .BI devmask " -xyz
 take the devices
@@ -98,7 +118,16 @@ and
 .I rfork
 .RB ( RFCNAMEG )
 don't, since they would show again what was covered.
+.TP
+.B help
+the next read gives these commands, a line each, instead of the state; the read after, the state again.
 .RE
+.IP
+Words may be quoted as
+.IR rc (1)
+quotes them; a line starting
+.B #
+is ignored, and several lines may be written at once, applied in order until one fails.
 .IP
 A limit is inherited, and can be lowered but not raised; the device mask and
 .B nomount

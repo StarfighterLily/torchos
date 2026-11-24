@@ -6,7 +6,7 @@ namespace
 startup
 done
 % ls /bin | wc -l
-     31
+     32
 % wc < /lib/motd
       1       5      25
 % echo -n no newline; echo

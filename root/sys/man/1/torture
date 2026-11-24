@@ -61,7 +61,10 @@ everything that can be committed, committed with
 and written; then a page more, a process and a pipe refused with
 .BR "out of memory" ,
 while a file still opens and a process made before writes on every page it shared, as its copies were committed
-when it was made.
+when it was made. Then
+.BR "limit mem" :
+the heap, a child and a shared segment refused at it; a limit within a limit; one set with a child already holding
+memory; a stack recursing into it; a program run in a small one.
 .TP
 .B all
 every section, in that order.

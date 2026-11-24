@@ -238,6 +238,9 @@ usertrap(Ureg *u)
 		case Fstack:
 			snprint(note, sizeof note, "sys: out of memory: stack");
 			break;
+		case Fstacklimit:
+			snprint(note, sizeof note, "sys: limit mem reached: stack");
+			break;
 		case Fnomem:
 			snprint(note, sizeof note, "sys: out of memory: fault addr=%#llx pc=%#llx", addr, u->pc);
 			break;
@@ -318,6 +321,8 @@ trap(Ureg *u)
 			if(r == 0)
 				return;
 			spllo();
+			if(r == Fstacklimit)
+				errorf("limit mem %llu reached", memlimit(up));	/* the least around it: the one reached */
 			error(r == Fbad ? Ebadaddr : Enomem);
 		}
 		panicureg(u, "fault %s addr=%#llx", (u->error & 0x10) ? "exec" : (u->error & 2) ? "write" : "read", addr);

@@ -490,8 +490,12 @@ ctlfile(void)
 	expect("limit procs -1", lasterr(), "bad limit: limit procs -1");
 	pctl(me, "limit procs many");
 	expect("limit procs many", lasterr(), "bad limit: limit procs many");
-	pctl(me, "limit mem 1000");
-	expect("limit mem 1000", lasterr(), "bad limit: limit mem 1000");
+	pctl(me, "limit mem lots");
+	expect("limit mem lots", lasterr(), "bad limit: limit mem lots");
+	pctl(me, "limit mem 4x");
+	expect("limit mem 4x", lasterr(), "bad limit: limit mem 4x");
+	pctl(me, "limit mem 99999999999999999999");
+	expect("limit mem 99999999999999999999", lasterr(), "bad limit: limit mem 99999999999999999999");
 	pctl(me, "limit cpu 3");
 	expect("limit cpu 3", lasterr(), "bad limit: limit cpu 3");
 	pctl(me, "pri 12");
@@ -1588,6 +1592,282 @@ memfillsub(void)
 	sub(memfill);
 }
 
+/*
+ * limit mem: what a process tree commits (docs/kernel.md, "Limits"): its
+ * segments, and its descendants', but not the image cache's text. Each
+ * test runs in a child, since a limit is only ever lowered.
+ */
+enum {
+	Step	= 64*1024,
+};
+
+/* the heap grown by Steps, up to max bytes, until it fails: how far it got, err saying why it stopped */
+static long
+grow(long max)
+{
+	long n;
+
+	strcpy(err, "no error");
+	for(n = 0; n < max; n += Step)
+		if(sbrk(Step) == (char*)-1){
+			lasterr();
+			break;
+		}
+	return n;
+}
+
+/* ctl's limit mem line, in buf */
+static char*
+memline(void)
+{
+	char name[32], *p, *e;
+
+	snprint(name, sizeof name, "/proc/%d/ctl", getpid());
+	readfile(name, buf, sizeof buf);
+	if((p = strstr(buf, "limit mem ")) == nil)
+		return "none there";
+	if((e = strchr(p, '\n')) != nil)
+		*e = 0;
+	return p;
+}
+
+static void
+mlimit(void)
+{
+	char *before, *seg;
+	long n;
+
+	before = sbrk(0);
+	if(pctl(getpid(), "limit mem 4m") < 0)
+		bad("limit mem 4m", lasterr());
+	expect("limit mem 4m: ctl reads", memline(), "limit mem 4194304");
+	check("written back as it reads", pctl(getpid(), memline()) == 0);
+	n = 0;
+	for(int i = 0; i < 8; i++){
+		if((seg = segattach(0, "shared", nil, 1024*1024)) == nil || segdetach(seg) < 0)
+			break;
+		n++;
+	}
+	expectn("a 1 MB shared segment attached and detached, each time given back", n, 8);
+	n = grow(8*1024*1024);
+	check("the heap grows, by less than 4 MB, what it already had counted", n > 0 && n < 4*1024*1024);
+	expect("then", err, "limit mem 4194304 reached");
+	expect("a process can't be made", rfork(RFPROC|RFFDG) < 0 ? lasterr() : "made", "limit mem 4194304 reached");
+	expect("nor a shared segment", segattach(0, "shared", nil, 1024*1024) == nil ? lasterr() : "attached",
+		"limit mem 4194304 reached");
+	pctl(getpid(), "limit mem 5m");
+	expect("raising it to 5m", lasterr(), "limit mem is 4194304: it can be lowered, not raised");
+	pctl(getpid(), "limit mem none");
+	expect("or to none", lasterr(), "limit mem is 4194304: it can be lowered, not raised");
+	brk(before);
+	check("brk back: the same again", grow(8*1024*1024) == n);
+	brk(before);
+	check("limit mem 4096k, the same, taken", pctl(getpid(), "limit mem 4096k") == 0);
+	grow(8*1024*1024);
+	check("limit mem 1m, below what it holds, taken", pctl(getpid(), "limit mem 1m") == 0);
+	check("brk to where the heap ends", brk(sbrk(0)) == 0);
+	expect("but a page more", sbrk(4096) == (char*)-1 ? lasterr() : "given", "limit mem 1048576 reached");
+	brk(before);
+	alive();
+}
+
+/* a child's memory counts in its parent's tree, and a tree inside one counts in both */
+static void
+mnested(void)
+{
+	int s[2], c, n;
+	long used;
+	char res[ERRMAX];
+
+	if(pctl(getpid(), "limit mem 8m") < 0)
+		bad("limit mem 8m", lasterr());
+	if(pipe(s) < 0){
+		bad("pipe", lasterr());
+		return;
+	}
+	c = rfork(RFPROC|RFFDG);
+	if(c == 0){
+		close(s[1]);
+		pctl(getpid(), "limit mem 2m");
+		used = grow(8*1024*1024);
+		fprint(s[0], "%s, %s", used > 0 && used < 2*1024*1024 ? "less than 2 MB" : "bad", err);
+		read(s[0], res, 1);	/* holding what it has until the pipe closes */
+		exits(nil);
+	}
+	close(s[0]);
+	n = read(s[1], res, sizeof res - 1);
+	res[n > 0 ? n : 0] = 0;
+	expect("limit mem 2m inside limit mem 8m: the inner tree grows", res, "less than 2 MB, limit mem 2097152 reached");
+	used = grow(8*1024*1024);
+	check("and the outer, holding the inner's 2 MB, less than 6 MB", used > 0 && used < 6*1024*1024);
+	expect("then", err, "limit mem 8388608 reached");
+	close(s[1]);
+	waitfor(c);
+	check("the inner tree gone: more than 1 MB more", grow(8*1024*1024) > 1024*1024);
+}
+
+/*
+ * A limit set with children alive counts what they hold, and what they
+ * make after; own, a child with a tree of its own (limit procs), which
+ * moves inside with what it counts.
+ */
+static void
+madopted1(int own)
+{
+	int s[2], c;
+	long used;
+
+	if(pipe(s) < 0){
+		bad("pipe", lasterr());
+		return;
+	}
+	c = rfork(RFPROC|RFFDG);
+	if(c == 0){
+		close(s[1]);
+		if(own && pctl(getpid(), "limit procs 512") < 0)
+			exits("limit procs");
+		if(sbrk(3*1024*1024) == (char*)-1)
+			exits("sbrk");
+		write(s[0], "x", 1);
+		read(s[0], buf, 1);
+		exits(nil);
+	}
+	close(s[0]);
+	read(s[1], buf, 1);
+	if(pctl(getpid(), "limit mem 4m") < 0)
+		bad("limit mem 4m", lasterr());
+	used = grow(8*1024*1024);
+	check(own ? "limit mem 4m set with a child holding 3 MB in a tree of its own: less than 1 MB more" :
+		"limit mem 4m set with a child holding 3 MB: less than 1 MB more", used < 1024*1024);
+	expect("then", err, "limit mem 4194304 reached");
+	close(s[1]);
+	expect("the child", waitfor(c), "");
+	check("the child gone, more than 2 MB", grow(8*1024*1024) > 2*1024*1024);
+}
+
+static void
+madopted(void)
+{
+	madopted1(0);
+}
+
+static void
+madoptedown(void)
+{
+	madopted1(1);
+}
+
+/*
+ * Two processes, neither descended from the other: S, in a tree of its own,
+ * sizes a #g segment, which P attaches before it lowers its limit procs to
+ * 1. S's tree stays outside P's: it still has three children at once.
+ */
+static void
+moutsider(void)
+{
+	char name[64], ctl[80];
+	int a[2], b[2], s, p, n;
+
+	snprint(name, sizeof name, "torture%d", getpid());
+	if(pipe(a) < 0 || pipe(b) < 0){
+		bad("pipe", lasterr());
+		return;
+	}
+	s = rfork(RFPROC|RFFDG);
+	if(s == 0){
+		close(a[1]);
+		snprint(ctl, sizeof ctl, "/n/seg/%s/ctl", name);
+		snprint(buf, sizeof buf, "/n/seg/%s", name);
+		if(pctl(getpid(), "limit procs 100") < 0 || (n = create(buf, OREAD, DMDIR|0777)) < 0)
+			exits(lasterr());
+		close(n);
+		if(writefile(ctl, "size 1048576") < 0)
+			exits(lasterr());
+		write(a[0], "x", 1);
+		read(a[0], buf, 1);
+		n = fill(3);	/* alive at once */
+		release();
+		if(n < 3)
+			exits(err);
+		exits(nil);
+	}
+	close(a[0]);
+	read(a[1], buf, 1);
+	p = rfork(RFPROC|RFFDG);
+	if(p == 0){
+		close(b[1]);
+		if(segattach(0, name, nil, 0) == nil)
+			exits(lasterr());
+		if(pctl(getpid(), "limit procs 1") < 0)
+			exits(lasterr());
+		write(b[0], "x", 1);
+		read(b[0], buf, 1);
+		exits(nil);
+	}
+	close(b[0]);
+	read(b[1], buf, 1);
+	write(a[1], "x", 1);
+	expect("a #g segment's maker, outside the tree of one that attached it and set limit procs 1: has 3 children",
+		waitfor(s), "");
+	close(b[1]);
+	expect("and the one that attached it", waitfor(p), "");
+	snprint(buf, sizeof buf, "/n/seg/%s", name);
+	remove(buf);
+}
+
+/* deep enough to want a stack past what limit mem allows: 4 KB a call, up to 4 GB */
+static volatile int deepest = 1<<20;
+
+static int
+recurse(int n)
+{
+	volatile char frame[4096];
+
+	if(n >= deepest)
+		return 0;
+	frame[0] = n;
+	return recurse(n + 1) + frame[0];
+}
+
+/* a stack can't grow past the limit: the note ends the process */
+static void
+mstack(void)
+{
+	int c;
+
+	c = rfork(RFPROC|RFFDG);
+	if(c == 0){
+		pctl(getpid(), "limit mem 1m");
+		recurse(0);
+		exits("returned");
+	}
+	expect("a stack recursing in limit mem 1m", waitfor(c), "sys: limit mem reached: stack");
+}
+
+/* a program runs in a small tree: the image cache's text isn't counted in it */
+static void
+mexec(void)
+{
+	char *args[] = {"hello", nil};
+	int c;
+
+	c = rfork(RFPROC|RFFDG);
+	if(c == 0){
+		close(1);
+		open("/dev/null", OWRITE);
+		pctl(getpid(), "limit mem 1m");
+		exec("/bin/hello", args);
+		exits(lasterr());
+	}
+	expect("a program runs in limit mem 1m", waitfor(c), "");
+}
+
+static void
+mlimitsub(void)
+{
+	sub(mlimit);
+}
+
 static void
 mem(void)
 {
@@ -1595,6 +1875,15 @@ mem(void)
 	sub(memfill);
 	alive();
 	leak("filling memory", memfillsub);
+	sub(mlimit);
+	sub(mnested);
+	sub(madopted);
+	sub(madoptedown);
+	sub(moutsider);
+	sub(mstack);
+	sub(mexec);
+	alive();
+	leak("limit mem 4m", mlimitsub);
 }
 
 static void

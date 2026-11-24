@@ -185,7 +185,7 @@ consread(Chan *c, void *buf, long n, vlong off)
 		return r;
 	case Qconsctl:
 		ttyctlread(tmp, sizeof tmp);
-		return readstr(off, buf, n, tmp);
+		return ctlread(c, buf, n, off, tmp, "rawon\nrawoff\necho on|off\nhistory on|off\n");
 	case Qkbd:
 		qlock(&kbdrl);
 		if(waserror()){
@@ -249,10 +249,19 @@ ctlstring(char *tmp, void *buf, long n)
 	return tmp;
 }
 
+/* a command written to consctl (docs/files.md, "The ctl grammar") */
+static void
+consctl(void *arg, int nf, char **f, char *line)
+{
+	USED(arg);
+	if(ttyctl(nf, f) < 0)
+		errorf("unknown control message: %s", line);
+}
+
 static long
 conswrite1(Chan *c, void *buf, long n, vlong off)
 {
-	char tmp[Ctlmax], *p, *e, *err;
+	char tmp[Ctlmax], *p;
 	vlong v;
 
 	USED(off);
@@ -262,20 +271,7 @@ conswrite1(Chan *c, void *buf, long n, vlong off)
 			conswrite((char*)buf + k, n - k < 64*1024 ? n - k : 64*1024);
 		return n;
 	case Qconsctl:
-		/* one command a line, in order; the first that fails stops the rest (docs/files.md, "The ctl grammar") */
-		ctlstring(tmp, buf, n);
-		for(p = tmp; *p != 0; p = e){
-			e = strchr(p, '\n');
-			if(e != nil)
-				*e++ = 0;
-			else
-				e = p + strlen(p);
-			if(*p == 0 || *p == '#')
-				continue;
-			err = ttyctl(p);
-			if(err != nil)
-				error(err);
-		}
+		ctlwrite(c, buf, n, consctl, nil);
 		return n;
 	case Qnull:
 		return n;

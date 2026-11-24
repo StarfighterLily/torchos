@@ -12,7 +12,8 @@ The kernel's vocabulary is Plan 9's where Plan 9 had a word for it (`Proc`, `Mac
 ```
 kernel/
   port/        portable: proc.c sched.c sysproc.c sysfile.c chan.c ns.c mnt.c (9P client) dev*.c
-               page.c segment.c commit.c image.c alloc.c error.c rendez.c timer.c hearth/*.c ip/*.c
+               page.c segment.c commit.c image.c alloc.c error.c rendez.c timer.c parse.c (the ctl grammar)
+               hearth/*.c ip/*.c
                lock.c cons.c tty.c (the line discipline) kbd.c mouse.c
   x86_64/      entry.S trap.c mmu.c apic.c ioapic.c acpi.c pci.c hpet.c tsc.c rtc.c smp.c fpu.c boot-limine.c
   arm64/       entry.S trap.c mmu.c gic.c timer.c dtb.c smp.c fpu.c boot-limine.c boot-linux.c
@@ -168,7 +169,8 @@ process to write on a shared page died, whoever had used the memory. Torch keeps
 - Every operation that adds to it checks first and fails with `out of memory` if it would pass the limit: `rfork`
   (counting the parent's writable pages), `exec` (before the old image is released, so the failure is reported to a
   program that still exists), `brk`, `segattach`, `size` written to a `#g` segment's `ctl`, a pipe's buffer, a kernel
-  stack.
+  stack. What a segment commits is counted in its process tree's `limit mem` too ("Limits", below), which can
+  refuse it first.
 - **Stacks** commit 256 KB when made (more if `exec`'s arguments need it). Growing past what's committed commits
   more at the fault; this is the one place a commit can fail outside a call, and it posts the note
   `sys: out of memory: stack`. A handler can catch it only if its frame fits in what's already committed, which,
@@ -273,16 +275,27 @@ defaults: 1,024 processes, 1,024 files, no memory limit beyond the machine's. Ea
 would pass it, with an error naming the limit (`limit procs 16 reached`); a write that would raise one fails too
 (`limit procs is 16: it can be lowered, not raised`), and writing back what `ctl` reads changes nothing.
 
-- **The process tree** of `limit procs` is the process that set it and its descendants. Writing it gives the
-  process a tree of its own inside the one it was in (or lowers the one it already has), and the descendants alive
-  then join it, with any trees they made; a child made in it is counted in it and in every tree around it, until it
-  ends. So a shell's `limit procs 64` holds a fork bomb to 64, even one already going, without counting anything
-  outside it, and the first process's 1,024 still holds everything. A limit below what's alive stops new children
-  until enough have ended.
+- **The process tree** of `limit procs` and `limit mem` is the process that set either and its descendants (one tree
+  holds both limits). Writing one gives the process a tree of its own inside the one it was in (or lowers the one it
+  already has), and the descendants alive then join it, with any trees they made; a child made in it is counted in
+  it and in every tree around it, until it ends. So a shell's `limit procs 64` holds a fork bomb to 64, even one
+  already going, without counting anything outside it, and the first process's 1,024 still holds everything. A
+  limit below what's alive stops new children until enough have ended.
 - **`limit fds`** is the caller's own: a process sharing a file table with another (`rfork` without `RFFDG`) is held
   by its own limit when it opens.
-- **`limit mem`** reads `none` and takes only `none` until commit is charged to process trees (N4: commit itself is
-  counted for the whole machine).
+- **`limit mem`** is the most the tree's segments may commit ("Commit", above), in bytes: `none`, or a number, which
+  may end in `k`, `m` or `g` for 2^10, 2^20 or 2^30 of them (`limit mem 64m` reads back `limit mem 67108864`). A
+  segment is counted in the tree of the process that made it (`exec`'s, `brk`'s, `rfork`'s copies,
+  `segattach`'s, and a `#g` segment's in the tree of whoever wrote its `size`), in every tree around that one, and
+  in the machine's commit; it stays counted there until it goes, whoever holds it by then. When a process takes a
+  tree of its own, the segments it and its descendants hold that were counted in its old tree move into the new one,
+  so a shell's `limit mem 64m` holds what it already has too; a segment one of them shares with a process outside
+  (a `#g` segment, an `RFMEM` sibling's data) moves with them. The image cache's text and data aren't counted in any
+  tree: they're the machine's, shared by every tree that runs the program, and given back when nobody does. Kernel
+  stacks and pipe buffers count only in the machine's commit (`limit procs` and `limit fds` bound them). The commit
+  that would pass a tree's limit fails with `limit mem 4194304 reached`; a stack that can't grow for it posts
+  `sys: limit mem reached: stack`. A limit below what the tree already holds stops it committing more until enough
+  has gone. `exec` commits the new program's segments before it lets the old ones go, so it needs room for both.
 - `ctl` reads `pri N`, then the three limits, then `devmask` (the devices taken away, `-` for none) and `nomount`
   when it is set, a line each ([files.md](files.md), "Confining a program"). Both are inherited and never undone;
   `rfork(RFNOMNT)` sets `nomount` too.

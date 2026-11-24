@@ -190,11 +190,11 @@ imageload(Image *img, Chan *c)
 	readall(c, ph, e->phnum * sizeof(Phdr), e->phoff);
 	checkelf(e, ph, &text, &data);
 
-	img->text = newseg(Stext, PGTRUNC(text->vaddr), PGROUND(text->vaddr + text->memsz));
+	img->text = newseg(Stext, PGTRUNC(text->vaddr), PGROUND(text->vaddr + text->memsz), nil);	/* the machine's */
 	loadseg(img->text, c, text);
 	img->bss = img->ebss = img->text->top;
 	if(data != nil){
-		img->data = newseg(Sdata, PGTRUNC(data->vaddr), PGROUND(data->vaddr + data->filesz));
+		img->data = newseg(Sdata, PGTRUNC(data->vaddr), PGROUND(data->vaddr + data->filesz), nil);
 		loadseg(img->data, c, data);
 		img->bss = img->data->top;
 		img->ebss = PGROUND(data->vaddr + data->memsz);

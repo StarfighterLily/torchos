@@ -38,6 +38,7 @@ pwd
 ramfs
 rc
 read
+replay
 rm
 rofs
 sandbox

@@ -24,12 +24,14 @@
  * it grows into. A segment rfork or exec copies (data, from a process or
  * from the image cache's) counts again in the copy, since either may
  * write every page; one shared whole (text, from the image cache;
- * attached; RFMEM's data and BSS) counts once.
+ * attached; RFMEM's data and BSS) counts once. What a segment commits is
+ * counted in the process tree it was made in too (limit mem), but for the
+ * image cache's, which are the machine's.
  */
 
 /* what a segment of this type and size commits when it's made */
 static usize
-segcommit(int type, uintptr base, uintptr top)
+segpages(int type, uintptr base, uintptr top)
 {
 	if(type == Sstack)
 		return Stackcommit >> PGSHIFT;
@@ -37,7 +39,7 @@ segcommit(int type, uintptr base, uintptr top)
 }
 
 Segment*
-newseg(int type, uintptr base, uintptr top)
+newseg(int type, uintptr base, uintptr top, Plimit *tree)
 {
 	Segment *s;
 
@@ -47,24 +49,27 @@ newseg(int type, uintptr base, uintptr top)
 	if(s == nil)
 		error(Enomem);
 	memset(s, 0, sizeof *s);
-	s->ncommit = segcommit(type, base, top);
-	if(commit(s->ncommit) < 0){
-		free(s);
-		error(Enomem);
-	}
 	s->ref.ref = 1;
 	s->type = type;
 	s->base = base;
 	s->top = top;
+	s->mtree = tree;
+	if(tree != nil)
+		incref(&tree->ref);
 	s->nmap = (top - base + Ptesize*PGSIZE - 1) / (Ptesize*PGSIZE);
 	if(s->nmap > 0){
 		s->map = malloc(s->nmap * sizeof s->map[0]);
 		if(s->map == nil){
-			uncommit(s->ncommit);
-			free(s);
+			putseg(s);
 			error(Enomem);
 		}
 	}
+	if(waserror()){
+		putseg(s);
+		nexterror();
+	}
+	segcommit(s, segpages(type, base, top));
+	poperror();
 	return s;
 }
 
@@ -101,8 +106,10 @@ putseg(Segment *s)
 		return;
 	if(s->named)
 		gsegfreed(s);
-	freerange(s, s->base, s->top);
-	uncommit(s->ncommit);
+	if(s->map != nil)
+		freerange(s, s->base, s->top);
+	seguncommit(s, s->ncommit);
+	putplimit(s->mtree);
 	free(s->map);
 	free(s);
 }
@@ -145,7 +152,7 @@ dupseg(Segment *s)
 		incref(&s->ref);
 		return s;
 	}
-	n = newseg(s->type, s->base, s->top);
+	n = newseg(s->type, s->base, s->top, up->plimit);	/* the child's tree is its parent's */
 	qlock(&s->lk);
 	if(waserror()){
 		qunlock(&s->lk);
@@ -155,9 +162,7 @@ dupseg(Segment *s)
 	if(s->ncommit > n->ncommit){
 		/* a stack that has grown */
 		more = s->ncommit - n->ncommit;
-		if(commit(more) < 0)
-			error(Enomem);
-		n->ncommit += more;
+		segcommit(n, more);
 	}
 	for(uintptr va = s->base; va < s->top; va += PGSIZE){
 		from = segslot(s, va, 0);
@@ -210,18 +215,16 @@ segresize(Segment *s, uintptr top)
 	nmap = (top - s->base + Ptesize*PGSIZE - 1) / (Ptesize*PGSIZE);
 	if(top < s->top){
 		freerange(s, top, s->top);
-		uncommit((s->top - top) >> PGSHIFT);
-		s->ncommit -= (s->top - top) >> PGSHIFT;
+		seguncommit(s, (s->top - top) >> PGSHIFT);
 		s->top = top;
 		return;
 	}
 	more = (top - s->top) >> PGSHIFT;
-	if(commit(more) < 0)
-		error(Enomem);
+	segcommit(s, more);
 	if(nmap > s->nmap){
 		map = malloc(nmap * sizeof map[0]);
 		if(map == nil){
-			uncommit(more);
+			seguncommit(s, more);
 			error(Enomem);
 		}
 		memmove(map, s->map, s->nmap * sizeof map[0]);
@@ -229,7 +232,6 @@ segresize(Segment *s, uintptr top)
 		s->map = map;
 		s->nmap = nmap;
 	}
-	s->ncommit += more;
 	s->top = top;
 }
 
@@ -238,14 +240,12 @@ int
 stackgrow(Segment *s, uintptr va)
 {
 	usize n;
+	u64 max;
 
 	n = (s->top - PGTRUNC(va)) >> PGSHIFT;
 	if(n <= s->ncommit)
 		return 0;
-	if(commit(n - s->ncommit) < 0)
-		return -1;
-	s->ncommit = n;
-	return 0;
+	return trysegcommit(s, n - s->ncommit, &max);
 }
 
 Segment*
@@ -281,7 +281,7 @@ static int
 fault1(Segment *s, uintptr va, int write)
 {
 	Page **slot, *p, *np;
-	int prot;
+	int prot, r;
 
 	if(va >= s->top)
 		return Fbad;		/* brk moved the top while we waited for the lock */
@@ -290,8 +290,8 @@ fault1(Segment *s, uintptr va, int write)
 	slot = segslot(s, va, 1);
 	poperror();
 	if((p = *slot) == nil){
-		if(s->type == Sstack && stackgrow(s, va) < 0)
-			return Fstack;
+		if(s->type == Sstack && (r = stackgrow(s, va)) != 0)
+			return r < 0 ? Fstack : Fstacklimit;
 		p = pagealloc(0, Ouser);
 		if(p == nil)
 			return Fnomem;
@@ -486,7 +486,7 @@ ksegattach(int attr, char *class, uintptr va, usize len)
 		if(overlap(va, va + len) != nil)
 			error(Esoverlap);
 	}
-	up->seg[slot] = newseg(Sshared, va, va + len);
+	up->seg[slot] = newseg(Sshared, va, va + len, up->plimit);
 	return va;
 }
 

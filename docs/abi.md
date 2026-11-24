@@ -159,6 +159,7 @@ Notes the system sends:
 | `sys: trap: fault read addr=0x0 pc=0x401234` | A fault (also `fault write`, `fault exec`) |
 | `sys: trap: divide error`, `sys: trap: illegal instruction`, `sys: trap: breakpoint`... | Other traps |
 | `sys: out of memory: stack` | The stack couldn't grow (see [kernel.md](kernel.md), "Commit") |
+| `sys: limit mem reached: stack` | The stack couldn't grow for its process tree's `limit mem` (see [kernel.md](kernel.md), "Limits") |
 | `sys: out of memory: fault addr=0x... pc=0x...` | No frame for a page already committed: the kernel has used more than its floor |
 | `sys: bad sys call` | Call number out of range |
 

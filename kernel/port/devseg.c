@@ -27,7 +27,7 @@
 
 enum {
 	Maxgseg	= 64,		/* segments at once, for the machine (docs/kernel.md, "Tables and limits") */
-	Ctlmax	= 128,		/* a write to ctl */
+	Ctlmax	= 128,		/* what ctl reads */
 
 	Qroot	= 0,
 	Qdir	= 1,
@@ -365,7 +365,7 @@ segread(Chan *c, void *buf, long n, vlong off)
 		else
 			snprint(tmp, sizeof tmp, "size %llu\n# va %#lx\n", (u64)(g->s->top - g->s->base), g->s->base);
 		qunlock(&gsegs.l);
-		return readstr(off, buf, n, tmp);
+		return ctlread(c, buf, n, off, tmp, "size n\n");
 	}
 	return gsegrw(c, buf, n, off, 0);
 }
@@ -430,16 +430,24 @@ gsegsize(Gseg *g, char *arg)
 	va = gsegplace(len);
 	if(va == 0)
 		errorf("no room for %llu bytes among the named segments", (u64)len);
-	g->s = newseg(Sshared, va, va + len);
+	g->s = newseg(Sshared, va, va + len, up->plimit);	/* the tree of the process sizing it */
 	g->s->named = 1;
+}
+
+/* a command written to a segment's ctl, gsegs.l held (docs/files.md, "The ctl grammar") */
+static void
+gsegctl(void *arg, int nf, char **f, char *line)
+{
+	if(nf == 2 && strcmp(f[0], "size") == 0)
+		gsegsize(arg, f[1]);
+	else
+		errorf("unknown control message: %s", line);
 }
 
 static long
 segwrite(Chan *c, void *buf, long n, vlong off)
 {
-	char tmp[Ctlmax], copy[Ctlmax], *f[3], *q, *e;
 	Gseg *g;
-	int nf;
 
 	switch(c->qid.path & 3){
 	case Qroot:
@@ -448,10 +456,6 @@ segwrite(Chan *c, void *buf, long n, vlong off)
 	case Qdata:
 		return gsegrw(c, buf, n, off, 1);
 	}
-	if(n >= Ctlmax)
-		error(Etoobig);
-	memmove(tmp, buf, n);
-	tmp[n] = 0;
 	qlock(&gsegs.l);
 	if(waserror()){
 		qunlock(&gsegs.l);
@@ -460,33 +464,7 @@ segwrite(Chan *c, void *buf, long n, vlong off)
 	g = gsegbyid(c->qid.path >> 2);
 	if(g == nil)
 		error(Enonexist);
-	for(q = tmp; *q != 0; q = e){
-		e = strchr(q, '\n');
-		if(e != nil)
-			*e++ = 0;
-		else
-			e = q + strlen(q);
-		nf = strlen(q);
-		if(nf > 0 && q[nf-1] == '\r')
-			q[nf-1] = 0;
-		if(*q == 0 || *q == '#')
-			continue;
-		kstrcpy(copy, q, sizeof copy);
-		nf = 0;
-		while(nf < (int)nelem(f)){
-			while(*q == ' ' || *q == '\t')
-				*q++ = 0;
-			if(*q == 0)
-				break;
-			f[nf++] = q;
-			while(*q != 0 && *q != ' ' && *q != '\t')
-				q++;
-		}
-		if(nf == 2 && strcmp(f[0], "size") == 0)
-			gsegsize(g, f[1]);
-		else
-			errorf("unknown control message: %s", copy);
-	}
+	ctlwrite(c, buf, n, gsegctl, g);
 	poperror();
 	qunlock(&gsegs.l);
 	return n;
