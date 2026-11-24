@@ -15,7 +15,11 @@ device numbers, what kind of thing that class is
 .RB ( sata ,
 .BR ethernet ,
 .BR "usb xhci" ...),
-and the driver that has it, if one does.
+how its interrupt comes
+.RB ( "irq msi"
+or
+.BR "irq msix" )
+once a driver has turned it on, and the driver that has it, if one does.
 .B -v
 adds each window the function asks for, as
 .B /dev/pci

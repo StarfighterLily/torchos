@@ -1,0 +1,44 @@
+.TH SD 3
+.SH NAME
+sd \- the disks
+.SH SYNOPSIS
+.nf
+.B bind -a #S /dev
+.BI /dev/sd Cn /ctl
+.BI /dev/sd Cn /data
+.fi
+.SH DESCRIPTION
+.B #S
+has a directory for each disk the kernel found, named
+.B sd
+and a letter for the kind of controller and the disk's number on it:
+.B sdV0
+is the first virtio disk.
+.PP
+.B data
+is the whole disk as one file, read and written at any offset and in
+any length; a read or write past the end stops there.
+.PP
+.B ctl
+says what the disk is and whether it may be written:
+.IP
+.EX
+# model virtio-blk
+# sectors 2048 512
+readonly
+.EE
+.PP
+Every disk starts read-only, and a write to its
+.B data
+fails with
+.B "disk is read-only"
+until
+.B writable
+is written to its
+.BR ctl ;
+.B readonly
+stops writes again. A disk the device itself won't let be written
+refuses
+.BR writable .
+.SH SEE ALSO
+.IR platform (3)

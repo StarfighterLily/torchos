@@ -124,8 +124,9 @@ protocol needs.
 (`pci=legacy` uses the ports anyway). The functions are found once at boot by walking from bus 0 through the bridges;
 ECAM is mapped a bus at a time, as the walk reaches one. Reaching configuration space is the architecture's
 (`kernel/x86_64/pci.c`, behind `pcicfgr`/`pcicfgw` in `archfns.h`); the walk, the BARs and MSI are portable
-(`kernel/port/pci.c`), since AArch64's ECAM is walked the same way. Each function found is matched against the
-drivers' tables (vendor and device, or class), and `#P/pci` lists them all with what drove each; `debug=pci` prints
+(`kernel/port/pci.c`), since AArch64's ECAM is walked the same way. Each function found is offered to the
+drivers the architecture is built with (`pcidrivers`, a probe function each, which looks at the vendor and device
+or the class) until one takes it, and `#P/pci` lists them all with what drove each; `debug=pci` prints
 the same lines at boot, and `pci` (pci(1)) lists them without the windows the firmware placed:
 
 ```

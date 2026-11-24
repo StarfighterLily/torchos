@@ -1,0 +1,13 @@
+# sd_ro: a disk the device itself won't let be written (QEMU's readonly=on, VIRTIO_BLK_F_RO, N5): ctl refuses
+# writable, and the data can still be read.
+cmdline: root=rom
+vm: qemu
+disk: 1M readonly
+qemu: -device virtio-blk-pci,drive=disk0
+expect: torch: sdV0: virtio-blk, 2048 sectors of 512 bytes, read-only
+---
+echo writable >/dev/sdV0/ctl
+cat /dev/sdV0/ctl
+echo hello >/dev/sdV0/data
+read /dev/sdV0/data
+exit

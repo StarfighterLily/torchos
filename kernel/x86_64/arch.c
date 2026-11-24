@@ -164,6 +164,14 @@ platforminit(void)
 	clockinit();
 }
 
+/* the PCI drivers this kernel is built with (mk/x86_64.mk's DRIVERS), offered each function pciinit finds */
+void	virtioblkprobe(Pcidev*);
+
+Pcidrv pcidrivers[] = {
+	{virtioblkprobe},
+	{nil},
+};
+
 void
 archdevices(void)
 {

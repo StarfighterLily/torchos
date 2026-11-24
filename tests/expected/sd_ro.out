@@ -1,0 +1,13 @@
+Torch x86_64
+Torch: light it and see.
+% echo writable >/dev/sdV0/ctl
+echo: write error: the disk itself is read-only
+% cat /dev/sdV0/ctl
+# model virtio-blk
+# sectors 2048 512
+readonly
+% echo hello >/dev/sdV0/data
+echo: write error: disk is read-only
+% read /dev/sdV0/data
+sector 0
+% exit

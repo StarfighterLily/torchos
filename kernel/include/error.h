@@ -44,3 +44,5 @@
 #define Esegclass	"unknown segment class"
 #define Esoverlap	"segment overlaps another"
 #define Enovmem		"too many segments"
+#define Ediskro		"disk is read-only"
+#define Eio		"i/o error"

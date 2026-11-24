@@ -121,6 +121,25 @@ tsleep(Rendez *r, int (*cond)(void*), void *arg, u64 ms)
 }
 
 /*
+ * tsleep that neither a note nor kill cuts short, for a wait that must
+ * end only when the hardware's done (a device holding a buffer). A kill
+ * that came before or comes during is kept for after; a note stays queued.
+ */
+void
+tsleepkeep(Rendez *r, int (*cond)(void*), void *arg, u64 ms)
+{
+	int killed;
+
+	killed = up->killed;
+	up->killed = 0;
+	if(!waserror()){
+		tsleep(r, cond, arg, ms);
+		poperror();
+	}
+	up->killed |= killed;
+}
+
+/*
  * QLock: a lock held across waiting. One that's taken puts the process at
  * the end of the queue, and qunlock hands the lock straight to the first
  * waiting, so nobody can take it out of turn.

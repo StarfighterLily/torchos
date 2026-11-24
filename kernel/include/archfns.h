@@ -78,6 +78,14 @@ vlong		archrtc(void);		/* the real-time clock: seconds since 1970, or 0 if it ca
 int		intrenable(int irq, void (*f)(Ureg*, void*), void *arg, char *name);
 
 /*
+ * The same for a message-signalled interrupt (PCI's MSI and MSI-X), which
+ * a device raises by writing data to addr: a new source for each call,
+ * whose address and data are put in *addr and *data for the device to be
+ * given (port/pci.c's pciintrenable does that). -1 if there are no more.
+ */
+int		intrmsi(void (*f)(Ureg*, void*), void *arg, char *name, u64 *addr, u32 *data);
+
+/*
  * PCI configuration space (port/pci.c does the rest). A function is named
  * by bdf, bus<<8 | device<<3 | function; a register by its offset and
  * width, 1, 2 or 4 bytes, aligned to it. Reading what isn't there (or a

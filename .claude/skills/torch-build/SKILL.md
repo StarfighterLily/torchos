@@ -57,6 +57,8 @@ vm: qemu                            only in QEMU: the transcript shows QEMU's ha
 timeout: 60
 expect: torch:   [0-9a-f]{16} nullwrite\+0x      regex the raw log must match; may repeat
 clock: 60                           the kernel's "torch: time N" must be within 60 s of the host's clock
+disk: 1M                            a fresh raw disk, QEMU's drive disk0 (qemu: -device virtio-blk-pci,drive=disk0);
+                                    sector n reads "sector n\n", dots, "\n" (tests/cases/sd_rw checks against it)
 ---
 echo hello                          typed on the serial line at rc's next "% " prompt (cmdline: root=rom)
 echo abd\x08c                       \xHH is that byte: \x08 backspace, \x1b[A up, \x15 ^U, \x12 ^R

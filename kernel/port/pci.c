@@ -12,10 +12,11 @@
  * here is the same on any machine with PCI.
  *
  * Register offsets and bits are from the PCI Local Bus Specification 3.0,
- * 6.1 and 6.2 (the type 0 and type 1 headers) and 6.2.5.1 (BARs).
+ * 6.1 and 6.2 (the type 0 and type 1 headers), 6.2.5.1 (BARs) and 6.8
+ * (MSI and MSI-X).
  *
- * Owed: drivers matched against their tables, as drivers come (N5, virtio
- * first); MSI and MSI-X.
+ * Once they're found, each function is offered to the drivers the
+ * architecture lists (pcidrivers) until one takes it.
  */
 
 enum {
@@ -30,7 +31,21 @@ enum {
 
 	Cmdio	= 1<<0,		/* decode the I/O BARs */
 	Cmdmem	= 1<<1,		/* decode the memory BARs */
+	Cmdbme	= 1<<2,		/* the function may write to memory, which is what an MSI is */
+	Cmdintxoff = 1<<10,	/* don't raise the INTx line */
 	Statcaps = 1<<4,	/* the function has a capability list */
+
+	Capmsi	= 0x05,		/* 6.8.1 */
+	Msienable = 1<<0,
+	Msimme	= 7<<4,		/* how many vectors are enabled, as a power of two */
+	Msi64	= 1<<7,		/* the address has a top half */
+	Msimask	= 1<<8,		/* a mask register follows the data */
+
+	Capmsix	= 0x11,		/* 6.8.2 */
+	Msixmaskall = 1<<14,
+	Msixenable = 1<<15,
+	Msixentry = 16,		/* a table entry: the address, its top half, the data, vector control */
+	Msixmasked = 1<<0,	/* in vector control */
 
 	/* PCI Express Base Specification 4.0, 7.5.3: the PCI Express capability, and its port types */
 	Cappcie	= 0x10,
@@ -44,7 +59,7 @@ enum {
 	Hdrbridge = 1,
 
 	Maxdepth = 16,		/* bridges behind bridges: more is a loop in a broken machine's numbering */
-	Linemax	= 40 + 6*40 + KNAMELEN,	/* a line of #P/pci, with its newline */
+	Linemax	= 40 + 10 + 6*40 + KNAMELEN,	/* a line of #P/pci, with its newline */
 };
 
 static int pciline(char*, int, Pcidev*);
@@ -171,6 +186,124 @@ onelink(Pcidev *p)
 	return type == Pcieroot || type == Pciedown;
 }
 
+void
+pcienable(Pcidev *p)
+{
+	/* INTx is never used here: its routing needs ACPI's _PRT (docs/kernel.md, "Interrupts") */
+	pcicfgw(p->bdf, Pcicmd, 2, pcicfgr(p->bdf, Pcicmd, 2) | Cmdmem | Cmdio | Cmdintxoff);
+}
+
+/*
+ * Let p read and write memory (DMA, and MSI's writes), or stop it: a
+ * function that isn't a bus master can't start a memory transaction
+ * (PCI 3.0, 6.2.2), so a device the driver gave up on can't write into
+ * buffers that are freed.
+ */
+void
+pcimaster(Pcidev *p, int on)
+{
+	u32 cmd;
+
+	cmd = pcicfgr(p->bdf, Pcicmd, 2);
+	pcicfgw(p->bdf, Pcicmd, 2, on ? cmd | Cmdbme : cmd & ~Cmdbme);
+}
+
+/* the MSI-X table whose capability is at off, mapped, and its entries in *n; nil if the BAR it's in isn't placed */
+static volatile u32*
+msixtable(Pcidev *p, int off, int *n)
+{
+	u32 t;
+	int bir;
+
+	*n = (pcicfgr(p->bdf, off+2, 2) & 0x7ff) + 1;
+	t = pcicfgr(p->bdf, off+4, 4);
+	bir = t & 7;
+	t &= ~7u;
+	if(bir > 5 || p->mem[bir].size == 0 || p->mem[bir].io || p->mem[bir].bar == 0 ||
+	   (u64)t + *n*Msixentry > p->mem[bir].size)
+		return nil;
+	return vmap(p->mem[bir].bar + t, *n*Msixentry);
+}
+
+/*
+ * Call f(ureg, arg) on each interrupt from p, which comes by MSI-X if p
+ * has it and its table can be reached, otherwise by MSI: one vector, the
+ * table's first entry or MSI's one message. Its INTx line is turned off,
+ * and bus mastering on, since an MSI is a write to memory by the device.
+ * -1, with p as it was, if it has neither, there are no vectors left, or
+ * the message's address needs more bits than its MSI has (on a machine
+ * where it can: the vector is then lost, but never raised).
+ */
+int
+pciintrenable(Pcidev *p, void (*f)(Ureg*, void*), void *arg, char *name)
+{
+	volatile u32 *e;
+	u64 addr;
+	u32 cmd, ctl, data;
+	int msix, msi, d, i, n;
+
+	if(p->intr != nil)
+		return -1;
+	cmd = pcicfgr(p->bdf, Pcicmd, 2);
+	msix = pcicap(p, Capmsix);
+	msi = pcicap(p, Capmsi);
+	e = nil;
+	n = 0;
+	if(msix >= 0){
+		pcicfgw(p->bdf, Pcicmd, 2, cmd | Cmdmem);	/* the table is in a BAR */
+		if((e = msixtable(p, msix, &n)) == nil)
+			pcicfgw(p->bdf, Pcicmd, 2, cmd);
+	}
+	if(e == nil && msi < 0)
+		return -1;
+	if(intrmsi(f, arg, name, &addr, &data) < 0 ||
+	   (e == nil && (addr >> 32) != 0 && (pcicfgr(p->bdf, msi+2, 2) & Msi64) == 0)){
+		if(e != nil){
+			vunmap((void*)e, n*Msixentry);
+			pcicfgw(p->bdf, Pcicmd, 2, cmd);
+		}
+		return -1;
+	}
+	if(msi >= 0){
+		/* MSI and MSI-X must not both be on: this one is off from here, or made the source */
+		ctl = pcicfgr(p->bdf, msi+2, 2);
+		pcicfgw(p->bdf, msi+2, 2, ctl & ~(Msienable|Msimme));
+	}
+	if(e != nil){
+		/*
+		 * The whole function is masked while the table is written
+		 * (6.8.2.9); every entry but the first is masked, in case
+		 * firmware used them, and the first given the message.
+		 */
+		ctl = pcicfgr(p->bdf, msix+2, 2);
+		pcicfgw(p->bdf, msix+2, 2, ctl | Msixenable | Msixmaskall);
+		for(i = 1; i < n; i++)
+			e[4*i+3] |= Msixmasked;
+		e[0] = addr;
+		e[1] = addr >> 32;
+		e[2] = data;
+		e[3] &= ~Msixmasked;
+		pcicfgw(p->bdf, msix+2, 2, (ctl | Msixenable) & ~Msixmaskall);
+		vunmap((void*)e, n*Msixentry);
+		p->intr = "msix";
+	}else{
+		ctl = pcicfgr(p->bdf, msi+2, 2);
+		pcicfgw(p->bdf, msi+4, 4, addr);
+		d = msi+8;
+		if(ctl & Msi64){
+			pcicfgw(p->bdf, msi+8, 4, addr >> 32);
+			d = msi+12;
+		}
+		pcicfgw(p->bdf, d, 2, data);
+		if(ctl & Msimask)
+			pcicfgw(p->bdf, d+4, 4, pcicfgr(p->bdf, d+4, 4) & ~1u);
+		pcicfgw(p->bdf, msi+2, 2, (ctl & ~Msimme) | Msienable);
+		p->intr = "msi";
+	}
+	pcicfgw(p->bdf, Pcicmd, 2, pcicfgr(p->bdf, Pcicmd, 2) | Cmdbme | Cmdintxoff);
+	return 0;
+}
+
 /* every function on bus, and on the buses behind its bridges; -1 if memory ran out */
 static int
 pciscan(int bus, int depth, int ndev, u8 *seen)
@@ -208,6 +341,7 @@ pciinit(void)
 {
 	static u8 seen[256/8];
 	char line[Linemax];
+	Pcidrv *d;
 	Pcidev *p;
 	int how;
 
@@ -220,6 +354,9 @@ pciinit(void)
 	if(pciscan(0, 0, 32, seen) < 0)
 		print("torch: pci: no memory for more than %d functions\n", npci);
 	print("torch: pci %d functions, %s\n", npci, pciecam ? "ecam" : "ports");
+	for(p = pcilist; p != nil; p = p->next)
+		for(d = pcidrivers; d->probe != nil && p->driver == nil; d++)
+			d->probe(p);
 	if(bootflag("debug", "pci"))
 		for(p = pcilist; p != nil; p = p->next){
 			pciline(line, sizeof line, p);
@@ -244,8 +381,9 @@ sizestr(char *buf, int n, u64 size)
 
 /*
  * p as a line of #P/pci, without its newline: bus.device.function,
- * class.subclass.interface, vendor/device, each window as barN [io]
- * address size, and the driver that has it. Its length.
+ * class.subclass.interface, vendor/device, irq and how if it's enabled,
+ * each window as barN [io] address size, and the driver that has it.
+ * Its length.
  */
 static int
 pciline(char *buf, int n, Pcidev *p)
@@ -255,6 +393,8 @@ pciline(char *buf, int n, Pcidev *p)
 
 	k = snprint(buf, n, "%d.%d.%d %02x.%02x.%02x %04x/%04x",
 		p->bdf >> 8, (p->bdf >> 3) & 31, p->bdf & 7, p->ccrb, p->ccru, p->ccrp, p->vid, p->did);
+	if(p->intr != nil && k < n)
+		k += snprint(buf + k, n - k, "  irq %s", p->intr);
 	for(i = 0; i < 6; i++)
 		if(p->mem[i].size != 0 && k < n)
 			k += snprint(buf + k, n - k, "  bar%d %s%llx %s", i, p->mem[i].io ? "io " : "",

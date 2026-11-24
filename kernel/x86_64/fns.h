@@ -53,6 +53,7 @@ enum {
 	 */
 	Vpic	= 32,
 	Virq	= 48,		/* the sixteen ISA lines, through the IOAPIC */
+	Vmsi	= 64,		/* up to Vtimer: message-signalled interrupts, one vector each */
 	Vtimer	= 0xf0,		/* the local APIC's timer */
 	Vspurious = 0xff,	/* the local APIC's spurious interrupt: its low four bits must be ones on old CPUs */
 };

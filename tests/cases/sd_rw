@@ -1,0 +1,8 @@
+# sd_rw: #S's data at any offset (N5): reads and writes of parts of sectors, longer than devsd's 64K buffer, and at
+# the end of the disk, on virtio-blk, checked against the harness's disk; read-only refused.
+cmdline: root=rom test=sd debug=pci
+vm: qemu
+disk: 1M
+qemu: -device virtio-blk-pci,drive=disk0
+expect: torch: sdV0: virtio-blk, 2048 sectors of 512 bytes
+expect: torch: pci [0-9.]+ 01\.00\.00 1af4/1001  irq msix  bar0 io [0-9a-f]+ \d+  bar1 [0-9a-f]+ 4K  bar4 [0-9a-f]+ 16K  sdV0\r?\n

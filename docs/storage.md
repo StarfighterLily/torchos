@@ -19,7 +19,12 @@ Each disk is a directory, named by controller type, controller letter and unit (
 | `sdM` | eMMC/UFS (phones), if ever | Device-specific |
 
 `/dev/sdC0/` holds `ctl`, `data` (the whole disk as one file, read and written at any byte offset; the driver splits
-and aligns), and one file per partition. Partitions come from the GPT (or an MBR, read-only) and are named by their
+and aligns), and one file per partition.
+
+A driver gives `#S` (`port/devsd.c`) an `SDunit` for each disk with `sdadd`: its name, model, sector count and
+sector size, and a `bio` function that reads or writes whole sectors through a buffer of at most 64 KB that `#S`
+gives it, physically contiguous so the device can be handed it. `#S` does the rest: byte offsets cut into sectors,
+a part of a sector read before it's written, one request at a time on a disk, and the write protection below. Partitions come from the GPT (or an MBR, read-only) and are named by their
 GPT names where they're unique and short (`esp`, `hearth`, `ash`), otherwise `p1`, `p2`...
 
 ### Write protection

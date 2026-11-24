@@ -15,11 +15,17 @@ has a line for each PCI function, in order of address:
 .IP
 .EX
 0.1.0 03.00.00 1234/1111  bar0 fd000000 16M  bar2 febd0000 4K
-0.31.2 01.06.01 8086/2922  bar4 io c040 32  bar5 febd1000 4K
+0.31.2 01.06.01 8086/2922  irq msi  bar4 io c040 32  bar5 febd1000 4K
 .EE
 .PP
 The fields are the bus, device and function; the class, subclass and
 programming interface, in hexadecimal; the vendor and device numbers;
+.B irq
+and how the function's interrupt comes,
+.B msi
+or
+.BR msix ,
+once a driver has turned it on;
 then each window a base address register asks for, as
 .BI bar n,
 .B io

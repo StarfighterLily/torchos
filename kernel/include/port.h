@@ -579,6 +579,7 @@ int	anyready(void);
 /* rendez.c */
 void	sleep(Rendez*, int (*cond)(void*), void *arg);	/* until cond(arg); error(Eintr) on a note */
 void	tsleep(Rendez*, int (*cond)(void*), void *arg, u64 ms);	/* or until ms have passed */
+void	tsleepkeep(Rendez*, int (*cond)(void*), void *arg, u64 ms);	/* the same, but no note or kill ends it */
 Proc*	wakeup(Rendez*);	/* the process woken, or nil */
 int	return0(void*);
 void	qlock(QLock*);
@@ -1023,12 +1024,54 @@ struct Pcidev {
 		u8	io;
 	} mem[6];
 	char	*driver;	/* the driver that has it, or nil */
+	char	*intr;		/* how its interrupt comes, "msi" or "msix", once enabled; nil before */
 	Pcidev	*next;
 };
 extern Pcidev *pcilist;
 extern int npci;
-void	pciinit(void);		/* find them all, once, at boot */
+void	pciinit(void);		/* find them all, once, at boot, and offer each to the drivers */
 int	pcicap(Pcidev*, int id);	/* where capability id is in its configuration space, or -1 */
+int	pciintrenable(Pcidev*, void (*f)(Ureg*, void*), void *arg, char *name);	/* by MSI-X or MSI; -1 if neither */
+void	pcienable(Pcidev*);	/* decode its BARs, memory and I/O; INTx off */
+void	pcimaster(Pcidev*, int on);	/* let it use memory (DMA), or stop it */
+
+/*
+ * A PCI driver: probe looks at a function no driver has yet and, if it's
+ * the driver's, starts it and sets p->driver. The architecture lists the
+ * drivers it's built with in pcidrivers, ending with a nil probe.
+ */
+typedef struct Pcidrv Pcidrv;
+struct Pcidrv {
+	void	(*probe)(Pcidev*);
+};
+extern Pcidrv pcidrivers[];
+
+/*
+ * devsd.c: #S, the disks (docs/storage.md). A driver fills in an SDunit
+ * for each disk it finds and gives it to sdadd. bio reads (or writes)
+ * nsec whole sectors at sector sec into (from) buf, which is kernel memory,
+ * physically contiguous, and at most Sdmaxio bytes; it calls error() if
+ * the disk fails, and may sleep.
+ */
+typedef struct SDunit SDunit;
+enum {
+	Sdmaxio	= 64*KB,
+};
+struct SDunit {
+	char	name[KNAMELEN];	/* sdV0: the controller's letter and the unit's number */
+	char	model[64];
+	uvlong	sectors;
+	u32	secsize;
+	int	rdonly;		/* the device refuses writes, whatever ctl says */
+	void	(*bio)(SDunit*, int write, void *buf, u32 nsec, uvlong sec);
+	void	*ctlr;		/* the driver's */
+
+	/* devsd.c's */
+	QLock	lk;		/* one request at a time; writable */
+	int	writable;
+	int	n;		/* its index in #S */
+};
+int	sdadd(SDunit*);		/* -1 if #S has no room for more */
 long	pciread(char *buf, long n, vlong off);	/* #P/pci */
 
 /* mouse.c: the pointer, which #m serves */

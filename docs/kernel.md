@@ -19,7 +19,7 @@ kernel/
   x86_64/      entry.S trap.c mmu.c apic.c ioapic.c acpi.c pci.c (configuration space) hpet.c tsc.c rtc.c smp.c fpu.c
                boot-limine.c
   arm64/       entry.S trap.c mmu.c gic.c timer.c dtb.c smp.c fpu.c boot-limine.c boot-linux.c
-  drivers/     virtio.c ahci.c nvme.c ide.c e1000.c rtl8169.c xhci.c ehci.c i8042.c uart16550.c pl011.c
+  drivers/     virtio.c (the PCI transport, virtqueues) virtio-blk.c ahci.c nvme.c ide.c e1000.c rtl8169.c xhci.c ehci.c i8042.c uart16550.c pl011.c
                hda.c ac97.c fb.c simplefb.c ...
   include/     u.h (types), lib.h, port.h (Proc, Mach, Chan...), archfns.h, error.h; dat.h and fns.h per arch
 ```
@@ -376,12 +376,16 @@ a note handler's use of them is undone by `noted`. Lazy saving (trap on first us
 for when measurement says it's worth it. The kernel itself uses no FPU or SIMD except in marked sections
 (`fpukenter`/`fpukexit`) for `memmove` and checksum loops.
 
-**Interrupts.** A driver calls `intrenable(source, handler, arg, name)`, where the source is an IOAPIC line, an MSI or
-MSI-X vector for a PCI function, or a GIC interrupt number. Handlers run with interrupts off on the CPU that took
-them, do the least they can (read the status, acknowledge, `wakeup` a `Rendez`), and leave the rest to a **kproc**,
-a kernel process the driver started (`kproc("ether0", etherproc, ctlr)`). PCI devices use MSI or MSI-X wherever they
+**Interrupts.** A driver calls `intrenable(irq, handler, arg, name)` for a line (an IOAPIC line, a GIC interrupt
+number), or `pciintrenable(pcidev, handler, arg, name)` for a PCI function: that one is by MSI-X if the function has
+it, otherwise MSI, with a vector of its own, which the architecture's `intrmsi` gives with the address and data the
+device is to write (on x86-64, vectors 64 to 239 to this CPU's local APIC). Handlers run with interrupts off on the
+CPU that took them, do the least they can (read the status, acknowledge, `wakeup` a `Rendez`), and leave the rest to
+a **kproc**, a kernel process the driver started (`kproc("ether0", etherproc, ctlr)`). PCI devices use MSI or MSI-X wherever they
 have it: legacy INTx routing needs ACPI's `_PRT` method, which needs an AML interpreter ([platforms.md](platforms.md),
-"ACPI"). A device with neither is polled by its kproc on the tick.
+"ACPI"). A device with neither is polled: by what waits on it (a virtio request, every millisecond), or by its kproc
+on the tick. A wait for a device that holds a buffer (`tsleepkeep`) isn't cut short by a note or kill, which are
+kept for after, since the next request would reuse what the device still has.
 
 ## Errors in the kernel
 

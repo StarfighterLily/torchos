@@ -1,0 +1,10 @@
+# pci_intr: PCI interrupts by message (N5). QEMU's edu device raises three by MSI, each taken by its handler and
+# acknowledged; a virtio device's MSI-X table gets its first entry (read back: nothing makes it fire before a virtio
+# driver); enabling twice, a function with neither, and the vectors running out are each refused.
+cmdline: root=rom test=pciintr
+vm: qemu
+qemu: -device edu -device virtio-rng-pci
+expect: torch: pci [0-9.]+ 00\.ff\.00 1234/11e8  irq msi  bar0 [0-9a-f]+ 1M\r?\n
+expect: torch: pci [0-9.]+ 00\.ff\.00 1af4/1005  irq msix  bar0 io
+expect: torch: pciintr: msi-x entry 0: addr 0x0 0xfee00000 data 0x41 control 0x0
+expect: torch: pciintr: 174 more vectors, the last 0xef

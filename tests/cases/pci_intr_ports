@@ -1,0 +1,9 @@
+# pci_intr_ports: pci_intr with configuration space reached through the ports 0xCF8 and 0xCFC (pci=legacy, N5): MSI
+# and MSI-X set up by those writes work the same.
+cmdline: root=rom test=pciintr pci=legacy
+vm: qemu
+qemu: -device edu -device virtio-rng-pci
+expect: torch: pci \d+ functions, ports
+expect: torch: pci [0-9.]+ 00\.ff\.00 1234/11e8  irq msi  bar0 [0-9a-f]+ 1M\r?\n
+expect: torch: pci [0-9.]+ 00\.ff\.00 1af4/1005  irq msix  bar0 io
+expect: torch: pciintr: msi-x entry 0: addr 0x0 0xfee00000 data 0x41 control 0x0

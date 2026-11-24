@@ -167,6 +167,41 @@ intrenable(int irq, void (*f)(Ureg*, void*), void *arg, char *name)
 	return ioapicenable(irq, Virq + irq);
 }
 
+/*
+ * A vector of its own for a message-signalled interrupt, delivered to this
+ * CPU's local APIC: the device writes *data to *addr (Intel SDM vol. 3,
+ * 11.11: the address is 0xFEE, the destination's APIC ID and physical
+ * destination mode; the data is the vector, fixed delivery, edge triggered).
+ * Vectors are never given back: a driver keeps its device until the machine
+ * ends. -1 if they've run out, or the APIC ID needs more than the eight
+ * bits the address has room for (an x2APIC's can; interrupt remapping is
+ * the way past that).
+ */
+int
+intrmsi(void (*f)(Ureg*, void*), void *arg, char *name, u64 *addr, u32 *data)
+{
+	static Lock lk;		/* next, for drivers starting on several CPUs (N6) */
+	static int next = Vmsi;
+	u32 id;
+	int v;
+
+	id = lapicid();
+	if(id > 0xff)
+		return -1;
+	ilock(&lk);
+	v = next;
+	if(v < Vtimer)
+		next++;
+	iunlock(&lk);
+	if(v >= Vtimer)
+		return -1;
+	if(vectorenable(v, f, arg, name) < 0)
+		return -1;		/* the vector is lost: there was no memory for its handler */
+	*addr = 0xfee00000 | id << 12;
+	*data = v;
+	return 0;
+}
+
 static void
 intr(Ureg *u)
 {

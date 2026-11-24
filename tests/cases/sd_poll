@@ -1,0 +1,7 @@
+# sd_poll: sd_rw on a virtio-blk without MSI-X (vectors=0): requests are polled for (N5).
+cmdline: root=rom test=sd debug=pci
+vm: qemu
+disk: 1M
+qemu: -device virtio-blk-pci,drive=disk0,vectors=0
+expect: torch: sdV0: virtio-blk, 2048 sectors of 512 bytes
+expect: torch: pci [0-9.]+ 01\.00\.00 1af4/1001  bar0 io [0-9a-f]+ \d+  bar4 [0-9a-f]+ 16K  sdV0\r?\n

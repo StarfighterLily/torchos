@@ -165,8 +165,8 @@ after its run.
 `make test-vbox` (`torchrun.py --vm vbox --fw all`) runs the transcript cases in VirtualBox, BIOS and EFI, two at a
 time, against the same expected transcripts as QEMU (they are recorded only in QEMU). Typing goes over the serial
 line, and `\k` keys become set-1 scan codes for VirtualBox's PS/2 keyboard. A case VirtualBox can't run is skipped
-with the reason: a warm reset that keeps memory (`reboot:`), the mouse (`\m`: `VBoxManage` can't move it), or a
-`qemu:` option other than `-smp` and `-m`. Each case gets twice its `timeout:`. The logs are
+with the reason: a warm reset that keeps memory (`reboot:`), the mouse (`\m`: `VBoxManage` can't move it), a
+`disk:`, or a `qemu:` option other than `-smp` and `-m`. Each case gets twice its `timeout:`. The logs are
 `build/ARCH/test/NAME-vbox-FW.log`, and VirtualBox's own `build/vbox/NAME-vbox-FW-vbox.log`.
 
 `--type "echo hello" --type "{up}" --type exit` types each line at rc's next prompt on the PS/2 keyboard
@@ -247,8 +247,11 @@ The header's keys: `qemu:` (more QEMU options; the default machine is 1 CPU and 
 command line; default `root=rom test=exit`), `exit:` (the status QEMU must end with: 33, the default, is the kernel
 leaving through `isa-debug-exit` content with how things went; 35 is a panic), `fw:` (`bios` or `uefi` only), `vm:` (`qemu` only: a transcript that shows QEMU's hardware), `timeout:` (seconds), and
 `expect:` (a regular expression the raw log must match; may repeat), `clock:` (the kernel's `torch: time N` must be
-within that many seconds of the host's clock), and `reboot: yes` (a reset restarts the machine
-instead of ending QEMU, and the transcript is the last boot's: `boot_lastlog` resets on purpose).
+within that many seconds of the host's clock), `reboot: yes` (a reset restarts the machine
+instead of ending QEMU, and the transcript is the last boot's: `boot_lastlog` resets on purpose), and `disk: 1M` (a
+raw disk of that size made new for each run, QEMU's drive `disk0`, which the case's `qemu:` line puts on a controller:
+`-device virtio-blk-pci,drive=disk0`; its sector n is `sector n`, a newline, dots and a newline, so what's read can
+be checked and what's written seen).
 
 A QEMU that dies as it starts for want of host memory (a large guest beside three others) has its case run again,
 alone, once the rest are done; only if that fails too does the case fail, with QEMU's own message. Keep `-m` in a

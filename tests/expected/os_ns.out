@@ -4,6 +4,7 @@ Torch: light it and see.
 bind '#c' /dev
 bind -a '#m' /dev
 bind -a '#P' /dev
+bind -a '#S' /dev
 bind '#p' /proc
 bind -c '#e' /env
 bind -c '#s' /srv
@@ -67,6 +68,7 @@ startup
 bind '#c' /dev
 bind -a '#m' /dev
 bind -a '#P' /dev
+bind -a '#S' /dev
 bind '#p' /proc
 bind -c '#e' /env
 bind -c '#s' /srv

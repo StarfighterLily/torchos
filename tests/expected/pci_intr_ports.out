@@ -1,0 +1,11 @@
+Torch x86_64
+pciintr: edu id 0x10000ed
+pciintr: edu enabled: 0
+pciintr: edu enabled again: -1
+pciintr: raised 0x1: 1 interrupts, status 0x1
+pciintr: raised 0x2: 2 interrupts, status 0x3
+pciintr: raised 0x4: 3 interrupts, status 0x7
+pciintr: virtio enabled: 0
+pciintr: msi-x enabled 1, masked 0
+pciintr: a function with neither: -1
+pciintr: vectors run out: -1

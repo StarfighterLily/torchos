@@ -12,7 +12,7 @@ What was done, what was found, and what moved, milestone by milestone, newest la
 | N2 Interrupts, time, keyboard, console | Done: QEMU and VirtualBox, BIOS and UEFI. **Owed**: `#c` as files, keymaps loaded through `kbmap`, and `^C` as a note (all N3, with processes and files); the keyboard's lights; the PS/2 mouse and Shift+PageUp on VirtualBox (seen only in QEMU; the keyboard's case, `kbd_keys`, passes there) |
 | N3 Processes, the first programs, rc | Done in QEMU, BIOS and UEFI: processes, the scheduler, files, user mode, exec, rfork, await, pipes, notes, `#p`, `#e`, `limit procs` and `limit fds`, `killtree`; libc and libbio; `init`, `rc`, `echo cat ls wc pwd ps kill sleep date mkdir`, `fault`, `count`, `torture`; Flare's `os_boot`, `os_calls`, `os_faults`, `os_rc`, `os_rc2`, `os_proc`, `os_notes` in native form, and `os_torture`. Every session passes in VirtualBox too (BIOS, EFI; `make test-vbox`). **Owed**: the monitor's cases moved to rc and the monitor gone; rc's functions in `/env`, `<{}` and here documents |
 | N4 Namespaces, 9P, copy-on-write, commit, shared text | Done in QEMU, BIOS and UEFI: namespaces, `bind`/`mount`/`unmount`, unions, `#s`, `devmask`/`nomount`, `/proc/n/ns`; `#M` and 9P, `wstat`, `lib9p`, `ramfs` and `/tmp`, `rofs`, `sandbox`; copy-on-write `rfork` and commit; `RFMEM`, `segattach`, `rendezvous`, semaphores, libc's `Lock`, `libthread`; the image cache (shared text) and `/proc/n/segment`; `#g`; `limit mem`; the ctl grammar and the replay test (`replay`, `os_replay`); Flare's `os_ns`, `os_mount`, `os_srv` and `os_heap` (its `heap` half) in native form; every session also in VirtualBox (BIOS, EFI). **Owed**: `os_heap`'s `ed` half (with `ed`, N5) |
-| N5 Disks and Hearth | Started: PCI enumeration (ECAM and the ports), `#P/pci`, `pci`. **Next**: MSI and MSI-X, virtio and virtio-blk, AHCI, `#S`... |
+| N5 Disks and Hearth | Started: PCI enumeration (ECAM and the ports), `#P/pci`, `pci`; MSI and MSI-X (`pciintrenable`); PCI drivers; the virtio core, virtio-blk, `#S` (`ctl`, `data`, write protection). **Next**: GPT partitions, AHCI, the block cache, Hearth... |
 | N6 onwards | Not started |
 
 ## 2026-11-16: N0, and the first part of N1
@@ -1379,3 +1379,111 @@ N4 is done in QEMU. A case runner for VirtualBox (the sessions there); then N5: 
 
 MSI and MSI-X through `pcicap` (tested with QEMU's `edu` device, which raises an interrupt when asked), with
 `intrenable` taking a PCI function; then the virtio core and virtio-blk; AHCI; `#S`.
+
+## 2026-11-24: MSI and MSI-X
+
+### Done
+
+- **`pciintrenable(pcidev, f, arg, name)`** (`port/pci.c`): a PCI function's interrupt by MSI-X if it has it and
+  its table's BAR is placed, otherwise MSI; one vector (the table's first entry, every other entry masked; MSI's one
+  message), INTx off, bus mastering on (an MSI is the device writing memory: QEMU drops it without). The
+  architecture gives the vector and the message: **`intrmsi`** (archfns.h; on x86-64 `trap.c`, vectors 64 to 239,
+  address `0xFEE` and this CPU's APIC ID, data the vector, edge, fixed). Refused, with the function left as it was:
+  enabling twice, a function with neither, vectors run out, an address a 32-bit MSI can't hold (not on a PC).
+  `#P/pci` shows `irq msi` or `irq msix` once it's on, and `pci` keeps the two words together. platform(3), pci(1).
+- **Tests**: `test=pciintr` and cases `pci_intr` (ECAM) and `pci_intr_ports` (`pci=legacy`): QEMU's `edu` device
+  raises three interrupts by MSI, each taken and acknowledged; a virtio device's MSI-X table entry is read back;
+  the refusals, and the vectors running out after 176. Mutation-tested: without bus mastering no interrupt comes;
+  the MSI-X entry left masked is caught.
+
+### Found
+
+- The kernel review found: a 32-bit MSI would have been given the low half of a 64-bit address silently (only
+  possible off the PC: an ITS doorbell above 4G at N11); `intrmsi`'s counter unlocked (N6); a function whose MSI-X
+  table can't be reached is now given MSI instead of nothing, and its command register put back; the table's
+  offset plus its size compared in 32 bits could wrap.
+
+### Moved
+
+- [kernel.md](kernel.md): `intrenable(source, ...)` with a PCI function as one kind of source became two calls,
+  `intrenable(irq, ...)` for lines and `pciintrenable(pcidev, ...)`, with the architecture's `intrmsi` between
+  `port/pci.c` and the vectors: the message's address and data are the architecture's, the capability is PCI's.
+
+### Accepted for now
+
+- One vector a function. virtio-blk wants no more; a network card's queues will (`pciintrenable` taking a count).
+- Vectors are never given back, nor interrupts turned off: a driver keeps its device until the machine ends.
+- Nothing yet makes an MSI-X interrupt arrive: the virtio driver is the first to (next). `pci` showing `irq` is
+  seen only once a driver enables one at boot.
+
+### Next
+
+The virtio core (PCI transport, split virtqueues) and virtio-blk; `#S` with `ctl` and `data`, read-only until
+`writable`; drivers matched to PCI functions from a table after the walk.
+
+## 2026-11-24: virtio, virtio-blk, #S
+
+### Done
+
+- **PCI drivers**: once the walk is done, `pciinit` offers each function to the drivers the architecture lists
+  (`pcidrivers` in `x86_64/arch.c`, a probe function each, from `mk/x86_64.mk`'s `DRIVERS`) until one takes it and
+  names itself in `p->driver`, which `#P/pci` and `pci` show. `pcienable` turns on a function's decoding.
+- **The virtio core** (`drivers/virtio.c`, `virtio.h`): a modern virtio device on PCI, found through its vendor
+  capabilities (common configuration, notification, device configuration, each in a placed memory BAR); reset, the
+  status steps and feature agreement in the spec's order (`vdevopen`, `vdevfeatures`, `vdevstart`); split virtqueues,
+  one chain in flight a queue (`vqput`, `vqwait`); the interrupt by MSI-X through `pciintrenable`, all queues on
+  its one vector, or, where the device has no MSI-X or refuses the vector, the waiter polls every millisecond. A note
+  doesn't end the wait (the device has the buffers; the note stays queued). A device that hasn't answered in 30 s,
+  or that fails, is reset (so it lets go of what it was given) and every later request fails.
+- **virtio-blk** (`drivers/virtio-blk.c`): `sdV0`, `sdV1`...; a request is three descriptors (header, data,
+  status); `VIRTIO_BLK_F_RO` and `F_BLK_SIZE` taken; no `F_FLUSH`, so the device writes through.
+- **`#S`** (`port/devsd.c`), bound on `/dev` by `/lib/namespace`: a directory per disk with `ctl` and `data`.
+  `data` is read and written at any offset: cut into whole sectors through a 64 KB buffer of the kernel's, a part
+  of a sector read before it's written, one request at a time a disk, stopping at the end. Every disk starts
+  `readonly` (`disk is read-only`); `writable` in `ctl` allows writes, refused for a disk the device won't let be
+  written. Drivers join with `sdadd` and an `SDunit`. sd(3).
+- **`disk:`** in a case: `torchrun.py` makes a fresh raw disk for each run, drive `disk0`, whose sector n reads
+  `sector n`, then dots (`disk: 1M readonly` for one QEMU won't let be written); VirtualBox skips such cases.
+- **Tests**: `sd_virtio` at rc (ctl, data read, the write refused, `writable`, written and read back, `readonly`
+  again, a bad control message, `pci` showing `irq msix  sdV0`); `test=sd` in `sd_rw` (MSI-X) and `sd_poll`
+  (`vectors=0`: no MSI-X, polled), each checking against the disk's pattern: a sector, a read across sectors at an
+  odd offset, 150 KB (more than the buffer), the last bytes, past and at the end; 700 bytes written over parts of
+  two sectors, 100 KB across the buffer at an odd offset, a write cut short at the end, one past it; `sd_ro`, a
+  disk the device won't let be written: `writable` refused, data still read. `os_mount`, `os_ns`, `os_srv`
+  re-recorded for `bind -a '#S' /dev` in the namespace (and the line counts it moves).
+  Mutation-tested: a partial write without reading the sector first, and the used ring's index not advanced, each
+  caught.
+
+### Found
+
+- **The kernel review** found: a polled device was never made a bus master (it worked only because SeaBIOS and
+  OVMF had left the bit on, having booted from it); `pcienable` now turns off INTx too (never used here), and
+  `pcimaster` gives or takes bus mastering. A device given up on was reset without waiting for the reset to finish,
+  and the buffer it had then freed: `vdevfail` now stops its bus mastering first, so it can't write anything, then
+  waits for the reset. A killed process spun in `vqwait`, since `sleep` refuses to sleep while `killed` is set:
+  `tsleepkeep` (rendez.c) keeps a kill for after the wait. A polled device kept raising INTx; its rings now say no
+  interrupts. `#S` now refuses a unit whose sector size isn't a power of two up to its 64 KB buffer; a write at the
+  end of a read-only disk says so instead of writing nothing; the notification offset is reckoned in 64 bits; a
+  queue smaller than the driver asks for is refused at start instead of failing each request.
+- `sleep` returns at once while `up->killed` is set, every time (it's never cleared there): any loop that catches
+  `Eintr` and sleeps again spins for a killed process.
+- The Bash tool's heredocs failed twice more: once eating `\n` in Python (an f-string split over two lines), once
+  on an apostrophe in a C comment. The Write tool and a script file are the way.
+
+### Moved
+
+- [storage.md](storage.md): how a driver joins `#S`. [platforms.md](platforms.md): drivers are probe functions,
+  not tables of IDs. [kernel.md](kernel.md): `drivers/virtio-blk.c`. [build.md](build.md): `disk:`.
+
+### Accepted for now
+
+- One request at a time on a disk, and one chain on a queue: virtio-blk's queue is cut to 4 descriptors.
+- No partitions yet (GPT is next), so `ctl` has no `# partitions` line. No flush.
+- A driver that gives up on a device leaves its mapped BARs and rings allocated.
+- The 30 s timeout, a device failing, `Eio`, and a device firmware left without bus mastering are not reached by a
+  test (`sd_poll` would pass without `pcimaster` too: the firmware turned it on).
+- The ring fences are C11's: enough on x86; AArch64 (N11) needs a barrier that orders device memory.
+
+### Next
+
+GPT partitions in `#S`; AHCI (VirtualBox's disk); then the block cache and Hearth.

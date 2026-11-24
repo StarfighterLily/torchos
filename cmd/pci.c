@@ -89,12 +89,19 @@ main(int argc, char *argv[])
 	if((in = Bopen("/dev/pci", OREAD)) == nil)
 		sysfatal("/dev/pci: %r");
 	Binit(&out, 1, OWRITE);
-	/* each line: bdf class vid/did, then barN [io] address size for each window, then the driver if there is one */
+	/*
+	 * each line: bdf class vid/did, irq and how if its interrupt is on, then barN [io] address size
+	 * for each window, then the driver if there is one
+	 */
 	while((line = Brdstr(in, '\n', 1)) != nil){
 		n = getfields(line, f, nelem(f), 1, " ");
 		if(n >= 3){
 			Bprint(&out, "%s %s %s  %s", f[0], f[1], f[2], kind(f[1]));
 			for(i = 3; i < n; i++){
+				if(strcmp(f[i], "irq") == 0 && i+1 < n){
+					Bprint(&out, "  irq %s", f[++i]);
+					continue;
+				}
 				if(strncmp(f[i], "bar", 3) != 0){
 					Bprint(&out, "  %s", f[i]);
 					continue;

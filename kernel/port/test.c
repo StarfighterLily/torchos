@@ -1014,6 +1014,233 @@ envfiles(void)
 	print("env: #e opened to write: %s\n", tryopen("#e", OWRITE));
 }
 
+/*
+ * PCI interrupts. QEMU's edu device (docs/specs/edu.rst in QEMU's source)
+ * has MSI: writing bits to its register 0x60 raises its interrupt with
+ * those bits in its status (0x24), which writing them to 0x64 acknowledges.
+ * A virtio device has MSI-X, set up and read back here; nothing makes it
+ * fire until there's a virtio driver.
+ */
+enum {
+	Eduid	= 0x00/4,
+	Edustatus = 0x24/4,
+	Eduraise = 0x60/4,
+	Eduack	= 0x64/4,
+};
+
+static struct {
+	volatile u32 *r;
+	Rendez	rz;
+	int	n;		/* interrupts taken */
+	u32	status;		/* every bit they acknowledged */
+} edu;
+
+static void
+eduintr(Ureg *u, void *arg)
+{
+	u32 s;
+
+	USED(u);
+	USED(arg);
+	s = edu.r[Edustatus];
+	edu.r[Eduack] = s;
+	edu.status |= s;
+	edu.n++;
+	wakeup(&edu.rz);
+}
+
+static int
+edudone(void *n)
+{
+	return edu.n >= (int)(uintptr)n;
+}
+
+static void
+nointr(Ureg *u, void *arg)
+{
+	USED(u);
+	USED(arg);
+}
+
+static Pcidev*
+pcifind(u16 vid, u16 did)
+{
+	Pcidev *p;
+
+	for(p = pcilist; p != nil; p = p->next)
+		if(p->vid == vid && (did == 0 || p->did == did))
+			return p;
+	return nil;
+}
+
+/* the lines of #P/pci naming vid/did, as torch: lines (they hold addresses) */
+static void
+pcishow(char *what)
+{
+	static char buf[4096];
+	char *s, *e, *w;
+	long n;
+
+	n = pciread(buf, sizeof buf - 1, 0);
+	buf[n] = 0;
+	for(s = buf; (e = strchr(s, '\n')) != nil; s = e+1){
+		*e = 0;
+		for(w = s; *w != 0; w++)
+			if(strncmp(w, what, strlen(what)) == 0){
+				print("torch: pci %s\n", s);
+				break;
+			}
+	}
+}
+
+static void
+pciintrtest(void)
+{
+	volatile u32 *t;
+	Pcidev *p;
+	u64 addr;
+	u32 data, ctl, tab;
+	int i, off, bir, n;
+
+	if((p = pcifind(0x1234, 0x11e8)) == nil){
+		print("pciintr: no edu device\n");
+		return;
+	}
+	pcicfgw(p->bdf, 0x04, 2, pcicfgr(p->bdf, 0x04, 2) | 2);	/* decode its memory */
+	edu.r = vmap(p->mem[0].bar, p->mem[0].size);
+	if(edu.r == nil){
+		print("pciintr: edu not mapped\n");
+		return;
+	}
+	print("pciintr: edu id %#x\n", edu.r[Eduid]);
+	print("pciintr: edu enabled: %d\n", pciintrenable(p, eduintr, nil, "edu"));
+	print("pciintr: edu enabled again: %d\n", pciintrenable(p, eduintr, nil, "edu"));
+	pcishow("1234/11e8");
+	for(i = 0; i < 3; i++){
+		edu.r[Eduraise] = 1<<i;
+		tsleep(&edu.rz, edudone, (void*)(uintptr)(i+1), 1000);
+		print("pciintr: raised %#x: %d interrupts, status %#x\n", 1<<i, edu.n, edu.status);
+	}
+
+	/* MSI-X: the table's first entry, as the device has it */
+	if((p = pcifind(0x1af4, 0)) == nil || (off = pcicap(p, 0x11)) < 0){
+		print("pciintr: no virtio device with msi-x\n");
+		return;
+	}
+	print("pciintr: virtio enabled: %d\n", pciintrenable(p, nointr, nil, "virtio"));
+	pcishow("1af4/");
+	ctl = pcicfgr(p->bdf, off+2, 2);
+	print("pciintr: msi-x enabled %d, masked %d\n", (ctl >> 15) & 1, (ctl >> 14) & 1);
+	tab = pcicfgr(p->bdf, off+4, 4);
+	bir = tab & 7;
+	if((t = vmap(p->mem[bir].bar + (tab & ~7u), 16)) != nil){
+		print("torch: pciintr: msi-x entry 0: addr %#x %#x data %#x control %#x\n", t[1], t[0], t[2], t[3]);
+		vunmap((void*)t, 16);
+	}
+	for(p = pcilist; p != nil; p = p->next)
+		if(pcicap(p, 0x05) < 0 && pcicap(p, 0x11) < 0)
+			break;
+	if(p != nil)
+		print("pciintr: a function with neither: %d\n", pciintrenable(p, nointr, nil, "none"));
+	addr = 0;
+	data = 0;
+	for(n = 0; intrmsi(nointr, nil, "spare", &addr, &data) == 0; n++)
+		;
+	print("torch: pciintr: %d more vectors, the last %#x\n", n, data);
+	print("pciintr: vectors run out: %d\n", intrmsi(nointr, nil, "spare", &addr, &data));
+}
+
+/*
+ * #S on the harness's disk (tests/cases, disk:), whose sector n is
+ * "sector n", a newline, dots and a newline: reads and writes at offsets
+ * and of lengths that aren't whole sectors, longer than devsd's buffer,
+ * and at the end of the disk.
+ */
+static char
+diskbyte(uvlong off)
+{
+	char head[24];
+	int i, n;
+
+	i = off % 512;
+	n = snprint(head, sizeof head, "sector %llu\n", off / 512);
+	return i < n ? head[i] : i == 511 ? '\n' : '.';
+}
+
+/* n bytes at off, against the pattern but where [woff, woff+wn) was written with w; the first wrong offset, or -1 */
+static vlong
+diskcheck(int fd, uvlong off, long n, uvlong woff, long wn, char *w)
+{
+	static char buf[200*1024];
+	long i, got;
+	char want;
+
+	got = kpread(fd, buf, n, off);
+	if(got != n)
+		return off + (got < 0 ? 0 : got);
+	for(i = 0; i < n; i++){
+		want = off+i >= woff && off+i < woff+wn ? w[off+i - woff] : diskbyte(off+i);
+		if(buf[i] != want)
+			return off + i;
+	}
+	return -1;
+}
+
+static char*
+trywrite(int fd)
+{
+	if(waserror())
+		return up->errstr;
+	kpwrite(fd, "x", 1, 0);
+	poperror();
+	return "ok";
+}
+
+static void
+sdtest(void)
+{
+	static char w[100*1024];
+	char tmp[64];
+	uvlong size;
+	int fd, ctl;
+	long i, n;
+
+	fd = ctl = -1;
+	if(waserror()){
+		print("sd: %s\n", up->errstr);
+		if(fd >= 0)
+			kclose(fd);
+		if(ctl >= 0)
+			kclose(ctl);
+		return;
+	}
+	fd = kopen("#S/sdV0/data", ORDWR);
+	ctl = kopen("#S/sdV0/ctl", ORDWR);
+	size = 2048*512;
+	print("sd: a sector: %lld\n", diskcheck(fd, 0, 512, 0, 0, nil));
+	print("sd: across sectors at an odd offset: %lld\n", diskcheck(fd, 5*512+3, 1000, 0, 0, nil));
+	print("sd: more than the buffer: %lld\n", diskcheck(fd, 1001, 150*1024, 0, 0, nil));
+	print("sd: the last bytes: %lld\n", diskcheck(fd, size-10, 10, 0, 0, nil));
+	print("sd: past the end: %ld\n", kpread(fd, tmp, sizeof tmp, size-10));
+	print("sd: at the end: %ld\n", kpread(fd, tmp, sizeof tmp, size));
+	print("sd: write while read-only: %s\n", trywrite(fd));
+
+	kpwrite(ctl, "writable", 8, 0);
+	for(i = 0; i < (long)sizeof w; i++)
+		w[i] = 'a' + i % 26;
+	print("sd: wrote part of two sectors: %ld\n", kpwrite(fd, w, 700, 3*512+100));
+	print("sd: read back: %lld\n", diskcheck(fd, 3*512, 2048, 3*512+100, 700, w));
+	n = kpwrite(fd, w, sizeof w, 200*1024+77);
+	print("sd: wrote %ld across the buffer: %lld\n", n, diskcheck(fd, 200*1024, 120*1024, 200*1024+77, n, w));
+	n = kpwrite(fd, w, 64, size-20);
+	print("sd: wrote %ld at the end: %lld\n", n, diskcheck(fd, size-512, 512, size-20, n, w));
+	print("sd: written past the end: %ld\n", kpwrite(fd, w, 64, size));
+	kpwrite(ctl, "readonly", 8, 0);
+	poperror();
+	kclose(fd);
+	kclose(ctl);
+}
+
 void
 kerneltest(char *name)
 {
@@ -1056,6 +1283,10 @@ kerneltest(char *name)
 		procfiles();
 	else if(strcmp(name, "envfiles") == 0)
 		envfiles();
+	else if(strcmp(name, "pciintr") == 0)
+		pciintrtest();
+	else if(strcmp(name, "sd") == 0)
+		sdtest();
 	else
 		panic("no test named %s", name);
 }

@@ -1,0 +1,13 @@
+Torch x86_64
+sd: a sector: -1
+sd: across sectors at an odd offset: -1
+sd: more than the buffer: -1
+sd: the last bytes: -1
+sd: past the end: 10
+sd: at the end: 0
+sd: write while read-only: disk is read-only
+sd: wrote part of two sectors: 700
+sd: read back: -1
+sd: wrote 102400 across the buffer: -1
+sd: wrote 20 at the end: -1
+sd: written past the end: 0

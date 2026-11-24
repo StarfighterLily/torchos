@@ -1,0 +1,21 @@
+# sd_virtio: a virtio-blk disk in #S (N5): sdV0 with ctl and data, read as a file; read-only until its ctl says
+# writable, and read-only again after; what's written is read back.
+cmdline: root=rom
+vm: qemu
+disk: 1M
+qemu: -device virtio-blk-pci,drive=disk0
+expect: torch: sdV0: virtio-blk, 2048 sectors of 512 bytes
+---
+ls /dev/sdV0
+cat /dev/sdV0/ctl
+read /dev/sdV0/data
+echo hello >/dev/sdV0/data
+echo writable >/dev/sdV0/ctl
+cat /dev/sdV0/ctl
+echo hello >/dev/sdV0/data
+read -n 3 /dev/sdV0/data
+echo readonly >/dev/sdV0/ctl
+echo again >/dev/sdV0/data
+echo frob >/dev/sdV0/ctl
+pci
+exit
