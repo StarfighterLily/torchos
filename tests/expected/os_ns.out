@@ -6,6 +6,7 @@ bind -a '#m' /dev
 bind '#p' /proc
 bind -c '#e' /env
 bind -c '#s' /srv
+bind -c '#g' /n/seg
 mount -c '#s/tmp' /tmp
 % ls /dev
 bootargs
@@ -66,6 +67,7 @@ bind -a '#m' /dev
 bind '#p' /proc
 bind -c '#e' /env
 bind -c '#s' /srv
+bind -c '#g' /n/seg
 mount -c '#s/tmp' /tmp
 bind /sys/man /n
 bind -a /sys/man /n
@@ -108,6 +110,7 @@ tmp/
 8/
 % unmount /n
 % ls /n
+seg/
 % bind /lib/motd /lib/startup
 % cat /lib/startup
 Torch: light it and see.
@@ -127,6 +130,7 @@ rc: /n/y: mounted directory forbids creation
 4/
 8/
 % ls /n
+seg/
 % bind /lib/namespace /n
 bind /lib/namespace /n: inconsistent mount
 % bind -a /lib/motd /lib/startup
@@ -167,9 +171,11 @@ devmask -
 % bind /sys/man /n
 % rc -c 'cd /n/1; unmount /n; cd ..; pwd; ls; cd ..; ls | wc -l'
 /n
+seg/
      12
 % bind '#p' /n
 % rc -c 'cd /n/1; unmount /n; cd ..; ls; cd ..; pwd; ls | wc -l'
+seg/
 /
      12
 % @{ bind -a '#p' /; ls -d /1 /../1; cd /; cd ..; ls -d 1 lib }

@@ -107,7 +107,7 @@ pri 8
 limit procs 1024
 limit fds 1024
 limit mem none
-devmask -IPSklsu
+devmask -IPSgklsu
 nomount
 % sandbox -ro /nonesuch ls
 sandbox: /nonesuch: file does not exist

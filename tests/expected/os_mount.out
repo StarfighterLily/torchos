@@ -46,7 +46,7 @@ ns: mount -c '#|/data' /n
 mcalls: ends
 unmount /n: 0
 the server: ''
-ls /n: 
+ls /n: seg
 mount: 0
 cat /n/hello: hello, world
 the server killed: kill
@@ -85,6 +85,7 @@ bind -a '#m' /dev
 bind '#p' /proc
 bind -c '#e' /env
 bind -c '#s' /srv
+bind -c '#g' /n/seg
 mount -c '#s/tmp' /tmp
 % ls /tmp
 % echo hello >/tmp/x
@@ -138,10 +139,11 @@ bind -a '#m' /dev
 bind '#p' /proc
 bind -c '#e' /env
 bind -c '#s' /srv
+bind -c '#g' /n/seg
 mount -c '#s/tmp' /tmp
 mount -c '#|/data' /n
 % cat /proc/$pid/ns | wc -l
-      7
+      8
 % ramfs -s two
 % ls /srv
 tmp
@@ -169,11 +171,13 @@ bind -a '#m' /dev
 bind '#p' /proc
 bind -c '#e' /env
 bind -c '#s' /srv
+bind -c '#g' /n/seg
 mount -c '#s/tmp' /tmp
 mount -c '#s/two' /n
 mount -a '#s/tmp' /n
 % unmount /n
 % ls /n
+seg/
 % ps | wc -l
       7
 % ramfs -s tmp

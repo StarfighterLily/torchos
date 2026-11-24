@@ -33,9 +33,10 @@ The devices
 .BR #S ,
 .BR #u ,
 .BR #P ,
-.BR #k
+.BR #k ,
+.BR #s
 and
-.B #s
+.B #g
 are taken away: their binds are undone, and the device mask
 .RB ( devmask
 in

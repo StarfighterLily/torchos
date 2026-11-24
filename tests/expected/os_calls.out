@@ -103,6 +103,27 @@ unaligned: -1 bad arg in system call
 in the text: -1 bad address in system call
 semrelease of -1: -1 bad arg in system call
 four processes counting under a Lock: 8000; canlock now 1, then 0
+calls: gseg
+gseg: a name nothing has: 0x0 unknown segment class
+made: 0; no size yet: 0x0 segment has no size yet
+sized: 11, three pages committed: ok
+a child attaches it by name: ''; so do we: ok, at the child's address: ok, reading from the child
+in /proc/n/segment: Shared   0000700000000000 0000700000003000    2
+data reads from the child; a write to data is in memory: by data
+data read into the segment itself: 8 from the
+reading at the end: 0; writing there: -1 write beyond the segment's end; across it: -1 write beyond the segment's end
+attached twice: 0x0 segment overlaps another
+at another address: 0x0 bad arg in system call
+longer than it is: 0x0 bad arg in system call
+an attribute: 0x0 bad arg in system call
+with #g in the device mask: '0x0 mount/attach disallowed, a name nothing has: 0x0 mount/attach disallowed'
+a segment made read-only: its mode 500; it can't be sized: -1 permission denied
+removed: 0; its memory still reads from the child; the name: 0x0 unknown segment class
+a new pool: committed 3+1: ok; attached beside the old: ok
+the old detached, its memory given back: ok; a third goes where the old was: ok, and is empty: ok
+all gone, all given back: ok
+more than can be committed: -1 out of memory; ctl reads size 0
+65 made: 64, then #g: 64 segments already
 calls: pipes
 pipe: 0; one way; the other
 pipe's ends: #|/data #|/data1

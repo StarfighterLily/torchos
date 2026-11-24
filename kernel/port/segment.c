@@ -99,6 +99,8 @@ putseg(Segment *s)
 {
 	if(s == nil || decref(&s->ref) > 0)
 		return;
+	if(s->named)
+		gsegfreed(s);
 	freerange(s, s->base, s->top);
 	uncommit(s->ncommit);
 	free(s->map);
@@ -410,26 +412,63 @@ overlap(uintptr base, uintptr top)
 	return nil;
 }
 
+/* the first free slot for an attached segment, or Nseg */
+static int
+attachslot(void)
+{
+	int slot;
+
+	for(slot = Sattach; slot < Nseg && up->seg[slot] != nil; slot++)
+		;
+	return slot;
+}
+
+/* segattach of a name in #g: the segment at its own address, shared with every child as "shared" is */
+static uintptr
+gattach(Segment *s)
+{
+	int slot;
+
+	slot = attachslot();
+	if(slot == Nseg || overlap(s->base, s->top) != nil){
+		putseg(s);
+		error(slot == Nseg ? Enovmem : Esoverlap);
+	}
+	up->seg[slot] = s;
+	return s->base;
+}
+
 /*
  * segattach (docs/abi.md): anonymous memory, shared with the children
  * rfork makes from now on, with or without RFMEM. With va 0 it goes below
  * the lowest segment already placed under USEGTOP, the way down from
  * there; else at va, which must not overlap anything. Committed whole.
+ * Or a segment named in #g, which has its own place and memory.
  */
 uintptr
 ksegattach(int attr, char *class, uintptr va, usize len)
 {
+	char name[Maxelem+1];
 	Segment *s;
 	uintptr top;
 	int slot;
 
-	if(attr != 0 || len == 0 || len > USEGTOP)
+	if(attr != 0)
 		error(Ebadarg);
-	if(strcmp(class, "shared") != 0)
-		error(Esegclass);
+	if(strcmp(class, "shared") != 0){
+		/* a copy: #g looks the name up under its lock, where the user's memory mustn't be touched */
+		if(strlen(class) > Maxelem)
+			error(Esegclass);
+		kstrcpy(name, class, sizeof name);
+		s = gsegattach(name, va, len);
+		if(s == nil)
+			error(Esegclass);
+		return gattach(s);
+	}
+	if(len == 0 || len > USEGTOP)
+		error(Ebadarg);
 	len = PGROUND(len);
-	for(slot = Sattach; slot < Nseg && up->seg[slot] != nil; slot++)
-		;
+	slot = attachslot();
 	if(slot == Nseg)
 		error(Enovmem);
 	if(va == 0){

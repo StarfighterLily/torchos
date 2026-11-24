@@ -1,0 +1,36 @@
+# os_seg: #g, named shared memory (N4). A segment made with mkdir, given its memory by its ctl (at the first place in
+# the range kept for #g, the same in every process), written and read through data; what ctl reads written back
+# changes nothing; the refusals (another size, a bad one, an unknown command, a file in #g, a name taken or reserved,
+# data past the end); rm takes the name away.
+cmdline: root=rom
+---
+ls /n/seg
+mkdir /n/seg/buf
+ls -p /n/seg /n/seg/buf
+cat /n/seg/buf/ctl
+cat /n/seg/buf/data
+echo size 10000 >/n/seg/buf/ctl
+cat /n/seg/buf/ctl
+wc -c </n/seg/buf/data
+echo hello >/n/seg/buf/data
+read </n/seg/buf/data
+cat /n/seg/buf/ctl >/tmp/saved
+cat /tmp/saved >/n/seg/buf/ctl
+cat /n/seg/buf/ctl
+echo size 20000 >/n/seg/buf/ctl
+echo size 10k >/n/seg/buf/ctl
+echo grow 1 >/n/seg/buf/ctl
+echo x >/n/seg/file
+mkdir /n/seg/buf
+mkdir /n/seg/shared
+mkdir /n/seg/two
+cat /n/seg/two/ctl
+echo size 4096 >/n/seg/two/ctl
+cat /n/seg/two/ctl
+rm /n/seg/buf/ctl
+rm /n/seg/buf
+ls /n/seg
+cat /n/seg/buf/ctl
+rm /n/seg/two
+ls /n/seg
+exit

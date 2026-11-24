@@ -12,7 +12,7 @@ tmp
 % @{ mount -c /srv/share /tmp/m; ls /tmp/m; echo two >>/tmp/m/a; ns | wc -l }
 a
 d/
-      8
+      9
 % cat /n/a
 one
 two
@@ -22,6 +22,7 @@ bind -a '#m' /dev
 bind '#p' /proc
 bind -c '#e' /env
 bind -c '#s' /srv
+bind -c '#g' /n/seg
 mount -c '#s/tmp' /tmp
 mount -c '#s/share' /n
 % ps | wc -l

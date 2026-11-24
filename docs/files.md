@@ -52,7 +52,7 @@ manage many units (disks, network interfaces, serial ports) list them as directo
 | `#I` IP | `/net` | `ipifc/`, `iproute`, `arp`, `tcp/`, `udp/`, `icmp/`, `ndb`, `ipselftab` ([network.md](network.md)) |
 | `#u` USB | `/dev/usb` | Host controllers, devices and endpoints, for the USB drivers in user mode ([platforms.md](platforms.md)) |
 | `#P` platform | `/dev` | `cputype`, `cpus`, `pci`, `irqs`, `power`, `acpi/` (raw tables), `platformctl` |
-| `#g` segments | `/n/seg` | Named shared-memory segments, made by `mkdir` and attached by `segattach` |
+| `#g` segments | `/n/seg` | Named shared memory: `mkdir` makes `name/` with `ctl` and `data`; `size N` written to `ctl` gives it its memory, at an address of its own, the same in every process; `segattach` with the name attaches it there (seg(3)) |
 | `#k` kernel | `/dev/k` | `prof`, `profctl`, `trace`, `tracectl` |
 
 `#c/drivers` lists every device letter and name, and the drivers attached under each.
@@ -94,7 +94,7 @@ pri 8
 limit procs 1024
 limit fds 1024
 limit mem none
-devmask -IPSklu
+devmask -IPSgklsu
 nomount
 ```
 
@@ -155,7 +155,7 @@ bind -c '#s' /srv
 bind -c '#e' /env
 bind '#I' /net
 bind -a '#l' /net
-bind '#g' /n/seg
+bind -c '#g' /n/seg
 ```
 
 The root itself (`bind -c '#H/main' /`, or `#R` alone for a live boot) is bound by `init` before it reads this file,
@@ -226,7 +226,8 @@ A sandbox is three things, all set before the program is `exec`'d:
    process may attach. A mask only shrinks, and children inherit it. Without `#S`, `#I` and `#l`, a program can't reach
    a disk or the network directly whatever it's bound, which matters since `#x` names bypass the namespace.
 3. **No new mounts**: `nomount` in `/proc/n/ctl` (Plan 9's `RFNOMNT`) stops `mount`, `bind` of `#` names, and
-   attaching devices, so the namespace can't be widened again. Unlike Plan 9's, it also stops `unmount` and
+   attaching devices, so the namespace can't be widened again (`segattach` of a `#g` name is refused by the mask, not
+   by `nomount`: it adds memory, not names). Unlike Plan 9's, it also stops `unmount` and
    `rfork(RFCNAMEG)`, either of which would show again what the sandbox covered (the writable tree under an `rofs`,
    all of `/`); binds of names it can already reach still work.
 
@@ -238,11 +239,12 @@ program:
 % sandbox -bind /home/downloads /tmp -nonet -ro / hget https://example.com/x.tar
 ```
 
-With no options it gives a copy of the namespace and of the environment without `#S`, `#u`, `#P`, `#k`, `#s`,
+With no options it gives a copy of the namespace and of the environment without `#S`, `#u`, `#P`, `#k`, `#s`, `#g`,
 `/proc` and `/srv` (the devices masked, their binds and what's at the two directories taken out), and with
 `nomount`. `/srv` goes because posts are one directory for the whole machine: a program that can open one has the
 server's whole tree over 9P without mounting anything, and one that can remove one can post its own in its place. A
-sandbox that needs a server gets it mounted, not posted. `-nonet` takes `#I`, `#l` and what's at `/net` away too.
+sandbox that needs a server gets it mounted, not posted. `#g` goes for the same reason: its segments are one
+directory for the machine, and any program that can name one can read and write every other program's memory in it. `-nonet` takes `#I`, `#l` and what's at `/net` away too.
 
 `-ro dir` mounts a read-only view of `dir` over it: `rofs`, a small file server that passes reads through to the
 tree as its own copy of the namespace shows it and refuses every change (`file system read-only`), its files showing

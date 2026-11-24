@@ -106,6 +106,7 @@ high half.
 | `0` – `0x3F_FFFF` | Never mapped: null pointers and small offsets from them fault (4 MB, as Flare kept page 0 unmapped) |
 | `0x40_0000` | Text (read, execute), then data (read, write), BSS, and the heap, growing up with `brk` |
 | below `0x7000_0000_0000` | Segments attached by `segattach` with no address given are placed downward from here |
+| `0x7000_0000_0000` up to the stack's guard page | `#g`'s segments, each at a place of its own chosen when it's given its size, the same in every process that attaches it, and kept until its memory goes (a removed segment still attached keeps it). Nothing else goes here, so attaching one never collides with a process's own segments or another of `#g`'s |
 | `0x7FFF_FFFF_F000` and down | The stack: 16 MB reserved, growing down; an unmapped guard page below the reservation. The top page holds `Tos` ([abi.md](abi.md)) and the arguments |
 | `0xFFFF_8000_0000_0000` | The direct map of physical memory (at the loader's offset) |
 | `0xFFFF_C000_0000_0000` | The vmap region: kernel stacks, device memory |
@@ -124,7 +125,7 @@ A process's address space is a list of **segments** (Plan 9's), not a list of ar
 | Data | Initialised data: the image's pages, copy-on-write, so each page is copied at its first write, then private |
 | BSS | Zeros, private; extended upward by `brk` |
 | Stack | Private, grows down on fault within its reservation |
-| Shared | `segattach("shared", ...)`: anonymous memory, committed whole when attached, shared with every child `rfork` makes after (with `RFMEM` or not), or attached by name from `#g`. Up to 8 attached segments a process; `exec` detaches them |
+| Shared | `segattach("shared", ...)`: anonymous memory, committed whole when attached, shared with every child `rfork` makes after (with `RFMEM` or not); or a segment of `#g`, attached by name at its own address, committed whole when it was given its size and kept while `#g` names it or any process has it. Up to 8 attached segments a process; `exec` detaches them |
 | Physical | `segattach` of a named physical range a driver offers (the framebuffer, a DMA buffer); only within the device mask |
 
 Each segment has a page table of its own (a two-level map of `Page*`), and the hardware page tables are a cache
@@ -163,10 +164,11 @@ process to write on a shared page died, whoever had used the memory. Torch keeps
   (an eighth of memory, at most 256 MB).
 - **Committed** is the sum, over every private page that could ever need its own frame, of one frame each: data and BSS
   pages, heap pages up to the break, the committed part of each stack, every page shared copy-on-write counted once
-  per process that could write it, and anonymous shared segments.
+  per process that could write it, and shared segments (`segattach`'s and `#g`'s), once each.
 - Every operation that adds to it checks first and fails with `out of memory` if it would pass the limit: `rfork`
   (counting the parent's writable pages), `exec` (before the old image is released, so the failure is reported to a
-  program that still exists), `brk`, `segattach`, a pipe's buffer, a kernel stack.
+  program that still exists), `brk`, `segattach`, `size` written to a `#g` segment's `ctl`, a pipe's buffer, a kernel
+  stack.
 - **Stacks** commit 256 KB when made (more if `exec`'s arguments need it). Growing past what's committed commits
   more at the fault; this is the one place a commit can fail outside a call, and it posts the note
   `sys: out of memory: stack`. A handler can catch it only if its frame fits in what's already committed, which,
@@ -439,6 +441,7 @@ program could exhaust has a limit that fails cleanly:
 | Mount table | Grows; per namespace 4,096 entries |
 | Union members | Unlimited (each is a mount entry) |
 | Posts in `#s` | 1,024, for the machine |
+| Segments in `#g` | 64, for the machine; each is committed whole |
 | Requests outstanding on one 9P connection | 1,024, abandoned ones (a client killed while it waited) included |
 | Mounts nested (a connection that is a file in a mounted tree) | 4 deep |
 | CPUs | 64 |

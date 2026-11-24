@@ -672,6 +672,172 @@ shared(void)
 	segdetach(seg);
 }
 
+/* write a command to a #g segment's ctl: the write's count, or -1 */
+static int
+gsegctl(char *name, char *cmd)
+{
+	char path[64];
+	int fd, n;
+
+	snprint(path, sizeof path, "#g/%s/ctl", name);
+	fd = open(path, OWRITE);
+	if(fd < 0)
+		return -1;
+	n = write(fd, cmd, strlen(cmd));
+	close(fd);
+	return n;
+}
+
+/* a #g segment made with mkdir's permissions: 0, or -1 */
+static int
+gsegmake(char *name, int perm)
+{
+	char path[64];
+	int fd;
+
+	snprint(path, sizeof path, "#g/%s", name);
+	fd = create(path, OREAD, DMDIR|perm);
+	if(fd < 0)
+		return -1;
+	close(fd);
+	return 0;
+}
+
+/*
+ * #g, named shared memory (docs/files.md, "Devices"): a segment made and
+ * given its memory through its files, attached by name by processes that
+ * share nothing else, at the same address in each; data and the attached
+ * memory the same bytes; what attaching by name refuses; a segment removed
+ * while attached; commit; the limit on segments.
+ */
+static void
+gseg(void)
+{
+	char *a, *b, path[64];
+	long f0, limit, c0, c1;
+	int fd, pid, n;
+	Dir d;
+
+	sysstat(&f0, &limit, &c0);
+	print("gseg: a name nothing has: %p %r\n", segattach(0, "pool", nil, 0));
+	print("made: %d; ", gsegmake("pool", 0777));
+	print("no size yet: %p %r\n", segattach(0, "pool", nil, 0));
+	n = gsegctl("pool", "size 12288\n");
+	sysstat(&f0, &limit, &c1);
+	print("sized: %d, three pages committed: %s\n", n, c1 - c0 == 3 ? "ok" : "bad");
+
+	/* a child that shares no memory with us attaches it by name and writes in it; we attach it after */
+	pid = rfork(RFPROC|RFFDG);
+	if(pid == 0){
+		a = segattach(0, "pool", nil, 0);
+		if(a == nil)
+			exits("segattach");
+		*(char**)a = a;
+		strcpy(a + 4096, "from the child");
+		exits(nil);
+	}
+	print("a child attaches it by name: %s; ", waitfor(pid));
+	a = segattach(0, "pool", nil, 0);
+	print("so do we: %s, at the child's address: %s, reading %s\n",
+		a != nil && (uintptr)a >= 0x700000000000UL ? "ok" : "bad", a != nil && *(char**)a == a ? "ok" : "bad",
+		a != nil ? a + 4096 : "nothing");
+	snprint(path, sizeof path, "/proc/%d/segment", getpid());
+	fd = open(path, OREAD);
+	n = read(fd, buf, sizeof buf - 1);
+	close(fd);
+	buf[n > 0 ? n : 0] = 0;
+	b = strstr(buf, "Shared");
+	if(b != nil && strchr(b, '\n') != nil)
+		*strchr(b, '\n') = 0;
+	print("in /proc/n/segment: %s\n", b != nil ? b : "nothing");
+
+	/* data: the same bytes, written and read at an offset, and read into the segment itself */
+	fd = open("#g/pool/data", ORDWR);
+	n = pread(fd, buf, 14, 4096);
+	print("data reads %.*s; ", n > 0 ? n : 0, buf);
+	pwrite(fd, "by data", 8, 2*4096);
+	print("a write to data is in memory: %s\n", a + 2*4096);
+	n = pread(fd, a + 2*4096 + 100, 8, 4096);
+	print("data read into the segment itself: %d %s\n", n, a + 2*4096 + 100);
+	print("reading at the end: %ld; ", pread(fd, buf, 10, 3*4096));
+	print("writing there: %ld %r; ", pwrite(fd, "x", 1, 3*4096));
+	print("across it: %ld %r\n", pwrite(fd, buf, 10, 3*4096 - 5));
+	close(fd);
+
+	/* what attaching by name refuses */
+	print("attached twice: %p %r\n", segattach(0, "pool", nil, 0));
+	print("at another address: %p %r\n", segattach(0, "pool", (void*)0x10000000, 0));
+	print("longer than it is: %p %r\n", segattach(0, "pool", nil, 4*4096));
+	print("an attribute: %p %r\n", segattach(1, "pool", nil, 0));
+	pid = rfork(RFPROC|RFFDG);
+	if(pid == 0){
+		segdetach(a);
+		snprint(path, sizeof path, "/proc/%d/ctl", getpid());
+		fd = open(path, OWRITE);
+		fprint(fd, "devmask -g");
+		close(fd);
+		n = snprint(buf, sizeof buf, "%p %r", segattach(0, "pool", nil, 0));
+		snprint(buf + n, sizeof buf - n, ", a name nothing has: %p %r", segattach(0, "nonesuch", nil, 0));
+		exits(buf);
+	}
+	print("with #g in the device mask: %s\n", waitfor(pid));
+	gsegmake("ro", 0500);
+	n = dirstat("#g/ro", &d);
+	print("a segment made read-only: its mode %o; ", n == 0 ? d.mode & 0777 : 0);
+	print("it can't be sized: %d %r\n", gsegctl("ro", "size 4096"));
+	remove("#g/ro");
+
+	/*
+	 * Removed while attached: the memory stays, and its place is kept,
+	 * until the last detaches; a new segment goes elsewhere meanwhile,
+	 * and one made after may have the place.
+	 */
+	print("removed: %d; ", remove("#g/pool"));
+	print("its memory still reads %s; ", a + 4096);
+	print("the name: %p %r\n", segattach(0, "pool", nil, 0));
+	gsegmake("pool", 0777);
+	gsegctl("pool", "size 4096");
+	sysstat(&f0, &limit, &c1);
+	print("a new pool: committed 3+1: %s; ", c1 - c0 == 4 ? "ok" : "bad");
+	b = segattach(0, "pool", nil, 0);
+	print("attached beside the old: %s\n", b != nil && b >= a + 3*4096 ? "ok" : "bad");
+	segdetach(a);
+	sysstat(&f0, &limit, &c1);
+	print("the old detached, its memory given back: %s; ", c1 - c0 == 1 ? "ok" : "bad");
+	gsegmake("third", 0777);
+	gsegctl("third", "size 4096");
+	n = segattach(0, "third", nil, 0) == a;
+	print("a third goes where the old was: %s, and is empty: %s\n", n ? "ok" : "bad",
+		n && *(char**)a == nil ? "ok" : "bad");
+	segdetach(a);
+	segdetach(b);
+	remove("#g/pool");
+	remove("#g/third");
+	sysstat(&f0, &limit, &c1);
+	print("all gone, all given back: %s\n", c1 == c0 ? "ok" : "bad");
+
+	/* commit, and the limit on segments */
+	gsegmake("big", 0777);
+	snprint(buf, sizeof buf, "size %ld", (limit - c0 + 16) * 4096);
+	print("more than can be committed: %d %r; ", gsegctl("big", buf));
+	fd = open("#g/big/ctl", OREAD);
+	n = read(fd, buf, sizeof buf - 1);
+	close(fd);
+	print("ctl reads %.*s", n > 0 ? n : 0, buf);
+	remove("#g/big");
+	n = 0;
+	for(int i = 0; i < 65; i++){
+		snprint(path, sizeof path, "s%d", i);
+		if(gsegmake(path, 0777) == 0)
+			n++;
+	}
+	print("65 made: %d, then %r\n", n);
+	for(int i = 0; i < 65; i++){
+		snprint(path, sizeof path, "#g/s%d", i);
+		remove(path);
+	}
+}
+
 static void
 pipes(void)
 {
@@ -1433,6 +1599,8 @@ main(int argc, char **argv)
 	memory();
 	print("calls: shared\n");
 	shared();
+	print("calls: gseg\n");
+	gseg();
 	print("calls: pipes\n");
 	pipes();
 	fpu();

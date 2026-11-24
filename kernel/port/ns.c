@@ -803,11 +803,13 @@ nsread(Proc *p, char *buf, long n, vlong off)
 }
 
 int
+devunmasked(Proc *p, Rune dc)
+{
+	return dc >= 128 || !(p->devmask[dc/64] & (1ULL << (dc%64)));
+}
+
+int
 devallowed(Proc *p, Rune dc)
 {
-	if(p->nomount)
-		return 0;
-	if(dc < 128 && (p->devmask[dc/64] & (1ULL << (dc%64))))
-		return 0;
-	return 1;
+	return !p->nomount && devunmasked(p, dc);
 }

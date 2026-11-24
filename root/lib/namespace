@@ -6,3 +6,4 @@ bind -a '#m' /dev
 bind '#p' /proc
 bind -c '#e' /env
 bind -c '#s' /srv
+bind -c '#g' /n/seg

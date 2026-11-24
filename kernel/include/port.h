@@ -289,6 +289,8 @@ enum {
 #define USEGTOP	0x700000000000UL	/* what exec's segments must stay under */
 #define USTKTOP	0x7ffffffff000UL	/* the stack's top, where Tos is */
 #define USTKSIZE (16*MB)		/* the stack's reservation */
+#define UGSEGBASE USEGTOP		/* #g's segments go in [UGSEGBASE, UGSEGTOP), each at its own place */
+#define UGSEGTOP (USTKTOP - USTKSIZE - PGSIZE)	/* below the stack's guard page */
 #define Maxsemwait (100LL*365*86400*1000)	/* tsemacquire's longest, in ms: a century */
 
 enum {
@@ -345,6 +347,7 @@ struct Segment {
 	usize	ncommit;	/* pages it has committed */
 	Lock	semalock;
 	Sema	*sema;		/* processes in semacquire on a word in it */
+	int	named;		/* #g's: its place is kept until it goes (gsegfreed) */
 };
 
 /* a process waiting in semacquire, on its own kernel stack */
@@ -873,6 +876,11 @@ int	kmount(int fd, int afd, char *old, int flag, char *spec);
 int	kunmount(char *new, char *old);
 long	nsread(Proc*, char*, long, vlong);	/* #p's ns: the binds that make p's namespace */
 int	devallowed(Proc*, Rune dc);	/* may p attach #dc? (devmask, nomount) */
+int	devunmasked(Proc*, Rune dc);	/* is #dc outside p's device mask? */
+
+/* devseg.c: #g */
+Segment*	gsegattach(char *name, uintptr va, usize len);	/* the named segment, referenced; nil if none; error if refused */
+void	gsegfreed(Segment*);	/* putseg: a #g segment's last reference has gone */
 
 /* devsrv.c */
 int	srvpostname(Chan*, char *buf, int n);	/* #s/name if a post holds the Chan, for ns; 0 if none */

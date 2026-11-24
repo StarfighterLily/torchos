@@ -1,0 +1,57 @@
+Torch x86_64
+Torch: light it and see.
+% ls /n/seg
+% mkdir /n/seg/buf
+% ls -p /n/seg /n/seg/buf
+/n/seg:
+buf/
+/n/seg/buf:
+ctl
+data
+% cat /n/seg/buf/ctl
+size 0
+% cat /n/seg/buf/data
+cat: error reading /n/seg/buf/data: segment has no size yet
+% echo size 10000 >/n/seg/buf/ctl
+% cat /n/seg/buf/ctl
+size 12288
+# va 0x700000000000
+% wc -c </n/seg/buf/data
+  12288
+% echo hello >/n/seg/buf/data
+% read </n/seg/buf/data
+hello
+% cat /n/seg/buf/ctl >/tmp/saved
+% cat /tmp/saved >/n/seg/buf/ctl
+% cat /n/seg/buf/ctl
+size 12288
+# va 0x700000000000
+% echo size 20000 >/n/seg/buf/ctl
+echo: write error: size is 12288: it can't be changed
+% echo size 10k >/n/seg/buf/ctl
+echo: write error: bad size: 10k
+% echo grow 1 >/n/seg/buf/ctl
+echo: write error: unknown control message: grow 1
+% echo x >/n/seg/file
+rc: /n/seg/file: permission denied
+% mkdir /n/seg/buf
+mkdir: /n/seg/buf: file already exists
+% mkdir /n/seg/shared
+mkdir: /n/seg/shared: file already exists
+% mkdir /n/seg/two
+% cat /n/seg/two/ctl
+size 0
+% echo size 4096 >/n/seg/two/ctl
+% cat /n/seg/two/ctl
+size 4096
+# va 0x700000003000
+% rm /n/seg/buf/ctl
+rm: /n/seg/buf/ctl: permission denied
+% rm /n/seg/buf
+% ls /n/seg
+two/
+% cat /n/seg/buf/ctl
+cat: /n/seg/buf/ctl: file does not exist
+% rm /n/seg/two
+% ls /n/seg
+% exit

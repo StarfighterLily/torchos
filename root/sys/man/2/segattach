@@ -14,9 +14,8 @@ int   segfree(void *va, usize len)
 .I Segattach
 adds a segment of
 .I len
-bytes (rounded up to pages) to the caller's memory. The only
+bytes (rounded up to pages) to the caller's memory. With
 .I class
-so far is
 .BR shared :
 memory of zeros, shared with every child
 .IR rfork (2)
@@ -35,6 +34,18 @@ and attaching fails if that would pass the machine's commit limit. A process has
 .I exec
 detaches them.
 .PP
+The
+.I class
+may instead be the name of a segment in
+.BR #g ,
+memory made by name for processes that share nothing else
+.RI ( seg (3)):
+the whole segment is attached at its own address, the same in every process.
+.I Va
+is then nil or that address, and
+.I len
+0 or no more than its size.
+.PP
 .I Segdetach
 takes the attached segment holding
 .I va
@@ -50,7 +61,13 @@ returns nil, and the others -1, setting the error string:
 .BR "segment overlaps another" ,
 .BR "too many segments" ,
 .BR "no such segment" ,
-.BR "out of memory" .
+.BR "out of memory" ;
+attaching a segment of
+.B #g
+can also fail as
+.IR seg (3)
+says.
 .SH SEE ALSO
 .IR rfork (2),
-.IR semacquire (2)
+.IR semacquire (2),
+.IR seg (3)

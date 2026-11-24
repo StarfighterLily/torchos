@@ -11,7 +11,7 @@ What was done, what was found, and what moved, milestone by milestone, newest la
 | N1 Memory and traps | Done: QEMU and VirtualBox, BIOS and UEFI. **Owed**: `lastlog` on a machine that keeps memory over a reset other than QEMU (VirtualBox clears it); the per-CPU page cache (N6); `smalloc` (N3) |
 | N2 Interrupts, time, keyboard, console | Done: QEMU and VirtualBox, BIOS and UEFI. **Owed**: `#c` as files, keymaps loaded through `kbmap`, and `^C` as a note (all N3, with processes and files); the keyboard's lights; the PS/2 mouse and Shift+PageUp on VirtualBox (seen only in QEMU) |
 | N3 Processes, the first programs, rc | Done in QEMU, BIOS and UEFI: processes, the scheduler, files, user mode, exec, rfork, await, pipes, notes, `#p`, `#e`, `limit procs` and `limit fds`, `killtree`; libc and libbio; `init`, `rc`, `echo cat ls wc pwd ps kill sleep date mkdir`, `fault`, `count`, `torture`; Flare's `os_boot`, `os_calls`, `os_faults`, `os_rc`, `os_rc2`, `os_proc`, `os_notes` in native form, and `os_torture`. `torture all` passes in VirtualBox (BIOS, EFI). **Owed**: the other sessions in VirtualBox; `limit mem` (N4, with commit); the monitor's cases moved to rc and the monitor gone; rc's functions in `/env`, `<{}` and here documents |
-| N4 Namespaces, 9P, copy-on-write, commit, shared text | In progress, QEMU, BIOS and UEFI: namespaces, `bind`/`mount`/`unmount`, unions, `#s`, `devmask`/`nomount`, `/proc/n/ns`; `#M` and 9P, `wstat`, `lib9p`, `ramfs` and `/tmp`, `rofs`, `sandbox`; copy-on-write `rfork` and commit; `RFMEM`, `segattach`, `rendezvous`, semaphores, libc's `Lock`, `libthread`; Flare's `os_ns`, `os_mount`, `os_srv` in native form. **Owed**: `limit mem`, `#g`, shared text and `/proc/n/segment`, the ctl grammar and the replay test, `os_heap` |
+| N4 Namespaces, 9P, copy-on-write, commit, shared text | In progress, QEMU, BIOS and UEFI: namespaces, `bind`/`mount`/`unmount`, unions, `#s`, `devmask`/`nomount`, `/proc/n/ns`; `#M` and 9P, `wstat`, `lib9p`, `ramfs` and `/tmp`, `rofs`, `sandbox`; copy-on-write `rfork` and commit; `RFMEM`, `segattach`, `rendezvous`, semaphores, libc's `Lock`, `libthread`; the image cache (shared text) and `/proc/n/segment`; `#g`; Flare's `os_ns`, `os_mount`, `os_srv` in native form. **Owed**: `limit mem`, the ctl grammar and the replay test, `os_heap` |
 | N5 onwards | Not started |
 
 ## 2026-11-16: N0, and the first part of N1
@@ -1152,3 +1152,62 @@ cache; `limit mem`; a case runner for VirtualBox.
 ### Next
 
 `#g`; `limit mem`; the ctl grammar and the replay test; `os_heap`; a case runner for VirtualBox.
+
+## 2026-11-23: #g, named shared memory
+
+### Done
+
+- **`#g`** (`port/devseg.c`; files.md, seg(3)), Plan 9's segment(3) adapted: one directory for the machine, bound
+  `bind -c '#g' /n/seg` by `/lib/namespace` (`/n/seg` is now a standard directory in `root.tar`). `mkdir` makes a
+  segment, a directory of `ctl` and `data`; `size N` written to `ctl` gives it its memory once, committed whole;
+  `ctl` reads `size N` and `# va 0x...` (`size 0` before), and written back changes nothing; `data` reads and writes
+  the bytes. `segattach(0, name, nil, 0)` attaches the whole segment; `va` may be nil or its own address, `len` 0
+  or no more than its size. `rm` takes the name away; the memory stays while attached. 64 segments at most.
+- **An address range of their own**: `[0x7000_0000_0000, the stack's guard page)`, where nothing else goes (exec's
+  segments, `brk` and `shared` all stay under `USEGTOP`). Each `#g` segment is placed first-fit there when it's
+  sized, so it is at the same address in every process (pointers in it mean the same to all), and attaching it can't
+  collide with anything but another `#g` segment. A removed segment still attached keeps its place (`gsegs.gone`)
+  until `putseg` drops its last reference and tells `#g` (`gsegfreed`, for `Segment.named`).
+- `segattach` takes a `#g` name for any class but `shared` (a name `mkdir` refuses), refused by `#g` in the device
+  mask (whatever the name) and unless the owner bits allow reading and writing. **`sandbox`** masks `#g` by default,
+  as it does `#s`: both are one directory for the machine.
+- Manual pages: `seg(3)`; `segattach(2)`, `sandbox(1)` changed.
+- **Tests**: new case `os_seg` (the files from rc: `mkdir`, sizing, `data`, `ctl` written back, each refusal, `rm`).
+  `calls` has a `gseg` section: a child sharing no memory attaches by name and writes, the parent attaches it at the
+  same address; `/proc/n/segment`; `data` at offsets, read into the attached segment itself, past the end; every
+  refusal, the device mask's for a name that exists and one that doesn't; a directory's mode; removed while attached
+  (the memory stays, a new segment goes beside it, a third takes the place once it's detached); commit taken and
+  given back; more than can be committed; the 65th `mkdir`. `os_ns`, `os_mount`, `os_srv` re-recorded for the new
+  bind and `/n/seg`; `os_sandbox` for the mask's `g`.
+
+### Found
+
+- `bind '#g' /n/seg` as files.md had it made `mkdir` fail with `mounted directory forbids creation`: it is
+  `bind -c`, as `#s` and `#e` are.
+- `data` can't copy straight between the user's buffer and the pages under the segment's lock: the buffer may be
+  in that very segment, attached, and the fault on it would want the same lock. A page goes through a kernel buffer.
+- **The kernel review** found: a masked process could tell which names existed (the lookup came before the mask);
+  a new segment could be placed over a removed one still attached, which would have broken Lantern's resize
+  (graphics.md: the program attaches the new image while it holds the old), hence the places kept; `stat` of a
+  segment's directory gave `devstat`'s `0555`, not `mkdir`'s mode; `segattach` read the user's name under `#g`'s
+  lock (harmless on one CPU, a machine-wide hang once anything there can sleep), now copied first; ids were `u32`
+  and could come round. `calls` tests the first three.
+
+### Moved
+
+- [kernel.md](kernel.md): the address range for `#g`; the Shared row; commit counts `#g`'s `size`; the limit.
+  [files.md](files.md): the `#g` row; `bind -c`; the sandbox masks `#g`, and `nomount` doesn't stop `segattach`.
+  [abi.md](abi.md): `segattach` with a `#g` name.
+
+### Accepted for now
+
+- No `wstat` in `#g`: a segment's mode is `mkdir`'s for good.
+- At N6: `gname`, the static name a `Dir` points at, is safe only while a fault copying it out never sleeps (as
+  `#s`'s `srvname`).
+- Graphical programs under `sandbox` will want their window's segment; at N8 Lantern decides whether that comes
+  through `#g` with the mask lifted or another way.
+
+### Next
+
+`limit mem`; the ctl grammar and the replay test; `os_heap` (its `heap` half: `ed` comes with N5); a case runner for
+VirtualBox.

@@ -1,0 +1,101 @@
+.TH SEG 3
+.SH NAME
+seg \- named shared memory
+.SH SYNOPSIS
+.nf
+.B bind -c #g /n/seg
+.BI /n/seg/ name /ctl
+.BI /n/seg/ name /data
+.fi
+.SH DESCRIPTION
+.B #g
+is one directory for the whole machine, in which
+.I mkdir
+makes a segment: a directory holding
+.B ctl
+and
+.BR data .
+A segment has no memory until its
+.B ctl
+is written:
+.IP
+.EX
+% mkdir /n/seg/buf
+% echo size 10000 >/n/seg/buf/ctl
+% cat /n/seg/buf/ctl
+size 12288
+# va 0x700000000000
+.EE
+.PP
+.BI size " n"
+gives it
+.I n
+bytes, rounded up to pages, zeros until written, committed whole; it can be given once, and writing the size it
+has again changes nothing, so what
+.B ctl
+reads can be written back. A size that can't be committed fails with
+.BR "out of memory" ,
+leaving the segment without one.
+.B ctl
+reads
+.B "size 0"
+until it has one, then its size and, as a comment, its address.
+.PP
+Every segment in
+.B #g
+has its own address, above where programs' memory and
+.B shared
+segments go and below the stack, and it is at that address in every process that attaches it, so pointers kept
+in it mean the same to all of them.
+.IR Segattach (2)
+with the segment's name for its class attaches the whole segment there:
+.I va
+must be nil or that address, and
+.I len
+0 or no more than its size.
+It is shared with the children the process makes after, as a
+.B shared
+segment is, and
+.I exec
+detaches it.
+Attaching fails with
+.B "segment has no size yet"
+before it has one,
+.B "mount/attach disallowed"
+if
+.B #g
+is in the process's device mask
+.RI ( proc (3)),
+and
+.B "permission denied"
+unless the segment's owner bits (from
+.IR mkdir )
+allow reading and writing.
+.PP
+.B data
+reads and writes the segment's bytes; its length is the size. Reading at the end gives nothing; a write that
+doesn't fit before the end fails whole.
+.PP
+Removing the directory takes the name away. The memory stays while any process has the segment attached, and so
+does its place: a new segment goes elsewhere until the last process has detached it, and then its memory is given
+back and its place may be had.
+.PP
+Only directories can be made in
+.BR #g ,
+and not one named
+.BR shared ,
+which is
+.IR segattach 's
+own class. There are at most 64 segments at once, counting removed ones still attached; a size for which no place
+is left among them fails with
+.BR "no room for" " N " "bytes among the named segments" .
+.PP
+.B #g
+in a process's device mask refuses
+.I segattach
+of any name, one that no segment has included, so a confined program learns nothing of what is there.
+.I Nomount
+alone doesn't refuse it.
+.SH SEE ALSO
+.IR segattach (2),
+.IR proc (3)
