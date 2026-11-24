@@ -1,0 +1,102 @@
+.TH MALLOC 2
+.SH NAME
+malloc, mallocz, realloc, free, msize, mallocholes, brk, sbrk \- memory for a program
+.SH SYNOPSIS
+.EX
+#include <u.h>
+#include <libc.h>
+
+void*  malloc(usize n)
+void*  mallocz(usize n, int clr)
+void*  realloc(void *p, usize n)
+void   free(void *p)
+usize  msize(void *p)
+int    mallocholes(uintptr *addr, usize *len, int max)
+
+int    brk(void *end)
+void*  sbrk(usize n)
+.EE
+.SH DESCRIPTION
+.I Malloc
+returns a block of at least
+.I n
+bytes, aligned for any type, or nil if there is no more memory.
+.I Mallocz
+is the same, cleared if
+.I clr
+is nonzero.
+.I Free
+gives a block back;
+.I free(nil)
+does nothing.
+.I Realloc
+returns a block of at least
+.I n
+bytes holding what
+.I p
+held, up to the smaller size: the same block if it is big enough, else a new one, and
+.I p
+is freed.
+.I Realloc(nil, n)
+is
+.IR malloc(n) .
+.I Msize
+is how much a block can hold, which may be more than was asked.
+.PP
+The blocks come from one arena above BSS, grown with
+.I sbrk
+and never shrunk. Free blocks are on a ring in address order, and
+.I free
+joins a block to the free ones on either side. Processes sharing memory
+.RB ( RFMEM ,
+.IR rfork (2))
+share the arena under one lock.
+.I Mallocholes
+fills
+.I addr
+and
+.I len
+with the first
+.I max
+free blocks, lowest first (each address is the block's header, each length includes it), and returns how many
+there are; it is for
+.IR heap (1).
+.PP
+.I Brk
+moves the end of BSS to
+.IR end ,
+rounded up to a page; pages added are zero, and pages taken away are gone.
+.I Sbrk
+moves it up by
+.I n
+bytes, to a page, and returns the old end. Both are here rather than in the kernel's stubs so that the break
+.I malloc
+knows is the break: memory taken with
+.I sbrk
+is above the arena, and
+.I malloc
+grows from wherever the break was left.
+.SH DIAGNOSTICS
+.I Malloc
+and
+.I realloc
+return nil,
+.I brk
+-1 and
+.I sbrk
+.BR (void*)-1 ,
+when the memory can't be had:
+.B out of memory
+from the machine's commit,
+.B limit mem
+.I N
+.B reached
+from a limit
+.RI ( proc (3)),
+.B bad arg in system call
+for an end below BSS.
+.SH SEE ALSO
+.IR heap (1),
+.IR segattach (2)
+.SH BUGS
+The arena never gives memory back to the system. One lock serves all the processes sharing it.

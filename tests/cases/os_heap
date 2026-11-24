@@ -1,0 +1,8 @@
+# os_heap: the break and malloc (N4; Flare's os_heap, its heap half: ed comes with N5). brk's limits; pages made,
+# written, freed and made again, commit taken and given back; a write to a freed page faults; realloc; a heap copied
+# by fork; twenty rounds of random malloc, realloc and free on forty blocks, the free ring checked after each; and
+# running out under limit mem and getting it all back.
+cmdline: root=rom
+---
+heap; echo status $status
+exit

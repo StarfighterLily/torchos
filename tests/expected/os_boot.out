@@ -23,6 +23,7 @@ count
 date
 echo
 fault
+heap
 hello
 init
 keys

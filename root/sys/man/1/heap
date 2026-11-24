@@ -1,0 +1,48 @@
+.TH HEAP 1
+.SH NAME
+heap \- try the break and malloc
+.SH SYNOPSIS
+.B heap
+.SH DESCRIPTION
+.I Heap
+is a test of
+.IR brk ,
+.I sbrk
+and
+.IR malloc (2).
+It tries
+.I brk
+below BSS, up to the stack and past where segments go, and
+.I sbrk
+round the top of memory; moves the break up a megabyte and back, checking that the new pages are zero and that
+commit takes them and gives them back; has a child write a page given back, which faults; checks
+.IR realloc ;
+and has a child of
+.I fork
+change and free what it shares with its parent, which keeps its own.
+.PP
+Then it runs twenty rounds of random
+.IR malloc ,
+.I realloc
+and
+.I free
+on forty blocks. After each round every block holds what was put in it, and the free ring is checked with
+.IR mallocholes :
+in address order, no two holes side by side, none over a block, and holes and blocks tiling the arena from the end
+of BSS to the break with nothing lost between them. Everything freed is one hole again. Last, a child sets
+.B limit mem 16m
+.RI ( proc (3)),
+allocates until
+.I malloc
+fails, frees it all, and allocates it all again without the break moving.
+.PP
+A line beginning
+.B BAD
+is a bug, and the exit status is then
+.BR bad .
+Everything it prints is the same on every run;
+.B tests/cases/os_heap
+runs it.
+.SH SEE ALSO
+.IR malloc (2),
+.IR torture (1)

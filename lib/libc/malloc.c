@@ -56,8 +56,10 @@ sbrk(usize nb)
 	top = (char*)curbrk + nb;
 	if(((uintptr)top & 4095) != 0)
 		top = (char*)(((uintptr)top + 4095) & ~4095UL);
-	if(top < (char*)old)
+	if(top < (char*)old){
+		werrstr("out of memory");	/* as the kernel would say */
 		return (void*)-1;
+	}
 	if(brk(top) < 0)
 		return (void*)-1;
 	return old;
@@ -75,7 +77,8 @@ morecore(usize nu)
 	up = sbrk(n);
 	if(up == (void*)-1)
 		return nil;
-	up->s.n = nu;
+	/* all sbrk gave, to the page: what's past nu would be lost, and keep this block from joining the one below */
+	up->s.n = ((char*)curbrk - (char*)up) / sizeof(union Hdr);
 	free1(up + 1);
 	return freep;
 }
@@ -167,6 +170,41 @@ mallocz(usize n, int clr)
 	if(p != nil && clr)
 		memset(p, 0, n);
 	return p;
+}
+
+/* what a block can hold: what was asked for, rounded up to whole headers */
+usize
+msize(void *ap)
+{
+	if(ap == nil)
+		return 0;
+	return (((union Hdr*)ap - 1)->s.n - 1) * sizeof(union Hdr);
+}
+
+/*
+ * The free blocks, for heap(1) to check the arena: each one's address
+ * (its header's) and size in bytes, the first max of them, in the ring's
+ * order from base, which is below the arena, so lowest first if the ring
+ * is right. Returns how many there are.
+ */
+int
+mallocholes(uintptr *addr, usize *len, int max)
+{
+	union Hdr *p;
+	int n;
+
+	n = 0;
+	lock(&arena);
+	if(freep != nil)
+		for(p = base.s.next; p != &base; p = p->s.next){
+			if(n < max){
+				addr[n] = (uintptr)p;
+				len[n] = p->s.n * sizeof(union Hdr);
+			}
+			n++;
+		}
+	unlock(&arena);
+	return n;
 }
 
 /* a block's own size is in its header, so a smaller request keeps the block */

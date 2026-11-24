@@ -184,6 +184,8 @@ void*	malloc(usize);
 void*	mallocz(usize, int);	/* zeroed if the int is nonzero */
 void*	realloc(void*, usize);
 void	free(void*);
+usize	msize(void*);		/* what the block can hold, at least what was asked */
+int	mallocholes(uintptr*, usize*, int);	/* the free blocks, for heap(1): how many */
 
 /* fmt.c: a string made to measure, which the caller frees; nil if memory ran out */
 char*	smprint(const char*, ...) __attribute__((format(printf, 1, 2)));

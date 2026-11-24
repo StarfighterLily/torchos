@@ -1,0 +1,30 @@
+Torch x86_64
+Torch: light it and see.
+% heap; echo status $status
+brk below BSS: bad arg in system call
+brk up to the stack: out of memory
+brk to the top of where segments go: out of memory
+sbrk round the top of memory: out of memory
+the break where it was: ok
+brk up a megabyte, a byte past a page: ok
+committed: 257 pages more: ok
+the pages are zero: ok
+brk back: ok
+committed: as before: ok
+a write to a freed page faults: ok
+brk up again: ok
+the page is new: zero, not what was written: ok
+brk back: ok
+realloc of nil is malloc: ok
+realloc smaller keeps the block: ok
+realloc larger: what it held, copied: ok
+and the ring: ok
+a heap copied by fork: the child's ring: ok
+the parent's block as it was: ok
+the parent's ring as it was: ok
+20 rounds of 300: every block kept, the ring right after each: ok
+malloc, realloc and free each tried many times: ok
+all freed: one hole, the arena: ok
+run out under limit mem, and get it all back: ok
+status 
+% exit

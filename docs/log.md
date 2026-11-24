@@ -11,7 +11,7 @@ What was done, what was found, and what moved, milestone by milestone, newest la
 | N1 Memory and traps | Done: QEMU and VirtualBox, BIOS and UEFI. **Owed**: `lastlog` on a machine that keeps memory over a reset other than QEMU (VirtualBox clears it); the per-CPU page cache (N6); `smalloc` (N3) |
 | N2 Interrupts, time, keyboard, console | Done: QEMU and VirtualBox, BIOS and UEFI. **Owed**: `#c` as files, keymaps loaded through `kbmap`, and `^C` as a note (all N3, with processes and files); the keyboard's lights; the PS/2 mouse and Shift+PageUp on VirtualBox (seen only in QEMU) |
 | N3 Processes, the first programs, rc | Done in QEMU, BIOS and UEFI: processes, the scheduler, files, user mode, exec, rfork, await, pipes, notes, `#p`, `#e`, `limit procs` and `limit fds`, `killtree`; libc and libbio; `init`, `rc`, `echo cat ls wc pwd ps kill sleep date mkdir`, `fault`, `count`, `torture`; Flare's `os_boot`, `os_calls`, `os_faults`, `os_rc`, `os_rc2`, `os_proc`, `os_notes` in native form, and `os_torture`. `torture all` passes in VirtualBox (BIOS, EFI). **Owed**: the other sessions in VirtualBox; the monitor's cases moved to rc and the monitor gone; rc's functions in `/env`, `<{}` and here documents |
-| N4 Namespaces, 9P, copy-on-write, commit, shared text | In progress, QEMU, BIOS and UEFI: namespaces, `bind`/`mount`/`unmount`, unions, `#s`, `devmask`/`nomount`, `/proc/n/ns`; `#M` and 9P, `wstat`, `lib9p`, `ramfs` and `/tmp`, `rofs`, `sandbox`; copy-on-write `rfork` and commit; `RFMEM`, `segattach`, `rendezvous`, semaphores, libc's `Lock`, `libthread`; the image cache (shared text) and `/proc/n/segment`; `#g`; `limit mem`; the ctl grammar and the replay test (`replay`, `os_replay`); Flare's `os_ns`, `os_mount`, `os_srv` in native form. **Owed**: `os_heap` |
+| N4 Namespaces, 9P, copy-on-write, commit, shared text | Done in QEMU, BIOS and UEFI: namespaces, `bind`/`mount`/`unmount`, unions, `#s`, `devmask`/`nomount`, `/proc/n/ns`; `#M` and 9P, `wstat`, `lib9p`, `ramfs` and `/tmp`, `rofs`, `sandbox`; copy-on-write `rfork` and commit; `RFMEM`, `segattach`, `rendezvous`, semaphores, libc's `Lock`, `libthread`; the image cache (shared text) and `/proc/n/segment`; `#g`; `limit mem`; the ctl grammar and the replay test (`replay`, `os_replay`); Flare's `os_ns`, `os_mount`, `os_srv` and `os_heap` (its `heap` half) in native form; `heap` also in VirtualBox (BIOS, EFI). **Owed**: `os_heap`'s `ed` half (with `ed`, N5); the other sessions in VirtualBox (no case runner for it yet) |
 | N5 onwards | Not started |
 
 ## 2026-11-16: N0, and the first part of N1
@@ -1277,3 +1277,39 @@ VirtualBox.
 ### Next
 
 `os_heap` (its `heap` half); a case runner for VirtualBox; then N4 is done but for VirtualBox, and N5.
+
+## 2026-11-24: os_heap; malloc kept the remainder
+
+### Done
+
+- **`heap`** (`cmd/heap.c`, heap(1)), Flare's for the native kernel: `brk` below BSS, up to the stack and past
+  `USEGTOP`, and `sbrk` round the top of memory, each refused; a megabyte and a byte by `brk`, zero, 257 pages
+  committed and given back; a child writing a page given back faults; the page made again is zero; `realloc`; a heap
+  copied by `rfork`, changed and freed in the child, the parent's ring as it was; 20 rounds of 300 random `malloc`,
+  `realloc` and `free` on 40 blocks, every block's bytes and the free ring checked after each (in address order, no
+  two holes side by side, none over a block, holes and blocks tiling `[end of BSS, break)`); all freed is one hole;
+  under `limit mem 16m`, `malloc` until it fails with `limit mem 16777216 reached`, everything freed is one hole, and
+  the same blocks fit again without the break moving.
+- **libc**: `msize` (Plan 9's), and `mallocholes`, the free ring as addresses and lengths, for `heap` to check;
+  `sbrk` says `out of memory` when it refuses a size that wraps (it set no error). malloc(2), heap(1).
+- **Tests**: new case `os_heap`. Mutation-tested: `free` not joining the block above, or the one below, and `realloc`
+  copying half, each caught. `os_boot`, `os_rc`, `os_rc2` re-recorded for `/bin/heap`. `heap` passes in VirtualBox,
+  BIOS and EFI (`vbox.py --type`).
+
+### Found
+
+- **`malloc` lost the end of every page it grew by**: `morecore` asked `sbrk` for `nu` units, `sbrk` rounds to a
+  page, and the new block was recorded as `nu` units. The rest of the page was never on the ring, and it also sat
+  between each new chunk and the free block below it, so they could never join: the arena fragmented at every page
+  `malloc` grew by. The block is now all `sbrk` gave. The ring check found it at once (`nothing at arena+0x11260`,
+  the same place every round); Flare's test had a mutation for exactly this.
+- `await` gives a status quoted as rc quotes it (`'sys: trap: ...'`): a program comparing it strips the quotes.
+
+### Moved
+
+- [userland.md](userland.md): libc's `malloc` is first fit on one arena for now (it said size classes, which are
+  still the plan), and `msize`.
+
+### Next
+
+N4 is done in QEMU. A case runner for VirtualBox (the sessions there); then N5: PCI, virtio-blk, `#S`, Hearth.
