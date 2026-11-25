@@ -60,6 +60,8 @@ clock: 60                           the kernel's "torch: time N" must be within 
 disk: 1M                            a fresh raw disk, QEMU's drive disk0 (qemu: -device virtio-blk-pci,drive=disk0);
                                     sector n reads "sector n\n", dots, "\n" (tests/cases/sd_rw checks against it)
 disk: 1M gpt                        the same with a GPT over it (or mbr; entries=N for a GPT), by tools/mkpart.py
+disk: 1M ahci                       on AHCI port 1 instead (sdC1; no qemu: line needed); runs in VirtualBox too.
+                                    test=sd disk=sdC1 runs sd_rw's checks on it. q35's boot disk is always sdC0
 part: linux 100 599 hearth          one partition: type (esp data linux; hex byte for mbr), first, last, name;
                                     part: - [N] leaves entries empty (tests/cases/sd_gptnames)
 ---

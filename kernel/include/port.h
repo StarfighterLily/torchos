@@ -1082,6 +1082,7 @@ struct SDunit {
 	u32	partvers;	/* changes with the table: files opened under an older one fail */
 };
 int	sdadd(SDunit*);		/* -1 if #S has no room for more */
+SDunit*	sdfind(char *name);	/* the disk called name, or nil */
 void	sdreadparts(SDunit*);	/* sdpart.c: with u->lk held */
 long	pciread(char *buf, long n, vlong off);	/* #P/pci */
 

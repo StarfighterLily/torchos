@@ -1543,3 +1543,82 @@ GPT partitions in `#S`; AHCI (VirtualBox's disk); then the block cache and Heart
 ### Next
 
 AHCI (VirtualBox's disk, and most laptops'), then the block cache and Hearth.
+
+## 2026-11-24: AHCI
+
+### Done
+
+- **AHCI** (`drivers/ahci.c`, from AHCI 1.3.1): `sdC0`, `sdC1`... numbered by port (a second controller's on from
+  the first's last, whatever becomes of its ports). At probe: the BIOS/OS handoff, `GHC.AE`, then every implemented
+  port idled (not running, not receiving FISes, no interrupts asked for, none pending) before the controller may use
+  memory or interrupt (10.1.2); MSI where there is one (`ahci=poll` polls instead); a port with a disk
+  (`PxSSTS.DET` 3, after spinning it up if staggered spin-up held it; signature `00000101`) given a page (command
+  list, received FISes, one command table) and identified, spinning, since there are no processes yet. A request is
+  slot 0 with one PRD (#S's buffer is contiguous), `READ/WRITE DMA EXT` (or the 28-bit ones without LBA48).
+- **Errors**: one the port reports (`PxIS.TFES` and the other fatal ones, not the non-fatal INFS) or `ERR`/`DF` in
+  the task file is `i/o error`, with a `torch:` line giving the command and status; 30 s with no answer is `disk not
+  answering`. After either the port is stopped and the disk reset by COMRESET, so nothing it was still doing can
+  arrive as the next command's data, and started again (6.2.2.1, 10.4.2). A disk that doesn't come back from the
+  reset fails every later request at once (`disk failed`); a port that won't stop takes bus mastering from the whole
+  controller. A controller without 64-bit addressing refuses a buffer above 4 GB.
+- q35's own AHCI holds the boot disk, so every QEMU run now has `sdC0` (its MBR's FAT partition `p1`); VirtualBox's
+  ICH8M AHCI the same, with MSI too.
+- **`disk: 1M ahci`** puts a case's disk on AHCI port 1 (`sdC1`), in QEMU and in VirtualBox (`vbox.py` converts it
+  and attaches it to the SATA controller): the first `disk:` cases VirtualBox runs. `test=sd` takes `disk=NAME`.
+  `sdfind` (devsd.c) gives the kernel a disk by name, for the test and later the block cache.
+- **Tests**: `sd_ahci` at rc (sdC0's partition, ctl, read, the write refused, writable, written and read back, `pci`
+  showing `irq msi  ahci`); `sd_ahci_rw` (MSI) and `sd_ahci_poll` (`ahci=poll`): `test=sd` on sdC1, the same
+  transcript as `sd_rw`, in QEMU and VirtualBox, BIOS and EFI. `test=sd` now also asks the driver itself for the
+  sector past the end, which the disk refuses (QEMU: task file `0x441`, ABRT; VirtualBox: `0x1041`, IDNF), and then
+  reads a sector: virtio-blk's `Eio` reached, and AHCI's whole recovery, COMRESET included, on every run.
+  `pci_intr` and `pci_intr_ports` expect vector `0x42` now (AHCI's MSI takes one at boot); `os_ns`, `os_replay`,
+  `pci_list`, `pci_legacy`, `sd_virtio` re-recorded for `sdC0` in `/dev` and the `sata` line naming its driver.
+  Mutation-tested: the port not started again after an error (`disk not answering`, QEMU); COMRESET never released
+  (`disk failed`, VirtualBox only: QEMU resets the port the moment `PxSCTL.DET` is 1 and doesn't model holding it).
+  `test-all` 120 passed; `test-vbox` 83 passed, 36 skipped, and `os_rc` failed once (below).
+
+### Found
+
+- **The kernel review** found: recovery used CLO to clear BSY with the disk still at work on the abandoned command,
+  so a disk retrying a bad sector past the timeout could later DMA that sector into the next request's buffer: the
+  disk is now reset (COMRESET) after every error. A recovery that gave up left the port stopped but not failed, so
+  each later request waited 30 s; there's now a per-port `failed`. Ports were idled one at a time as their turn came,
+  after bus mastering and `GHC.IE` were on: a port the firmware left receiving FISes, or with `PxIE` set and a
+  status pending (an MSI storm, as the handler cleared only its own ports' `PxIS`), now can't; all are idled first,
+  and the handler clears any port's. INFS was treated as fatal. A controller that failed at probe left the unit
+  numbers to be used again (a second `sdC0`); a port `sdadd` refused stayed running; a device held by staggered
+  spin-up was looked at the instant it was told to spin up; IDENTIFY at boot could spin 30 s.
+- QEMU's `blkdebug` was tried for injecting a disk error: its `inject-error` rules for `write_aio` fired only when a
+  `read_aio` rule was given too, and `read_aio` rules never fired at all for an AHCI disk (raw over blkdebug over
+  file, QEMU 11.1). Not understood; dropped for asking the disk for a sector it hasn't, which works the same on
+  every disk and machine.
+- `cat >file` with no heredoc in the Bash tool waits forever on stdin.
+- **Seen once, not reproduced**: in the full `test-vbox`, `os_rc` (EFI) stopped answering mid-line: the echo of a
+  typed line ended exactly at byte 40, a boundary of `vbox.py`'s 8-byte sends, and nothing came after it, so the
+  guest (or the VM) stopped producing output rather than a chunk being dropped. No panic, no `ubsan`. It passed
+  three times alone and twice in the `os_` cases two at a time (32 runs). The AHCI driver runs on every VirtualBox
+  boot now (its boot disk), but `os_rc` touches no disk; VirtualBox's own log of that run was overwritten by the
+  re-runs. If it comes back, keep `build/vbox/os_rc-vbox-uefi-vbox.log` and look at the UART's transmit interrupt
+  and at AHCI's MSI first.
+
+### Moved
+
+- [storage.md](storage.md): how disks are numbered (`sdC2` is port 2). [build.md](build.md): `disk: ... ahci`, and
+  VirtualBox running it. [platforms.md](platforms.md): q35's AHCI holds the boot disk. sd(3): `sdC`, the three
+  errors, `ahci=poll`.
+
+### Accepted for now
+
+- One command at a time a port (no NCQ); no FLUSH CACHE: a SATA disk's write cache may hold a write that was
+  answered, which Hearth's journal will need settled.
+- No hot plug, no port multipliers, no ATAPI; a device that isn't ready within 5 s of boot, or a link that takes
+  over 1 s, is left out.
+- A controller without 64-bit addressing (`CAP.S64A` clear) on a machine with memory above 4 GB: the kernel can't
+  ask for memory below 4 GB, so the port's page may be refused at boot, and requests fail or not depending on where
+  #S's buffer lands. Needs a low allocation and a buffer a disk keeps, if such a controller turns up.
+- Not reached by a test: the 4 GB limit (QEMU's and VirtualBox's controllers both have `S64A`), the BIOS handoff,
+  the 30 s timeout, a port that won't stop, the 28-bit commands (both VMs' disks have LBA48).
+
+### Next
+
+The block cache, then Hearth.

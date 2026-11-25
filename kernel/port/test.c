@@ -1151,7 +1151,8 @@ pciintrtest(void)
 }
 
 /*
- * #S on the harness's disk (tests/cases, disk:), whose sector n is
+ * #S on the harness's disk (tests/cases, disk:), sdV0 or the one disk=
+ * names, whose sector n is
  * "sector n", a newline, dots and a newline: reads and writes at offsets
  * and of lengths that aren't whole sectors, longer than devsd's buffer,
  * and at the end of the disk.
@@ -1196,11 +1197,38 @@ trywrite(int fd)
 	return "ok";
 }
 
+/*
+ * The driver's bio asked for the sector past u's end, which #S never
+ * asks for: the disk itself refuses it, so this is how a test reaches a
+ * driver's error path (and its recovery, seen in the read after).
+ */
+static char*
+trybio(SDunit *u)
+{
+	char *buf;
+
+	if(u == nil)
+		return "no such disk";
+	if((buf = malloc(u->secsize)) == nil)
+		return "no memory";
+	qlock(&u->lk);
+	if(waserror()){
+		qunlock(&u->lk);
+		free(buf);
+		return up->errstr;
+	}
+	u->bio(u, 0, buf, 1, u->sectors);
+	poperror();
+	qunlock(&u->lk);
+	free(buf);
+	return "ok";
+}
+
 static void
 sdtest(void)
 {
 	static char w[100*1024];
-	char tmp[64];
+	char tmp[64], name[KNAMELEN], path[64];
 	uvlong size;
 	int fd, ctl;
 	long i, n;
@@ -1214,8 +1242,12 @@ sdtest(void)
 			kclose(ctl);
 		return;
 	}
-	fd = kopen("#S/sdV0/data", ORDWR);
-	ctl = kopen("#S/sdV0/ctl", ORDWR);
+	if(bootarg("disk", name, sizeof name) == nil)
+		kstrcpy(name, "sdV0", sizeof name);
+	snprint(path, sizeof path, "#S/%s/data", name);
+	fd = kopen(path, ORDWR);
+	snprint(path, sizeof path, "#S/%s/ctl", name);
+	ctl = kopen(path, ORDWR);
 	size = 2048*512;
 	print("sd: a sector: %lld\n", diskcheck(fd, 0, 512, 0, 0, nil));
 	print("sd: across sectors at an odd offset: %lld\n", diskcheck(fd, 5*512+3, 1000, 0, 0, nil));
@@ -1235,6 +1267,8 @@ sdtest(void)
 	n = kpwrite(fd, w, 64, size-20);
 	print("sd: wrote %ld at the end: %lld\n", n, diskcheck(fd, size-512, 512, size-20, n, w));
 	print("sd: written past the end: %ld\n", kpwrite(fd, w, 64, size));
+	print("sd: the driver asked for the sector past the end: %s\n", trybio(sdfind(name)));
+	print("sd: and then for one that's there: %lld\n", diskcheck(fd, 7*512, 512, 0, 0, nil));
 	kpwrite(ctl, "readonly", 8, 0);
 	poperror();
 	kclose(fd);

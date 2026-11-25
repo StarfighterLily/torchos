@@ -1,0 +1,5 @@
+# sd_ahci_rw: sd_rw on an AHCI disk (N5): #S's data at any offset, through the AHCI driver's DMA commands, sdC1 by
+# MSI where there is one; in VirtualBox too.
+cmdline: root=rom test=sd disk=sdC1
+disk: 1M ahci
+expect: torch: sdC1: [^,]+, 2048 sectors of 512 bytes

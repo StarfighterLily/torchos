@@ -48,6 +48,7 @@ echo on
 history on
 % replay
 /dev/consctl
+/dev/sdC0/ctl
 /n/seg/r/ctl
 /proc/N/ctl
 % replay /n/seg

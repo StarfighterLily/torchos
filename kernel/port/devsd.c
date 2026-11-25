@@ -55,6 +55,18 @@ sdadd(SDunit *u)
 	return 0;
 }
 
+/* the disk called name (sdC0), or nil */
+SDunit*
+sdfind(char *name)
+{
+	int i;
+
+	for(i = 0; i < nunit; i++)
+		if(strcmp(units[i]->name, name) == 0)
+			return units[i];
+	return nil;
+}
+
 static void
 mkqid(Qid *q, u64 path, int type)
 {

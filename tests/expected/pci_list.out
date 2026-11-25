@@ -7,7 +7,7 @@ Torch: light it and see.
 0.3.0 06.04.00 1b36/000c  pci bridge
 0.4.0 06.04.00 1b36/000c  pci bridge
 0.31.0 06.01.00 8086/2918  isa bridge
-0.31.2 01.06.01 8086/2922  sata
+0.31.2 01.06.01 8086/2922  sata  irq msi  ahci
 0.31.3 0c.05.00 8086/2930  smbus
 1.0.0 00.ff.00 1af4/1044  other
 2.0.0 06.04.00 1b36/000e  pci bridge

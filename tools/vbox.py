@@ -120,10 +120,12 @@ class Machine:
     """One headless VirtualBox VM, driven as torchrun.py drives a qemu.Qemu.
 
     tag names the VM and its files under work: work/tag.vdi (the image), and
-    after it ends work/tag-vbox.log (VirtualBox's own log of the run).
+    after it ends work/tag-vbox.log (VirtualBox's own log of the run). disk, a
+    raw disk image, is attached on the SATA controller's port 1 (sdC1), as
+    work/tag-disk.vdi.
     """
 
-    def __init__(self, vbox, image, tag, fw="bios", cpus=1, mem=512):
+    def __init__(self, vbox, image, tag, fw="bios", cpus=1, mem=512, disk=None):
         self.vbox = vbox
         self.image = image
         self.name = f"torch-{tag}"
@@ -132,6 +134,8 @@ class Machine:
         self.cpus = cpus
         self.mem = mem
         self.vdi = os.path.join(vbox.work, f"{tag}.vdi")
+        self.disk = disk
+        self.diskvdi = os.path.join(vbox.work, f"{tag}-disk.vdi") if disk else None
         self.errlog = os.path.join(vbox.work, f"{tag}-vbox.err")
         self.output = bytearray()
         self.lock = threading.Lock()
@@ -143,8 +147,9 @@ class Machine:
 
     def start(self):
         self.remove()
-        if os.path.exists(self.vdi):
-            os.remove(self.vdi)
+        for f in (self.vdi, self.diskvdi):
+            if f and os.path.exists(f):
+                os.remove(f)
         listener = socket.socket()
         listener.bind(("127.0.0.1", 0))
         listener.listen(1)
@@ -152,6 +157,8 @@ class Machine:
         port = listener.getsockname()[1]
         try:
             self.manage("convertfromraw", self.image, self.vdi, "--format", "VDI")
+            if self.disk:
+                self.manage("convertfromraw", self.disk, self.diskvdi, "--format", "VDI")
             self.manage("createvm", "--name", self.name, "--ostype", "Other_64", "--basefolder", self.vbox.work,
                         "--register")
             self.manage("modifyvm", self.name, "--memory", str(self.mem), "--cpus", str(self.cpus),
@@ -162,6 +169,9 @@ class Machine:
             self.manage("storagectl", self.name, "--name", "SATA", "--add", "sata", "--controller", "IntelAhci")
             self.manage("storageattach", self.name, "--storagectl", "SATA", "--port", "0", "--device", "0",
                         "--type", "hdd", "--medium", self.vdi)
+            if self.disk:
+                self.manage("storageattach", self.name, "--storagectl", "SATA", "--port", "1", "--device", "0",
+                            "--type", "hdd", "--medium", self.diskvdi)
             self.manage("startvm", self.name, "--type", "headless")
             self.started = True
             self.serial, _ = listener.accept()
@@ -274,9 +284,11 @@ class Machine:
         if self.started:
             self.remove()
             self.started = False
-        self.manage("closemedium", "disk", self.vdi, "--delete", check=False)
-        if os.path.exists(self.vdi):
-            os.remove(self.vdi)
+        for f in (self.vdi, self.diskvdi):
+            if f:
+                self.manage("closemedium", "disk", f, "--delete", check=False)
+                if os.path.exists(f):
+                    os.remove(f)
 
 
 def main():

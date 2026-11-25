@@ -10,4 +10,4 @@ ARCHCFLAGS	:= -mcmodel=kernel -mno-red-zone -mgeneral-regs-only
 ARCHLDFLAGS	:= -m elf_x86_64 -z max-page-size=0x1000
 
 # The drivers this architecture's kernel is built with, from kernel/drivers/.
-DRIVERS		:= uart16550.c fb.c i8042.c virtio.c virtio-blk.c
+DRIVERS		:= uart16550.c fb.c i8042.c virtio.c virtio-blk.c ahci.c

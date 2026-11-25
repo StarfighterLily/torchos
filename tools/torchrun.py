@@ -21,9 +21,11 @@ A case is tests/cases/NAME: a header, a line of ---, then what to type.
                                 transcript is then the last boot's
     expect: torch: cpus \\d+     a regular expression the raw log must match; may repeat
     clock: 60                   the kernel's "torch: time N" must be within 60 s of this host's clock
-    disk: 1M [gpt|mbr] [readonly]  a disk of this size (K or M), made new for each run, QEMU's drive
-                                disk0: the case's qemu: line puts it on a controller
-                                (-device virtio-blk-pci,drive=disk0). Sector n (of 512 bytes) is
+    disk: 1M [gpt|mbr] [readonly] [ahci]  a disk of this size (K or M), made new for each run, QEMU's
+                                drive disk0: the case's qemu: line puts it on a controller
+                                (-device virtio-blk-pci,drive=disk0), or with ahci it is on the
+                                AHCI controller's port 1 (sdC1), in VirtualBox too (not with
+                                readonly, which QEMU's AHCI disks refuse). Sector n (of 512 bytes) is
                                 "sector n" and a newline, then dots, then a newline; then the
                                 partition table, if one is named (mkpart.py), over that; a GPT
                                 has 128 entries, or entries=N
@@ -88,6 +90,7 @@ class Case:
         self.clock = None
         self.disk = None
         self.diskro = False
+        self.diskahci = False
         self.table = None
         self.parts = []
         self.nent = mkpart.NENT
@@ -129,6 +132,9 @@ class Case:
                     n = int(size.rstrip("KMkm"))
                     self.disk = n * (1024 * 1024 if size[-1] in "Mm" else 1024 if size[-1] in "Kk" else 1)
                     self.diskro = "readonly" in how
+                    self.diskahci = "ahci" in how
+                    if self.diskro and self.diskahci:
+                        sys.exit(f"{path}: disk: readonly and ahci: QEMU's AHCI disks can't be read-only")
                     self.table = "gpt" if "gpt" in how else "mbr" if "mbr" in how else None
                     self.nent = mkpart.NENT
                     for h in how:
@@ -188,7 +194,7 @@ def unrunnable(case, vm):
         return None
     if case.reboot:
         return "a warm reset that keeps memory (VirtualBox clears it)"
-    if case.disk:
+    if case.disk and not case.diskahci:
         return "a disk (QEMU's drive, on a controller VirtualBox hasn't got)"
     if any(line.startswith("\\m ") for line in case.script):
         return "the mouse (VBoxManage can't move it)"
@@ -276,12 +282,12 @@ def mkdisk(path, size, table=None, parts=(), nent=mkpart.NENT):
         f.write(disk)
 
 
-def machine(case, image, arch, fw, vm, work, tag, extra):
+def machine(case, image, arch, fw, vm, work, tag, extra, disk):
     """The virtual machine to run case in, and the seconds it is given."""
     if vm == "vbox":
         cpus, mem = vmsize(case)
         # VirtualBox here runs on Hyper-V: slower to start and steadily slower to run than QEMU
-        return vbox.Machine(VBOX, image, tag, fw, cpus, mem), case.timeout * 2
+        return vbox.Machine(VBOX, image, tag, fw, cpus, mem, disk), case.timeout * 2
     return qemu.Qemu(image, arch, fw, smp=1, mem="512M", extra=case.qemu + extra, workdir=work,
                      reboot=case.reboot), case.timeout
 
@@ -305,11 +311,13 @@ def run(case, fw, arch, update, vm="qemu"):
         disk = os.path.join(work, tag + "-disk.img")
         mkdisk(disk, case.disk, case.table, case.parts, case.nent)
         extra = ["-drive", f"file={disk},if=none,id=disk0,format=raw" + (",readonly=on" if case.diskro else "")]
+        if case.diskahci:
+            extra += ["-device", "ide-hd,drive=disk0,bus=ide.1"]     # q35's AHCI, port 1
 
     # QEMU can die as it starts: on this host, when there's no memory for a large guest beside the
     # other cases running. Those end within seconds, so try again a few times before calling it a failure.
     for attempt in range(2):
-        q, timeout = machine(case, image, arch, fw, vm, work, tag, extra)
+        q, timeout = machine(case, image, arch, fw, vm, work, tag, extra, disk)
         deadline = time.time() + timeout
         try:
             q.start()

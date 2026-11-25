@@ -14,7 +14,12 @@ has a directory for each disk the kernel found, named
 .B sd
 and a letter for the kind of controller and the disk's number on it:
 .B sdV0
-is the first virtio disk.
+is the first virtio disk, and
+.B sdC2
+the SATA disk on port 2 of the AHCI controller
+.RB ( sdC0
+is often the disk the machine started from).
+Only disks are there: an AHCI port with a CD drive is left out.
 .PP
 .B data
 is the whole disk as one file, read and written at any offset and in
@@ -66,5 +71,18 @@ after a new table has been written through
 .BR data .
 If it has changed, a partition's file opened before fails with
 .BR "partition table changed" .
+.PP
+A request the disk fails is
+.BR "i/o error" ;
+one it doesn't answer within 30 seconds,
+.BR "disk not answering" .
+After either, an AHCI disk is reset; one that doesn't come back from
+that fails every later request with
+.BR "disk failed" .
+.PP
+The boot option
+.B ahci=poll
+has the AHCI driver poll for its disks' answers instead of taking their
+interrupt.
 .SH SEE ALSO
 .IR platform (3)

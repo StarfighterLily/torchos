@@ -1,0 +1,20 @@
+# sd_ahci: a SATA disk on AHCI in #S (N5): sdC1 (port 1) with ctl and data, read-only until its ctl says writable;
+# what's written is read back. The boot disk is sdC0, its MBR's partition p1. Shows QEMU's model: QEMU only.
+cmdline: root=rom
+vm: qemu
+disk: 1M ahci
+expect: torch: sdC0: QEMU HARDDISK, \d+ sectors of 512 bytes
+expect: torch: sdC1: QEMU HARDDISK, 2048 sectors of 512 bytes
+---
+ls /dev/sdC0
+ls /dev/sdC1
+cat /dev/sdC1/ctl
+read /dev/sdC1/data
+echo hello >/dev/sdC1/data
+echo writable >/dev/sdC1/ctl
+echo hello >/dev/sdC1/data
+read -n 2 /dev/sdC1/data
+echo readonly >/dev/sdC1/ctl
+echo again >/dev/sdC1/data
+pci
+exit

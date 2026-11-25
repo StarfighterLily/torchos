@@ -166,7 +166,7 @@ after its run.
 time, against the same expected transcripts as QEMU (they are recorded only in QEMU). Typing goes over the serial
 line, and `\k` keys become set-1 scan codes for VirtualBox's PS/2 keyboard. A case VirtualBox can't run is skipped
 with the reason: a warm reset that keeps memory (`reboot:`), the mouse (`\m`: `VBoxManage` can't move it), a
-`disk:`, or a `qemu:` option other than `-smp` and `-m`. Each case gets twice its `timeout:`. The logs are
+`disk:` without `ahci` (a `disk: 1M ahci` is attached on VirtualBox's SATA port 1, as in QEMU), or a `qemu:` option other than `-smp` and `-m`. Each case gets twice its `timeout:`. The logs are
 `build/ARCH/test/NAME-vbox-FW.log`, and VirtualBox's own `build/vbox/NAME-vbox-FW-vbox.log`.
 
 `--type "echo hello" --type "{up}" --type exit` types each line at rc's next prompt on the PS/2 keyboard
@@ -250,7 +250,8 @@ leaving through `isa-debug-exit` content with how things went; 35 is a panic), `
 within that many seconds of the host's clock), `reboot: yes` (a reset restarts the machine
 instead of ending QEMU, and the transcript is the last boot's: `boot_lastlog` resets on purpose), and `disk: 1M` (a
 raw disk of that size made new for each run, QEMU's drive `disk0`, which the case's `qemu:` line puts on a controller:
-`-device virtio-blk-pci,drive=disk0`; its sector n is `sector n`, a newline, dots and a newline, so what's read can
+`-device virtio-blk-pci,drive=disk0`; or `disk: 1M ahci`, which puts it on port 1 of q35's AHCI controller, `sdC1`,
+and runs in VirtualBox too, where it is on the SATA controller's port 1; its sector n is `sector n`, a newline, dots and a newline, so what's read can
 be checked and what's written seen). `disk: 1M gpt` (or `mbr`) writes a partition table over that pattern, one
 `part:` line a partition in order: its type (`esp`, `data`, `linux` for a GPT; a byte in hex for an MBR), its first
 and last sector, and for a GPT its name, the rest of the line; `part: -` leaves an entry empty (`part: - 600`, that

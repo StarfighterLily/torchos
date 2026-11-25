@@ -11,3 +11,5 @@ sd: read back: -1
 sd: wrote 102400 across the buffer: -1
 sd: wrote 20 at the end: -1
 sd: written past the end: 0
+sd: the driver asked for the sector past the end: i/o error
+sd: and then for one that's there: -1

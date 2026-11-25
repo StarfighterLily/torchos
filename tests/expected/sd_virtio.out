@@ -32,6 +32,6 @@ echo: write error: unknown control message: frob
 0.2.0 02.00.00 8086/10d3  ethernet
 0.3.0 01.00.00 1af4/1001  scsi  irq msix  sdV0
 0.31.0 06.01.00 8086/2918  isa bridge
-0.31.2 01.06.01 8086/2922  sata
+0.31.2 01.06.01 8086/2922  sata  irq msi  ahci
 0.31.3 0c.05.00 8086/2930  smbus
 % exit

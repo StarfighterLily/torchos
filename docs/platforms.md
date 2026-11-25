@@ -168,7 +168,7 @@ The order is the order of need: first what QEMU and VirtualBox present, then wha
 | i8042 PS/2 keyboard and mouse | ✓ | ✓ | ✓ (and touchpad as a mouse) | | N2 | 600 |
 | virtio core (PCI and MMIO transports) | ✓ | | | | N5 | 500 |
 | virtio-blk | ✓ | | | | N5 | 300 |
-| AHCI | ✓ (`q35`) | ✓ | ✓ | | N5 | 1,000 |
+| AHCI | ✓ (`q35`: the boot disk) | ✓ | ✓ | | N5 | 1,000 |
 | IDE (legacy) | ✓ | ✓ (PIIX) | ✓ if set to IDE mode | | N10 | 600 |
 | NVMe | ✓ | ✓ | newer ones | | N10 | 900 |
 | virtio-net | ✓ | ✓ (optional) | | | N7 | 400 |

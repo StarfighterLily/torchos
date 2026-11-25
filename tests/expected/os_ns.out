@@ -25,6 +25,7 @@ owner
 pci
 pid
 ppid
+sdC0/
 sysname
 sysstat
 time

@@ -18,6 +18,11 @@ Each disk is a directory, named by controller type, controller letter and unit (
 | `sdU` | USB mass storage, served by `usb/disk` in user mode and posted into `#S` | [platforms.md](platforms.md) |
 | `sdM` | eMMC/UFS (phones), if ever | Device-specific |
 
+A disk's number is its place on its controller where the controller has places: `sdC2` is the disk on an AHCI
+controller's port 2 (a second AHCI controller's ports are numbered on from the first's last), and `sdV0`, `sdV1`
+are virtio disks in the order PCI finds them. An AHCI port holding anything but a disk (a CD drive) is left out
+with a `torch:` line.
+
 `/dev/sdC0/` holds `ctl`, `data` (the whole disk as one file, read and written at any byte offset; the driver splits
 and aligns), and one file per partition.
 
