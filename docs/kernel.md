@@ -14,6 +14,7 @@ kernel/
   port/        portable: proc.c sched.c sysproc.c sysfile.c chan.c ns.c mnt.c (9P client) dev*.c
                page.c segment.c commit.c image.c alloc.c error.c rendez.c timer.c parse.c (the ctl grammar)
                pci.c (enumeration, BARs, MSI: the same wherever there is PCI) sdpart.c (GPT and MBR, for #S)
+               bcache.c (the block cache)
                hearth/*.c ip/*.c
                lock.c cons.c tty.c (the line discipline) kbd.c mouse.c
   x86_64/      entry.S trap.c mmu.c apic.c ioapic.c acpi.c pci.c (configuration space) hpet.c tsc.c rtc.c smp.c fpu.c
@@ -184,15 +185,20 @@ process to write on a shared page died, whoever had used the memory. Torch keeps
   a commit would fail, `commit` drops such images, least recently used first, until it fits (unless even all of them
   wouldn't be enough: then it fails without touching the cache). So the frames behind
   every promise stay real (a fault still finds one), and cached programs cost nothing that's wanted.
-- **The block cache** (N5) isn't counted: its pages can be dropped and read again.
+- **The block cache's** pages ([storage.md](storage.md)) are committed as the cache takes them, and it grows by
+  itself only while there is memory nobody has been promised (past that a new block takes an idle one's place; only
+  when every block is held or dirty does the cache commit like anyone else). When a commit would fail, the blocks nobody holds that aren't
+  dirty are given back first, least recently used first (one read to have one again), and then the image cache's
+  programs; again only if together they'd be enough. Dirty blocks are kept few for the same reason.
 
 Each segment knows what it has committed (`Segment.ncommit`), and gives it back when its last reference goes. A
 fault that finds no frame for a committed page (the kernel's own use has gone past its floor) posts
 `sys: out of memory: fault addr=...`.
 
 `/dev/sysstat` shows the limit and what's committed, in pages: `commit limit 110000 committed 3400`, after the line
-`memory pages N free M`. What the image cache could give back isn't shown as committed, so the limit less what's
-committed is what a program can still have. Then `images N pages M`: the images cached and the pages they hold.
+`memory pages N free M`. What the caches could give back isn't shown as committed, so the limit less what's
+committed is what a program can still have. Then `images N pages M`: the images cached and the pages they hold; and
+`blocks N dirty M`: the block cache's.
 
 ### Images: shared text
 
@@ -439,7 +445,7 @@ names in `ps` start with `k`), can sleep, and are killed only at shutdown.
 | UBSan | The kernel is built with `-fsanitize=undefined` in debug builds (`DEBUG=1`, the default); each report is two `kmesg` lines, `ubsan: what` and `torch:   file:line:column`, and the kernel carries on. After 32 reports it says so and stops reporting |
 | `#k/prof` | Sampling profiler: the pc on each tick on every CPU, kernel and user, read as `function count` lines; `prof start`, `prof stop` written to `#k/profctl` (Flare's `--profile`, inside the machine) |
 | `#k/trace` | Tracepoints in the scheduler, system calls and drivers, streamed as text lines while open |
-| `/dev/sysstat` | Per CPU: context switches, interrupts, system calls, faults, TLB shootdowns, ticks busy and idle, `biglock` waits; plus memory, commit and image-cache lines. Writing zeroes the counts |
+| `/dev/sysstat` | Per CPU: context switches, interrupts, system calls, faults, TLB shootdowns, ticks busy and idle, `biglock` waits; plus memory, commit, image-cache and block-cache lines. Writing zeroes the counts |
 | `/proc/n/` | `status`, `ns`, `segment`, `regs` (the user registers of a stopped process), `mem`, `text`, `ctl` (`stop`, `start`, `kill`...), `note`, `noteid`, `fd` |
 | QEMU's GDB stub | Source-level debugging of the kernel in QEMU ([build.md](build.md)) |
 

@@ -47,3 +47,4 @@
 #define Ediskro		"disk is read-only"
 #define Epartvers	"partition table changed"
 #define Eio		"i/o error"
+#define Eblock		"block number out of range"

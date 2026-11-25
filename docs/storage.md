@@ -69,11 +69,29 @@ readonly
 
 ## The block cache
 
-V6's buffer cache, the same shape: `bread(dev, blockno)` returns a locked `Block` with the 4 KB block's contents,
-reading it if it isn't cached; `bwrite` writes it now, `bdwrite` marks it dirty for later; `brelse` gives it back.
-Clean blocks are dropped least-recently-used when memory is wanted; dirty ones are written by the `kflush` kproc
-every 5 seconds, or when the journal requires (below). The cache holds both metadata and file data for Hearth; the
-image cache ([kernel.md](kernel.md)) holds program text separately.
+V6's buffer cache, the same shape (`port/bcache.c`). A `Bdev` is a file used as a disk, usually a partition of `#S`,
+cut into 4 KB blocks. `bread(dev, blockno)` returns a locked `Buf` with the block's contents, reading it if it isn't
+cached; `bget` the same without reading, for a block about to be written whole. The holder gives it back with
+`brelse` (unchanged), `bdwrite` (dirty, to be written later) or `bwrite` (written now, the caller waiting). Dirty
+blocks are written by the `kflush` kernel process every 5 seconds, oldest first, passing over any block someone
+holds; or by `bsync(dev)`, which writes every dirty block the device has, waiting for those others hold, so that when
+it returns they are all on the device (and when the journal requires, below). So a process holding a `Buf` never
+calls `bsync`. A write behind that fails is reported by the device's next `bsync` (and a `torch:` line), and the
+block is forgotten rather than retried. A block whose read or write failed goes to the end of the list, the first
+to be given back.
+
+Each block is a page of its own, committed as a program's memory is ([kernel.md](kernel.md), "Commit"): the cache
+grows while there is memory nobody has been promised, and when a commit would fail it gives back the blocks nobody
+holds that aren't dirty, least recently used first. When nothing more can be committed, a new block takes the place
+of the least recently used idle one; only if every block is held or dirty does the cache commit as anyone would,
+which may drop a program nobody runs from the image cache. A dirty block can't be given back until it's written, so
+there are at most a sixteenth of the commit limit (at most 32 MB) of them; past that `bdwrite` writes at once. The
+`Buf`s themselves are the kernel's heap, so there are only as many as would take about a quarter of the memory kept
+back for the kernel. Closing a device writes its dirty blocks and forgets the rest; it fails while any is held, and
+a `bread` while it closes fails. `/dev/sysstat` shows `blocks N dirty M`.
+
+The cache holds both metadata and file data for Hearth; the image cache ([kernel.md](kernel.md)) holds program text
+separately. (The name `Buf` is V6's; Plan 9's `Block` is left for the network's queues.)
 
 ## Hearth
 

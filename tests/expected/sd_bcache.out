@@ -1,0 +1,50 @@
+Torch x86_64
+bcache: 256 blocks
+bcache: block 3: sector 24
+bcache: block 3 again: sector 24
+bcache: 1 read
+bcache: read: 1 blocks, 0 dirty, 1 idle
+bcache: block 5 written later: xxxxxxxxxxxxxxxxxxxxxxx
+bcache: the disk there: sector 40
+bcache: 1 read, 0 written
+bcache: written later: 2 blocks, 1 dirty, 1 idle
+bcache: sync: ok
+bcache: the disk there: xxxxxxxxxxxxxxxxxxxxxxx
+bcache: 1 written
+bcache: synced: 2 blocks, 0 dirty, 2 idle
+bcache: block 6 written now: the disk written now
+bcache: 2 written
+bcache: block 7 written behind: the disk yyyyyyyyyyyyyyyyyyyyyyy
+bcache: after kflush: 4 blocks, 0 dirty, 4 idle
+bcache: three written later with room for two: 4 written
+bcache: two dirty: 7 blocks, 2 dirty, 5 idle
+bcache: sync: ok
+bcache: block 256: block number out of range
+bcache: past the device's end: i/o error
+bcache: and again: i/o error
+bcache: 2 read
+bcache: sync, the disk read-only: disk is read-only
+bcache: sync again: ok
+bcache: block 11: sector 88
+bcache: written behind, the disk read-only: disk is read-only
+bcache: block 12: sector 96
+bcache: refused: 10 blocks, 0 dirty, 10 idle
+bcache: sync with a dirty block held: ok
+bcache: the disk there: HHHHHHHHHHHHHHHHHHHHHHH
+bcache: 100 more: 111 blocks, 1 dirty, 109 idle
+bcache: commit 10 more than is free: 0
+bcache: 10 given back: 101 blocks, 1 dirty, 99 idle
+bcache: block 12: sector 96
+bcache: block 119: sector 952
+bcache: block 3: sector 24
+bcache: 2 read of them
+bcache: one taking another's place: 101 blocks, 1 dirty, 99 idle
+bcache: commit all of it: 0
+bcache: all given back: 2 blocks, 1 dirty, 0 idle
+bcache: block 50: out of memory
+bcache: commit 1 more than there is: -1
+bcache: none given back: 12 blocks, 1 dirty, 10 idle
+bcache: close with a block held: file in use
+bcache: close: ok
+bcache: block 21 on the disk: ddddddddddddddddddddddd
+bcache: closed: 0 blocks, 0 dirty, 0 idle

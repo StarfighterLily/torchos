@@ -124,11 +124,11 @@ sysstatread(char *buf, long n, vlong off)
 {
 	enum { Linesize = 128 };	/* a cpu line is under 100 bytes */
 	char *tmp;
-	usize c, limit, size, nip, unused;
+	usize c, limit, size, nip, unused, nbuf, ndirty;
 	long r;
 	int k, nimg;
 
-	size = (Maxmach + 3) * Linesize;	/* every CPU's line, then memory, commit and images */
+	size = (Maxmach + 4) * Linesize;	/* every CPU's line, then memory, commit, images and blocks */
 	tmp = malloc(size);
 	if(tmp == nil)
 		error(Enomem);
@@ -140,12 +140,14 @@ sysstatread(char *buf, long n, vlong off)
 			i, machs[i]->cs, machs[i]->intr, machs[i]->syscalls, machs[i]->faults, machs[i]->ticks, machs[i]->idle);
 	}
 	k += snprint(tmp + k, size - k, "memory pages %lu free %lu\n", pagestotal(), pagesfree());
-	/* what the image cache would give back isn't counted as committed: a commit can have it */
+	/* what the caches would give back isn't counted as committed: a commit can have it */
 	nimg = imagestat(&nip, &unused);
+	unused += bcachestat(&nbuf, &ndirty);
 	c = committed(&limit);
 	c = c > unused ? c - unused : 0;	/* read apart, they can disagree for a moment */
 	k += snprint(tmp + k, size - k, "commit limit %lu committed %lu\n", limit, c);
-	snprint(tmp + k, size - k, "images %d pages %lu\n", nimg, nip);
+	k += snprint(tmp + k, size - k, "images %d pages %lu\n", nimg, nip);
+	snprint(tmp + k, size - k, "blocks %lu dirty %lu\n", nbuf, ndirty);
 	if(waserror()){
 		free(tmp);
 		nexterror();

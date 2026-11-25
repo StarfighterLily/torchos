@@ -1401,6 +1401,281 @@ parttest(void)
 	kclose(ctl);
 }
 
+/*
+ * The block cache on the harness's disk (sdV0, or the one disk= names),
+ * whose block n begins "sector 8n": a block read once and found after;
+ * written later, now, and behind by kflush; past bdirtymax written at
+ * once; past the device's end; writes the disk refuses, at bsync and
+ * behind. Then blocks given back to a commit that needs their frames,
+ * least recently used first and never one held or dirty; a new block
+ * taking an idle one's place when nothing can be committed, and failing
+ * when no block is idle; a commit that must fail taking none. Last, the
+ * device closed with a block held, and then not.
+ */
+static Rendez bcr;
+
+static char*
+bfirst(uchar *p)
+{
+	static char line[24];
+	int i;
+
+	for(i = 0; i < (int)sizeof line - 1 && p[i] != '\n'; i++)
+		line[i] = p[i];
+	line[i] = 0;
+	return line;
+}
+
+/* the first line of block n as the disk has it, past the cache */
+static char*
+dfirst(int fd, uvlong n)
+{
+	static uchar buf[24];
+
+	memset(buf, 0, sizeof buf);
+	kpread(fd, buf, sizeof buf, n * Bsize);
+	return bfirst(buf);
+}
+
+/* the first line of block n as bread gives it, or the error */
+static char*
+tryb(Bdev *d, uvlong n)
+{
+	static char line[24];
+	Buf *b;
+
+	if(waserror())
+		return up->errstr;
+	b = bread(d, n);
+	poperror();
+	kstrcpy(line, bfirst(b->data), sizeof line);
+	brelse(b);
+	return line;
+}
+
+static char*
+trysync(Bdev *d)
+{
+	if(waserror())
+		return up->errstr;
+	bsync(d);
+	poperror();
+	return "ok";
+}
+
+static char*
+tryclose(Bdev *d)
+{
+	if(waserror())
+		return up->errstr;
+	bdevclose(d);
+	poperror();
+	return "ok";
+}
+
+static void
+bstat(char *what)
+{
+	usize nb, nd, ni;
+
+	ni = bcachestat(&nb, &nd);
+	print("bcache: %s: %lu blocks, %lu dirty, %lu idle\n", what, nb, nd, ni);
+}
+
+/* block n, all of it c, to be written later */
+static void
+bfill(Bdev *d, uvlong n, int c)
+{
+	Buf *b;
+
+	b = bget(d, n);
+	memset(b->data, c, Bsize);
+	bdwrite(b);
+}
+
+/*
+ * Another process dirties block 13 and holds it, then changes it again
+ * after half a second and gives it back: a bsync meanwhile must wait for it.
+ */
+static struct {
+	Bdev	*d;
+	Rendez	r, t;
+	int	holding;
+} bh;
+
+static int
+bholding(void *v)
+{
+	USED(v);
+	return bh.holding;
+}
+
+static void
+bholder(void *v)
+{
+	Buf *b;
+
+	USED(v);
+	b = bget(bh.d, 13);
+	memset(b->data, 'h', Bsize);
+	bdwrite(b);
+	b = bread(bh.d, 13);
+	bh.holding = 1;
+	wakeup(&bh.r);
+	tsleep(&bh.t, return0, nil, 500);
+	memset(b->data, 'H', Bsize);
+	bdwrite(b);
+}
+
+/* what can be committed without the caches */
+static usize
+bavail(void)
+{
+	usize limit, c;
+
+	c = committed(&limit);
+	return limit - c;
+}
+
+static void
+bcachetest(void)
+{
+	char name[KNAMELEN], path[64];
+	Chan *c;
+	Bdev *d;
+	Buf *b, *held;
+	usize save, n, nb, nd;
+	u64 r;
+	int fd, ctl;
+
+	c = nil;
+	fd = ctl = -1;
+	if(waserror()){
+		print("bcache: %s\n", up->errstr);
+		if(c != nil)
+			cclose(c);
+		if(fd >= 0)
+			kclose(fd);
+		if(ctl >= 0)
+			kclose(ctl);
+		return;
+	}
+	if(bootarg("disk", name, sizeof name) == nil)
+		kstrcpy(name, "sdV0", sizeof name);
+	snprint(path, sizeof path, "#S/%s/data", name);
+	c = namec(path, Aopen, ORDWR, 0);
+	fd = kopen(path, OREAD);
+	snprint(path, sizeof path, "#S/%s/ctl", name);
+	ctl = kopen(path, ORDWR);
+	d = bdevopen(c);
+	print("bcache: %llu blocks\n", d->nblock);
+	print("bcache: block 3: %s\n", tryb(d, 3));
+	print("bcache: block 3 again: %s\n", tryb(d, 3));
+	print("bcache: %llu read\n", d->nread);
+	bstat("read");
+
+	kpwrite(ctl, "writable", 8, 0);
+	bfill(d, 5, 'x');
+	print("bcache: block 5 written later: %s\n", tryb(d, 5));
+	print("bcache: the disk there: %s\n", dfirst(fd, 5));
+	print("bcache: %llu read, %llu written\n", d->nread, d->nwrite);
+	bstat("written later");
+	print("bcache: sync: %s\n", trysync(d));
+	print("bcache: the disk there: %s\n", dfirst(fd, 5));
+	print("bcache: %llu written\n", d->nwrite);
+	bstat("synced");
+
+	b = bread(d, 6);
+	memmove(b->data, "written now\n", 12);
+	bwrite(b);
+	print("bcache: block 6 written now: the disk %s\n", dfirst(fd, 6));
+	print("bcache: %llu written\n", d->nwrite);
+
+	bfill(d, 7, 'y');
+	tsleep(&bcr, return0, nil, 6500);
+	print("bcache: block 7 written behind: the disk %s\n", dfirst(fd, 7));
+	bstat("after kflush");
+
+	save = bdirtymax;
+	bdirtymax = 2;
+	bfill(d, 8, 'z');
+	bfill(d, 9, 'z');
+	bfill(d, 10, 'z');
+	print("bcache: three written later with room for two: %llu written\n", d->nwrite);
+	bstat("two dirty");
+	bdirtymax = save;
+	print("bcache: sync: %s\n", trysync(d));
+
+	print("bcache: block %llu: %s\n", d->nblock, tryb(d, d->nblock));
+	d->nblock++;		/* as if the device had said it was longer */
+	print("bcache: past the device's end: %s\n", tryb(d, d->nblock-1));
+	print("bcache: and again: %s\n", tryb(d, d->nblock-1));
+	print("bcache: %llu read\n", d->nread);
+	d->nblock--;
+
+	kpwrite(ctl, "readonly", 8, 0);
+	bfill(d, 11, 'r');
+	print("bcache: sync, the disk read-only: %s\n", trysync(d));
+	print("bcache: sync again: %s\n", trysync(d));
+	print("bcache: block 11: %s\n", tryb(d, 11));
+	bfill(d, 12, 'r');
+	tsleep(&bcr, return0, nil, 6500);
+	print("bcache: written behind, the disk read-only: %s\n", trysync(d));
+	print("bcache: block 12: %s\n", tryb(d, 12));
+	bstat("refused");
+	kpwrite(ctl, "writable", 8, 0);
+
+	/* from here on kflush mustn't write what the test counts as dirty */
+	kflushoff = 1;
+	bh.d = d;
+	if(kproc("bholder", bholder, nil) == nil)
+		error("no process for bholder");
+	sleep(&bh.r, bholding, nil);
+	print("bcache: sync with a dirty block held: %s\n", trysync(d));
+	print("bcache: the disk there: %s\n", dfirst(fd, 13));
+
+	/* the blocks least recently used: the one past the end, 3 5 6 7 8 9 10 11 12 */
+	held = bread(d, 20);
+	bfill(d, 21, 'd');
+	for(uvlong i = 22; i < 120; i++)
+		brelse(bread(d, i));
+	bstat("100 more");
+	n = bavail();
+	print("bcache: commit 10 more than is free: %d\n", commit(n + 10));
+	bstat("10 given back");
+	r = d->nread;
+	print("bcache: block 12: %s\n", tryb(d, 12));
+	print("bcache: block 119: %s\n", tryb(d, 119));
+	print("bcache: block 3: %s\n", tryb(d, 3));
+	print("bcache: %llu read of them\n", d->nread - r);
+	bstat("one taking another's place");
+	uncommit(n + 10);
+
+	n = bavail() + bcachestat(&nb, &nd);
+	print("bcache: commit all of it: %d\n", commit(n));
+	bstat("all given back");
+	print("bcache: block 50: %s\n", tryb(d, 50));
+	uncommit(n);
+
+	for(uvlong i = 30; i < 40; i++)
+		brelse(bread(d, i));
+	n = bavail();
+	print("bcache: commit 1 more than there is: %d\n", commit(n + bcachestat(&nb, &nd) + 1));
+	bstat("none given back");
+
+	print("bcache: close with a block held: %s\n", tryclose(d));
+	brelse(held);
+	print("bcache: close: %s\n", tryclose(d));
+	print("bcache: block 21 on the disk: %s\n", dfirst(fd, 21));
+	bstat("closed");
+	kflushoff = 0;
+	kpwrite(ctl, "readonly", 8, 0);
+	poperror();
+	cclose(c);
+	kclose(fd);
+	kclose(ctl);
+}
+
 void
 kerneltest(char *name)
 {
@@ -1449,6 +1724,8 @@ kerneltest(char *name)
 		sdtest();
 	else if(strcmp(name, "part") == 0)
 		parttest();
+	else if(strcmp(name, "bcache") == 0)
+		bcachetest();
 	else
 		panic("no test named %s", name);
 }

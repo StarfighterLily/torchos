@@ -12,7 +12,7 @@ What was done, what was found, and what moved, milestone by milestone, newest la
 | N2 Interrupts, time, keyboard, console | Done: QEMU and VirtualBox, BIOS and UEFI. **Owed**: `#c` as files, keymaps loaded through `kbmap`, and `^C` as a note (all N3, with processes and files); the keyboard's lights; the PS/2 mouse and Shift+PageUp on VirtualBox (seen only in QEMU; the keyboard's case, `kbd_keys`, passes there) |
 | N3 Processes, the first programs, rc | Done in QEMU, BIOS and UEFI: processes, the scheduler, files, user mode, exec, rfork, await, pipes, notes, `#p`, `#e`, `limit procs` and `limit fds`, `killtree`; libc and libbio; `init`, `rc`, `echo cat ls wc pwd ps kill sleep date mkdir`, `fault`, `count`, `torture`; Flare's `os_boot`, `os_calls`, `os_faults`, `os_rc`, `os_rc2`, `os_proc`, `os_notes` in native form, and `os_torture`. Every session passes in VirtualBox too (BIOS, EFI; `make test-vbox`). **Owed**: the monitor's cases moved to rc and the monitor gone; rc's functions in `/env`, `<{}` and here documents |
 | N4 Namespaces, 9P, copy-on-write, commit, shared text | Done in QEMU, BIOS and UEFI: namespaces, `bind`/`mount`/`unmount`, unions, `#s`, `devmask`/`nomount`, `/proc/n/ns`; `#M` and 9P, `wstat`, `lib9p`, `ramfs` and `/tmp`, `rofs`, `sandbox`; copy-on-write `rfork` and commit; `RFMEM`, `segattach`, `rendezvous`, semaphores, libc's `Lock`, `libthread`; the image cache (shared text) and `/proc/n/segment`; `#g`; `limit mem`; the ctl grammar and the replay test (`replay`, `os_replay`); Flare's `os_ns`, `os_mount`, `os_srv` and `os_heap` (its `heap` half) in native form; every session also in VirtualBox (BIOS, EFI). **Owed**: `os_heap`'s `ed` half (with `ed`, N5) |
-| N5 Disks and Hearth | Started: PCI enumeration (ECAM and the ports), `#P/pci`, `pci`; MSI and MSI-X (`pciintrenable`); PCI drivers; the virtio core, virtio-blk, `#S` (`ctl`, `data`, write protection). **Next**: GPT partitions, AHCI, the block cache, Hearth... |
+| N5 Disks and Hearth | Started: PCI enumeration (ECAM and the ports), `#P/pci`, `pci`; MSI and MSI-X (`pciintrenable`); PCI drivers; the virtio core, virtio-blk, `#S` (`ctl`, `data`, write protection); GPT and MBR partitions; AHCI; the block cache. **Next**: Hearth... |
 | N6 onwards | Not started |
 
 ## 2026-11-16: N0, and the first part of N1
@@ -1622,3 +1622,69 @@ AHCI (VirtualBox's disk, and most laptops'), then the block cache and Hearth.
 ### Next
 
 The block cache, then Hearth.
+
+## 2026-11-25: the block cache
+
+### Done
+
+- **The block cache** (`port/bcache.c`), V6's buffer cache: a `Bdev` is a file used as a disk (`bdevopen(Chan*)`,
+  its length from a stat, now `chanlen` in sysfile.c), cut into 4 KB blocks; `bread`, `bget`, `brelse`, `bdwrite`,
+  `bwrite`, `bsync`, `bdevclose`. Each block is a page of its own (`Oblock`) in a `Buf` (V6's name; Plan 9's
+  `Block` is left for the network), found through a hash sized from how many there may be. Dirty blocks are on
+  their device's list, oldest first; the `kflush` kernel process (started by the first `bdevopen`) writes them
+  every 5 seconds, passing over any held; `bsync` writes all of a device's, waiting for held ones, and reports a
+  write behind that failed since the last `bsync` (with a `torch:` line when it failed). A block whose read or
+  write failed goes to the end of the list. `bdevclose` refuses while a block is held, writes what's dirty, and
+  makes a `bread` meanwhile fail.
+- **Commit**: the cache's pages are committed. It grows only by `commitfree` (new: committing without asking the
+  caches) up to as many `Buf`s as would take about a quarter of the kernel's floor; past that a new block takes the
+  least recently used idle one's place, and only if every block is held or dirty does it `commit` like anyone.
+  `commit` now asks the block cache for its idle blocks before the image cache for its programs, still only if
+  together they'd be enough. Dirty blocks are at most a sixteenth of the commit limit (32 MB at most): past that
+  `bdwrite` writes at once. `/dev/sysstat` has `blocks N dirty M`, and what the cache could give back isn't counted
+  as committed.
+- **Tests**: `test=bcache` in `sd_bcache` (AHCI's `sdC1`, so in VirtualBox too): a block read once and found after;
+  written later, now, and behind by kflush; the dirty limit; past the device's end, and a device that says it's
+  longer than it is; writes refused at `bsync` and behind; `bsync` waiting for a dirty block another process holds;
+  ten blocks given back to a commit, the least recently used, then a new block taking an idle one's place; every
+  idle block given back but the held and the dirty one, and then no block to be had; a commit that must fail
+  taking none; closing with a block held, then not. Mutation-tested: `bsync` not waiting for held blocks, a dirty
+  block counted idle (given back, its write lost), reclaim from the most recently used end, each caught.
+  `test-all` 122 passed; `test-vbox ONLY=sd_` 6 passed (the virtio cases are QEMU's).
+
+### Found
+
+- **The kernel review** found: `bsync` passed over a dirty block someone held and still said ok, so it wasn't the
+  barrier Hearth's ordered writes need; kflush, holding its lock, could wait for a `Buf` whose holder then called
+  `bsync` (a deadlock on SMP), so kflush now never waits for a `Buf` (`canqlock`) and a holder never calls `bsync`;
+  a `bread` racing `bdevclose` panicked or left a `Buf` pointing at the freed device (`closing` now refuses it);
+  the test depended on kflush not passing during a 2 s window (`kflushoff` holds it off); `commit` failed when
+  memory was given back between its first look and its second (true before this change too); a fixed 1,024-chain
+  hash for up to ~600,000 `Buf`s; `bsync` behind another device's 8,192 dirty blocks rescanning them each time
+  (dirty lists are per device now). A failed read used to stay at the front of the list holding a page.
+- A new `Buf` joining the cache must be counted idle before `hold` counts it not: the first version of the rework
+  didn't, and every count after was one off.
+- `bcache.c` needs `archfns.h` for `waserror` (`setlabel`, `up`), though it touches no hardware.
+
+### Moved
+
+- [kernel.md](kernel.md), "Commit": the block cache's pages are committed and given back on demand, not uncounted
+  (uncounted, the cache could take the frames a committed fault needs); `bcache.c` in the source layout; sysstat's
+  block line. [storage.md](storage.md), "The block cache": the interface, `Buf`, kflush and `bsync`, the limits.
+
+### Accepted for now
+
+- Hearth's journal will need a third state, a dirty block kflush and the dirty limit must not write home before its
+  transaction commits (pinned), which `idle` counts as not idle; and a write behind that fails is one count per
+  device, not per block, so a checkpoint can't tell which home blocks failed. Both come with the journal.
+- `bsync` doesn't flush the device's own write cache (no FLUSH CACHE in AHCI, no `F_FLUSH` in virtio-blk yet).
+- One 4 KB block a request, through `#S`'s 64 KB buffer (a malloc each time); no read-ahead yet.
+- `bdevclose` walks every `Buf` with interrupts off. A process that holds a `Buf` and calls `bsync` deadlocks
+  itself: a rule, not checked.
+- Not reached by a test: the `Buf` limit, `bdwrite`'s write at once failing, kflush passing over a held block,
+  a `bread` during `bdevclose`.
+
+### Next
+
+Hearth: the on-disk format and the shared code (`port/hearth/*.c`, compiled for the host too), `mkhearth` and
+`hearthck` on the host; then the journal and `#H`.

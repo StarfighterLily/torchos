@@ -1,0 +1,8 @@
+# sd_bcache: the block cache (N5) on an AHCI disk: blocks read once, written later, now and behind by kflush; the
+# dirty limit; the device's end; writes the disk refuses; blocks given back to commit, least recently used first, never
+# one held or dirty; a block taking an idle one's place; closing. In VirtualBox too.
+cmdline: root=rom test=bcache disk=sdC1
+disk: 1M ahci
+timeout: 90
+expect: torch: bcache: block 11: disk is read-only
+expect: torch: bcache: block 12: disk is read-only

@@ -255,31 +255,46 @@ putpage(Page *p)
 		pagefree(p);
 }
 
+/* n more frames promised if there are that many unpromised, or -1 */
+int
+commitfree(usize n)
+{
+	ilock(&commitlock);
+	if(n <= commitlimit - ncommitted){
+		ncommitted += n;
+		iunlock(&commitlock);
+		return 0;
+	}
+	iunlock(&commitlock);
+	return -1;
+}
+
 /*
- * n more frames promised, or -1. If that's needed, the image cache gives
- * back what programs nobody runs hold; but not if even all of it wouldn't
- * be enough, so a request that must fail doesn't empty the cache.
+ * n more frames promised, or -1. If that's needed, the caches give back
+ * what they hold and nobody is using: the block cache its clean blocks
+ * first (a block is one read to have again), then the image cache the
+ * programs nobody runs. But not if even all of that wouldn't be enough,
+ * so a request that must fail doesn't empty the caches.
  */
 int
 commit(usize n)
 {
-	usize npages, nunused;
+	usize npages, nunused, nidle, avail, nb, nd;
 
 	for(;;){
-		ilock(&commitlock);
-		if(n <= commitlimit - ncommitted){
-			ncommitted += n;
-			iunlock(&commitlock);
+		if(commitfree(n) == 0)
 			return 0;
-		}
-		iunlock(&commitlock);
 		imagestat(&npages, &nunused);
+		nidle = bcachestat(&nb, &nd);
 		ilock(&commitlock);
-		if(n > commitlimit - ncommitted + nunused){
-			iunlock(&commitlock);
-			return -1;
-		}
+		avail = commitlimit - ncommitted;
 		iunlock(&commitlock);
+		if(n <= avail)
+			continue;	/* given back meanwhile */
+		if(n > avail + nunused + nidle)
+			return -1;
+		if(bcachereclaim(n - avail) > 0)
+			continue;
 		if(!imagereclaim())
 			return -1;
 	}

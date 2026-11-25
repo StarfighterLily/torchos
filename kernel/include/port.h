@@ -178,7 +178,8 @@ usize	pagesfreeorder(int order);		/* free blocks of exactly that order */
  * Commit (docs/kernel.md, "Commit"), in pages: what user memory, kernel
  * stacks and pipes might need, never more than the limit.
  */
-int	commit(usize n);	/* -1 if that would pass the limit */
+int	commit(usize n);	/* -1 if that would pass the limit, even with what the caches give back */
+int	commitfree(usize n);	/* the same, but asking the caches for nothing */
 void	uncommit(usize n);
 usize	committed(usize *limit);
 /* alloc.c: the kernel heap */
@@ -922,6 +923,7 @@ int	kclose(int);
 long	kpread(int, void*, long, vlong);
 long	kpwrite(int, void*, long, vlong);
 vlong	kseek(int, vlong, int);
+vlong	chanlen(Chan*);		/* its file's length, from a stat */
 int	kstat(char*, uchar*, int);
 int	kfstat(int, uchar*, int);
 int	kdup(int, int);
@@ -1085,6 +1087,63 @@ int	sdadd(SDunit*);		/* -1 if #S has no room for more */
 SDunit*	sdfind(char *name);	/* the disk called name, or nil */
 void	sdreadparts(SDunit*);	/* sdpart.c: with u->lk held */
 long	pciread(char *buf, long n, vlong off);	/* #P/pci */
+
+/*
+ * bcache.c: the block cache (docs/storage.md). A Bdev is a file read and
+ * written as a disk of 4 KB blocks (a partition of #S). bread gives one of
+ * its blocks, locked and read; bget the same unread, for a block about to
+ * be written whole. The holder gives it back with brelse, bdwrite (to be
+ * written later) or bwrite (written now). Each calls error() if it can't.
+ * bsync and bdevclose wait for every dirty block of the device, held ones
+ * too: a process holding a Buf mustn't call them.
+ */
+typedef struct Bdev Bdev;
+typedef struct Buf Buf;
+enum {
+	Bsize	= 4096,
+	Bvalid	= 1,		/* data is the block's */
+	Bdirty	= 2,		/* and the disk doesn't have it yet */
+};
+struct Bdev {
+	Chan	*c;
+	uvlong	nblock;
+	u64	nread, nwrite;	/* blocks moved, since it was opened */
+	int	nerr;		/* writes behind that failed since the last bsync */
+	char	err[ERRMAX];	/* the first of them */
+
+	/* bcache.c's, under its lock */
+	Buf	*dhead, *dtail;	/* its dirty blocks, oldest first */
+	usize	ndirty;
+	u32	nref;		/* refs on its blocks */
+	int	closing;	/* no more blocks may be had */
+	Bdev	*next;
+};
+struct Buf {
+	Bdev	*dev;
+	uvlong	no;
+	uchar	*data;		/* Bsize bytes */
+	QLock	lk;		/* held by whoever bread gave it to */
+
+	/* bcache.c's, under its lock */
+	int	flags;
+	u32	ref;		/* the holder and those waiting for it */
+	Page	*page;
+	Buf	*hnext;
+	Buf	*next, *prev;	/* most recently used first */
+	Buf	*dnext, *dprev;	/* its device's dirty list */
+};
+extern usize bdirtymax;		/* dirty blocks allowed; past it bdwrite writes at once */
+extern int kflushoff;		/* for tests: kflush leaves dirty blocks be */
+Bdev*	bdevopen(Chan*);	/* takes a reference to the Chan */
+void	bdevclose(Bdev*);	/* writes what's dirty and forgets its blocks; error if one is held */
+Buf*	bread(Bdev*, uvlong no);
+Buf*	bget(Bdev*, uvlong no);
+void	brelse(Buf*);
+void	bdwrite(Buf*);
+void	bwrite(Buf*);
+void	bsync(Bdev*);		/* write its dirty blocks now; error if a write since the last bsync failed */
+usize	bcachereclaim(usize n);	/* give back up to n pages, least recently used first: how many */
+usize	bcachestat(usize *nbuf, usize *ndirty);	/* how many could be given back */
 
 /* mouse.c: the pointer, which #m serves */
 void	mousetrack(int dx, int dy, int buttons);

@@ -265,9 +265,17 @@ statlen(uchar *d)
 }
 
 vlong
-kseek(int fd, vlong off, int type)
+chanlen(Chan *c)
 {
 	uchar buf[512];
+
+	devtab[c->type]->stat(c, buf, sizeof buf);
+	return statlen(buf);
+}
+
+vlong
+kseek(int fd, vlong off, int type)
+{
 	Chan *c;
 	vlong o;
 
@@ -287,8 +295,7 @@ kseek(int fd, vlong off, int type)
 			error(Ebadarg);
 		break;
 	case 2:
-		devtab[c->type]->stat(c, buf, sizeof buf);
-		if(__builtin_add_overflow(statlen(buf), off, &o))
+		if(__builtin_add_overflow(chanlen(c), off, &o))
 			error(Ebadarg);
 		break;
 	default:
