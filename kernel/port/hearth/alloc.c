@@ -86,32 +86,55 @@ search(Hfs *fs, Hinode *f, u64 lo, u64 hi, u32 want, u32 *got)
 	return hi;
 }
 
+/* The first free run in [lo, hi) the journal lets be had, or hi. */
+static u64
+usable(Hfs *fs, u64 lo, u64 hi, u32 want, u32 *got)
+{
+	u64 b, skip;
+	u32 n;
+
+	while(lo < hi){
+		b = search(fs, fs->bmapf, lo, hi, want, got);
+		if(b == hi)
+			return hi;
+		n = hjavail(fs, b, *got, &skip);
+		if(n > 0){
+			*got = n;
+			return b;
+		}
+		lo = skip;
+	}
+	return hi;
+}
+
 /*
  * Up to want free blocks in a row, from goal on if it can, else the
  * first free ones after the journal: the first, and in *got how many.
+ * Blocks freed but not yet to be had again (journal.c) are passed over.
  */
 u64
 hballoc(Hfs *fs, u64 goal, u32 want, u32 *got)
 {
-	u64 b;
+	u64 b, avail;
 
 	hwritable(fs);
 	if(want == 0)
 		want = 1;
-	if(fs->sb.nfree == 0)
+	avail = fs->sb.nfree - fs->nexcl;
+	if(avail == 0)
 		error(Efull);
 	if(goal < fs->dstart || goal >= fs->sb.nblock)
 		goal = fs->bgoal;
-	b = search(fs, fs->bmapf, goal, fs->sb.nblock, want, got);
+	b = usable(fs, goal, fs->sb.nblock, want, got);
 	if(b == fs->sb.nblock){
-		b = search(fs, fs->bmapf, fs->dstart, goal, want, got);
+		b = usable(fs, fs->dstart, goal, want, got);
 		if(b == goal){
 			fs->broken = 1;
-			errorf("hearth: %llu blocks free but none in the bitmap", fs->sb.nfree);
+			errorf("hearth: %llu blocks free but none in the bitmap", avail);
 		}
 	}
-	if(*got > fs->sb.nfree)
-		*got = fs->sb.nfree;
+	if(*got > avail)
+		*got = avail;
 	mark(fs, fs->bmapf, b, *got, 1);
 	fs->sb.nfree -= *got;
 	fs->sbdirty = 1;
@@ -126,6 +149,7 @@ hbfree(Hfs *fs, u64 no, u32 n)
 		fs->broken = 1;
 		hbad(fs, no);
 	}
+	hjfreed(fs, no, n);
 	mark(fs, fs->bmapf, no, n, 0);
 	fs->sb.nfree += n;
 	fs->sbdirty = 1;

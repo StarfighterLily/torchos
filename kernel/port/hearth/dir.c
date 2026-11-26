@@ -299,6 +299,7 @@ hcreate(Hfs *fs, Hinode *dp, char *name, u32 mode, u32 uid)
 	Hdinode d;
 	u64 ino, now;
 	int len;
+	volatile int tries;
 
 	hwritable(fs);
 	livedir(dp);
@@ -306,9 +307,15 @@ hcreate(Hfs *fs, Hinode *dp, char *name, u32 mode, u32 uid)
 	hcheckname(name, len);
 	if(hlookup(fs, dp, name, len) != 0)
 		error(Eexist);
+	tries = 0;
+again:
 	htxbegin(fs);
 	if(waserror()){
 		htxerr(fs);
+		if(!tries && htxretry(fs)){
+			tries = 1;
+			goto again;
+		}
 		nexterror();
 	}
 	ino = hialloc(fs);
@@ -381,6 +388,7 @@ hrename(Hfs *fs, Hinode *dp, char *old, char *new)
 	Hinode *ip;
 	u64 ino;
 	int olen, nlen;
+	volatile int tries;
 
 	hwritable(fs);
 	livedir(dp);
@@ -395,9 +403,24 @@ hrename(Hfs *fs, Hinode *dp, char *old, char *new)
 	if(hlookup(fs, dp, new, nlen) != 0)
 		error(Eexist);
 	ip = higet(fs, ino);
+	tries = 0;
+again:
 	htxbegin(fs);
 	if(waserror()){
 		htxerr(fs);
+		if(!tries){
+			/* the retry's commit may fail too: ip is let go all the same */
+			if(waserror()){
+				hiput(fs, ip);
+				nexterror();
+			}
+			if(htxretry(fs)){
+				poperror();
+				tries = 1;
+				goto again;
+			}
+			poperror();
+		}
 		hiput(fs, ip);
 		nexterror();
 	}

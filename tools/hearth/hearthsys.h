@@ -50,6 +50,7 @@ enum {
 	Nerrlab	= 32,		/* as the kernel's, so the tests find nesting too deep for it */
 	Bsize	= 4096,
 	Bdirty	= 2,
+	Bpinned	= 4,	/* changed, not to be written until bdwrite or bwrite */
 };
 
 /* errors, as the kernel's: waserror is 0, then 1 when error() comes back to it */
@@ -70,9 +71,12 @@ extern vlong	hosttime;	/* what nsec says, if not 0 */
 
 /*
  * The block cache: a Bdev is a file (or memory) as blocks; every block
- * touched stays cached, and bsync writes the dirty ones. A Buf held twice
- * (which would deadlock the kernel) is a fatal error, and so is an
- * unreleased one at bdevclose: tests check bheld after each operation.
+ * touched stays cached, and bsync writes the dirty ones, not the pinned.
+ * A Buf held twice (which would deadlock the kernel) is a fatal error, and
+ * so is an unreleased one at bdevclose: tests check bheld after each
+ * operation. For the crash tests: shuffle puts each bsync's writes in a
+ * random order, as a disk may; logwrite sees every write that's done; and
+ * writes past wlimit (if not 0) are dropped as if the machine had stopped.
  */
 typedef struct Bdev Bdev;
 typedef struct Buf Buf;
@@ -83,6 +87,9 @@ struct Bdev {
 	u64	nread, nwrite;
 	int	held;		/* Bufs held now */
 	int	(*fault)(Bdev*, uvlong no, int write);	/* tests: nonzero fails the transfer */
+	u64	(*shuffle)(u64 n);	/* tests: a random number below n */
+	void	(*logwrite)(Bdev*, uvlong no, uchar *data);
+	u64	wlimit;
 	Buf	**hash;
 	int	nhash;
 	Buf	*all;
@@ -92,7 +99,7 @@ struct Buf {
 	uvlong	no;
 	uchar	*data;
 	int	checked;	/* the holder's: what Hearth checked data as since it was read, or 0 */
-	int	flags;		/* Bdirty */
+	int	flags;		/* Bdirty, Bpinned */
 	int	held;
 	int	valid;
 	Buf	*hnext;
@@ -106,6 +113,8 @@ Buf*	bget(Bdev*, uvlong no);
 void	brelse(Buf*);
 void	bdwrite(Buf*);
 void	bwrite(Buf*);
+void	bpin(Buf*);
+void	bdiscard(Buf*);
 void	bsync(Bdev*);
 void	bforget(Bdev*);		/* drop every clean block: the next read is from the disk */
 void	bcrash(Bdev*);		/* drop every block, dirty or not, as a crash would */

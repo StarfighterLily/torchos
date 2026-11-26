@@ -25,13 +25,19 @@
  * A Buf whose read or write failed goes to the end of the list, the next
  * to be taken or given back.
  *
+ * A pinned block (bpin: a journal's metadata before its transaction
+ * commits) is changed but not to be written: it isn't on the dirty list
+ * or counted against bdirtymax, and isn't idle, until bdwrite or bwrite
+ * gives it back. The file system bounds how many there are (its
+ * transaction's size).
+ *
  * bcachelock, a spin lock since commit asks for a reclaim holding a
  * segment's QLock, guards the hash, the lists, each Buf's ref and flags,
  * and the counts. A Buf's QLock is held by whoever bread gave it to; its
  * ref counts that holder and those waiting for it, and a Buf with refs is
  * never given back or used for another block. Flags change only with the
  * QLock held too, so a Buf is idle (could be given back) exactly while
- * its ref is 0 and it isn't dirty: hold and release keep nidle.
+ * its ref is 0 and it isn't dirty or pinned: hold and release keep nidle.
  *
  * kflush never waits for a Buf (it passes over one it can't have at
  * once), so a holder may sleep as long as it likes; bsync and bdevclose
@@ -49,7 +55,7 @@ static Lock bcachelock;
 static Buf **hash;
 static uint nhash;		/* a power of two */
 static Buf lru = { .next = &lru, .prev = &lru };	/* lru.next is the most recently used */
-static usize nbuf, nidle, ndirty, nbufmax;
+static usize nbuf, nidle, ndirty, npinned, nbufmax;
 static Bdev *bdevs;
 usize bdirtymax;
 int kflushoff;
@@ -127,7 +133,7 @@ lruback(Buf *b)
 static int
 idle(Buf *b)
 {
-	return b->ref == 0 && (b->flags & Bdirty) == 0;
+	return b->ref == 0 && (b->flags & (Bdirty|Bpinned)) == 0;
 }
 
 static void
@@ -193,11 +199,22 @@ setclean(Buf *b)
 	ndirty--;
 }
 
+/* b is held: may be written when it's dirty */
+static void
+unpin(Buf *b)
+{
+	if(b->flags & Bpinned){
+		b->flags &= ~Bpinned;
+		npinned--;
+	}
+}
+
 /* b is held: its contents are nobody's now */
 static void
 setbad(Buf *b)
 {
 	setclean(b);
+	unpin(b);
 	b->flags &= ~Bvalid;
 	b->checked = 0;
 	lruback(b);
@@ -407,6 +424,7 @@ void
 bdwrite(Buf *b)
 {
 	ilock(&bcachelock);
+	unpin(b);
 	if((b->flags & Bdirty) == 0 && ndirty >= bdirtymax){
 		iunlock(&bcachelock);
 		bwrite(b);
@@ -433,7 +451,38 @@ bwrite(Buf *b)
 	poperror();
 	ilock(&bcachelock);
 	setclean(b);
+	unpin(b);
 	b->flags |= Bvalid;
+	iunlock(&bcachelock);
+	brelse(b);
+}
+
+/*
+ * Changed, but not to be written until it's given back by bdwrite or
+ * bwrite: off the dirty list if it was on it (what it had then isn't to
+ * be written either), so kflush, bsync and the dirty limit never see it.
+ * Not idle, so never given back.
+ */
+void
+bpin(Buf *b)
+{
+	ilock(&bcachelock);
+	setclean(b);
+	if((b->flags & Bpinned) == 0){
+		b->flags |= Bpinned;
+		npinned++;
+	}
+	b->flags |= Bvalid;
+	iunlock(&bcachelock);
+	brelse(b);
+}
+
+/* Forgotten: the next bread reads the disk. */
+void
+bdiscard(Buf *b)
+{
+	ilock(&bcachelock);
+	setbad(b);
 	iunlock(&bcachelock);
 	brelse(b);
 }
@@ -608,6 +657,7 @@ bdevclose(Bdev *d)
 		if(idle(b))
 			nidle--;
 		setclean(b);	/* only if dirtied after writedirty began: lost */
+		unpin(b);	/* never to be written: its journal didn't commit it */
 		hashdel(b);
 		lrudel(b);
 		nbuf--;
@@ -670,7 +720,7 @@ bcachestat(usize *nb, usize *nd)
 
 	ilock(&bcachelock);
 	*nb = nbuf;
-	*nd = ndirty;
+	*nd = ndirty + npinned;
 	n = nidle;
 	iunlock(&bcachelock);
 	return n;

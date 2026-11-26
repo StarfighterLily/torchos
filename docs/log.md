@@ -1788,3 +1788,81 @@ Hearth: the on-disk format and the shared code (`port/hearth/*.c`, compiled for 
 
 The journal (shared code: transactions, commit, checkpoint, replay at mount; host tests with crashes: writes dropped
 at a random point, replay, `hearthck`, every file old or new), then `#H`.
+
+## 2026-11-26: Hearth's journal
+
+### Done
+
+- **Pinned blocks** in the block cache (`bpin`, `bdiscard`; and the host's): changed but never written until
+  `bdwrite` or `bwrite`, off the dirty list, passed over by kflush, `bsync` and the dirty limit, not idle, dropped
+  unwritten at close. `test=bcache` has a section for them (`sd_bcache` re-recorded: only new lines).
+- **The journal** (`port/hearth/journal.c`, about 480 lines), in [storage.md](storage.md) ("Crash safety" and the
+  descriptor and commit layouts in "Byte by byte"): `hmdirty` pins a block into the running transaction; a commit
+  writes descriptors and copies, syncs (ordered data goes home here), writes the commit block with a CRC32C of the
+  rest, syncs, then unpins. Commits at a quarter of the journal (`htxend`), at `hsync` and at unmount; a checkpoint
+  when half has been written; replay at mount, each transaction only once it's whole; a read-only mount of a journal
+  to replay refused, as ext4's; `hformat` clears the journal.
+- **Freed blocks** are free in the bitmap at once but not to be had until the transaction commits, and those in the
+  journal not until a checkpoint (the revoke problem, solved by waiting): two lists the allocator passes over. An
+  operation that finds no room while blocks wait commits and tries once more (`htxretry`, in `hcreate`, `hrename`,
+  `hwrite`, `htrunc`), as ext4 does.
+- **Tests**: `hearthtest`'s crash phase, on a 4 MB file system of its own: rounds of random operations with every
+  write logged and each `bsync`'s writes shuffled; for crash points (each side of every commit block, the start and
+  end, 12 at random) the disk rebuilt from the first K writes, mounted (a quarter of the time the replay itself cut
+  short by a crash, then again), `hearthck`, and compared with the model as of the last commit to reach the disk:
+  every name, type and length, each file block that file's old or newer data, and a file grown past its last block
+  shows zeros. Every fourth round is the revoke case on purpose (a directory's block freed, and the next file's
+  allocation started at it). About 800 crash points a seed; `make hosttest` 11 passed (8 seeds), 46 s.
+  Mutation-tested, each caught on all four seeds tried: one sync per commit instead of two; freed blocks had again at
+  once; freed journaled blocks not held until a checkpoint (the replay then wrote a directory's old copy over the
+  new file); metadata not pinned; the tail not zeroed when a file grows. Then "journal edges", the review's two
+  (below), each caught with its fix taken out. `test-all` 122 passed; `test-vbox ONLY=sd_` 6 passed.
+
+### Found
+
+- **The kernel review** found no way for metadata to reach home before its commit, nor a hole in replay. It found:
+  `hrename` kept its inode when the retry's commit failed, so the file system could never be unmounted (the retry
+  now has a handler of its own); a transaction too large for the journal pinned a block no discard would find (it's
+  forgotten now); mount didn't hold the journal's length to 8,192 blocks (a damaged superblock could ask for
+  gigabytes, or hang `setinit`); docs and comments still saying "dirty" where it's now "dirty or pinned", and
+  `hearthck` "checks the journal" (it refuses one to replay). Each of the first two is a case in "journal edges".
+- **Ordered mode leaves data past a file's length** after a crash: a write that never committed may have put its
+  data in the file's last block. `write1` assumed those bytes zero when growing a file, so a crash then an
+  extension would have shown them. It zeroes them now (as ext4 does), and `hearthck` no longer reports data past a
+  block file's length (it still does for inline files, which are journaled).
+- **The revoke case never came up at random**: directories rarely outgrow their inode and the crash phase's files
+  never reach extent blocks, so the mutation that dropped the hold passed 1,700 crash points until a round made it
+  happen on purpose. Random tests need their rare paths forced.
+- The superblock is in the cache as of the last commit, not the last operation (it went to the disk at every
+  `htxend` before), so `hearthck` of a mounted file system, which `fragment` did, sees an older superblock than the
+  inode table: it unmounts first now.
+- The model's names are 16 bytes and a 21-byte name overflowed into the next field: inside a struct, so ASan
+  didn't see it. And Python in a heredoc lost a backslash twice more (`\\n` became a newline in a C string): Write the
+  script to a file, always.
+
+### Moved
+
+- [storage.md](storage.md): pinned blocks in "The block cache"; the journal's blocks in "Byte by byte"; "Crash safety"
+  as built (commit, checkpoint, replay, freed blocks, past the end of a file). [kernel.md](kernel.md): journal.c.
+  [build.md](build.md): the crash phase.
+
+### Accepted for now
+
+- No device cache flush yet (no FLUSH CACHE in AHCI, no `F_FLUSH` in virtio-blk): `bsync` returning isn't a barrier
+  on a disk with a write cache, so the two syncs of a commit aren't either. Needed before Hearth is trusted on real
+  hardware.
+- The checkpoint writes the superblock in place, not through the journal; a torn write of block 1 would leave a file
+  system that doesn't mount (the copy in the last block is only written at a clean unmount).
+- The 5-second commit is `#H`'s, still to come. A single operation must fit in about a quarter of the journal, or
+  the file system breaks; truncating or removing (at the last reference) a file whose blocks are spread over
+  thousands of bitmap blocks could (about 250 GB of file with an 8,192-block journal), and since the mount puts it
+  back, the same operation breaks it again each time: such a file can't be removed until operations can be split.
+- A file removed while open is freed at its last reference; a crash between leaks it (no orphan list yet).
+- An error from the retry's commit, or from a commit at `htxend` while an operation's failure is being handled,
+  replaces the operation's own error (the file system is broken either way).
+- The lists of freed blocks are searched in full at each allocation; a crash test inside Torch (QEMU killed
+  mid-write, the roadmap's "200 runs") comes with `#H`.
+
+### Next
+
+`#H`: attach and detach, a tree per file system, the 5-second commit, `fsync`; then root selection.

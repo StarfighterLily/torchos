@@ -146,9 +146,13 @@ io(Bdev *d, uvlong no, uchar *data, int write)
 {
 	if(d->fault != nil && d->fault(d, no, write))
 		return -1;
-	if(write)
+	if(write){
 		d->nwrite++;
-	else
+		if(d->wlimit != 0 && d->nwrite > d->wlimit)
+			return 0;	/* the machine stopped before this one */
+		if(d->logwrite != nil)
+			d->logwrite(d, no, data);
+	}else
 		d->nread++;
 	if(d->mem != nil){
 		if(write)
@@ -233,7 +237,24 @@ void
 bdwrite(Buf *b)
 {
 	b->valid = 1;
-	b->flags |= Bdirty;
+	b->flags = (b->flags & ~Bpinned) | Bdirty;
+	brelse(b);
+}
+
+void
+bpin(Buf *b)
+{
+	b->valid = 1;
+	b->flags = (b->flags & ~Bdirty) | Bpinned;
+	brelse(b);
+}
+
+void
+bdiscard(Buf *b)
+{
+	b->valid = 0;
+	b->checked = 0;
+	b->flags = 0;
 	brelse(b);
 }
 
@@ -246,29 +267,52 @@ bwrite(Buf *b)
 	b->valid = r == 0;
 	if(r < 0)
 		b->checked = 0;
-	b->flags &= ~Bdirty;
+	b->flags &= ~(Bdirty|Bpinned);
 	brelse(b);
 	if(r < 0)
 		error(Eio);
 }
 
-/* Dirty blocks in block order, as the cache's writes don't promise any. */
+/*
+ * The dirty blocks, in the order they were first cached unless shuffled:
+ * the cache's writes promise none.
+ */
 void
 bsync(Bdev *d)
 {
-	Buf *b;
+	Buf *b, **v, *t;
+	u64 n, i, j;
 	int bad;
 
-	bad = 0;
+	n = 0;
 	for(b = d->all; b != nil; b = b->next)
-		if(b->flags & Bdirty){
-			if(io(d, b->no, b->data, 1) < 0){
-				bad = 1;
-				b->valid = 0;
-				b->checked = 0;
-			}
-			b->flags &= ~Bdirty;
+		if(b->flags & Bdirty)
+			n++;
+	v = malloc((n ? n : 1) * sizeof *v);
+	if(v == nil)
+		fatal("out of memory");
+	n = 0;
+	for(b = d->all; b != nil; b = b->next)
+		if(b->flags & Bdirty)
+			v[n++] = b;
+	if(d->shuffle != nil)
+		for(i = n; i > 1; i--){
+			j = d->shuffle(i);
+			t = v[i-1];
+			v[i-1] = v[j];
+			v[j] = t;
 		}
+	bad = 0;
+	for(i = 0; i < n; i++){
+		b = v[i];
+		if(io(d, b->no, b->data, 1) < 0){
+			bad = 1;
+			b->valid = 0;
+			b->checked = 0;
+		}
+		b->flags &= ~Bdirty;
+	}
+	free(v);
 	if(d->f != nil)
 		fflush(d->f);
 	if(bad)
@@ -283,7 +327,7 @@ drop(Bdev *d, int dirty)
 
 	for(h = 0; h < d->nhash; h++)
 		for(l = &d->hash[h]; (b = *l) != nil; ){
-			if(b->held || ((b->flags & Bdirty) && !dirty)){
+			if(b->held || ((b->flags & (Bdirty|Bpinned)) && !dirty)){
 				l = &b->hnext;
 				continue;
 			}

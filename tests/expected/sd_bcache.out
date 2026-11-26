@@ -48,3 +48,14 @@ bcache: close with a block held: file in use
 bcache: close: ok
 bcache: block 21 on the disk: ddddddddddddddddddddddd
 bcache: closed: 0 blocks, 0 dirty, 0 idle
+bcache: two pinned: 2 blocks, 2 dirty, 0 idle
+bcache: pinned, after kflush: the disk sector 112
+bcache: sync: ok
+bcache: pinned, after a sync: the disk sector 112
+bcache: and sector 120
+bcache: given back by bdwrite, then sync: ok
+bcache: the disk ppppppppppppppppppppppp
+bcache: block 15 discarded: sector 120
+bcache: close with a block pinned: ok
+bcache: the disk sector 128
+bcache: closed again: 0 blocks, 0 dirty, 0 idle

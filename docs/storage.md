@@ -80,10 +80,16 @@ calls `bsync`. A write behind that fails is reported by the device's next `bsync
 block is forgotten rather than retried. A block whose read or write failed goes to the end of the list, the first
 to be given back.
 
+A journal needs blocks that are changed but mustn't be written yet. `bpin` gives a block back **pinned**: off the
+dirty list (what it had there isn't written either), passed over by kflush, `bsync` and the dirty limit, and never
+given back for memory, until `bdwrite` or `bwrite` lets it go; `bdiscard` forgets a block, pinned or not, so the next
+`bread` reads the disk. Closing a device drops its pinned blocks unwritten. How many there are is the file system's to
+bound (Hearth's transaction, a quarter of its journal).
+
 Each block is a page of its own, committed as a program's memory is ([kernel.md](kernel.md), "Commit"): the cache
 grows while there is memory nobody has been promised, and when a commit would fail it gives back the blocks nobody
 holds that aren't dirty, least recently used first. When nothing more can be committed, a new block takes the place
-of the least recently used idle one; only if every block is held or dirty does the cache commit as anyone would,
+of the least recently used idle one; only if every block is held, dirty or pinned does the cache commit as anyone would,
 which may drop a program nobody runs from the image cache. A dirty block can't be given back until it's written, so
 there are at most a sixteenth of the commit limit (at most 32 MB) of them; past that `bdwrite` writes at once. The
 `Buf`s themselves are the kernel's heap, so there are only as many as would take about a quarter of the memory kept
@@ -203,6 +209,21 @@ records begin on 4-byte boundaries and never cross a block. A directory of block
 each block's 4,080 bytes (inode 0: unused space), and its length is its blocks × 4,096. An inline directory is the
 records and nothing else, its length their total; it becomes a block when an entry won't fit in 160 bytes.
 
+**The journal's blocks.** A transaction is one or more descriptors, each followed by the copies it lists, then a
+commit block; its blocks run on from one to the next, past the journal's last block back to its first. A
+descriptor's and a commit block's trailers name their own block in the journal, so a misdirected write is found;
+one left from an earlier lap is at the same block, and its sequence number is what doesn't fit.
+
+| Offset | Descriptor (kind 6) | Commit (kind 7) |
+|-|-|-|
+| 0 | u64 the transaction's sequence number | the same |
+| 8 | the file system's UUID (16 bytes) | the same |
+| 24 | u32 how many blocks it lists, 1 to 506 | u32 the transaction's blocks, every descriptor's together |
+| 28 | | u32 CRC32C of every descriptor and copy, whole blocks, in order |
+| 32 | u64 each copy's home block number, in order | u64 when it committed (nanoseconds since 1970) |
+
+A copy is the home block's 4,096 bytes as they were at the commit, its trailer too.
+
 **The bitmaps**: 32,640 bits a block (4,080 bytes), bit i of byte j being entry 8j + i. **The name table**: 32-byte
 records, 127 a block, a name's index its place; a name is at most 31 bytes, NUL-padded. Index 0 is `torch` (the
 owner, [design.md](design.md) D7), written when the file system is made.
@@ -214,18 +235,40 @@ follow), the new contents of those metadata blocks, and a commit block holding a
 the whole transaction.
 
 - **Metadata** (inodes, directories, bitmaps, extent blocks, the name table, the superblock) is written to the journal
-  first, and to its home location only after the transaction is committed (**checkpointing**).
+  first, and to its home location only after the transaction is committed. Until then its block is pinned in the
+  cache; once committed it's an ordinary dirty block, which the cache writes home when it likes.
 - **File data** is written to its home location **before** the transaction that points to it commits ("ordered"
   mode), so a crash can lose the last few seconds of writes but never leaves a file pointing at garbage.
-- A transaction commits every 5 seconds, when the journal is a quarter full, or when a program asks (`fsync`, which
-  is a write of `sync` to the file system's `ctl`, or the library's `fsync(fd)`).
-- **At mount**, if the superblock says dirty, committed transactions newer than the last checkpoint are replayed in
-  order; a transaction whose CRC doesn't match ends the replay.
+- **A commit** writes the descriptors and copies and syncs the device (the data goes out here too), then writes the
+  commit block and syncs again: the transaction is on the disk once its commit block is, and the CRC in it means a
+  commit block that reached the disk before some of what it covers doesn't count.
+- A transaction commits when it reaches a quarter of the journal (at the end of the operation that took it there),
+  when a program asks (`fsync`, which is a write of `sync` to the file system's `ctl`, or the library's
+  `fsync(fd)`), at unmount, and every 5 seconds (`#H`'s, once it's there). A single operation the journal can't hold
+  (it would have to change about a quarter of the journal's worth of metadata) breaks the file system.
+- **A checkpoint**, when half the journal has been written since the last, syncs every committed block home and then
+  writes the superblock saying replay starts where the next transaction will go. Unmounting commits, checkpoints, and
+  marks the file system clean.
+- **At mount**, if the superblock says dirty, the transactions from its replay point on are copied home in order, each
+  only once it's found whole (its sequence number and UUID, every block there, the CRC right), then synced; the first
+  that isn't whole ends the replay. A crash during the replay replays the same again. The superblock (now as the last
+  transaction left it) then says replay starts after them. A read-only mount of a journal with transactions to replay
+  is refused (`hearth: the journal must be replayed: mount it writable`), as ext4 refuses one.
 - Every metadata block carries a CRC32C and its own block number, checked on read, so a misdirected or torn write is
   an error (`hearth: bad block 1234`), not silent corruption.
+- Making a file system clears its journal, so an older one's transactions can't be replayed into it.
 
-Free space is reclaimed only after the transaction that freed it commits, so a crash can't leave a block both free
-and in use.
+**Freed blocks.** The bitmap says free at once, in the same transaction as the change that freed the blocks, so a crash
+doesn't leak them (except a file removed while open, freed at its last reference: a crash between leaks it until
+there's an orphan list). But a freed block isn't to be had again until that transaction commits (else a crash could leave a
+file of the last commit with another file's data in its blocks), and one that's in the journal not until a checkpoint
+(else a replay of its old copy could write over the file that has it now: the problem ext3's revoke records solve,
+solved here by waiting). The file system keeps both lists in memory and the allocator passes over them. An operation
+that finds no room while blocks are waiting commits (and checkpoints, if it must) and tries once more, as ext4 does.
+
+**Past the end of a file.** After a crash, a file's last block may hold, past the file's length, what a later write
+that never committed put there (its data went home first). So growing a file zeroes the old last block past the old
+length rather than trusting it to be zero, and `hearthck` doesn't count it a problem.
 
 **Errors.** An operation that can't be done (no room, a name that's taken or not allowed, a directory not empty)
 fails having changed nothing, or having undone what it changed (blocks, and the memory to track them, are got
@@ -262,7 +305,7 @@ cache over a file). The shared code takes no locks; `#H` holds a file system's l
 | | |
 |-|-|
 | `mkhearth [-s size] [-n name] [-r dir\|tar] image\|device` | Makes a file system, optionally filled from a directory or a tar archive (on the host, `root.tar`, so the disk has the boot image's modes; on Torch, the installer). The journal is a sixteenth of the blocks, at least 64 and at most 8,192; the smallest file system is 2 MB, and the largest it makes is about 8 TB (the block bitmap is made as one extent; the format's own limit is 2^48 blocks) |
-| `hearthck [-f] device` | Checks everything: superblock, journal, every inode's CRC and extents, no block used twice or both used and free, every directory entry pointing at a live inode whose parent is that directory, link from each inode to exactly one entry. `-f` fixes what it can and puts the unreachable in lost and found |
+| `hearthck [-f] device` | Checks everything: superblock (a journal with transactions to replay it refuses, as a read-only mount does: mount it first), every inode's CRC and extents, no block used twice or both used and free, every directory entry pointing at a live inode whose parent is that directory, link from each inode to exactly one entry. `-f` fixes what it can and puts the unreachable in lost and found |
 | `hearthdump device` | Prints the superblock, the special files and any inode or block, for debugging |
 
 `hearthck` runs after every test that writes a disk (`run.sh` does it, as Flare's `--disk-tool check`).

@@ -1668,7 +1668,40 @@ bcachetest(void)
 	print("bcache: close: %s\n", tryclose(d));
 	print("bcache: block 21 on the disk: %s\n", dfirst(fd, 21));
 	bstat("closed");
+
+	/*
+	 * Pinned (a journal's block before its commit): written by neither
+	 * kflush nor bsync, not what it had when dirty before either, until a
+	 * bdwrite; bdiscard forgets it; a close drops it unwritten.
+	 */
 	kflushoff = 0;
+	d = bdevopen(c);
+	bfill(d, 14, 'q');
+	b = bread(d, 14);
+	memset(b->data, 'p', Bsize);
+	bpin(b);
+	b = bget(d, 15);
+	memset(b->data, 'P', Bsize);
+	bpin(b);
+	bstat("two pinned");
+	tsleep(&bcr, return0, nil, 6500);
+	print("bcache: pinned, after kflush: the disk %s\n", dfirst(fd, 14));
+	print("bcache: sync: %s\n", trysync(d));
+	print("bcache: pinned, after a sync: the disk %s\n", dfirst(fd, 14));
+	print("bcache: and %s\n", dfirst(fd, 15));
+	b = bread(d, 14);
+	bdwrite(b);
+	print("bcache: given back by bdwrite, then sync: %s\n", trysync(d));
+	print("bcache: the disk %s\n", dfirst(fd, 14));
+	b = bread(d, 15);
+	bdiscard(b);
+	print("bcache: block 15 discarded: %s\n", tryb(d, 15));
+	b = bget(d, 16);
+	memset(b->data, 'c', Bsize);
+	bpin(b);
+	print("bcache: close with a block pinned: %s\n", tryclose(d));
+	print("bcache: the disk %s\n", dfirst(fd, 16));
+	bstat("closed again");
 	kpwrite(ctl, "readonly", 8, 0);
 	poperror();
 	cclose(c);

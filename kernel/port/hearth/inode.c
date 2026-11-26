@@ -10,7 +10,8 @@
  * hiupdate writes the extent blocks from there on.
  *
  * A file's bytes past its length, to the end of its last block, are
- * always zero, so growing it never shows old data.
+ * zeroed when it grows (after a crash they may not be zero), so growing
+ * it never shows old data.
  */
 #include "hearthsys.h"
 #include "hearth.h"
@@ -109,8 +110,10 @@ idrop(Hfs *fs, Hinode *ip)
 
 /*
  * Free a removed inode's blocks and its slot. Called with the last
- * reference gone; if it fails, the file system is broken (a leak the
- * checker will find) and the inode is let go all the same.
+ * reference gone; if it fails, the file system is broken (its running
+ * transaction is never written, so a mount puts it back as of the last
+ * commit: a leak the checker finds only if the remove had committed)
+ * and the inode is let go all the same.
  */
 static void
 reclaim(Hfs *fs, Hinode *ip)
@@ -607,6 +610,17 @@ write1(Hfs *fs, Hinode *ip, uchar *p, long n, u64 off)
 			hddirty(fs, b);
 		}
 	}
+	/*
+	 * Growing: the old last block past the old length is zeroed, not
+	 * trusted to be. A crash can leave there what a write that never
+	 * committed put (ordered data goes home first), as ext4 zeroes it too.
+	 */
+	if(end > ip->d.length && ip->d.length % Hbsize != 0 && ip->d.length / Hbsize < oldnblk){
+		b = bread(fs->dev, hbmap(fs, ip, ip->d.length / Hbsize));
+		bo = ip->d.length % Hbsize;
+		memset(b->data + bo, 0, Hbsize - bo);
+		hddirty(fs, b);
+	}
 	for(done = 0; done < n; done += k){
 		fb = (off + done) / Hbsize;
 		bo = (off + done) % Hbsize;
@@ -632,6 +646,9 @@ write1(Hfs *fs, Hinode *ip, uchar *p, long n, u64 off)
 long
 hwrite(Hfs *fs, Hinode *ip, void *buf, long n, u64 off)
 {
+	volatile int tries;
+	long r;
+
 	if(n < 0)
 		error(Ebadarg);
 	hwritable(fs);
@@ -639,9 +656,15 @@ hwrite(Hfs *fs, Hinode *ip, void *buf, long n, u64 off)
 		error(Eisdir);
 	if(ip->d.mode & DMAPPEND)
 		off = ip->d.length;
+	tries = 0;
+again:
 	htxbegin(fs);
 	if(waserror()){
 		htxerr(fs);
+		if(!tries && htxretry(fs)){
+			tries = 1;
+			goto again;
+		}
 		nexterror();
 	}
 	if(waserror()){
@@ -652,14 +675,14 @@ hwrite(Hfs *fs, Hinode *ip, void *buf, long n, u64 off)
 		poperror();
 		nexterror();
 	}
-	n = write1(fs, ip, buf, n, off);
+	r = write1(fs, ip, buf, n, off);
 	poperror();
 	ip->d.vers++;
 	ip->d.mtime = ip->d.ctime = nsec();
 	hiupdate(fs, ip);
 	poperror();
 	htxend(fs);
-	return n;
+	return r;
 }
 
 /*
@@ -706,12 +729,20 @@ trunc1(Hfs *fs, Hinode *ip, u64 len)
 void
 htrunc(Hfs *fs, Hinode *ip, u64 len)
 {
+	volatile int tries;
+
 	hwritable(fs);
 	if(ip->d.mode & DMDIR)
 		error(Eisdir);
+	tries = 0;
+again:
 	htxbegin(fs);
 	if(waserror()){
 		htxerr(fs);
+		if(!tries && htxretry(fs)){
+			tries = 1;
+			goto again;
+		}
 		nexterror();
 	}
 	trunc1(fs, ip, len);

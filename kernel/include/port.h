@@ -1095,7 +1095,10 @@ long	pciread(char *buf, long n, vlong off);	/* #P/pci */
  * be written whole. The holder gives it back with brelse, bdwrite (to be
  * written later) or bwrite (written now). Each calls error() if it can't.
  * bsync and bdevclose wait for every dirty block of the device, held ones
- * too: a process holding a Buf mustn't call them.
+ * too: a process holding a Buf mustn't call them. bpin gives a block back
+ * changed but not to be written until a bdwrite or bwrite (a journal's
+ * metadata before its transaction commits); bdiscard gives it back
+ * forgotten, pinned or not.
  */
 typedef struct Bdev Bdev;
 typedef struct Buf Buf;
@@ -1103,6 +1106,7 @@ enum {
 	Bsize	= 4096,
 	Bvalid	= 1,		/* data is the block's */
 	Bdirty	= 2,		/* and the disk doesn't have it yet */
+	Bpinned	= 4,		/* nor may it yet: not dirty, not on the dirty list */
 };
 struct Bdev {
 	Chan	*c;
@@ -1142,6 +1146,8 @@ Buf*	bget(Bdev*, uvlong no);
 void	brelse(Buf*);
 void	bdwrite(Buf*);
 void	bwrite(Buf*);
+void	bpin(Buf*);
+void	bdiscard(Buf*);
 void	bsync(Bdev*);		/* write its dirty blocks now; error if a write since the last bsync failed */
 usize	bcachereclaim(usize n);	/* give back up to n pages, least recently used first: how many */
 usize	bcachestat(usize *nbuf, usize *ndirty);	/* how many could be given back */

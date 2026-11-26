@@ -5,8 +5,9 @@
  * directory entry naming a live inode whose parent is that directory,
  * every inode named exactly once and reachable from the root, the
  * inode bitmap, the counts, the names. It mounts the file system read
- * only and changes nothing (-f, fixing, is still to come; so is the
- * journal, which it will check too).
+ * only and changes nothing (-f, fixing, is still to come). A file
+ * system whose journal holds transactions to replay can't be mounted
+ * read only, so it says that and checks nothing more.
  */
 #include "hearthsys.h"
 #include "hearth.h"
@@ -109,42 +110,25 @@ loose(Hinode *ip)
 	memset(ip, 0, sizeof *ip);
 }
 
-/* The bytes of a file past its length, to the end of its last block, are zero. */
+/*
+ * An inline file's bytes past its length are zero. A file of blocks may
+ * have anything past its length in its last block after a crash (a write
+ * that never committed put it there: data goes home first), so growing
+ * one zeroes it (inode.c's write1) and nothing here looks.
+ */
 static void
 tail(Ck *c, Hinode *ip)
 {
-	Buf *b;
-	u64 i, bo;
-	uchar *p;
+	u64 i;
 
-	if(ip->d.flags & Finline){
-		p = ip->d.map;
-		bo = ip->d.length;
-		for(i = bo; i < Hinline; i++)
-			if(p[i] != 0)
-				goto bad;
+	if((ip->d.flags & Finline) == 0)
 		return;
-	}
-	bo = ip->d.length % Hbsize;
-	if(bo == 0 || ip->nblk == 0)
-		return;
-	if(waserror()){
-		if(say(c, Sinode))
-			print("hearthck: inode %llu: %s\n", ip->d.ino, herrstr());
-		return;
-	}
-	b = bread(c->fs->dev, hbmap(c->fs, ip, ip->nblk-1));
-	poperror();
-	for(i = bo; i < Hbsize; i++)
-		if(b->data[i] != 0){
-			brelse(b);
-			goto bad;
+	for(i = ip->d.length; i < Hinline; i++)
+		if(ip->d.map[i] != 0){
+			if(say(c, Sinode))
+				print("hearthck: inode %llu: data past its length\n", ip->d.ino);
+			return;
 		}
-	brelse(b);
-	return;
-bad:
-	if(say(c, Sinode))
-		print("hearthck: inode %llu: data past its length\n", ip->d.ino);
 }
 
 /* Inode ino from its slot, checked on its own. */

@@ -10,8 +10,10 @@
  * path must give back its blocks and leave nothing on the disk), a
  * damaged block (found, not trusted), a fragmented disk (files of many
  * extents, spilling into extent blocks), the name table past a block,
- * and running out of space and inodes' room. Exits 1 at the first
- * difference, saying the seed and step to run again.
+ * and running out of space and inodes' room; then crashes, at points
+ * through the writes of rounds of operations, each replayed and
+ * compared. Exits 1 at the first difference, saying the seed and step
+ * to run again.
  */
 #include "hearthsys.h"
 #include "hearth.h"
@@ -30,6 +32,7 @@ struct Node {
 	uchar	*data;
 	u64	len;
 	u64	ino;
+	u64	id;		/* never used again, unlike ino and the slot */
 };
 
 static Node	node[Nnode];
@@ -47,6 +50,9 @@ static int	anyerror;	/* while faults are injected */
 static int	writefaults;	/* and writes fail too */
 static int	baselab;	/* error labels outside the operation */
 static char	*phase = "start";
+static u64	nextid = 1;
+static int	crashing;	/* the crash phase: small files, versions kept */
+static void	keepver(int f);
 
 static u64
 rnd(u64 n)
@@ -173,6 +179,7 @@ opcreate(void)
 	node[i].parent = d;
 	strcpy(node[i].name, name);
 	node[i].ino = ip->d.ino;
+	node[i].id = nextid++;
 	node[i].len = 0;
 	node[i].data = nil;
 	hiput(fs, ip);
@@ -219,7 +226,7 @@ opwrite(void)
 	switch(rnd(4)){
 	case 0: len = rnd(200); break;		/* inline, or a little */
 	case 1: len = rnd(Hbsize*2); break;
-	default: len = rnd(Maxwrite); break;
+	default: len = rnd(crashing ? 3*Hbsize : Maxwrite); break;
 	}
 	off = rnd(4) == 0 ? rnd(node[f].len + 1) : rnd(4) == 0 ? node[f].len + rnd(20000) : node[f].len;
 	for(i = 0; i < len; i++)
@@ -258,6 +265,8 @@ optrunc(void)
 	case 1: len = rnd(node[f].len + 1); break;
 	default: len = node[f].len + rnd(10000); break;
 	}
+	if(crashing)
+		keepver(f);
 	ip = get(f);
 	if(waserror()){
 		strcpy(err, herrstr());
@@ -287,6 +296,8 @@ opremove(void)
 	if(f <= 0)
 		return;
 	full = node[f].isdir && haskids(f);
+	if(crashing && !node[f].isdir)
+		keepver(f);
 	dp = get(node[f].parent);
 	if(waserror()){
 		strcpy(err, herrstr());
@@ -890,7 +901,9 @@ fragment(void)
 	clean("filling");
 	if(fs->sb.nfree != 0)
 		fail("full with %llu blocks free", fs->sb.nfree);
-	check("filling");
+	hiput(fs, dp);
+	remount(1);		/* hearthck of it */
+	dp = get(0);
 	if(waserror())
 		fail("fragment: %s", herrstr());
 	for(i = 0; i < n; i += 2){
@@ -985,6 +998,16 @@ basics(void)
 	mount();
 	if(fs->unclean)
 		fail("a new file system unclean");
+	/* mounted, so not clean: another mount says so (nothing to replay yet) */
+	if(waserror())
+		fail("mount: %s", herrstr());
+	{
+		Hfs *f2 = hmount(dev, 1);
+		if(!f2->unclean)
+			fail("mounted, but the superblock says clean");
+		hunmount(f2);
+	}
+	poperror();
 	node[0].used = 1;
 	node[0].isdir = 1;
 	node[0].ino = Iroot;
@@ -1019,17 +1042,649 @@ basics(void)
 	hiput(fs, dp);
 	clean("basics");
 
-	/* not cleanly unmounted: the next mount says so */
+	/* with a commit in the journal, a mount read only can't replay it, so refuses */
 	hsync(fs);
-	if(waserror())
-		fail("mount: %s", herrstr());
-	{
-		Hfs *f2 = hmount(dev, 1);
-		if(!f2->unclean)
-			fail("mounted, but the superblock says clean");
-		hunmount(f2);
+	if(fs->ncommit == 0)
+		fail("a sync committed nothing");
+	if(!waserror()){
+		hunmount(hmount(dev, 1));
+		fail("mounted read only with the journal to replay");
 	}
+	if(strstr(herrstr(), "replayed") == nil)
+		fail("read only with the journal to replay: '%s'", herrstr());
+	clean("basics");
+}
+
+/*
+ * Crashes. A round is operations on a file system just mounted, every
+ * write the disk takes logged, the bsyncs' writes in a random order (a
+ * disk promises none); a commit comes when the transaction is large (or
+ * a sync), and after each the model is kept. Then for crash points K
+ * through the log: the disk as the round began with only the first K
+ * writes, mounted (the journal replayed; sometimes that cut short by a
+ * crash of its own, then again), hearthck, and the tree compared. It
+ * must be the model as of the last commit whose commit block is among
+ * those K writes, every name, type and length; and each block of each
+ * file what it held then or what that file held later in the next
+ * transaction (data goes home before the commit that points at it, so
+ * it may be newer, never another file's or nobody's).
+ */
+enum {
+	Ncrashblk	= 1024,
+	Maxsnap		= 128,
+	Maxver		= 256,
+};
+
+typedef struct Snap Snap;
+struct Snap {
+	Node	node[Nnode];
+	u64	seq;		/* the commit's */
+	long	cwrite;		/* its commit block's place in the log, -1 for the round's start */
+};
+
+typedef struct Ver Ver;
+struct Ver {
+	u64	id;
+	int	epoch;		/* the transaction it's in: after snapshot epoch-1 */
+	u64	len;
+	uchar	*data;
+};
+
+typedef struct Wlog Wlog;
+struct Wlog {
+	u64	no;
+	uchar	*data;
+};
+
+static Snap	*snaps[Maxsnap];
+static int	nsnap;
+static Ver	vers[Maxver];
+static int	nver;
+static Wlog	*wlog;
+static long	nwlog, maxwlog;
+static long	ncrash, nreplay;
+static void	crashpoints(uchar *base, uchar *m2);
+
+static uchar*
+dup(uchar *p, u64 n)
+{
+	uchar *d;
+
+	d = malloc(n ? n : 1);
+	if(d == nil)
+		fail("no memory");
+	memmove(d, p, n);
+	return d;
+}
+
+static void
+logwrite(Bdev *d, uvlong no, uchar *data)
+{
+	USED(d);
+	if(nwlog == maxwlog){
+		maxwlog = maxwlog ? maxwlog*2 : 1024;
+		wlog = realloc(wlog, maxwlog * sizeof wlog[0]);
+		if(wlog == nil)
+			fail("no memory");
+	}
+	wlog[nwlog].no = no;
+	wlog[nwlog].data = dup(data, Hbsize);
+	nwlog++;
+}
+
+static u64
+shuffle(u64 n)
+{
+	return rnd(n);
+}
+
+/* What file f holds now, which a block of it may hold after a crash. */
+static void
+keepver(int f)
+{
+	Ver *v;
+
+	if(nver == Maxver)
+		return;		/* the round ends at the next commit */
+	v = &vers[nver++];
+	v->id = node[f].id;
+	v->epoch = nsnap;
+	v->len = node[f].len;
+	v->data = dup(node[f].data, node[f].len);
+}
+
+static void
+takesnap(u64 seq)
+{
+	Snap *s;
+	int i;
+
+	if(nsnap == Maxsnap)
+		fail("crash: more than %d commits in a round", Maxsnap);
+	s = malloc(sizeof *s);
+	if(s == nil)
+		fail("no memory");
+	memmove(s->node, node, sizeof node);
+	for(i = 0; i < Nnode; i++)
+		if(node[i].used && !node[i].isdir)
+			s->node[i].data = dup(node[i].data, node[i].len);
+	s->seq = seq;
+	s->cwrite = -1;
+	snaps[nsnap++] = s;
+}
+
+static void
+endround(void)
+{
+	int i, k;
+
+	for(k = 0; k < nsnap; k++){
+		for(i = 0; i < Nnode; i++)
+			if(snaps[k]->node[i].used && !snaps[k]->node[i].isdir)
+				free(snaps[k]->node[i].data);
+		free(snaps[k]);
+	}
+	nsnap = 0;
+	for(i = 0; i < nver; i++)
+		free(vers[i].data);
+	nver = 0;
+	for(i = 0; i < nwlog; i++)
+		free(wlog[i].data);
+	nwlog = 0;
+}
+
+static int
+snapfind(Snap *s, int parent, char *name)
+{
+	int i;
+
+	for(i = 0; i < Nnode; i++)
+		if(s->node[i].used && s->node[i].parent == parent && i != parent && strcmp(s->node[i].name, name) == 0)
+			return i;
+	return -1;
+}
+
+/* Does block b (n bytes) of p, len bytes long and zero past them, have buf? */
+static int
+sameblk(uchar *buf, u64 n, u64 b, uchar *p, u64 len)
+{
+	u64 i, at;
+
+	for(i = 0; i < n; i++){
+		at = b*Hbsize + i;
+		if(buf[i] != (at < len ? p[at] : 0))
+			return 0;
+	}
+	return 1;
+}
+
+static void
+ckfile(Hfs *f, Snap *s, Snap *next, int epoch, int k, u64 ino, long K)
+{
+	Hinode *ip;
+	Node *n;
+	u64 b, len;
+	int i, ok;
+
+	n = &s->node[k];
+	ip = higet(f, ino);
+	if(ip->d.length != n->len)
+		fail("crash at %ld: %s: length %llu, should be %llu", K, n->name, ip->d.length, n->len);
+	for(b = 0; b*Hbsize < n->len; b++){
+		len = n->len - b*Hbsize;
+		if(len > Hbsize)
+			len = Hbsize;
+		if(hread(f, ip, buf, len, b*Hbsize) != (long)len)
+			fail("crash at %ld: %s: short read", K, n->name);
+		ok = sameblk(buf, len, b, n->data, n->len);
+		if(!ok && next != nil)
+			for(i = 0; i < Nnode && !ok; i++)
+				if(next->node[i].used && next->node[i].id == n->id)
+					ok = sameblk(buf, len, b, next->node[i].data, next->node[i].len);
+		for(i = 0; i < nver && !ok; i++)
+			if(vers[i].id == n->id && vers[i].epoch == epoch)
+				ok = sameblk(buf, len, b, vers[i].data, vers[i].len);
+		if(!ok)
+			fail("crash at %ld: %s (id %llu): block %llu is neither old nor new", K, n->name, n->id, b);
+	}
+	/* grown past a last block a later write may have filled: zeros, not that */
+	len = n->len % Hbsize;
+	if(len != 0 && len < Hbsize - 10 && (ip->d.flags & Finline) == 0){
+		hwrite(f, ip, "!", 1, n->len + 9);
+		if(hread(f, ip, buf, 10, n->len) != 10 || memcmp(buf, "\0\0\0\0\0\0\0\0\0!", 10) != 0)
+			fail("crash at %ld: %s grown, and the old last block shows what was past its end", K, n->name);
+	}
+	hiput(f, ip);
+}
+
+static void
+ckdir(Hfs *f, Snap *s, Snap *next, int epoch, int d, u64 ino, long K)
+{
+	Hinode *dp;
+	Hdirent e;
+	u64 off;
+	int n, want, i, k;
+
+	dp = higet(f, ino);
+	n = 0;
+	off = 0;
+	while(hdirnext(f, dp, &off, &e)){
+		k = snapfind(s, d, e.name);
+		if(k < 0)
+			fail("crash at %ld (as of commit %d of %d, %ld writes): directory %llu has %s, which it shouldn't",
+				K, epoch-1, nsnap-1, nwlog, dp->d.ino, e.name);
+		if((e.type == Tdir) != s->node[k].isdir)
+			fail("crash at %ld: %s is the wrong type", K, e.name);
+		if(s->node[k].isdir)
+			ckdir(f, s, next, epoch, k, e.ino, K);
+		else
+			ckfile(f, s, next, epoch, k, e.ino, K);
+		n++;
+	}
+	want = 0;
+	for(i = 0; i < Nnode; i++)
+		if(i != d && s->node[i].used && s->node[i].parent == d)
+			want++;
+	if(n != want)
+		fail("crash at %ld: directory %llu: %d entries, should be %d", K, dp->d.ino, n, want);
+	hiput(f, dp);
+}
+
+/* The disk after the first K writes of the round, crashed then mounted. */
+static void
+crashat(uchar *base, uchar *m2, long K)
+{
+	Bdev *d2;
+	Hfs *f;
+	Snap *s, *next;
+	long i;
+	int j, n;
+
+	memmove(m2, base, Ncrashblk * Hbsize);
+	for(i = 0; i < K; i++)
+		memmove(m2 + wlog[i].no*Hbsize, wlog[i].data, Hbsize);
+	for(j = 0; j+1 < nsnap && snaps[j+1]->cwrite < K; j++)
+		;
+	s = snaps[j];
+	next = j+1 < nsnap ? snaps[j+1] : nil;
+	d2 = bdevmem(m2, Ncrashblk);
+	if(waserror())
+		fail("crash at %ld: %s", K, herrstr());
+	if(rnd(4) == 0){
+		/* the replay itself stopped part way */
+		d2->wlimit = 1 + rnd(40);
+		f = hmount(d2, 0);
+		f->rdonly = 1;		/* let it go, writing nothing more */
+		hunmount(f);
+		bcrash(d2);
+		d2->wlimit = 0;
+		nreplay++;
+	}
+	f = hmount(d2, 0);
+	ckdir(f, s, next, j+1, 0, Iroot, K);
+	hunmount(f);
 	poperror();
+	if(d2->held != 0)
+		fail("crash at %ld: %d blocks held", K, d2->held);
+	n = hcheck(d2, 0);
+	if(n != 0)
+		fail("crash at %ld (after commit %d of %d): hearthck found %d problems", K, j, nsnap-1, n);
+	bdevclose(d2);
+	ncrash++;
+}
+
+static u64
+total(void)
+{
+	u64 t;
+	int i;
+
+	t = 0;
+	for(i = 0; i < Nnode; i++)
+		if(node[i].used)
+			t += node[i].len;
+	return t;
+}
+
+static void
+crashround(uchar *base, uchar *m2)
+{
+	u64 ncommit;
+	int i, nops;
+
+	remount(1);
+	memmove(base, mem, Ncrashblk * Hbsize);
+	takesnap(0);
+	dev->logwrite = logwrite;
+	dev->shuffle = shuffle;
+	nops = 1 + rnd(60);
+	for(i = 0; i < nops; i++){
+		hosttime += 1000;
+		ncommit = fs->ncommit;
+		switch(total() > Ncrashblk*Hbsize/6 ? 4 + rnd(2) : rnd(10)){
+		case 0: case 1: case 2: opcreate(); break;
+		case 3: case 6: case 7: opwrite(); break;
+		case 4: optrunc(); break;
+		case 5: opremove(); break;
+		case 8: oprename(); break;
+		case 9:
+			if(waserror())
+				fail("sync: %s", herrstr());
+			hsync(fs);
+			poperror();
+			break;
+		}
+		if(fs->broken)
+			fail("crash: broken: %s", err);
+		if(fs->ncommit > ncommit + 1)
+			fail("crash: two commits in one operation");
+		if(fs->ncommit != ncommit)
+			takesnap(fs->seq - 1);
+		if(nver == Maxver)
+			break;
+	}
+	if(waserror())
+		fail("sync: %s", herrstr());
+	ncommit = fs->ncommit;
+	hsync(fs);
+	poperror();
+	if(fs->ncommit != ncommit)
+		takesnap(fs->seq - 1);
+	dev->logwrite = nil;
+	dev->shuffle = nil;
+	crashpoints(base, m2);
+	endround();
+}
+
+static int
+mnew(int parent, char *name, int isdir, u64 ino)
+{
+	int i;
+
+	for(i = 0; i < Nnode && node[i].used; i++)
+		;
+	if(i == Nnode)
+		fail("crash: no room in the model");
+	memset(&node[i], 0, sizeof node[i]);
+	node[i].used = 1;
+	node[i].isdir = isdir;
+	node[i].parent = parent;
+	strcpy(node[i].name, name);
+	node[i].ino = ino;
+	node[i].id = nextid++;
+	return i;
+}
+
+/* the crash points: the start, the end, each side of each commit block, a few others */
+static void
+crashpoints(uchar *base, uchar *m2)
+{
+	long k, K;
+	int i, j;
+
+	for(j = 1; j < nsnap; j++){
+		for(k = nwlog-1; k >= 0; k--)
+			if(wlog[k].no >= fs->sb.jstart && wlog[k].no < fs->dstart &&
+			   hsealed(wlog[k].data, wlog[k].no, Kjcommit) && hg64(wlog[k].data) == snaps[j]->seq)
+				break;
+		if(k < 0)
+			fail("crash: commit %llu isn't in the log", snaps[j]->seq);
+		snaps[j]->cwrite = k;
+	}
+	crashat(base, m2, 0);
+	crashat(base, m2, nwlog);
+	for(j = 1; j < nsnap; j++){
+		crashat(base, m2, snaps[j]->cwrite);
+		crashat(base, m2, snaps[j]->cwrite + 1);
+	}
+	for(i = 0; i < 12 && nwlog > 0; i++){
+		K = rnd(nwlog + 1);
+		crashat(base, m2, K);
+	}
+}
+
+static void
+csync(void)
+{
+	if(waserror())
+		fail("sync: %s", herrstr());
+	hsync(fs);
+	poperror();
+	takesnap(fs->seq - 1);
+}
+
+/*
+ * A freed block that's in the journal, had again before a checkpoint:
+ * a directory gets a block (journaled), is removed (the block freed),
+ * and a new file's search for a block begins at it. If the file got it,
+ * a replay would write the directory's old copy over the file's data.
+ */
+static void
+revokeround(uchar *base, uchar *m2)
+{
+	Hinode *dp, *sub, *ip;
+	char name[32];
+	u64 x, got;
+	int d, i, f;
+	int kids[8];
+
+	remount(1);
+	memmove(base, mem, Ncrashblk * Hbsize);
+	takesnap(0);
+	dev->logwrite = logwrite;
+	fs->txmax = ~0ULL;	/* commits only at the syncs, each one kept */
+	if(waserror())
+		fail("revoke: %s", herrstr());
+	dp = get(0);
+	snprint(name, sizeof name, "revoked%llu", nextid);
+	sub = hcreate(fs, dp, name, DMDIR|0755, 0);
+	d = mnew(0, name, 1, sub->d.ino);
+	for(i = 0; i < 8; i++){
+		snprint(name, sizeof node[0].name, "f%d-quite-long-x", i);	/* 15 bytes: 8 won't fit inline */
+		ip = hcreate(fs, sub, name, 0644, 0);
+		kids[i] = mnew(d, name, 0, ip->d.ino);
+		hiput(fs, ip);
+	}
+	if(sub->d.flags & Finline)
+		fail("revoke: the directory is still inline");
+	x = hbmap(fs, sub, 0);
+	csync();
+	for(i = 0; i < 8; i++){
+		hremove(fs, sub, node[kids[i]].name);
+		memset(&node[kids[i]], 0, sizeof node[kids[i]]);
+	}
+	hiput(fs, sub);
+	hremove(fs, dp, node[d].name);
+	memset(&node[d], 0, sizeof node[d]);
+	csync();
+	if(hbmapget(fs, Ibmap, x))
+		fail("revoke: block %llu not freed", x);
+	fs->bgoal = x;		/* where the next file's first block is looked for */
+	snprint(name, sizeof name, "after%llu", nextid);
+	ip = hcreate(fs, dp, name, 0644, 0);
+	f = mnew(0, name, 0, ip->d.ino);
+	memset(buf, 'F', Hbsize);
+	hwrite(fs, ip, buf, Hbsize, 0);
+	modelwrite(&node[f], buf, Hbsize, 0);
+	got = hbmap(fs, ip, 0);
+	hiput(fs, ip);
+	hiput(fs, dp);
+	poperror();
+	csync();
+	dev->logwrite = nil;
+	clean("revoke");
+	crashpoints(base, m2);
+	endround();
+	if(got == x)
+		fail("revoke: block %llu, freed and in the journal, had again", x);
+}
+
+static void
+crashes(int rounds)
+{
+	uchar uuid[16], *base, *m2;
+	int i;
+
+	/* a small file system of its own, so a crash's copy of the disk is quick */
+	hunmount(fs);
+	for(i = 0; i < Nnode; i++)
+		free(node[i].data);
+	memset(node, 0, sizeof node);
+	memset(uuid, 9, sizeof uuid);
+	hformat(dev, Ncrashblk, "crash", uuid);
+	mount();
+	node[0].used = 1;
+	node[0].isdir = 1;
+	node[0].ino = Iroot;
+	base = malloc(Ncrashblk * Hbsize);
+	m2 = malloc(Ncrashblk * Hbsize);
+	if(base == nil || m2 == nil)
+		fail("no memory");
+	crashing = 1;
+	for(step = 0; step < rounds; step++)
+		if(step % 4 == 3)
+			revokeround(base, m2);
+		else
+			crashround(base, m2);
+	crashing = 0;
+	free(base);
+	free(m2);
+	remount(1);
+	everything();
+}
+
+/* Blocks the host's cache holds pinned: after an unmount, none. */
+static int
+npinned(Bdev *d)
+{
+	Buf *b;
+	int n;
+
+	n = 0;
+	for(b = d->all; b != nil; b = b->next)
+		if(b->flags & Bpinned)
+			n++;
+	return n;
+}
+
+/*
+ * What the kernel review found (2026-11-26): a transaction too large for
+ * the journal left a block pinned that no discard would find; a rename
+ * whose retry commit failed kept its inode, so the file system could
+ * never be unmounted. Each on a small file system of its own.
+ */
+static void
+journaledges(void)
+{
+	uchar uuid[16];
+	Hinode *dp, *sub, *ip;
+	char name[64];
+	u64 off;
+	int i, bad;
+
+	hunmount(fs);
+	memset(uuid, 5, sizeof uuid);
+	hformat(dev, Ncrashblk, "edges", uuid);
+	mount();
+
+	/* a transaction the journal can't hold: broken, and nothing of it left pinned */
+	fs->jused = fs->sb.jlen - 3;
+	dp = get(0);
+	if(!waserror()){
+		hiput(fs, hcreate(fs, dp, "toobig", 0644, 0));
+		fail("edges: a transaction past the journal's end");
+	}
+	if(strstr(herrstr(), "too large") == nil || !fs->broken)
+		fail("edges: too large: '%s', broken %d", herrstr(), fs->broken);
+	hiput(fs, dp);
+	clean("edges");
+	if(waserror())
+		fail("edges: unmount: %s", herrstr());
+	hunmount(fs);
+	poperror();
+	if(npinned(dev) != 0)
+		fail("edges: %d blocks pinned after the unmount", npinned(dev));
+	bforget(dev);
+	mount();
+	if(waserror())
+		fail("edges: %s", herrstr());
+	dp = get(0);
+	if(hlookup(fs, dp, "toobig", 6) != 0)
+		fail("edges: the transaction too large reached the disk");
+
+	/*
+	 * A rename that needs a block when the only free one waits for a
+	 * commit, which then fails: the error, and the inode let go.
+	 */
+	sub = hcreate(fs, dp, "rf", DMDIR|0755, 0);
+	for(i = 0; i < 6; i++){
+		snprint(name, sizeof name, "a%d-eleven-", i);	/* 10 bytes: six records fill 144 of the inode's 160 */
+		hiput(fs, hcreate(fs, sub, name, 0644, 0));
+	}
+	if((sub->d.flags & Finline) == 0)
+		fail("edges: rf isn't inline");
+	ip = hcreate(fs, dp, "victim", 0644, 0);
+	memset(buf, 'v', Hbsize);
+	hwrite(fs, ip, buf, Hbsize, 0);
+	hiput(fs, ip);
+	ip = hcreate(fs, dp, "filler", 0644, 0);
+	poperror();
+	memset(buf, 'f', sizeof buf);
+	for(off = 0; ; off += Maxwrite){
+		if(waserror()){
+			strcpy(err, herrstr());
+			expect("edges: filling", Efull, nil);
+			break;
+		}
+		hwrite(fs, ip, buf, Maxwrite, off);
+		poperror();
+	}
+	for(;; off += Hbsize){
+		if(waserror())
+			break;
+		hwrite(fs, ip, buf, Hbsize, off);
+		poperror();
+	}
+	hiput(fs, ip);
+	if(waserror())
+		fail("edges: %s", herrstr());
+	hsync(fs);
+	hremove(fs, dp, "victim");
+	poperror();
+	if(fs->sb.nfree != fs->nexcl || fs->nexcl == 0)
+		fail("edges: %llu free, %llu waiting", fs->sb.nfree, fs->nexcl);
+	faultrate = 1000;
+	writefaults = 1;
+	dev->fault = fault;
+	bad = 0;
+	if(waserror()){
+		bad = 1;
+		strcpy(err, herrstr());
+	}else{
+		hrename(fs, sub, "a0-eleven-", "a0-now-a-name-of-forty-bytes-or-so-xxxxx");
+		poperror();
+	}
+	dev->fault = nil;
+	writefaults = 0;
+	if(!bad || !fs->broken)
+		fail("edges: a rename whose retry's commit failed: error %d, broken %d", bad, fs->broken);
+	hiput(fs, sub);
+	hiput(fs, dp);
+	clean("edges");
+	if(waserror())
+		fail("edges: unmount after the rename: %s", herrstr());
+	hunmount(fs);
+	poperror();
+	if(npinned(dev) != 0)
+		fail("edges: %d blocks pinned after the unmount", npinned(dev));
+	bforget(dev);
+	mount();
+	if(waserror())
+		fail("edges: unmount: %s", herrstr());
+	hunmount(fs);
+	poperror();
+	check("the edges");
+	mount();
 }
 
 int
@@ -1064,9 +1719,13 @@ main(int argc, char **argv)
 	fragment();
 	phase = "random again";
 	randomops(steps / 4);
-	remount(1);
-	printf("hearthtest: seed %llu: %ld steps on %llu blocks; %d faults, %d of %d episodes ending read only: ok\n",
-		seed, steps, nblock, nfaults, nbroken, nepisode);
+	phase = "crash";
+	crashes(steps / 100 > 10 ? steps / 100 : 10);
+	phase = "journal edges";
+	journaledges();
+	printf("hearthtest: seed %llu: %ld steps on %llu blocks; %d faults, %d of %d episodes ending read only; "
+		"%ld crashes, %ld replays cut short: ok\n",
+		seed, steps, nblock, nfaults, nbroken, nepisode, ncrash, nreplay);
 	hunmount(fs);
 	bdevclose(dev);
 	free(mem);

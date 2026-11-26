@@ -16,7 +16,7 @@ mingw32-make test-all           the same on BIOS and UEFI: run before calling an
 mingw32-make budget             line counts against docs/design.md §6
 mingw32-make test-vbox          the same cases in VirtualBox, BIOS and EFI (ONLY= too): before a milestone is done
 mingw32-make vbox               boot in VirtualBox (BIOS, EFI): serial logs and screens in build/vbox
-mingw32-make hosttest           Hearth's shared code on the host, ASan+UBSan: random ops, faults, mkhearth (minutes)
+mingw32-make hosttest           Hearth's shared code on the host, ASan+UBSan: random ops, faults, crashes, mkhearth (a minute)
 python tools/qemu.py --headless --timeout 20 --shot build/shot.png      boot, print the serial log, save the screen
 python tools/qemu.py --headless --smp 1 --cmdline "root=rom test=null"  boot with another kernel command line
 python tools/vbox.py --cmdline root=rom --type "echo hi" --type exit     type at rc in VirtualBox

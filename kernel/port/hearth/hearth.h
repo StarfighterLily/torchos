@@ -28,6 +28,8 @@ enum {
 	Hminblocks	= 512,		/* the smallest file system, 2 MB */
 	Hjmin		= 64,		/* the journal's length, in blocks */
 	Hjmax		= 8192,
+	Hjhdr		= 32,		/* a journal descriptor or commit block before its list */
+	Hjper		= (Hcontents-Hjhdr)/8,	/* home block numbers a descriptor lists: 506 */
 	Hversion	= 1,
 
 	/* the special files (inodes below Ifirst) */
@@ -74,6 +76,8 @@ typedef struct Hext Hext;
 typedef struct Hinode Hinode;
 typedef struct Hdirent Hdirent;
 typedef struct Hfs Hfs;
+typedef struct Hset Hset;
+typedef struct Hrun Hrun;
 
 /* An inode as it is on the disk, unpacked. */
 struct Hdinode {
@@ -138,6 +142,18 @@ struct Hdirent {
 	char	name[Hmaxname+1];
 };
 
+/* A set of block numbers (never 0), for the journal. */
+struct Hset {
+	u64	*v;		/* open addressing; 0 is empty */
+	u32	n, cap;		/* cap a power of two, at least twice what it may hold */
+};
+
+/* Blocks freed, not to be had again yet. */
+struct Hrun {
+	u64	start;
+	u64	len;
+};
+
 struct Hfs {
 	Bdev	*dev;
 	Hsuper	sb;
@@ -151,6 +167,20 @@ struct Hfs {
 	int	sbdirty;
 	int	ntx;		/* operations under way (htxbegin) */
 	u64	bgoal;		/* where the next block is looked for */
+
+	/* the journal (journal.c) */
+	u64	jhead;		/* where the next transaction goes, from jstart */
+	u64	jused;		/* journal blocks written since the last checkpoint */
+	u64	seq;		/* the next transaction's sequence number */
+	u64	*txv;		/* the running transaction's blocks, in order, pinned in the cache */
+	Hset	tx;		/* and as a set */
+	Hset	logged;		/* blocks in the journal since the last checkpoint */
+	Hrun	*freed;		/* freed in the running transaction: not to be had before it commits */
+	Hrun	*held;		/* freed, and in the journal: not before a checkpoint */
+	int	nfreed, maxfreed, nheld, maxheld;
+	u64	nexcl;		/* free blocks in freed and held */
+	u64	txmax;		/* htxend commits a transaction this big: a quarter of the journal */
+	u64	ncommit, ncheckpoint, nreplayed;
 };
 
 /* fmt.c: the format */
@@ -184,11 +214,25 @@ void	htxend(Hfs*);
 void	htxerr(Hfs*);		/* htxend for one that failed: broken, unless the error came before any change */
 Buf*	hmread(Hfs*, u64 no, int kind);	/* a metadata block, its trailer checked */
 Buf*	hmget(Hfs*, u64 no);	/* a metadata block to be written whole, zeroed */
-void	hmdirty(Hfs*, Buf*, int kind);	/* changed metadata: sealed and written behind */
+void	hmdirty(Hfs*, Buf*, int kind);	/* changed metadata: sealed, and pinned into the running transaction */
 void	hddirty(Hfs*, Buf*);	/* changed file data */
 void	hwritable(Hfs*);	/* error unless changes are allowed */
+void	hsuperpin(Hfs*);	/* the superblock as it is now, into the running transaction */
+void	hsuperput(Hfs*);	/* and written home, not journaled */
 noreturn void	hbad(Hfs*, u64 no);	/* a block that isn't what it should be */
 noreturn void	hfail(Hfs*);	/* a change failed part way: error, and no more changes */
+
+/* journal.c: transactions, commit, checkpoint, replay */
+void	hjopen(Hfs*);		/* at mount: replay if it must */
+void	hjclose(Hfs*);
+void	hjpin(Hfs*, Buf*);	/* a changed metadata block, into the running transaction */
+void	hjdiscard(Hfs*);	/* the running transaction forgotten, its blocks too */
+void	hcommit(Hfs*);
+void	hcheckpoint(Hfs*);	/* every committed block home, and the journal empty */
+void	hjfreed(Hfs*, u64 no, u64 n);	/* blocks about to be freed: not to be had again yet */
+u32	hjavail(Hfs*, u64 no, u32 n, u64 *skip);	/* how many from no may be had; 0 and where to look next */
+int	htxretry(Hfs*);		/* after htxerr: 1 if it committed to free blocks: try again, once */
+u64	hjscan(Hfs*, int replay, u64 *end, u64 *endseq);	/* whole transactions from the replay point */
 
 /* alloc.c: the bitmaps */
 u64	hballoc(Hfs*, u64 goal, u32 want, u32 *got);

@@ -3,11 +3,10 @@
  * writing it back, and the metadata blocks everything else goes through
  * (docs/storage.md, "Hearth").
  *
- * The journal (docs/storage.md, "Crash safety") is not here yet: an
- * operation is bracketed by htxbegin and htxend, which is where it will
- * become a transaction, and metadata goes out through hmdirty, which is
- * where it will be journaled. Until then a crash can leave the file
- * system inconsistent, and a mount of one not cleanly unmounted says so.
+ * An operation is bracketed by htxbegin and htxend, and its metadata
+ * goes out through hmdirty into the journal's running transaction
+ * (journal.c), which htxend commits once it's a quarter of the journal;
+ * hsync commits it whatever its size, and #H every few seconds.
  */
 #include "hearthsys.h"
 #include "hearth.h"
@@ -75,16 +74,16 @@ hmget(Hfs *fs, u64 no)
 	return b;
 }
 
+/* Changed metadata: sealed, and into the running transaction. */
 void
 hmdirty(Hfs *fs, Buf *b, int kind)
 {
-	USED(fs);
 	b->checked = 0;
 	if(kind != Kinode){
 		hseal(b->data, b->no, kind);
 		b->checked = kind;
 	}
-	bdwrite(b);
+	hjpin(fs, b);
 }
 
 /* Not metadata now, whatever it was: never trusted as any without a check. */
@@ -106,6 +105,27 @@ superwrite(Bdev *dev, Hsuper *sb, u64 no)
 	hseal(b->data, no, Ksuper);
 	b->checked = Ksuper;
 	bdwrite(b);
+}
+
+void
+hsuperpin(Hfs *fs)
+{
+	Buf *b;
+
+	fs->sb.inotab = fs->inotab.d;
+	b = bget(fs->dev, 1);
+	hsuperpack(b->data, &fs->sb);
+	hseal(b->data, 1, Ksuper);
+	b->checked = Ksuper;
+	fs->sbdirty = 0;
+	hjpin(fs, b);
+}
+
+void
+hsuperput(Hfs *fs)
+{
+	fs->sb.inotab = fs->inotab.d;
+	superwrite(fs->dev, &fs->sb, 1);
 }
 
 void
@@ -143,17 +163,25 @@ htxerr(Hfs *fs)
 	htxend(fs);
 }
 
-/* The end of an operation that worked (or an inner one, whatever it did). */
+/*
+ * The end of an operation that worked (or an inner one, whatever it
+ * did): the transaction committed if it's large. The operation is done
+ * whether or not the commit works; if it doesn't, the file system is
+ * broken and says so, and refuses the next change.
+ */
 void
 htxend(Hfs *fs)
 {
 	if(--fs->ntx > 0)
 		return;
-	if(fs->sbdirty && !fs->rdonly){
-		fs->sbdirty = 0;
-		fs->sb.inotab = fs->inotab.d;
-		superwrite(fs->dev, &fs->sb, 1);
+	if(fs->rdonly || fs->broken || fs->tx.n + fs->sbdirty < fs->txmax)
+		return;
+	if(waserror()){
+		print("hearth: commit: %s\n", herrstr());
+		return;
 	}
+	hcommit(fs);
+	poperror();
 }
 
 /*
@@ -265,6 +293,9 @@ hformat(Bdev *dev, u64 nblock, char *name, uchar uuid[16])
 
 	memset(blk, 0, Hbsize);
 	put(dev, 0, blk, Kdata);
+	/* an old file system's journal mustn't be replayed into this one */
+	for(i = 2; i < 2+j; i++)
+		put(dev, i, blk, Kdata);
 	for(i = 0; i < Ifirst; i++)
 		hinodepack(blk + i*Hinosize, &d[i]);	/* a free slot is d[i] zero: number 0 */
 	put(dev, itab, blk, Kinode);
@@ -300,6 +331,7 @@ hformat(Bdev *dev, u64 nblock, char *name, uchar uuid[16])
 static void
 freefs(Hfs *fs)
 {
+	hjclose(fs);
 	free(fs->inotab.ext);
 	free(fs->inotab.xblk);
 	free(fs);
@@ -336,9 +368,12 @@ hmount(Bdev *dev, int rdonly)
 	if(!ok)
 		error(Enotfs);
 	if(fs->sb.nblock > dev->nblock || fs->sb.nblock < Hminblocks || fs->sb.jstart != 2 ||
-	   fs->sb.jlen < Hjmin || fs->sb.jlen > fs->sb.nblock/2)
+	   fs->sb.jlen < Hjmin || fs->sb.jlen > Hjmax || fs->sb.jlen > fs->sb.nblock/2 ||
+	   fs->sb.jreplay < fs->sb.jstart || fs->sb.jreplay >= fs->sb.jstart + fs->sb.jlen || fs->sb.jseq == 0)
 		error(Enotfs);
 	fs->dstart = 2 + fs->sb.jlen;
+	fs->unclean = (fs->sb.flags & Sclean) == 0;
+	hjopen(fs);		/* replays the journal: the superblock may be another now */
 	fs->inotab.d = fs->sb.inotab;
 	fs->inotab.ref = 1;
 	fs->inotab.extdirty = -1;
@@ -355,7 +390,6 @@ hmount(Bdev *dev, int rdonly)
 	hiextload(fs, fs->imapf);
 	if(fs->bmapf->nblk*Hbitsper < fs->sb.nblock || fs->imapf->nblk*Hbitsper < fs->inotab.d.length/Hinosize)
 		error(Enotfs);
-	fs->unclean = (fs->sb.flags & Sclean) == 0;
 	if(!rdonly){
 		fs->sb.flags &= ~Sclean;
 		fs->sb.mounted = nsec();
@@ -367,37 +401,24 @@ hmount(Bdev *dev, int rdonly)
 }
 
 /*
- * Every dirty block to the disk. A write that failed (now, or behind,
- * since the last) leaves the disk without a change the cache had, and
- * the cache has forgotten it: no more changes, and never marked clean.
+ * Everything changed so far committed, and so on the disk (fsync). A
+ * write that failed (now, or behind, since the last) leaves the disk
+ * without a change the cache had: no more changes, and never marked
+ * clean.
  */
-static void
-flush(Hfs *fs)
-{
-	if(waserror()){
-		fs->broken = 1;
-		nexterror();
-	}
-	bsync(fs->dev);
-	poperror();
-}
-
 void
 hsync(Hfs *fs)
 {
 	if(fs->rdonly)
 		return;
-	if(fs->sbdirty){
-		fs->sbdirty = 0;
-		fs->sb.inotab = fs->inotab.d;
-		superwrite(fs->dev, &fs->sb, 1);
-	}
-	flush(fs);
+	hcommit(fs);
 }
 
 /*
- * Only the special files may still be in use. A clean unmount writes
- * the superblock marked clean, and its copy.
+ * Only the special files may still be in use. A clean unmount commits,
+ * checkpoints, and writes the superblock marked clean, and its copy. A
+ * broken file system's running transaction is forgotten, never written:
+ * the next mount replays what had committed.
  */
 void
 hunmount(Hfs *fs)
@@ -407,16 +428,21 @@ hunmount(Hfs *fs)
 	for(ip = fs->inodes; ip != nil; ip = ip->link)
 		if(ip != fs->bmapf && ip != fs->imapf && ip != fs->namesf)
 			error(Einuse);
-	if(!fs->rdonly){
-		hsync(fs);
-		if(!fs->broken){
-			fs->sb.flags |= Sclean;
-			fs->sb.inotab = fs->inotab.d;
-			superwrite(fs->dev, &fs->sb, 1);
-			superwrite(fs->dev, &fs->sb, fs->sb.nblock-1);
-			flush(fs);
+	if(!fs->rdonly && !fs->broken){
+		hcommit(fs);
+		hcheckpoint(fs);
+		if(waserror()){
+			fs->broken = 1;
+			nexterror();
 		}
+		fs->sb.flags |= Sclean;
+		hsuperput(fs);
+		superwrite(fs->dev, &fs->sb, fs->sb.nblock-1);
+		bsync(fs->dev);
+		poperror();
 	}
+	if(fs->tx.n > 0)
+		hjdiscard(fs);
 	hiput(fs, fs->namesf);
 	hiput(fs, fs->imapf);
 	hiput(fs, fs->bmapf);
