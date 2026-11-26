@@ -15,14 +15,16 @@ kernel/
                page.c segment.c commit.c image.c alloc.c error.c rendez.c timer.c parse.c (the ctl grammar)
                pci.c (enumeration, BARs, MSI: the same wherever there is PCI) sdpart.c (GPT and MBR, for #S)
                bcache.c (the block cache)
-               hearth/*.c ip/*.c
+               hearth/*.c (fmt.c the format, fs.c alloc.c inode.c dir.c, check.c hearthck: shared with the host tools)
+               ip/*.c
                lock.c cons.c tty.c (the line discipline) kbd.c mouse.c
   x86_64/      entry.S trap.c mmu.c apic.c ioapic.c acpi.c pci.c (configuration space) hpet.c tsc.c rtc.c smp.c fpu.c
                boot-limine.c
   arm64/       entry.S trap.c mmu.c gic.c timer.c dtb.c smp.c fpu.c boot-limine.c boot-linux.c
   drivers/     virtio.c (the PCI transport, virtqueues) virtio-blk.c ahci.c nvme.c ide.c e1000.c rtl8169.c xhci.c ehci.c i8042.c uart16550.c pl011.c
                hda.c ac97.c fb.c simplefb.c ...
-  include/     u.h (types), lib.h, port.h (Proc, Mach, Chan...), archfns.h, error.h; dat.h and fns.h per arch
+  include/     u.h (types), lib.h, port.h (Proc, Mach, Chan...), archfns.h, error.h, hearthsys.h (what Hearth's
+               shared code is given); dat.h and fns.h per arch
 ```
 
 `port/` never includes an architecture's headers; each architecture provides the functions listed in

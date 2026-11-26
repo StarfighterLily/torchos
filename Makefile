@@ -8,6 +8,7 @@
 #	make run            QEMU with a window; run-uefi for OVMF; run-iso for the ISO; debug to wait for a debugger
 #	make vbox           boot in VirtualBox, BIOS and EFI: serial log and screen in build/vbox
 #	make budget         line counts against docs/design.md §6
+#	make hosttest       Hearth's shared code on the host, with ASan and UBSan    SEEDS=n
 #
 # On Windows this is run as mingw32-make. Recipes are plain program
 # invocations with no shell syntax, so it works the same from Git Bash,
@@ -35,7 +36,7 @@ CFLAGS	:= --target=$(TARGET) -std=c17 -ffreestanding -fno-builtin -nostdlib -fno
 
 ASFLAGS	:= --target=$(TARGET) -g -Wall -Werror -Ikernel/include -Ikernel/$(ARCH) -MMD -MP
 
-KSRC	:= $(wildcard kernel/port/*.c) $(wildcard kernel/$(ARCH)/*.c) $(wildcard kernel/$(ARCH)/*.S) \
+KSRC	:= $(wildcard kernel/port/*.c) $(wildcard kernel/port/hearth/*.c) $(wildcard kernel/$(ARCH)/*.c) $(wildcard kernel/$(ARCH)/*.S) \
 	$(addprefix kernel/drivers/,$(DRIVERS))
 KOBJ	:= $(patsubst %,$(B)/%.o,$(basename $(KSRC))) $(B)/gen/font.o
 
@@ -64,10 +65,23 @@ DIRBIN	:= $(addprefix $(B)/root/bin/,$(CMDDIRS))
 DIROBJ	:= $(patsubst %.c,$(B)/%.o,$(wildcard cmd/*/*.c))
 UOBJ	:= $(LIBCOBJ) $(LIBBIOOBJ) $(LIB9POBJ) $(LIBTHREADOBJ) $(CRT0) $(patsubst %,$(B)/cmd/%.o,$(CMDS)) $(DIROBJ)
 
-# The output directories are made here, once, so no recipe needs mkdir.
-$(shell $(PYTHON) -c "import os,sys;[os.makedirs(d,exist_ok=True) for d in sys.argv[1:]]" $(sort $(dir $(KOBJ) $(UOBJ))) $(B)/test $(B)/root/bin)
+# Hearth's shared code (kernel/port/hearth/) built for the host too
+# (docs/storage.md, "In the kernel: #H"): mkhearth and hearthck, and the
+# host test, with the sanitizers. tools/hosttest.py puts their runtime
+# on the PATH where the host needs it (Windows).
+HOSTCC	:= clang
+HB	:= build/hearth
+EXE	:= $(if $(filter Windows_NT,$(OS)),.exe,)
+HOSTCFLAGS := -std=c17 -O1 -g -Wall -Wextra -Werror -Itools/hearth -Ikernel/port/hearth
+SANFLAGS := -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer
+HEARTHSRC := $(wildcard kernel/port/hearth/*.c) tools/hearth/host.c
+HEARTHDEP := $(HEARTHSRC) kernel/port/hearth/hearth.h tools/hearth/hearthsys.h
+SEEDS	?= 8
 
-.PHONY: all kernel iso run run-uefi run-iso debug test test-all test-vbox vbox budget clean
+# The output directories are made here, once, so no recipe needs mkdir.
+$(shell $(PYTHON) -c "import os,sys;[os.makedirs(d,exist_ok=True) for d in sys.argv[1:]]" $(sort $(dir $(KOBJ) $(UOBJ))) $(B)/test $(B)/root/bin $(HB))
+
+.PHONY: all kernel iso run run-uefi run-iso debug test test-all test-vbox vbox budget hosttest clean
 
 all: $(B)/torch.img
 
@@ -175,6 +189,24 @@ vbox: all
 
 budget:
 	$(PYTHON) tools/budget.py
+
+$(HB)/mkhearth$(EXE): tools/hearth/mkhearth.c $(HEARTHDEP)
+	$(HOSTCC) $(HOSTCFLAGS) -o $@ tools/hearth/mkhearth.c $(HEARTHSRC)
+
+$(HB)/hearthck$(EXE): tools/hearth/hearthck.c $(HEARTHDEP)
+	$(HOSTCC) $(HOSTCFLAGS) -o $@ tools/hearth/hearthck.c $(HEARTHSRC)
+
+$(HB)/hearthtest$(EXE): tests/host/hearthtest.c $(HEARTHDEP)
+	$(HOSTCC) $(HOSTCFLAGS) $(SANFLAGS) -o $@ tests/host/hearthtest.c $(HEARTHSRC)
+
+$(HB)/mkhearth-san$(EXE): tools/hearth/mkhearth.c $(HEARTHDEP)
+	$(HOSTCC) $(HOSTCFLAGS) $(SANFLAGS) -o $@ tools/hearth/mkhearth.c $(HEARTHSRC)
+
+$(HB)/hearthck-san$(EXE): tools/hearth/hearthck.c $(HEARTHDEP)
+	$(HOSTCC) $(HOSTCFLAGS) $(SANFLAGS) -o $@ tools/hearth/hearthck.c $(HEARTHSRC)
+
+hosttest: $(HB)/hearthtest$(EXE) $(HB)/mkhearth-san$(EXE) $(HB)/hearthck-san$(EXE) $(HB)/mkhearth$(EXE) $(HB)/hearthck$(EXE) $(B)/root.tar
+	$(PYTHON) tools/hosttest.py --dir $(HB) --root $(B)/root.tar --seeds $(SEEDS)
 
 clean:
 	$(PYTHON) -c "import os,shutil;[shutil.rmtree(e.path,True) if e.is_dir() else os.remove(e.path) for e in os.scandir('build') if e.name!='host']"

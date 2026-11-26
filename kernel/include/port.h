@@ -1123,6 +1123,7 @@ struct Buf {
 	uvlong	no;
 	uchar	*data;		/* Bsize bytes */
 	QLock	lk;		/* held by whoever bread gave it to */
+	int	checked;	/* the holder's: what a file system checked data as (bcache sets 0 when data isn't that any more) */
 
 	/* bcache.c's, under its lock */
 	int	flags;

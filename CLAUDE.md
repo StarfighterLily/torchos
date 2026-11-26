@@ -16,6 +16,7 @@ mingw32-make test-all           the same on BIOS and UEFI: run before calling an
 mingw32-make budget             line counts against docs/design.md §6
 mingw32-make test-vbox          the same cases in VirtualBox, BIOS and EFI (ONLY= too): before a milestone is done
 mingw32-make vbox               boot in VirtualBox (BIOS, EFI): serial logs and screens in build/vbox
+mingw32-make hosttest           Hearth's shared code on the host, ASan+UBSan: random ops, faults, mkhearth (minutes)
 python tools/qemu.py --headless --timeout 20 --shot build/shot.png      boot, print the serial log, save the screen
 python tools/qemu.py --headless --smp 1 --cmdline "root=rom test=null"  boot with another kernel command line
 python tools/vbox.py --cmdline root=rom --type "echo hi" --type exit     type at rc in VirtualBox
@@ -44,8 +45,9 @@ kernel/drivers/  one file per driver; listed per architecture in mk/ARCH.mk
 kernel/include/  u.h (types) lib.h (print, mem*, str*) port.h (portable data and functions) archfns.h (what an
                  architecture must provide)
 lib/libc/        the C library for programs; cmd/ a program per file, built into root.tar's /bin
-tools/           host tools, all Python: mkimage (boot image) mkiso mkxorriso mkroot mkar mkfont mksyms qemu torchrun budget
-tests/cases/     transcript tests; tests/expected/ their recorded output
+tools/           host tools in Python: mkimage (boot image) mkiso mkxorriso mkroot mkar mkfont mksyms qemu torchrun budget
+                 hosttest; and tools/hearth/ in C: mkhearth, hearthck, the host's hearthsys.h (Hearth's code is shared)
+tests/cases/     transcript tests; tests/expected/ their recorded output; tests/host/ tests built for the host
 root/            files that go into root.tar as they are
 third_party/     limine/ (binary release) fonts/ (Spleen). Not ours: don't edit
 build/           everything generated

@@ -60,7 +60,8 @@ torchos/
   lib/             libc libbio libregexp libthread lib9p libgfx libip libsec libflate ape
   cmd/             one directory or file per program: rc/ init/ ls.c ... lantern/ ip/ usb/ ash/
   root/            files for the system image as they are: lib/namespace lib/startup lib/motd lib/ndb/ lib/font/ sys/man/
-  tools/           host programs: mkhearth hearthck mkroot mksyms u9srv.py netlog.py torchrun.py vbox.py
+  tools/           host programs: hearth/ (mkhearth hearthck, and the host's side of Hearth's shared code) mkroot mksyms
+                   hosttest.py u9srv.py netlog.py torchrun.py vbox.py
   tests/           cases/ expected/ host/ (unit tests built for the host) data/
   third_party/     limine/ monocypher/ bearssl/ uacpi/ lodepng/ fonts/ (each with VERSION and LICENSE)
   Makefile         top level; mk/*.mk per architecture and per part
@@ -312,7 +313,7 @@ Cases that write a disk get a fresh copy of `disk.img`, and `hearthck` of it is 
 
 | | |
 |-|-|
-| **Host unit tests** (`make hosttest`) | Libraries and Hearth built for the host: `libregexp` against Python's `re` (`retest`'s generator, from Flare), 9P message packing and unpacking, the ctl parsers, `print`'s verbs, Hearth under random operations with `hearthck` after each batch and after simulated crashes (writes dropped at a random point, then replay). With ASan and UBSan where the host supports them (Linux, WSL) |
+| **Host unit tests** (`make hosttest`) | Libraries and Hearth built for the host: `libregexp` against Python's `re` (`retest`'s generator, from Flare), 9P message packing and unpacking, the ctl parsers, `print`'s verbs, Hearth under random operations with `hearthck` after each batch and after simulated crashes (writes dropped at a random point, then replay). With ASan and UBSan, which LLVM-MinGW has on Windows too (`tools/hosttest.py` puts its DLL on the `PATH`). Built so far: `tests/host/hearthtest.c` (random operations against a model, I/O errors injected, a damaged block, a fragmented disk; `SEEDS=n` seeds, 8 by default) and `mkhearth -r root.tar` checked by `hearthck` and made twice to the same bytes |
 | **Replay test** | Boots, reads every control file in the namespace, writes each back, reads again: the reads must match ([files.md](files.md), principle 4) |
 | **torture** | On Torch: every table and limit filled and checked to fail cleanly and recover, as on Flare (fds, channels, pipes, processes, mount entries, memory, commit and copy-on-write, stacks, zombies and orphans, posts, mounts, exec with bad files, notes); `torture fuzz` makes random system calls with hostile arguments in sandboxed children |
 | **Parser fuzzing** | `fatfs`, `#R`'s tar reader, the ELF loader, the 9P server library, PNG, the DHCP and DNS clients, fed mutated inputs on the host (libFuzzer where available, a simple mutator otherwise) |

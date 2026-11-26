@@ -17,7 +17,14 @@ mingw32-make test-all               # BIOS and UEFI: required before a change is
 mingw32-make budget                 # line budget (docs/design.md §6)
 mingw32-make test-vbox              # the same cases in VirtualBox, BIOS and EFI, 2 at a time: before a milestone is done
 mingw32-make vbox                   # boot in VirtualBox, BIOS and EFI (tools/vbox.py)
+mingw32-make hosttest               # Hearth's shared code on the host with ASan+UBSan (SEEDS=n, 8 by default; minutes)
 ```
+
+Hearth's code (`kernel/port/hearth/`) is built twice: into the kernel and for the host (`build/hearth/`: `mkhearth`,
+`hearthck`, `hearthtest`), each with its own `hearthsys.h`. A change to it is done when the kernel builds *and*
+`hosttest` passes. One failing seed is rerun alone: `build/hearth/hearthtest.exe SEED STEPS` (with
+`E:\LLVM\x86_64-w64-mingw32\bin` on the `PATH` for the ASan DLL); it prints the phase and step it failed at.
+Names the kernel defines as macros (`m`, `up`) can't be variables there.
 
 Build output is long because every compile line is echoed; pipe through `grep -v "^clang --target"` or `tail` to see
 only errors.

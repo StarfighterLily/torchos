@@ -12,7 +12,7 @@ What was done, what was found, and what moved, milestone by milestone, newest la
 | N2 Interrupts, time, keyboard, console | Done: QEMU and VirtualBox, BIOS and UEFI. **Owed**: `#c` as files, keymaps loaded through `kbmap`, and `^C` as a note (all N3, with processes and files); the keyboard's lights; the PS/2 mouse and Shift+PageUp on VirtualBox (seen only in QEMU; the keyboard's case, `kbd_keys`, passes there) |
 | N3 Processes, the first programs, rc | Done in QEMU, BIOS and UEFI: processes, the scheduler, files, user mode, exec, rfork, await, pipes, notes, `#p`, `#e`, `limit procs` and `limit fds`, `killtree`; libc and libbio; `init`, `rc`, `echo cat ls wc pwd ps kill sleep date mkdir`, `fault`, `count`, `torture`; Flare's `os_boot`, `os_calls`, `os_faults`, `os_rc`, `os_rc2`, `os_proc`, `os_notes` in native form, and `os_torture`. Every session passes in VirtualBox too (BIOS, EFI; `make test-vbox`). **Owed**: the monitor's cases moved to rc and the monitor gone; rc's functions in `/env`, `<{}` and here documents |
 | N4 Namespaces, 9P, copy-on-write, commit, shared text | Done in QEMU, BIOS and UEFI: namespaces, `bind`/`mount`/`unmount`, unions, `#s`, `devmask`/`nomount`, `/proc/n/ns`; `#M` and 9P, `wstat`, `lib9p`, `ramfs` and `/tmp`, `rofs`, `sandbox`; copy-on-write `rfork` and commit; `RFMEM`, `segattach`, `rendezvous`, semaphores, libc's `Lock`, `libthread`; the image cache (shared text) and `/proc/n/segment`; `#g`; `limit mem`; the ctl grammar and the replay test (`replay`, `os_replay`); Flare's `os_ns`, `os_mount`, `os_srv` and `os_heap` (its `heap` half) in native form; every session also in VirtualBox (BIOS, EFI). **Owed**: `os_heap`'s `ed` half (with `ed`, N5) |
-| N5 Disks and Hearth | Started: PCI enumeration (ECAM and the ports), `#P/pci`, `pci`; MSI and MSI-X (`pciintrenable`); PCI drivers; the virtio core, virtio-blk, `#S` (`ctl`, `data`, write protection); GPT and MBR partitions; AHCI; the block cache. **Next**: Hearth... |
+| N5 Disks and Hearth | Started: PCI enumeration (ECAM and the ports), `#P/pci`, `pci`; MSI and MSI-X (`pciintrenable`); PCI drivers; the virtio core, virtio-blk, `#S` (`ctl`, `data`, write protection); GPT and MBR partitions; AHCI; the block cache; Hearth's format and shared code, `mkhearth` and `hearthck` on the host, `make hosttest` (ASan). **Next**: the journal, then `#H` |
 | N6 onwards | Not started |
 
 ## 2026-11-16: N0, and the first part of N1
@@ -1688,3 +1688,103 @@ The block cache, then Hearth.
 
 Hearth: the on-disk format and the shared code (`port/hearth/*.c`, compiled for the host too), `mkhearth` and
 `hearthck` on the host; then the journal and `#H`.
+
+## 2026-11-25: Hearth's format and shared code
+
+### Done
+
+- **The format**, byte by byte, in [storage.md](storage.md) ("Byte by byte"), then the code: a 16-byte trailer on
+  every metadata block (its own number, its kind, CRC32C); inodes with their own number and CRC instead, 16 a
+  block; the superblock carrying the inode table's own inode; extents of a 48-bit start and 16-bit length, 20
+  inline and 509 an extent block; directory records on 4-byte boundaries, inline while they fit in 160 bytes;
+  bitmaps of 32,640 bits a block; a name table of 32-byte records, `torch` first.
+- **The shared code**, `kernel/port/hearth/` (fmt.c, fs.c, alloc.c, inode.c, dir.c, check.c, about 2,300
+  lines): format, mount, sync, unmount; block and inode allocation; inodes, extents (loaded whole into memory,
+  written back from the first changed), read, write, truncate (no holes: a write past the end zeros the gap);
+  directories (lookup, add, delete, iterate; inline to a block when they grow), create, remove (freed at the last
+  reference), rename; the name table; `hcheck`, hearthck's checks. It includes `hearthsys.h`, the kernel's in
+  `kernel/include/`, the host's in `tools/hearth/` (setjmp errors under the kernel's names, a block cache over a file
+  or memory). Compiled into the kernel (nothing calls it yet) and for the host. Operations are bracketed by
+  `htxbegin`/`htxend` and metadata goes out through `hmdirty`: where the journal goes next.
+- **Errors**: no room and the other refusals come before any change (blocks and memory are got first, and `hgrow`
+  gets the extent block a new extent needs before the blocks); any other error part way through a change makes the
+  file system refuse changes until it's mounted again (`htxerr`), as ext4 does. In storage.md, "Errors".
+- **Tools**: `mkhearth [-s size] [-n name] [-u uuid] [-t time] [-r tar|dir] image` and `hearthck [-v] image`,
+  in `build/hearth/`. `-r root.tar` keeps the boot image's modes; `-t 0 -u ...` makes the same bytes each time.
+- **`make hosttest`** (`tools/hosttest.py`): `tests/host/hearthtest.c` with ASan and UBSan, seeds 1 to `SEEDS`
+  (8), each: names past a block of the name table; 4,000 random creates, writes, truncates, removes, renames, reads
+  and listings against a model, `hearthck` after every remount and the whole tree compared; episodes of reads
+  failing at random (every operation works, or fails leaving no trace, or the file system goes read only and is put
+  back from a snapshot; no `Buf` left held, no error label left); a damaged directory block (an error naming the
+  block, and `hearthck` saying so); the disk filled a block a file, every other file removed and one file written
+  through the holes (up to 1,774 extents in 4 extent blocks), read back, truncated, removed. Then `mkhearth -r
+  root.tar` under the sanitizers, `hearthck` of it, and the same bytes from the plain and sanitized builds.
+  12 seeds pass; `test-all` 122 passed (the kernel has the code, nothing calls it yet).
+
+### Found
+
+- **ASan works on this host**: LLVM-MinGW ships `libclang_rt.asan_dynamic-x86_64.dll` in
+  `E:\LLVM\x86_64-w64-mingw32\bin`; a program built with `-fsanitize=address` needs that on the `PATH`
+  (`hosttest.py` puts it there). So "Hearth's host tests pass with ASan" can be met here, not only on Linux.
+- **The kernel defines `m` and `up` as macros**: a variable called `m` in shared code is `machp()` in the kernel and
+  a type error. The host's `unlink` and `stat` are taken too (`idrop`).
+- **Verifying a block's CRC at every read was most of the work**: a directory is read a record at a time, so
+  thousands of creates in one directory took minutes. `Buf` has a `checked` field now (the kind Hearth checked the
+  block as; bcache clears it when the block is filled or given away), as ext4's `buffer_verified`; seed 8 went from
+  over two minutes to two seconds. `hlookup` scans a block at a time too.
+- The random test found: a zero-length write past the end allocated blocks without changing the length; a truncate
+  that grew an empty inline file, then ran out of room, left a file of length 0 with a block; an I/O error part way
+  through a change left the file system inconsistent and writable (the reason for `htxerr`); `extwrite` deciding
+  which extent blocks to rewrite from counts that a reserved block makes equal (the previous block's next pointer
+  would have been missed).
+- **The kernel review** found, each reproduced by a probe under ASan and each now a case in `hearthtest`'s
+  "review" phase: an inline inode's length was trusted, so a damaged one (CRC right) overran the heap in `hread`
+  (inodes are now checked as they're read: `hinodevalid`); hearthck held an inode table block while reading others,
+  which aborts the host and would deadlock the kernel if a damaged extent named that block (it copies the block
+  now); a file could be made in a directory removed while held, and was left with no name when the directory was
+  freed; a write behind that failed left the file system taking changes, and the next unmount marked it clean over
+  a disk missing that change (`flush` sets broken; the fault phase now fails writes in syncs too); hearthck didn't
+  notice a name twice in a directory (a CRC of each name, sorted). From reading: `checked` went stale when a block
+  was written as data or as inode table (cleared now); `dirblock` and `uninline` changed the inode before the
+  block was got (one `hunline` that undoes); the doc's "fails before it changes anything" wasn't quite so (it says
+  "or having undone it" now); the host allowed 64 nested `waserror`s to the kernel's 32 (now 32).
+- Locals changed after `waserror()` and read in its handler must be `volatile` (`hcreate`'s `ip`); hcheck keeps
+  its state on the heap so its handlers see the counts.
+- **`os_proc` fails about one run in eight or sixteen**, alone too: `rc Ready 1` where the transcript has `rc Pipe
+  1` (the interactive rc, read while it waits for `cat`'s output). It fails as often with Hearth left out of the
+  kernel's link (1 in 16), so it isn't this change; it may be a spurious wakeup of a pipe read, or the state read
+  between a wakeup and the sleep after it. Owed: a look of its own.
+- Python given in a heredoc loses a backslash (`\\n` in a replacement became `\n`, a real newline inside C
+  strings, twice): CLAUDE.md's warning
+  holds; Write the script to a file.
+
+### Moved
+
+- [storage.md](storage.md): "Byte by byte" (new); the superblock holds the inode table's inode, not the special
+  files' numbers (they're fixed; 7–15 kept empty); 509 extents an extent block, not 511 (the trailer); no holes;
+  "Errors"; how the code is shared (`hearthsys.h`); `mkhearth`'s `-r` takes a tar and the journal's size (a
+  sixteenth, 64 to 8,192 blocks; 2 MB at least). [kernel.md](kernel.md): the hearth files, `hearthsys.h`.
+  [build.md](build.md): the host tests as built. `Buf.checked` in port.h and storage.md's cache isn't described:
+  it's the file system's.
+
+### Accepted for now
+
+- No journal: a crash can leave the file system inconsistent, and a mount after one says only that it wasn't
+  unmounted cleanly (`fs->unclean`). Free blocks are reused at once (the journal will hold them until commit).
+- A file removed while open is freed at its last reference; a crash between leaks its inode (hearthck: "in 0
+  directories"). The journal will need an orphan list.
+- Lookups read every record (the hash index for directories of more than a block is still to come); the inode
+  table and directories never shrink; `hearthck -f`, `hearthdump`, Torch's own `mkhearth` and `hearthck`, and
+  `-o offset` for a partition inside a disk image are still to come.
+- hcheck needs a bit a block in memory (32 MB for a 1 TB file system). It doesn't yet check extents after the
+  one that ends a list, the name table's padding and order, or the journal's fields past what a mount checks.
+- A file system gone read only still writes its dirty blocks at sync and unmount, half-done changes too; the
+  journal will hold them back. `hbmap` walks the extents for each block (a fragmented file costs blocks ×
+  extents). `hformat` makes at most about 8 TB (the bitmap as one extent).
+- For the journal: `hformat` doesn't clear it and starts at sequence 1, so a file system made over an old one
+  could replay the old one's transactions: descriptors must carry the UUID, or the first block be cleared.
+
+### Next
+
+The journal (shared code: transactions, commit, checkpoint, replay at mount; host tests with crashes: writes dropped
+at a random point, replay, `hearthck`, every file old or new), then `#H`.

@@ -111,19 +111,22 @@ Blocks are 4 KB. Block numbers are 64-bit. All integers are little-endian.
 | last | A copy of the superblock, written when the file system is made and when it's cleanly unmounted |
 
 **The superblock**: the magic `HEARTH1\0`, the version, the block size, the block count, the file system's 128-bit
-UUID and its name, where the journal is and how long, the inode numbers of the special files, the next free inode
-number, the count of free blocks, a clean/dirty flag, the time of the last mount and check, and a CRC32C over it all.
+UUID and its name, where the journal is and how long and where replay starts, the count of free blocks and of
+inodes in use, a clean/dirty flag, the times it was made, last mounted and last checked, and the inode table's own
+inode (the table can't hold the inode that says where the table is). The special files' inode numbers are fixed
+(below), so the superblock doesn't name them.
 
 **Special files** (inodes below 16, not visible in any directory):
 
 | Inode | |
 |-|-|
-| 1 | The inode table: inode n is at byte offset n × 256 of this file. It grows as inodes are allocated |
+| 1 | The inode table: inode n is at byte offset n × 256 of this file. It grows as inodes are allocated. Its own inode is in the superblock; slot 1 of the table is left empty |
 | 2 | The root directory |
 | 3 | The block bitmap: one bit per block, 1 for in use |
 | 4 | The inode bitmap: one bit per inode |
 | 5 | The name table: owner names used in inodes, so an inode stores a 32-bit index (one owner, but 9P wants names, and files copied from other machines keep theirs) |
 | 6 | Lost and found, for the checker |
+| 7–15 | Kept for later (allocated, empty). Ordinary files start at 16 |
 
 Because the inode table and bitmaps are files, the file system grows (onto a larger partition) by growing those
 files and the bitmap's range, not by moving fixed regions.
@@ -135,8 +138,9 @@ parent directory's inode (for `..` and the checker), a CRC32C, and the data map:
 - **Inline data**: a file of 160 bytes or fewer is kept in the inode itself (configuration files, scripts, directories
   with a few entries).
 - **Otherwise extents**: 20 inline extents, each 8 bytes: a 48-bit starting block and a 16-bit length (up to
-  65,535 blocks, 256 MB). Then one pointer to an **extent block** (511 more extents and a pointer to the next extent
-  block). A file written in one go on a disk with free space is a handful of extents whatever its size.
+  65,535 blocks, 256 MB). Then one pointer to an **extent block** (509 more extents and a pointer to the next extent
+  block). A file written in one go on a disk with free space is a handful of extents whatever its size. Extents
+  map the file's blocks in order and there are no holes: a write past the end fills the gap with zeros.
 
 **Directories** are files of records: inode number (64-bit), record length (16), name length (8), file type (8),
 and the name (1–255 bytes of UTF-8, not NUL-terminated, case kept and significant). A removed entry's space joins
@@ -145,6 +149,63 @@ from its blocks; no index is stored, so there's nothing to keep consistent.
 
 No hard links (each inode has exactly one name, so `..` and Ash are simple) and no symbolic links ([design.md](design.md),
 §5): `bind` does their work.
+
+### Byte by byte
+
+All integers little-endian, at the offsets given; anything not listed is zero.
+
+**Metadata blocks** (the superblock and its copy, directory blocks, the bitmaps, the name table, extent blocks, the
+journal's descriptor and commit blocks) end in a 16-byte **trailer**, so 4,080 bytes of each are contents:
+
+| Offset | |
+|-|-|
+| 4080 | u64: the block's own number (the superblock's copy says the last block) |
+| 4088 | u32: what kind of block: 1 superblock, 2 directory, 3 bitmap, 4 name table, 5 extent block, 6 journal descriptor, 7 journal commit |
+| 4092 | u32: CRC32C (Castagnoli, as iSCSI and ext4) of bytes 0–4091 |
+
+Inode table blocks have no trailer: each inode carries its own number and CRC, so 16 fit a block exactly. Blocks of
+ordinary files have none either; their contents are the file's.
+
+**The superblock** (block 1):
+
+| Offset | |
+|-|-|
+| 0 | `HEARTH1\0` |
+| 8 | u32 version (1); 12: u32 block size (4096) |
+| 16 | u64 blocks in the file system |
+| 24 | the UUID (16 bytes); 40: the name (32 bytes of UTF-8, NUL-padded, at most 31) |
+| 72 | u64 the journal's first block; 80: u64 its length in blocks |
+| 88 | u64 the journal block where replay starts; 96: u64 the sequence number expected there |
+| 104 | u64 free blocks; 112: u64 inodes in use |
+| 120 | u32 flags: 1 clean (unmounted properly; a mount clears it and an unmount sets it) |
+| 128 | u64 made; 136: last mounted; 144: last checked (nanoseconds since 1970) |
+| 256 | the inode table's inode, 256 bytes, as below |
+
+**An inode** (256 bytes; inode n at byte n × 256 of the table):
+
+| Offset | |
+|-|-|
+| 0 | u64 its own number (0 in a free slot) |
+| 8 | u32 mode: 9P's `DMDIR` 1<<31, `DMAPPEND` 1<<30, `DMEXCL` 1<<29, and the permission bits 0777 |
+| 12 | u32 flags: 1 in use, 2 the data is inline |
+| 16 | u32 the qid version (bumped by each change to the contents); 20: owner; 24: last modifier (name-table indexes); 28: generation (bumped each time the slot is used again, for qids) |
+| 32 | u64 length in bytes; 40: u64 the parent directory's inode |
+| 48 | u64 times: access, 56 modify, 64 change, 72 create |
+| 80 | u64 the first extent block, or 0 |
+| 88 | 160 bytes: the inline data, or 20 extents |
+| 252 | u32 CRC32C of bytes 0–251 |
+
+**An extent** (8 bytes): bits 0–47 the first block, 48–63 how many (an extent of length 0 ends the list). **An
+extent block**: u64 the next extent block (or 0) at 0, then 509 extents from 8.
+
+**A directory record**: u64 inode, u16 record length, u8 name length, u8 type (1 file, 2 directory), then the name;
+records begin on 4-byte boundaries and never cross a block. A directory of blocks has one record or more filling
+each block's 4,080 bytes (inode 0: unused space), and its length is its blocks × 4,096. An inline directory is the
+records and nothing else, its length their total; it becomes a block when an entry won't fit in 160 bytes.
+
+**The bitmaps**: 32,640 bits a block (4,080 bytes), bit i of byte j being entry 8j + i. **The name table**: 32-byte
+records, 127 a block, a name's index its place; a name is at most 31 bytes, NUL-padded. Index 0 is `torch` (the
+owner, [design.md](design.md) D7), written when the file system is made.
 
 ### Crash safety: the journal
 
@@ -166,6 +227,13 @@ the whole transaction.
 Free space is reclaimed only after the transaction that freed it commits, so a crash can't leave a block both free
 and in use.
 
+**Errors.** An operation that can't be done (no room, a name that's taken or not allowed, a directory not empty)
+fails having changed nothing, or having undone what it changed (blocks, and the memory to track them, are got
+first where they can be; a file's inline data may have moved to a block of its own). Any other error during a
+change (a block that won't read or write, a damaged block, no memory for the cache) may come part way through it,
+so the file system then refuses changes (`hearth: file system damaged; remount it`) until it's mounted again, when
+the journal puts it back as of the last commit, as ext4 does when it can't finish a transaction. Reading goes on.
+
 ### In the kernel: `#H`
 
 `#H/ctl` attaches and detaches file systems, and reads back as the commands for what's attached (principle 4):
@@ -183,14 +251,17 @@ take a name in the tree. Opening a file holds its inode in memory; reads go thro
 for files read in order; writes allocate blocks near the file's last extent.
 
 Hearth's code is shared between the kernel and the host tools (`tools/mkhearth`, `tools/hearthck`), as Flare's
-`disk.em` and `--disk-tool` read each other's disks: `hearth/*.c` compiles in both, with a small interface for block I/O
-and memory.
+`disk.em` and `--disk-tool` read each other's disks: `kernel/port/hearth/*.c` compiles in both. It includes
+`hearthsys.h`, of which each side has its own (`kernel/include/`, `tools/hearth/`), giving the types, `mem*` and
+`str*`, `malloc`, the kernel's errors (`error`, `waserror`, `poperror`, `nexterror`: setjmp on the host), the time,
+and the block cache's interface (`Bdev`, `Buf`, `bread`, `bget`, `brelse`, `bdwrite`, `bsync`: on the host, a small
+cache over a file). The shared code takes no locks; `#H` holds a file system's lock across each call into it.
 
 ### Tools
 
 | | |
 |-|-|
-| `mkhearth [-s size] [-n name] [-r dir] image\|device` | Makes a file system, optionally filled from a directory (on the host, the system image; on Torch, the installer) |
+| `mkhearth [-s size] [-n name] [-r dir\|tar] image\|device` | Makes a file system, optionally filled from a directory or a tar archive (on the host, `root.tar`, so the disk has the boot image's modes; on Torch, the installer). The journal is a sixteenth of the blocks, at least 64 and at most 8,192; the smallest file system is 2 MB, and the largest it makes is about 8 TB (the block bitmap is made as one extent; the format's own limit is 2^48 blocks) |
 | `hearthck [-f] device` | Checks everything: superblock, journal, every inode's CRC and extents, no block used twice or both used and free, every directory entry pointing at a live inode whose parent is that directory, link from each inode to exactly one entry. `-f` fixes what it can and puts the unreachable in lost and found |
 | `hearthdump device` | Prints the superblock, the special files and any inode or block, for debugging |
 

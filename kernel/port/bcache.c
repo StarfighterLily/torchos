@@ -199,6 +199,7 @@ setbad(Buf *b)
 {
 	setclean(b);
 	b->flags &= ~Bvalid;
+	b->checked = 0;
 	lruback(b);
 }
 
@@ -346,6 +347,7 @@ bget(Bdev *d, uvlong no)
 			b->dev = d;
 			b->no = no;
 			b->flags = 0;
+			b->checked = 0;
 			b->ref = 0;
 			hold(b);
 			hashadd(b);
