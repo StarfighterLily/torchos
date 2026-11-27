@@ -1,0 +1,20 @@
+# root_nested: a Hearth made by Torch's mkhearth in a file on the root's Hearth (N5), checked by Torch's hearthck,
+# then attached and left attached at the machine's end. The shutdown halts the last attached first, so the inner
+# file system commits into the root's before that one stops taking changes: both end clean, the inner one first.
+# hearthck checks the root's after the run. On AHCI, so VirtualBox runs it too.
+cmdline: root=hearth:746f7263-6874-6573-7400-000000000001
+disk: 32M gpt ahci
+part: linux 2048 64000 hearth
+hearth: 1 -n main -r root.tar
+expect: (?s)torch: hearth: inner: clean.*torch: hearth: main: clean
+---
+mkhearth -s 4M -n inner /inner.img
+echo attach inner /inner.img > '#H/ctl'
+echo first > '#H/inner/f'
+echo detach inner > '#H/ctl'
+hearthck /inner.img && echo clean
+echo attach inner /inner.img > '#H/ctl'
+cat '#H/inner/f'
+echo nested > '#H/inner/g'
+cat '#H/ctl'
+exit

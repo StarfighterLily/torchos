@@ -1,0 +1,16 @@
+Torch x86_64
+Torch: light it and see.
+% mkhearth -s 4M -n inner /inner.img
+% echo attach inner /inner.img > '#H/ctl'
+% echo first > '#H/inner/f'
+% echo detach inner > '#H/ctl'
+% hearthck /inner.img && echo clean
+clean
+% echo attach inner /inner.img > '#H/ctl'
+% cat '#H/inner/f'
+first
+% echo nested > '#H/inner/g'
+% cat '#H/ctl'
+attach main #S/sdC1/hearth
+attach inner /inner.img
+% exit

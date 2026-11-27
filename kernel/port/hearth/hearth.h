@@ -273,3 +273,6 @@ void	hnameof(Hfs*, u32 id, char name[Hnamesz]);
 
 /* check.c: hearthck */
 int	hcheck(Bdev*, int verbose);	/* how many problems, printed */
+
+/* lib/libhearth/fill.c: mkhearth's, on the host and on Torch; not the kernel's */
+void	hfill(Hfs*, char *path, int isdir, u32 mode, u64 mtime, char *owner, uchar *data, u64 len);

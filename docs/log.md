@@ -1996,3 +1996,49 @@ Root selection (`root=hearth:...`, `init` attaching and binding it), then Torch'
 Torch's own `mkhearth` and `hearthck` (the shared code built for user mode), with the nested-Hearth shutdown case; then
 `disk.img` (GPT: ESP and Hearth, Limine's stage 2 embedded in the shrunk partition arrays as `bios-install` does) booting
 on VirtualBox's AHCI.
+
+## 2026-11-27: mkhearth and hearthck on Torch
+
+### Done
+
+- **`libhearth`** (`lib/libhearth/`): Hearth's shared code compiled a third time, for programs, with Torch's own
+  `hearthsys.h` and `sys.c` (errors by setjmp, as the host's; a block cache over a file descriptor, kept to 2,048
+  blocks, writing dirty blocks in block order with contiguous runs as one `pwrite`). `fill.c`'s `hfill` is mkhearth's
+  "put this path in", taken out of the host's `mkhearth` so both use one copy ([storage.md](storage.md), "In the
+  kernel: #H"; [userland.md](userland.md), "Libraries").
+- **`mkhearth`** and **`hearthck`** on Torch (`cmd/mkhearth.c`, `cmd/hearthck.c`; mkhearth(8), one page for both):
+  `-s` makes a file or uses that much of a partition, `-u`, `-n`, `-r` from a directory (`dirread`) or a ustar
+  archive; `hearthck [-v]` exits `errors` on any problem. Directories copied by `-r` get their times set again after
+  their contents, which had changed them to now.
+- **Tests**: `hearth_tools` (live system, images in `/tmp`: too small, clean, a journal still to replay refused, not
+  Hearth, missing, `-r /sys/man` with names, modes, lengths and times compared); `root_nested` (a Hearth made by
+  Torch's mkhearth in a file on the root's Hearth, checked by Torch's hearthck, then left attached at the end: both
+  marked clean, inner first). This is the shutdown-order test the last entry owed; mutation-checked (halting in
+  slot order instead gives `hearth: inner: at shutdown: file system read-only`). `test-all` 140: 134 passed, and the 6
+  that failed were `/bin` listings gaining the two programs (`os_boot`, `os_rc`, `os_rc2`), re-recorded after reading
+  the diffs, then passing with every `os_`, `hearth_` and `root_` case on both firmwares; `test-vbox` of both new
+  cases passed, BIOS and EFI; `hosttest` 11 passed (the host's mkhearth on `hfill` makes the same bytes); `budget`:
+  port/ 58%.
+
+### Found
+
+- Plan 9-style headers have no include guards: a program includes `hearthsys.h` alone, which brings `u.h` and
+  `libc.h`. `fill.c` includes `<hearthsys.h>` with angle brackets, since a quoted include looks first in the file's
+  own directory, which would give the host build Torch's `hearthsys.h`.
+- A cache that trims must not write a dirty block that is held: the holder may be part way through changing it,
+  about to pin it into a transaction, and the write would put uncommitted metadata at its home. `trim` skips held
+  blocks; `bsync` (called with none held) doesn't.
+- The shell ate backslashes twice more (a Makefile continuation, a `\n` in a C string). Use the Edit tool.
+
+### Accepted for now
+
+- `mkhearth -r` reads each file whole into memory, and on Torch there's no `-t` (the shared code's `nsec` is libc's).
+  The UUID comes from the clock and cycle counters, there being no random device. `-r tar` on Torch has no test yet:
+  there's no tar file to give it until `tar` exists.
+- `hearthck` reads the disk directly, so a file system attached and changing is seen as its disk has it (said in the
+  manual). `-f` is still to come.
+
+### Next
+
+`disk.img` (GPT: ESP and Hearth, Limine's stage 2 embedded in the shrunk partition arrays as `bios-install` does)
+booting on VirtualBox's AHCI; then `fatfs`, `mkfat`, `/n/boot` and the file programs.

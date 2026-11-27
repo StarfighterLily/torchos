@@ -1,0 +1,101 @@
+.TH MKHEARTH 8
+.SH NAME
+mkhearth, hearthck \- make and check Hearth file systems
+.SH SYNOPSIS
+.B mkhearth
+[
+.B -s
+.I size
+] [
+.B -n
+.I name
+] [
+.B -u
+.I uuid
+] [
+.B -r
+.I dir
+|
+.I tar
+]
+.I file
+.PP
+.B hearthck
+[
+.B -v
+]
+.I file
+.SH DESCRIPTION
+.I Mkhearth
+makes a Hearth file system in
+.IR file :
+a partition, such as
+.BR /dev/sdC0/hearth ,
+or any file to be used as a disk. Everything that was in it is lost.
+With
+.BR -s ,
+a file is made (or emptied) to hold
+.I size
+bytes
+.RB ( K ,
+.B M
+or
+.B G
+after the number multiplies), and a partition is used only that far; without it, the whole of
+.I file
+is used. The smallest is 2 MB.
+.B -n
+names the file system
+.RB ( torch
+if not), and
+.B -u
+gives its UUID as 32 hex digits, dashes anywhere (one made from the clock if not).
+.B -r
+fills it from a directory, or from a ustar archive, keeping each file's mode, time and owner.
+.PP
+.I Hearthck
+checks a Hearth file system in
+.IR file ,
+changing nothing: the superblock, every inode and its extents, that no block is used twice or both used and free,
+that every directory entry names a live inode whose parent is that directory, and that every file has exactly one
+entry. It prints each problem found.
+.B -v
+adds a line of totals. A file system whose journal holds transactions not yet replayed is refused: attach it (see
+.IR hearth (3))
+and detach it again first.
+.PP
+These are Hearth's own code, built for programs: the kernel's
+.B #H
+and the build's tools on the host use the same.
+.SH EXAMPLES
+A file system in a file, attached and used:
+.IP
+.EX
+% mkhearth -s 64M /tmp/h.img
+% echo attach h /tmp/h.img > '#H/ctl'
+% bind -c '#H/h' /n/h
+.EE
+.SH SEE ALSO
+.IR hearth (3),
+.IR sd (3),
+.IR init (8)
+.SH DIAGNOSTICS
+.I Mkhearth
+exits with status
+.B errors
+if the file system couldn't be made or filled, naming the file and why.
+.I Hearthck
+exits with status
+.B errors
+if it found any problem, or couldn't read the file system.
+.SH BUGS
+.I Hearthck
+reads the disk itself: a file system attached and being changed is seen as its disk has it, not as
+.B #H
+does. Check one that's detached, or attached read-only.
+.PP
+.I Mkhearth
+reads each file whole into memory to copy it.
+.I Hearthck
+can't yet fix what it finds
+.RB ( -f ).

@@ -97,91 +97,13 @@ randuuid(uchar *u)
 	u[8] = (u[8] & 0x3F) | 0x80;
 }
 
-/* The directory path names, made as needed: its inode, held. */
-static Hinode*
-walkdir(char *path, int make, u32 uid)
-{
-	Hinode *dp, *ip;
-	char *s, *e, c;
-	u64 ino;
-
-	dp = higet(fs, Iroot);
-	for(s = path; *s != 0; s = e){
-		while(*s == '/')
-			s++;
-		if(*s == 0)
-			break;
-		for(e = s; *e != 0 && *e != '/'; e++)
-			;
-		c = *e;
-		*e = 0;
-		ino = hlookup(fs, dp, s, e - s);
-		if(ino != 0)
-			ip = higet(fs, ino);
-		else if(make)
-			ip = hcreate(fs, dp, s, DMDIR|0755, uid);
-		else
-			fail(path, Enonexist);
-		*e = c;
-		hiput(fs, dp);
-		dp = ip;
-		if((dp->d.mode & DMDIR) == 0)
-			fail(path, Enotdir);
-	}
-	return dp;
-}
-
-/* path made as a file or directory with the given contents and mode */
+/* path made in the file system (lib/libhearth/fill.c), or the reason it can't be */
 static void
 add(char *path, int isdir, u32 mode, u64 mtime, char *owner, uchar *data, u64 len)
 {
-	Hinode *dp, *ip;
-	char *slash, *name;
-	u32 uid;
-	u64 ino, t;
-
-	while(path[0] == '.' && path[1] == '/')
-		path += 2;
-	while(*path == '/')
-		path++;
-	len = isdir ? 0 : len;
-	if(path[0] == 0 || strcmp(path, ".") == 0)
-		return;
 	if(waserror())
 		fail(path, herrstr());
-	uid = hnameid(fs, owner != nil && owner[0] != 0 ? owner : "torch");
-	slash = strrchr(path, '/');
-	if(slash != nil && slash[1] == 0){	/* a directory, as tar writes them */
-		*slash = 0;
-		slash = strrchr(path, '/');
-	}
-	if(slash != nil){
-		*slash = 0;
-		dp = walkdir(path, 1, uid);
-		*slash = '/';
-		name = slash+1;
-	}else{
-		dp = higet(fs, Iroot);
-		name = path;
-	}
-	ino = hlookup(fs, dp, name, strlen(name));
-	if(ino != 0){
-		ip = higet(fs, ino);
-		if(((ip->d.mode & DMDIR) != 0) != isdir)
-			fail(path, "a file and a directory");
-	}else
-		ip = hcreate(fs, dp, name, (isdir ? DMDIR : 0) | (mode & 0777), uid);
-	if(!isdir){
-		htrunc(fs, ip, 0);
-		if(len > 0)
-			hwrite(fs, ip, data, len, 0);
-	}
-	ip->d.mode = (ip->d.mode & DMDIR) | (mode & 0777);
-	t = mtime * 1000000000ULL;
-	ip->d.atime = ip->d.mtime = ip->d.ctime = ip->d.btime = t;
-	hiupdate(fs, ip);
-	hiput(fs, ip);
-	hiput(fs, dp);
+	hfill(fs, path, isdir, mode, mtime, owner, data, len);
 	poperror();
 }
 

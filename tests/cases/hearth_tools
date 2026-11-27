@@ -1,0 +1,38 @@
+# hearth_tools: Torch's own mkhearth and hearthck (N5), Hearth's shared code built for user mode (lib/libhearth),
+# on files in /tmp. mkhearth refuses a size too small; one made is clean to hearthck and attaches; one with a
+# committed transaction still in its journal is refused by hearthck (as a read-only mount refuses it) until it's
+# detached; a file that isn't Hearth is said so; mkhearth -r fills one from a directory of the boot image, names,
+# modes, lengths and times kept (a directory's too, though what was made in it changed it). Totals (-v) only for an
+# empty file system, whose counts don't change with what's in the image.
+cmdline: root=rom
+---
+mkhearth
+mkhearth -s 1M /tmp/small.img
+mkhearth -s 4M -n t -u 00112233-4455-6677-8899-aabbccddeeff /tmp/t.img
+hearthck -v /tmp/t.img && echo clean
+echo not a file system > /tmp/junk
+hearthck /tmp/junk || echo refused
+hearthck /tmp/nothing || echo refused
+echo attach t /tmp/t.img > '#H/ctl'
+cat '#H/ctl'
+mkdir '#H/t/d'
+echo hello > '#H/t/d/f'
+echo sync t > '#H/ctl'
+hearthck /tmp/t.img || echo refused
+echo detach t > '#H/ctl'
+hearthck -v /tmp/t.img && echo clean
+echo attach t /tmp/t.img > '#H/ctl'
+cat '#H/t/d/f'
+echo detach t > '#H/ctl'
+mkhearth -s 8M -r /sys/man /tmp/m.img
+hearthck /tmp/m.img && echo clean
+echo attach m /tmp/m.img readonly > '#H/ctl'
+x=`{cd /sys/man/1; ls}
+y=`{cd '#H/m/1'; ls}
+! ~ $#x 0 && ~ $"x $"y && echo same names
+x=`{ls -l /sys/man/1/rc}
+y=`{ls -l '#H/m/1/rc'}
+~ $x(1) $y(1) && ~ $x(3) $y(3) && ~ $x(4) $y(4) && ~ $x(5) $y(5) && echo same mode, length and time
+ls -l '#H/m'
+echo detach m > '#H/ctl'
+exit

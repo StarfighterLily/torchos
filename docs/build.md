@@ -57,7 +57,7 @@ torchos/
   docs/            these documents; docs/hw/ per-machine bring-up logs
   original docs/   Flare's documents, for reference
   kernel/          port/ x86_64/ arm64/ drivers/ include/ ([kernel.md](kernel.md))
-  lib/             libc libbio libregexp libthread lib9p libgfx libip libsec libflate ape
+  lib/             libc libbio libregexp libthread lib9p libhearth libgfx libip libsec libflate ape
   cmd/             one directory or file per program: rc/ init/ ls.c ... lantern/ ip/ usb/ ash/
   root/            files for the system image as they are: lib/namespace lib/startup lib/motd lib/ndb/ lib/font/ sys/man/
   tools/           host programs: hearth/ (mkhearth hearthck, and the host's side of Hearth's shared code) mkroot mksyms

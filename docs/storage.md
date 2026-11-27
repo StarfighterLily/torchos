@@ -325,19 +325,24 @@ are attached at once; hearth(3) is the manual.
 Reads go through the block cache (read-ahead for files read in order is still to come); writes allocate blocks near
 the file's last extent.
 
-Hearth's code is shared between the kernel and the host tools (`tools/mkhearth`, `tools/hearthck`), as Flare's
-`disk.em` and `--disk-tool` read each other's disks: `kernel/port/hearth/*.c` compiles in both. It includes
-`hearthsys.h`, of which each side has its own (`kernel/include/`, `tools/hearth/`), giving the types, `mem*` and
-`str*`, `malloc`, the kernel's errors (`error`, `waserror`, `poperror`, `nexterror`: setjmp on the host), the time,
-and the block cache's interface (`Bdev`, `Buf`, `bread`, `bget`, `brelse`, `bdwrite`, `bsync`: on the host, a small
-cache over a file). The shared code takes no locks; `#H` holds a file system's lock across each call into it.
+Hearth's code is shared between the kernel, the host tools (`tools/hearth/`) and Torch's own `mkhearth` and
+`hearthck`, as Flare's `disk.em` and `--disk-tool` read each other's disks: `kernel/port/hearth/*.c` compiles in all
+three. It includes `hearthsys.h`, of which each side has its own (`kernel/include/`, `tools/hearth/`,
+`lib/libhearth/`), giving the types, `mem*` and `str*`, `malloc`, the kernel's errors (`error`, `waserror`,
+`poperror`, `nexterror`: setjmp outside the kernel), the time, and the block cache's interface (`Bdev`, `Buf`,
+`bread`, `bget`, `brelse`, `bdwrite`, `bsync`). On the host the cache is a small one over a file, keeping every
+block, with hooks for the crash tests; in Torch's programs (`libhearth`: the shared code, `sys.c` and `fill.c`) it is
+one over a file descriptor, kept to 2,048 blocks: past that, the dirty blocks not held are written and the clean ones
+not held or pinned forgotten, and `bsync` writes in block order, a run of contiguous blocks as one `pwrite`.
+`fill.c`'s `hfill`, a file or directory put into a file system being made, is both `mkhearth`s' `-r`. The shared code
+takes no locks; `#H` holds a file system's lock across each call into it.
 
 ### Tools
 
 | | |
 |-|-|
-| `mkhearth [-s size] [-n name] [-r dir\|tar] image\|device` | Makes a file system, optionally filled from a directory or a tar archive (on the host, `root.tar`, so the disk has the boot image's modes; on Torch, the installer). The journal is a sixteenth of the blocks, at least 64 and at most 8,192; the smallest file system is 2 MB, and the largest it makes is about 8 TB (the block bitmap is made as one extent; the format's own limit is 2^48 blocks) |
-| `hearthck [-f] device` | Checks everything: superblock (a journal with transactions to replay it refuses, as a read-only mount does: mount it first), every inode's CRC and extents, no block used twice or both used and free, every directory entry pointing at a live inode whose parent is that directory, link from each inode to exactly one entry. `-f` fixes what it can and puts the unreachable in lost and found |
+| `mkhearth [-s size] [-n name] [-u uuid] [-r dir\|tar] file` | Makes a file system in a file or partition, optionally filled from a directory or a tar archive, keeping modes, times and owners (on the host, `root.tar`, so the disk has the boot image's modes; on Torch, the installer). `-s` makes a file that size, or uses that much of a partition; `-u` gives the UUID (else random: on Torch, from the clock, there being no random device yet); on the host `-t` gives the time to stamp, so the build's image is the same bytes each time. The journal is a sixteenth of the blocks, at least 64 and at most 8,192; the smallest file system is 2 MB, and the largest it makes is about 8 TB (the block bitmap is made as one extent; the format's own limit is 2^48 blocks) |
+| `hearthck [-v] [-f] file` | Checks everything, changing nothing (it reads the disk, not `#H`'s cache: check a file system detached or attached read-only): superblock (a journal with transactions to replay it refuses, as a read-only mount does: mount it first), every inode's CRC and extents, no block used twice or both used and free, every directory entry pointing at a live inode whose parent is that directory, link from each inode to exactly one entry. `-v` adds a line of totals. `-f`, still to come, fixes what it can and puts the unreachable in lost and found |
 | `hearthdump device` | Prints the superblock, the special files and any inode or block, for debugging |
 
 `hearthck` runs after every test that writes a disk (`run.sh` does it, as Flare's `--disk-tool check`).

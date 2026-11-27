@@ -47,7 +47,8 @@ ROOTFILES := $(wildcard root/* root/*/* root/*/*/* root/*/*/*/*)
 # Programs may use C's printf verbs and libc's %r, which takes no argument.
 UCFLAGS	:= --target=$(TARGET) -std=c17 -ffreestanding -fno-builtin -nostdlib -fno-stack-protector -fno-pic \
 	-fno-omit-frame-pointer -fno-asynchronous-unwind-tables -O2 -g \
-	-Wall -Wextra -Werror -Wno-format-invalid-specifier -Ilib/libc/include -Ilib/libbio -Ilib/lib9p -Ilib/libthread -MMD -MP
+	-Wall -Wextra -Werror -Wno-format-invalid-specifier -Ilib/libc/include -Ilib/libbio -Ilib/lib9p -Ilib/libthread \
+	-Ilib/libhearth -Ikernel/port/hearth -MMD -MP
 UASFLAGS := --target=$(TARGET) -g -Wall -Werror -Ilib/libc/include -MMD -MP
 LIBCSRC	:= $(wildcard lib/libc/*.c) $(wildcard lib/libc/$(ARCH)/*.S)
 LIBCOBJ	:= $(patsubst %,$(B)/%.o,$(basename $(filter-out %/start.S,$(LIBCSRC))))
@@ -55,15 +56,18 @@ CRT0	:= $(B)/lib/libc/$(ARCH)/start.o
 LIBBIOOBJ := $(patsubst %.c,$(B)/%.o,$(wildcard lib/libbio/*.c))
 LIB9POBJ := $(patsubst %.c,$(B)/%.o,$(wildcard lib/lib9p/*.c))
 LIBTHREADOBJ := $(patsubst %.c,$(B)/%.o,$(wildcard lib/libthread/*.c))
+# libhearth: Hearth's shared code (kernel/port/hearth/) built for user mode, for mkhearth and hearthck
+LIBHEARTHOBJ := $(patsubst %.c,$(B)/%.o,$(wildcard lib/libhearth/*.c)) \
+	$(patsubst kernel/port/hearth/%.c,$(B)/lib/hearth/%.o,$(wildcard kernel/port/hearth/*.c))
 # libthread has main (a program using it has threadmain): only one without its own takes it
-ULIBS	:= $(B)/lib/lib9p.a $(B)/lib/libbio.a $(B)/lib/libthread.a $(B)/lib/libc.a
+ULIBS	:= $(B)/lib/lib9p.a $(B)/lib/libbio.a $(B)/lib/libthread.a $(B)/lib/libhearth.a $(B)/lib/libc.a
 # A program is cmd/NAME.c, or every .c in cmd/NAME/ for one too big for a file (rc).
 CMDS	:= $(basename $(notdir $(wildcard cmd/*.c)))
 CMDDIRS	:= $(patsubst cmd/%/,%,$(sort $(dir $(wildcard cmd/*/*.c))))
 CMDBIN	:= $(addprefix $(B)/root/bin/,$(CMDS))
 DIRBIN	:= $(addprefix $(B)/root/bin/,$(CMDDIRS))
 DIROBJ	:= $(patsubst %.c,$(B)/%.o,$(wildcard cmd/*/*.c))
-UOBJ	:= $(LIBCOBJ) $(LIBBIOOBJ) $(LIB9POBJ) $(LIBTHREADOBJ) $(CRT0) $(patsubst %,$(B)/cmd/%.o,$(CMDS)) $(DIROBJ)
+UOBJ	:= $(LIBCOBJ) $(LIBBIOOBJ) $(LIB9POBJ) $(LIBTHREADOBJ) $(LIBHEARTHOBJ) $(CRT0) $(patsubst %,$(B)/cmd/%.o,$(CMDS)) $(DIROBJ)
 
 # Hearth's shared code (kernel/port/hearth/) built for the host too
 # (docs/storage.md, "In the kernel: #H"): mkhearth and hearthck, and the
@@ -74,7 +78,7 @@ HB	:= build/hearth
 EXE	:= $(if $(filter Windows_NT,$(OS)),.exe,)
 HOSTCFLAGS := -std=c17 -O1 -g -Wall -Wextra -Werror -Itools/hearth -Ikernel/port/hearth
 SANFLAGS := -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer
-HEARTHSRC := $(wildcard kernel/port/hearth/*.c) tools/hearth/host.c
+HEARTHSRC := $(wildcard kernel/port/hearth/*.c) tools/hearth/host.c lib/libhearth/fill.c
 HEARTHDEP := $(HEARTHSRC) kernel/port/hearth/hearth.h tools/hearth/hearthsys.h
 SEEDS	?= 8
 
@@ -128,6 +132,9 @@ $(B)/lib/%.o: lib/%.S
 $(B)/cmd/%.o: cmd/%.c
 	$(CC) $(UCFLAGS) -c -o $@ $<
 
+$(B)/lib/hearth/%.o: kernel/port/hearth/%.c
+	$(CC) $(UCFLAGS) -c -o $@ $<
+
 $(B)/lib/libc.a: $(LIBCOBJ)
 	$(PYTHON) tools/mkar.py $(AR) $@ $(LIBCOBJ)
 
@@ -139,6 +146,9 @@ $(B)/lib/lib9p.a: $(LIB9POBJ)
 
 $(B)/lib/libthread.a: $(LIBTHREADOBJ)
 	$(PYTHON) tools/mkar.py $(AR) $@ $(LIBTHREADOBJ)
+
+$(B)/lib/libhearth.a: $(LIBHEARTHOBJ)
+	$(PYTHON) tools/mkar.py $(AR) $@ $(LIBHEARTHOBJ)
 
 ULINK	= $(LD) $(ARCHLDFLAGS) -nostdlib -static --build-id=none -T lib/libc/$(ARCH)/user.ld -o $@ $(CRT0)
 

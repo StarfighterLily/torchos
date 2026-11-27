@@ -48,6 +48,7 @@ links.
 | `libbio` | Buffered I/O: `Bopen`, `Brdline`, `Brdstr`, `Bprint`, `Bgetrune` | Plan 9's bio; Flare's `bio.em` |
 | `libregexp` | `regcomp`, `regexec`, `regsub`: Plan 9's syntax, with UTF-8 | Flare's `regexp.em` semantics, still checked against Python's `re` by `retest` |
 | `libthread` | CSP: `proccreate`, `threadcreate` (coroutines within a process), `Channel`, `send`, `recv`, `alt` | Plan 9's libthread |
+| `libhearth` | Hearth's own code (`kernel/port/hearth/`) for programs, with a block cache over a file descriptor and `hfill` for `mkhearth -r` ([storage.md](storage.md), "In the kernel: #H") | Torch's: the kernel's, shared |
 | `lib9p` | Writing 9P file servers: a `Srv` of operations, fids and tags handled, requests answered later, flush | Plan 9's lib9p; Flare's `fsrv.em` |
 | `libgfx` | Images, drawing, blits, text, fonts, PNG ([graphics.md](graphics.md)) | Torch's |
 | `libip` | Address parsing and formatting, checksums, `ndb` lookups | Plan 9's libip and libndb |

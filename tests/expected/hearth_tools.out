@@ -1,0 +1,54 @@
+Torch x86_64
+Torch: light it and see.
+% mkhearth
+usage: mkhearth [-s size] [-n name] [-u uuid] [-r tar|dir] file
+% mkhearth -s 1M /tmp/small.img
+mkhearth: /tmp/small.img: hearth: too small for a file system
+% mkhearth -s 4M -n t -u 00112233-4455-6677-8899-aabbccddeeff /tmp/t.img
+% hearthck -v /tmp/t.img && echo clean
+hearthck: 1024 blocks, 953 free; 3 files, 2 directories; 0 problems
+clean
+% echo not a file system > /tmp/junk
+% hearthck /tmp/junk || echo refused
+hearthck: not a hearth file system
+refused
+% hearthck /tmp/nothing || echo refused
+hearthck: /tmp/nothing: file does not exist
+refused
+% echo attach t /tmp/t.img > '#H/ctl'
+% cat '#H/ctl'
+attach t /tmp/t.img
+% mkdir '#H/t/d'
+% echo hello > '#H/t/d/f'
+% echo sync t > '#H/ctl'
+% hearthck /tmp/t.img || echo refused
+hearthck: hearth: the journal must be replayed: mount it writable
+refused
+% echo detach t > '#H/ctl'
+% hearthck -v /tmp/t.img && echo clean
+hearthck: 1024 blocks, 952 free; 4 files, 3 directories; 0 problems
+clean
+% echo attach t /tmp/t.img > '#H/ctl'
+% cat '#H/t/d/f'
+hello
+% echo detach t > '#H/ctl'
+% mkhearth -s 8M -r /sys/man /tmp/m.img
+% hearthck /tmp/m.img && echo clean
+clean
+% echo attach m /tmp/m.img readonly > '#H/ctl'
+% x=`{cd /sys/man/1; ls}
+% y=`{cd '#H/m/1'; ls}
+% ! ~ $#x 0 && ~ $"x $"y && echo same names
+same names
+% x=`{ls -l /sys/man/1/rc}
+% y=`{ls -l '#H/m/1/rc'}
+% ~ $x(1) $y(1) && ~ $x(3) $y(3) && ~ $x(4) $y(4) && ~ $x(5) $y(5) && echo same mode, length and time
+same mode, length and time
+% ls -l '#H/m'
+dr-x H        0 1970-01-01 00:00 1
+dr-x H        0 1970-01-01 00:00 2
+dr-x H        0 1970-01-01 00:00 3
+dr-x H        0 1970-01-01 00:00 4
+dr-x H        0 1970-01-01 00:00 8
+% echo detach m > '#H/ctl'
+% exit
