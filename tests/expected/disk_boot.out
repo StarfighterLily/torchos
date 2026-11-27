@@ -1,0 +1,21 @@
+Torch x86_64
+Torch: light it and see.
+% ls /dev/sdC0
+ctl
+data
+esp
+hearth
+% x=`{cat /dev/sdC0/ctl}
+% echo $x($#x)
+writable
+% cat '#H/ctl'
+attach main #S/sdC0/hearth
+% x=`{ls -l /bin/ls}
+% echo $x(1) $x(2)
+-rwx H
+% echo kept > /home/note
+% cat /home/note
+kept
+% ls /home
+note
+% exit

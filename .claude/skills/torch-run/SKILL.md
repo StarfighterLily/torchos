@@ -25,6 +25,7 @@ exits with QEMU's status (124 at the timeout, which is normal for a kernel that 
 | One CPU, less memory | `--smp 1 --mem 256M` (defaults: 4 CPUs, 1G) |
 | Extra QEMU devices | after `--`, e.g. `-- -device qemu-xhci -device usb-kbd` |
 | An interrupt/reset log | `--log-int`, then read `build/qemu.log` |
+| The installed disk, root on Hearth | `--image build/x86_64/disk.img` (`mingw32-make run-disk` with a window). It is written to as a real disk is: delete it and `make` for a fresh one. Its command line is its own: `qemu.py` refuses `--cmdline` with `--image` |
 
 Command-line words the kernel knows so far: `root=rom`, `test=NAME`, `init=PATH` (process 1 instead of
 `/bin/init`), `debug=mem` (print the whole memory map),
@@ -82,8 +83,10 @@ No output at all, or output that stops early, is a fault before or during boot: 
 Read. The kernel can't end the machine there, so the script waits for `torch: halted` or a panic's backtrace; a
 kernel that prints neither runs to the timeout. `--type "echo hi" --type "{up}" --type exit` types lines at rc
 (with `--cmdline root=rom`); `exit` prints `torch: init ended: ok` and `torch: halted`. VirtualBox's own log of the run is
-`build/vbox/bios-vbox.log`. Everything VirtualBox keeps is under `build/vbox`.
+`build/vbox/bios-vbox.log`. Everything VirtualBox keeps is under `build/vbox`. `--image build/x86_64/disk.img --type exit` boots
+the installed disk instead (its own command line, `--cmdline` ignored, and no `test=`: without `--type exit` it runs
+to the timeout; the image is left as it was).
 
-The laptop and the phone are in `docs/build.md` and `docs/bringup.md`. `torch.img` is a raw disk that
-boots by BIOS and UEFI; for a USB stick write it whole (Rufus "DD image" mode). Writing a stick destroys what's on it: that is
+The laptop and the phone are in `docs/build.md` and `docs/bringup.md`. `torch.img` (live, `root=rom`) and `disk.img` (GPT, root on Hearth) are raw disks that
+boot by BIOS and UEFI; for a USB stick write it whole (Rufus "DD image" mode). Writing a stick destroys what's on it: that is
 the owner's to do, not an agent's.

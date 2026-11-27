@@ -9,8 +9,9 @@ Limine. `docs/` is the specification; the code implements it milestone by milest
 The host is Windows; `make` is `mingw32-make`. Run everything from the repository root.
 
 ```
-mingw32-make                    build: build/x86_64/torch (kernel), root.tar, torch.img
+mingw32-make                    build: build/x86_64/torch (kernel), root.tar, torch.img (live), disk.img (GPT, root on Hearth)
 mingw32-make iso                build/x86_64/torch.iso (builds xorriso with Cygwin the first time); run-iso boots it
+mingw32-make run-disk           boot disk.img in QEMU (it keeps what's written: delete it and make for a fresh one)
 mingw32-make test               transcript tests in QEMU, BIOS        ONLY=name-or-prefix   UPDATE=1 to record
 mingw32-make test-all           the same on BIOS and UEFI: run before calling anything done
 mingw32-make budget             line counts against docs/design.md §6
@@ -21,6 +22,7 @@ python tools/crashtest.py       Hearth in Torch, QEMU killed mid-write and boote
 python tools/qemu.py --headless --timeout 20 --shot build/shot.png      boot, print the serial log, save the screen
 python tools/qemu.py --headless --smp 1 --cmdline "root=rom test=null"  boot with another kernel command line
 python tools/vbox.py --cmdline root=rom --type "echo hi" --type exit     type at rc in VirtualBox
+python tools/vbox.py --image build/x86_64/disk.img --type exit          boot disk.img in VirtualBox (BIOS, EFI)
 ```
 
 With no `test=` on its command line the kernel runs `/bin/init`, which runs `/lib/startup` and then `rc -i` on the
@@ -47,7 +49,7 @@ kernel/drivers/  one file per driver; listed per architecture in mk/ARCH.mk
 kernel/include/  u.h (types) lib.h (print, mem*, str*) port.h (portable data and functions) archfns.h (what an
                  architecture must provide)
 lib/libc/        the C library for programs; cmd/ a program per file, built into root.tar's /bin
-tools/           host tools in Python: mkimage (boot image) mkiso mkxorriso mkroot mkar mkfont mksyms qemu torchrun budget
+tools/           host tools in Python: mkimage (torch.img) mkdisk (disk.img) mkpart (GPT, MBR) mkiso mkxorriso mkroot mkar mkfont mksyms qemu torchrun budget
                  hosttest; and tools/hearth/ in C: mkhearth, hearthck, the host's hearthsys.h (Hearth's code is shared)
 tests/cases/     transcript tests; tests/expected/ their recorded output; tests/host/ tests built for the host
 root/            files that go into root.tar as they are

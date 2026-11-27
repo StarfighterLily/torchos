@@ -200,23 +200,29 @@ def fat32(files, nsect, hidden, label):
     return bytes(vol)
 
 
-def limine_bios_install(disk, limine_dir, room=PART_START * SECTOR):
-    """What `limine bios-install` does to an MBR disk (third_party/limine/limine.c, bios_install).
-
-    disk is the start of the disk, at least room bytes: stage 2 must end before room."""
+def limine_stages(limine_dir):
+    """Limine's BIOS boot sector and stage 2, and the sizes of stage 2's two halves as bios-install splits it."""
     with open(os.path.join(limine_dir, "limine-bios-hdd.h")) as f:
         blob = bytes(int(x, 16) for x in re.findall(r"0x([0-9a-fA-F]{2})", f.read()))
     stage2 = blob[SECTOR:]
     sects = -(-len(stage2) // SECTOR)
     size_a = (sects // 2) * SECTOR + (SECTOR if sects % 2 else 0)
     size_b = (sects // 2) * SECTOR
+    return blob[0:SECTOR], stage2, size_a, size_b
+
+
+def limine_bios_install(disk, limine_dir, room=PART_START * SECTOR):
+    """What `limine bios-install` does to an MBR disk (third_party/limine/limine.c, bios_install).
+
+    disk is the start of the disk, at least room bytes: stage 2 must end before room."""
+    boot, stage2, size_a, size_b = limine_stages(limine_dir)
     loc_a = SECTOR
     loc_b = loc_a + size_a
     if loc_b + size_b > room:
         sys.exit("mkimage: Limine's stage 2 doesn't fit before the partition")
     keep_time = bytes(disk[218:224])
     keep_table = bytes(disk[440:510])       # the disk id and the partition table
-    disk[0:SECTOR] = blob[0:SECTOR]
+    disk[0:SECTOR] = boot
     disk[loc_a:loc_a + len(stage2)] = stage2
     struct.pack_into("<HHQQ", disk, 0x1A4, size_a, size_b, loc_a, loc_b)
     disk[218:224] = keep_time
@@ -232,7 +238,8 @@ def limine_conf(cmdline, modules, timeout):
     return "\n".join(lines).encode()
 
 
-def build(out, kernel, modules, cmdline, timeout=0, limine_dir="third_party/limine", size_mib=64):
+def bootfiles(kernel, modules, cmdline, timeout, limine_dir):
+    """What the boot partition holds, {path: bytes}: Limine for both firmwares, its configuration, Torch."""
     def read(path):
         with open(path, "rb") as f:
             return f.read()
@@ -245,7 +252,11 @@ def build(out, kernel, modules, cmdline, timeout=0, limine_dir="third_party/limi
     }
     for m in modules:
         files["boot/" + os.path.basename(m)] = read(m)
+    return files
 
+
+def build(out, kernel, modules, cmdline, timeout=0, limine_dir="third_party/limine", size_mib=64):
+    files = bootfiles(kernel, modules, cmdline, timeout, limine_dir)
     nsect = size_mib * MIB // SECTOR
     vol = fat32(files, nsect - PART_START, PART_START, "TORCH")
 

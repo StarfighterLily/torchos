@@ -1,11 +1,12 @@
 # Torch: the build. docs/build.md is the manual for this file.
 #
-#	make                kernel, libc, the programs in cmd/, root.tar, torch.img
+#	make                kernel, libc, the programs in cmd/, root.tar, torch.img, disk.img
 #	make iso            torch.iso, the same as a hybrid ISO (builds xorriso first: needs Cygwin on Windows)
 #	make test           the transcript tests in QEMU (BIOS)    ONLY=name  UPDATE=1
 #	make test-all       the same on BIOS and UEFI
 #	make test-vbox      the same cases in VirtualBox, BIOS and EFI    ONLY=name
-#	make run            QEMU with a window; run-uefi for OVMF; run-iso for the ISO; debug to wait for a debugger
+#	make run            QEMU with a window; run-uefi for OVMF; run-iso for the ISO; run-disk for disk.img;
+#	                    debug to wait for a debugger
 #	make vbox           boot in VirtualBox, BIOS and EFI: serial log and screen in build/vbox
 #	make budget         line counts against docs/design.md §6
 #	make hosttest       Hearth's shared code on the host, with ASan and UBSan    SEEDS=n
@@ -85,9 +86,9 @@ SEEDS	?= 8
 # The output directories are made here, once, so no recipe needs mkdir.
 $(shell $(PYTHON) -c "import os,sys;[os.makedirs(d,exist_ok=True) for d in sys.argv[1:]]" $(sort $(dir $(KOBJ) $(UOBJ))) $(B)/test $(B)/root/bin $(HB))
 
-.PHONY: all kernel iso run run-uefi run-iso debug test test-all test-vbox vbox budget hosttest clean
+.PHONY: all kernel iso run run-uefi run-iso run-disk debug test test-all test-vbox vbox budget hosttest clean
 
-all: $(B)/torch.img
+all: $(B)/torch.img $(B)/disk.img
 
 iso: $(B)/torch.iso
 
@@ -166,6 +167,10 @@ $(B)/root.tar: tools/mkroot.py $(ROOTFILES) $(CMDBIN) $(DIRBIN)
 $(B)/torch.img: tools/mkimage.py $(B)/torch $(B)/root.tar
 	$(PYTHON) tools/mkimage.py --out $@ --kernel $(B)/torch --module $(B)/root.tar --cmdline "root=rom"
 
+# GPT: the ESP and a Hearth partition made by the host's mkhearth from root.tar (root=hearth:UUID)
+$(B)/disk.img: tools/mkdisk.py tools/mkimage.py tools/mkpart.py $(B)/torch $(B)/root.tar $(HB)/mkhearth$(EXE)
+	$(PYTHON) tools/mkdisk.py --out $@ --kernel $(B)/torch --module $(B)/root.tar --mkhearth $(HB)/mkhearth$(EXE)
+
 # xorriso is third-party source built for the host, once: make clean leaves build/host alone.
 $(XORRISO):
 	$(PYTHON) tools/mkxorriso.py --out $@
@@ -181,6 +186,9 @@ run-uefi: all
 
 run-iso: iso
 	$(PYTHON) tools/qemu.py --arch $(ARCH) --image $(B)/torch.iso
+
+run-disk: all
+	$(PYTHON) tools/qemu.py --arch $(ARCH) --image $(B)/disk.img
 
 debug: all
 	$(PYTHON) tools/qemu.py --arch $(ARCH) --debug

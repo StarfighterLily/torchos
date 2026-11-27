@@ -26,6 +26,7 @@ TYPES = {
     "esp": uuid.UUID("C12A7328-F81F-11D2-BA4B-00A0C93EC93B"),
     "data": uuid.UUID("EBD0A0A2-B9E5-4433-87C0-68B6B72699C7"),       # Microsoft basic data
     "linux": uuid.UUID("0FC63DAF-8483-4772-8E79-3D69D8477DE4"),
+    "hearth": uuid.UUID("F31A4727-2183-4AEA-81F7-09AA8D8E73DC"),     # Torch's own (docs/storage.md)
 }
 
 # fixed, so the same case makes the same disk

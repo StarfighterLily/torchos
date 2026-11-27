@@ -10,6 +10,8 @@
                                                  type each line at rc's next prompt, on the
                                                  PS/2 keyboard; {up} {down} {left} {right} {home} {end}
                                                  {bs} {del} are those keys
+    python tools/vbox.py --image build/x86_64/disk.img
+                                                 boot that image instead (its own command line)
 
 Each run makes a VM, boots build/ARCH/torch.img (converted to a VDI) without
 a window, waits for the kernel's last line ("torch: halted", which a panic
@@ -122,10 +124,12 @@ class Machine:
     tag names the VM and its files under work: work/tag.vdi (the image), and
     after it ends work/tag-vbox.log (VirtualBox's own log of the run). disk, a
     raw disk image, is attached on the SATA controller's port 1 (sdC1), as
-    work/tag-disk.vdi.
+    work/tag-disk.vdi, and what the machine wrote to it is put back in disk
+    when the machine is removed; with keep, so is what it wrote to its boot
+    disk, in image.
     """
 
-    def __init__(self, vbox, image, tag, fw="bios", cpus=1, mem=512, disk=None):
+    def __init__(self, vbox, image, tag, fw="bios", cpus=1, mem=512, disk=None, keep=False):
         self.vbox = vbox
         self.image = image
         self.name = f"torch-{tag}"
@@ -136,6 +140,9 @@ class Machine:
         self.vdi = os.path.join(vbox.work, f"{tag}.vdi")
         self.disk = disk
         self.diskvdi = os.path.join(vbox.work, f"{tag}-disk.vdi") if disk else None
+        self.keep = keep
+        self.lost = None        # why what the machine wrote couldn't be had back, if it couldn't
+        self.ran = False        # the machine got as far as its serial line: what it wrote is worth having back
         self.errlog = os.path.join(vbox.work, f"{tag}-vbox.err")
         self.output = bytearray()
         self.lock = threading.Lock()
@@ -175,6 +182,7 @@ class Machine:
             self.manage("startvm", self.name, "--type", "headless")
             self.started = True
             self.serial, _ = listener.accept()
+            self.ran = True
         except (RuntimeError, socket.timeout) as e:
             with open(self.errlog, "w", encoding="utf-8") as f:
                 f.write(str(e) if isinstance(e, RuntimeError) else "VirtualBox never opened the serial line\n")
@@ -267,8 +275,13 @@ class Machine:
         vmlog = os.path.join(self.vbox.work, self.name, "Logs", "VBox.log")
         if os.path.exists(vmlog):
             shutil.copyfile(vmlog, os.path.join(self.vbox.work, f"{self.tag}-vbox.log"))
-        if self.started and self.disk and os.path.exists(self.diskvdi):
-            self.save_disk()        # before unregistervm --delete takes the VDI with it
+        # before unregistervm --delete takes the VDIs with it
+        # (not after a start that failed: torchrun tries again, and that must boot the disks as they were made)
+        if self.ran and self.disk and os.path.exists(self.diskvdi):
+            self.save_disk(self.diskvdi, self.disk)
+        if self.ran and self.keep and os.path.exists(self.vdi):
+            self.save_disk(self.vdi, self.image)
+        self.ran = False
         for _ in range(20):        # the VM's session takes a moment to let go of it
             if self.manage("unregistervm", self.name, "--delete", check=False).returncode == 0:
                 break
@@ -277,19 +290,19 @@ class Machine:
             time.sleep(0.5)
         shutil.rmtree(os.path.join(self.vbox.work, self.name), ignore_errors=True)    # its logs
 
-    def save_disk(self):
-        """What the machine wrote to its disk, back in the raw image it was made from, for hearthck to check."""
-        raw = self.disk + ".back"
+    def save_disk(self, vdi, image):
+        """What the machine wrote to a disk, back in the raw image it was made from, for hearthck to check."""
+        raw = image + ".back"
         for _ in range(20):        # the powered-off VM's session takes a moment to let go of the VDI
             if os.path.exists(raw):
                 os.remove(raw)
-            if self.manage("clonemedium", "disk", self.diskvdi, raw, "--format", "RAW", check=False).returncode == 0:
+            if self.manage("clonemedium", "disk", vdi, raw, "--format", "RAW", check=False).returncode == 0:
                 self.manage("closemedium", "disk", raw, check=False)
-                os.replace(raw, self.disk)
+                os.replace(raw, image)
                 return
             time.sleep(0.5)
-        with open(self.errlog, "a", encoding="utf-8") as f:
-            f.write("VirtualBox wouldn't give the disk back: hearthck checks the image as it was made\n")
+        # torchrun fails the case: hearthck would otherwise check the image as it was made and pass
+        self.lost = f"VirtualBox wouldn't give back {os.path.basename(image)} for hearthck to check"
 
     def kill(self):
         if self.serial:
@@ -317,14 +330,18 @@ def main():
     ap.add_argument("--timeout", type=float, default=90)
     ap.add_argument("--expect", action="append", default=[], help="a regular expression the log must match")
     ap.add_argument("--type", action="append", default=[], help="a line to type at the next prompt; may repeat")
+    ap.add_argument("--image", help="a raw disk image to boot (left as it was) instead of torch.img with --cmdline")
     a = ap.parse_args()
 
     build = os.path.join(ROOT, "build", a.arch)
     work = os.path.join(ROOT, "build", "vbox")
     os.makedirs(work, exist_ok=True)
-    image = os.path.join(work, "torch.img")
-    mkimage.build(image, os.path.join(build, "torch"), [os.path.join(build, "root.tar")], a.cmdline,
-                  limine_dir=os.path.join(ROOT, "third_party", "limine"))
+    if a.image:
+        image = os.path.abspath(a.image)       # converted to a VDI, so what the machine writes stays there
+    else:
+        image = os.path.join(work, "torch.img")
+        mkimage.build(image, os.path.join(build, "torch"), [os.path.join(build, "root.tar")], a.cmdline,
+                      limine_dir=os.path.join(ROOT, "third_party", "limine"))
     vbox = Vbox(work)
     failed = 0
     for fw in (["bios", "efi"] if a.fw == "all" else [a.fw]):

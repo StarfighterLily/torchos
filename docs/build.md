@@ -92,7 +92,7 @@ Everything goes under `build/ARCH/`:
 | `root.tar` | That tree as the boot image (`#R`) |
 | `torch.img` | What's built today in place of the ISO: a raw disk, MBR with one FAT32 partition holding Limine (BIOS and UEFI), the kernel, `root.tar` and `limine.conf` with `root=rom`. Made by `tools/mkimage.py` alone |
 | `torch.iso` | `make iso`. Hybrid BIOS/UEFI ISO: Limine, the kernel, `root.tar`, `limine.conf` with `root=rom`. Made by `tools/mkiso.py` with xorriso; `torch.iso.d/` beside it is the tree it was made from |
-| `disk.img` | A GPT disk: ESP (FAT32: Limine, the kernel, `root.tar`, `limine.conf` with `root=hearth:UUID`) and a Hearth partition made by `mkhearth` from `root/` |
+| `disk.img` | A disk as `inst` would leave one, 128 MB: a GPT with an ESP (FAT32, 40 MB: what `torch.img`'s partition holds, `limine.conf` with `root=hearth:UUID`) and a `hearth` partition made by the host's `mkhearth` from `root.tar`, named `main`; Limine's BIOS stage 2 in the room the GPT's shrunk entry arrays leave. Made by `tools/mkdisk.py`; the UUID (`746f7263-6864-6973-6b00-000000000001`) and the file system's time (2026-01-01) are fixed, so the same input gives the same bytes |
 | `torch-phone.img` | (arm64) The kernel with its Linux Image header, `root.tar` as the ramdisk, through `mkbootimg` with the settings in `docs/hw/phone.md` |
 
 **Compiler flags**: `-std=c17 -ffreestanding -fno-builtin -nostdlib -fno-stack-protector -fno-pic -O2 -g`, plus for the
@@ -109,12 +109,17 @@ xorriso -as mkisofs -R -J -V TORCH -b boot/limine/limine-bios-cd.bin -no-emul-bo
 limine bios-install torch.iso
 ```
 
-The second line isn't run: as with `torch.img`, `mkiso.py` does what it does. For an ISO that is two things.
+The second line isn't run: as with `torch.img` and `disk.img`, `mkiso.py` does what it does. For an ISO that is two things.
 xorriso puts the EFI boot image's partition in a GPT, and the GPT is replaced by an MBR partition table with the same
 partitions (Limine's stage 2 goes where the GPT was, and many BIOSes won't boot a GPT disk); then stages 1 and 2 are
 written into the first 32 KiB, which ISO 9660 leaves free. That is what makes the ISO boot from a USB stick by BIOS;
 as a CD it boots through El Torito without it. Every date in the ISO is 2026-01-01 (`SOURCE_DATE_EPOCH` and the
 files' own times), so the same input gives the same bytes.
+
+`disk.img` (`tools/mkdisk.py`) keeps its GPT, and gets what `bios-install` does to one when no partition is named
+(`limine.c`, "GPT embedding"): stage 1 in sector 0 around the protective MBR's table, stage 2's first half at the end
+of the 32 sectors the primary GPT's entries had and its second half at the end of the backup's, each array cut to the
+entries still in front of it (52 of 128), their CRCs and headers made again.
 
 ## Running
 
@@ -128,7 +133,8 @@ make vbox                  # VirtualBox (below)
 
 Today `run`, `run-uefi` and `debug` exist, booting `torch.img` as a disk (`-drive format=raw,file=...`) with the
 machine below but no network device yet, and `run-iso`, booting `torch.iso` as a CD (`qemu.py --image` puts any
-name ending `.iso` in a CD drive; add `--fw uefi` for OVMF). They go through `tools/qemu.py`, which is also how to run without a window:
+name ending `.iso` in a CD drive; add `--fw uefi` for OVMF), and `run-disk`, booting `disk.img` itself on q35's AHCI
+(`sdC0`): what's written to it stays, as on a real disk, until `make` makes it again (delete it to start over). They go through `tools/qemu.py`, which is also how to run without a window:
 `python tools/qemu.py --headless --timeout 20 --shot build/shot.png` prints the serial log and saves the screen as a
 PNG; `--cmdline "..."` boots with another kernel command line; `--log-int` logs every interrupt and reset to
 `build/qemu.log`; `--help` lists the rest.
@@ -155,7 +161,8 @@ qemu-system-x86_64 -M q35 -m 1G -smp 4 -cdrom build/x86_64/torch.iso \
 ### VirtualBox
 
 `make vbox` (`tools/vbox.py`) boots `torch.img` under VirtualBox's BIOS and then its EFI with no window, prints
-each serial log, and saves the screens as `build/vbox/bios.png` and `efi.png`. `python tools/vbox.py --cmdline
+each serial log, and saves the screens as `build/vbox/bios.png` and `efi.png`. `--image build/x86_64/disk.img` boots
+that image instead (converted to a VDI, so the image itself is left as it was). `python tools/vbox.py --cmdline
 "root=rom test=mem" --expect "heap: ok"` runs a kernel self-test there. VirtualBox has no `isa-debug-exit`, so the
 script watches the serial line for the kernel's last line instead of waiting for the machine to end: `torch: halted`,
 which a panic ends with too (`torch: halted: panic`, printed where QEMU would have ended with status 35). The serial
@@ -195,8 +202,9 @@ VBoxManage controlvm torch screenshotpng build/vbox.png
 VBoxManage controlvm torch poweroff
 ```
 
-`--firmware bios` for the BIOS run; `VBoxManage convertfromraw build/x86_64/disk.img build/disk.vdi --format VDI` and a
-second `storageattach` for a disk boot. VirtualBox locks the medium while the VM exists: `vbox.py` removes the VM after
+`--firmware bios` for the BIOS run; for a disk boot, `VBoxManage convertfromraw build/x86_64/disk.img build/disk.vdi
+--format VDI` and that VDI on port 0 as a `hdd` in place of the DVD drive (`vbox.py --image`; a second disk is port 1,
+and `clonemedium ... --format RAW` after the run is how what was written gets back to a raw image). VirtualBox locks the medium while the VM exists: `vbox.py` removes the VM after
 each run.
 
 ## Debugging
@@ -254,14 +262,18 @@ raw disk of that size made new for each run, QEMU's drive `disk0`, which the cas
 `-device virtio-blk-pci,drive=disk0`; or `disk: 1M ahci`, which puts it on port 1 of q35's AHCI controller, `sdC1`,
 and runs in VirtualBox too, where it is on the SATA controller's port 1; its sector n is `sector n`, a newline, dots and a newline, so what's read can
 be checked and what's written seen). `disk: 1M gpt` (or `mbr`) writes a partition table over that pattern, one
-`part:` line a partition in order: its type (`esp`, `data`, `linux` for a GPT; a byte in hex for an MBR), its first
+`part:` line a partition in order: its type (`esp`, `data`, `linux`, `hearth` for a GPT; a byte in hex for an MBR), its first
 and last sector, and for a GPT its name, the rest of the line; `part: -` leaves an entry empty (`part: - 600`, that
 many). A GPT has 128 entries, or `disk: 2M gpt entries=1024`. `tools/mkpart.py`
 writes the table, with Python's own CRC32, so the kernel's reading of it is checked against code it shares nothing
 with. `hearth: 1 -n main` makes a Hearth file system in partition 1 (or `hearth: disk`, the whole disk) with
 `build/hearth/mkhearth` and those options (`-r root.tar` is the build's), at a fixed UUID and time so its bytes are
 the same each run; after the run `hearthck` checks it, and the case fails on any problem, so a case must detach it (a
-journal left to replay is refused) unless it says `hearthck: no` (`hearth_attach`, `hearth_files`).
+journal left to replay is refused) unless it says `hearthck: no` (`hearth_attach`, `hearth_files`). `boot: disk`
+boots the case from a disk made as `disk.img` is (`mkdisk.py`, with the case's command line in its `limine.conf`, so
+`cmdline: root=hearth:746f7263-6864-6973-6b00-000000000001`) instead of a `torch.img`, and checks its Hearth with
+`hearthck` after the run the same way; VirtualBox runs such a case, and gives back what it wrote to the boot disk
+for the check (`disk_boot`).
 
 A QEMU that dies as it starts for want of host memory (a large guest beside three others) has its case run again,
 alone, once the rest are done; only if that fails too does the case fail, with QEMU's own message. Keep `-m` in a
@@ -298,7 +310,7 @@ make test-vbox             # the same cases in VirtualBox, BIOS and EFI: with te
 ```
 
 Cases that write a disk get a fresh copy of `disk.img`, and `hearthck` of it is appended to their output, as Flare's
-`--disk-tool check` was. (As built: a case's own disk, made each run, with `hearth:` for a file system on it, which
+`--disk-tool check` was. (As built: a case's own disk, made each run, with `hearth:` for a file system on it, or `boot: disk`, which
 `hearthck` checks after the run, failing the case rather than appending to its output.)
 
 **Rules from Flare's tests**, which held there and will again:

@@ -40,6 +40,9 @@ A case is tests/cases/NAME: a header, a line of ---, then what to type.
                                 it to the kernel's shutdown when process 1 ends (a root); one left
                                 with a journal to replay, which hearthck refuses, fails
     hearthck: no                not checked after the run: a case that leaves it damaged on purpose
+    boot: disk                  (default img: a torch.img) boot a disk made as disk.img is (mkdisk.py: GPT, ESP, Hearth from
+                                root.tar, UUID mkdisk.UUID) with the case's cmdline, instead of a
+                                torch.img; its Hearth is checked after the run as hearth:'s is
     ---
     echo hello                  typed on the serial line after the next "% " prompt
     echo abd\\x08c               \\xHH anywhere in a typed line is that byte (here a backspace)
@@ -72,6 +75,7 @@ import sys
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import mkdisk
 import mkimage
 import mkpart
 import qemu
@@ -105,6 +109,7 @@ class Case:
         self.nent = mkpart.NENT
         self.hearth = None
         self.hearthck = True
+        self.boot = "img"
         self.script = []
         with open(path, encoding="utf-8") as f:
             lines = f.read().split("\n")
@@ -161,6 +166,10 @@ class Case:
                     self.hearth = shlex.split(value)
                 elif key == "hearthck":
                     self.hearthck = value != "no"
+                elif key == "boot":
+                    if value not in ("img", "disk"):
+                        sys.exit(f"{path}: boot: img or disk")
+                    self.boot = value
                 elif key == "clock":
                     self.clock = float(value)
                 else:
@@ -286,7 +295,7 @@ def discard(path):
     os.remove(path)
 
 
-def mkdisk(path, size, table=None, parts=(), nent=mkpart.NENT):
+def testdisk(path, size, table=None, parts=(), nent=mkpart.NENT):
     """A disk of size bytes whose sector n is "sector n", a newline, dots, and a newline; then the table."""
     disk = bytearray()
     for n in range(size // 512):
@@ -333,9 +342,8 @@ def mkfs(path, case, build):
         f.write(data)
 
 
-def fsck(path, case):
-    """hearthck of the case's file system after the run: None, or what it said."""
-    start, size = fsplace(case)
+def fsck(path, start, size):
+    """hearthck of the file system at start in the disk image path, after the run: None, or what it said."""
     fs = path + ".hearth"
     with open(path, "rb") as f:
         f.seek(start)
@@ -354,7 +362,7 @@ def machine(case, image, arch, fw, vm, work, tag, extra, disk):
     if vm == "vbox":
         cpus, mem = vmsize(case)
         # VirtualBox here runs on Hyper-V: slower to start and steadily slower to run than QEMU
-        return vbox.Machine(VBOX, image, tag, fw, cpus, mem, disk), case.timeout * 2
+        return vbox.Machine(VBOX, image, tag, fw, cpus, mem, disk, keep=case.boot == "disk"), case.timeout * 2
     return qemu.Qemu(image, arch, fw, smp=1, mem="512M", extra=case.qemu + extra, workdir=work,
                      reboot=case.reboot), case.timeout
 
@@ -370,13 +378,18 @@ def run(case, fw, arch, update, vm="qemu"):
     if why:
         return label, SKIP, why
     image = os.path.join(work, tag + ".img")
-    mkimage.build(image, os.path.join(build, "torch"), [os.path.join(build, "root.tar")], case.cmdline,
-                  limine_dir=os.path.join(ROOT, "third_party", "limine"))
+    limine = os.path.join(ROOT, "third_party", "limine")
+    if case.boot == "disk":
+        mkdisk.build(image, os.path.join(build, "torch"), [os.path.join(build, "root.tar")], hearthtool("mkhearth"),
+                     cmdline=case.cmdline, limine_dir=limine)
+    else:
+        mkimage.build(image, os.path.join(build, "torch"), [os.path.join(build, "root.tar")], case.cmdline,
+                      limine_dir=limine)
     extra = []
     disk = None
     if case.disk:
         disk = os.path.join(work, tag + "-disk.img")
-        mkdisk(disk, case.disk, case.table, case.parts, case.nent)
+        testdisk(disk, case.disk, case.table, case.parts, case.nent)
         if case.hearth:
             mkfs(disk, case, build)
         extra = ["-drive", f"file={disk},if=none,id=disk0,format=raw" + (",readonly=on" if case.diskro else "")]
@@ -415,10 +428,14 @@ def run(case, fw, arch, update, vm="qemu"):
         f.write(raw.replace("\r", ""))
     with open(os.path.join(work, tag + ".out"), "w", encoding="utf-8", newline="\n") as f:
         f.write(got)
+    checked = getattr(q, "lost", None) if case.hearthck else None     # VirtualBox kept a disk to itself
+    ran = problem is None and status == case.exit and checked is None
+    if case.boot == "disk" and case.hearthck and ran:
+        first, last = mkdisk.hearthpart(mkdisk.SIZE_MIB)
+        checked = fsck(image, first * 512, (last - first + 1) * 512)
     discard(image)
-    checked = None
-    if disk and case.hearth and case.hearthck and problem is None and status == case.exit:
-        checked = fsck(disk, case)
+    if disk and case.hearth and case.hearthck and ran and checked is None:
+        checked = fsck(disk, *fsplace(case))
     if disk:
         discard(disk)
 
@@ -439,6 +456,8 @@ def run(case, fw, arch, update, vm="qemu"):
             problem = f"the kernel's clock said {m[-1]}, this host's {ended:.0f}: more than {case.clock:g} s apart"
     if problem is None and checked is not None:
         problem = checked
+    elif checked is not None:
+        problem += "; " + checked
     if problem is not None:
         return label, problem, f"    the log is build/{arch}/test/{tag}.log\n"
 

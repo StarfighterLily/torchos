@@ -10,7 +10,7 @@ Run from the repository root. `make` on this host is `mingw32-make`.
 ## The loop
 
 ```
-mingw32-make                        # kernel, root.tar, torch.img; warnings are errors
+mingw32-make                        # kernel, root.tar, torch.img, disk.img; warnings are errors
 mingw32-make test                   # every case in tests/cases, QEMU, BIOS, 4 at a time (about 10 s)
 mingw32-make test ONLY=trap_        # one case, or every case with that prefix
 mingw32-make test-all               # BIOS and UEFI: required before a change is called done
@@ -77,6 +77,9 @@ hearth: 1 -n main                   mkhearth (build/hearth, host) into partition
                                     (-r root.tar is the build's); hearthck checks it after the run, so the case
                                     must `echo detach main > '#H/ctl'` before exit, or say:
 hearthck: no                        left attached on purpose (a journal to replay: hearthck refuses it)
+boot: disk                          boot from a disk made as disk.img is (tools/mkdisk.py: GPT, esp, hearth from
+                                    root.tar) instead of torch.img; with cmdline: root=hearth:746f7263-6864-6973-6b00-
+                                    000000000001 the root is on it (sdC0); hearthck checks it after (disk_boot)
 ---
 echo hello                          typed on the serial line at rc's next "% " prompt (cmdline: root=rom)
 echo abd\x08c                       \xHH is that byte: \x08 backspace, \x1b[A up, \x15 ^U, \x12 ^R

@@ -1,0 +1,23 @@
+# disk_boot: a disk made as disk.img is (N5, tools/mkdisk.py), booted from the AHCI disk sdC0 with
+# root=hearth:UUID: a GPT with Limine's BIOS stage 2 in the room its shrunk entry arrays leave (the first half
+# after the primary's, the second after the backup's), the ESP, and a Hearth partition made from root.tar. Limine
+# boots it by BIOS and by UEFI; the kernel believes the primary GPT, shrunk (no "using the backup"); init finds the
+# root by its UUID and attaches it; exiting leaves it clean, which hearthck checks. VirtualBox runs it too.
+boot: disk
+cmdline: root=hearth:746f7263-6864-6973-6b00-000000000001
+expect: torch: sdC0: gpt esp 2048 83968
+expect: torch: sdC0: gpt hearth 83968 260096
+expect: (?s)\A(?!.*using the backup)
+expect: torch: hearth: main: #S/sdC0/hearth
+expect: torch: hearth: main: clean
+---
+ls /dev/sdC0
+x=`{cat /dev/sdC0/ctl}
+echo $x($#x)
+cat '#H/ctl'
+x=`{ls -l /bin/ls}
+echo $x(1) $x(2)
+echo kept > /home/note
+cat /home/note
+ls /home
+exit

@@ -183,7 +183,7 @@ def run(n, seed, args, build, work):
     size, maxbytes = SIZES[seed % 2]
     case = types.SimpleNamespace(name=tag, disk=size, hearth=["1", "-n", "main"],
                                  parts=[("linux", 2048, size // 512 - 2048, "hearth")])
-    torchrun.mkdisk(disk, size, "gpt", case.parts)
+    torchrun.testdisk(disk, size, "gpt", case.parts)
     torchrun.mkfs(disk, case, build)
     rng = random.Random(seed)
     after = rng.uniform(0, args.within)
@@ -242,7 +242,7 @@ def run(n, seed, args, build, work):
                     f"synced {synced}, {len(listing)} entries")
     if "torch: init ended: ok" not in c and "init ended" in c:
         return done("the check ended badly", "")
-    bad = torchrun.fsck(disk, case)
+    bad = torchrun.fsck(disk, *torchrun.fsplace(case))
     if bad is not None:
         return done(bad, "")
     return done(None, f"killed {after:.1f} s in: synced {synced}, found as after op {k}, "

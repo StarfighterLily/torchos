@@ -41,7 +41,9 @@ disk's write protection. A partition is named by its GPT name where that is a pl
 `.` `-` `_`, starting with a letter or digit, at most 27 bytes, not `ctl`, `data` or `p` and digits) and no other
 partition's: `hearth`, `ash`. Otherwise the EFI system partition is `esp` (by its type, so Windows' "EFI system
 partition" is found too) if no other would be, and anything else is `p` and its entry's number counting from 1, which
-another partition changing doesn't move. A disk has at most 16 partitions in `#S`; entries past those, or outside the
+another partition changing doesn't move. A Hearth partition's GPT type is Torch's own,
+`F31A4727-2183-4AEA-81F7-09AA8D8E73DC` (made for it, so no other system takes the partition for one of its own; Torch
+itself finds Hearth by its superblock, not the type). A disk has at most 16 partitions in `#S`; entries past those, or outside the
 disk's usable sectors, are left out with a `torch:` line saying so.
 
 The table is read when the disk's directory or `ctl` is first looked at (drivers find disks before there are
@@ -481,9 +483,15 @@ hold some of what the superblock calls clean when the power goes.
    `hearth` (the rest, or what was chosen) and optionally `ash`; then `partitions` to the disk's `ctl`.
 4. `mkfat` (if new), `mkhearth`, then copies the boot image's tree to Hearth and the kernel, `root.tar` and Limine to the
    ESP, and writes `limine.conf` with `root=hearth:UUID`.
-5. For BIOS machines, writes Limine's boot sector to the disk (the port of `limine bios-install`); for UEFI, adds
+5. For BIOS machines, writes Limine's boot sector to the disk (the port of `limine bios-install`): stage 1 in sector
+   0, stage 2 in halves after the primary and the backup GPT's entries, both arrays cut to 52 entries to make the room.
+   So a GPT using an entry past the 52nd can't take it, and a tool that later writes the arrays out at 128 entries
+   overwrites stage 2 (BIOS boot then needs `inst` again); for UEFI, adds
    `\EFI\BOOT\BOOTX64.EFI` if the ESP has none, and otherwise leaves the firmware's boot entries alone and says how
    to choose Torch from the firmware's boot menu.
 
 On the first real laptop, Torch is installed to a USB stick or a second disk only, never to the internal disk
 ([bringup.md](bringup.md)).
+
+Until `inst` exists, the build makes the disk it would leave: `disk.img` ([build.md](build.md)), a GPT with `esp`
+(40 MB here) and `hearth`, Limine's BIOS stage 2 in the GPT as step 5 says, and `root=hearth:UUID`.

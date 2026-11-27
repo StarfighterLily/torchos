@@ -296,6 +296,8 @@ def main():
 
     build = os.path.join(ROOT, "build", a.arch)
     image = a.image or os.path.join(build, "torch.img")
+    if a.cmdline is not None and a.image:
+        sys.exit("qemu.py: --cmdline makes its own image (run.img): not with --image, whose command line is its own")
     if a.cmdline is not None:
         sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
         import mkimage

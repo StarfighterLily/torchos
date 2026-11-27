@@ -2042,3 +2042,51 @@ on VirtualBox's AHCI.
 
 `disk.img` (GPT: ESP and Hearth, Limine's stage 2 embedded in the shrunk partition arrays as `bios-install` does)
 booting on VirtualBox's AHCI; then `fatfs`, `mkfat`, `/n/boot` and the file programs.
+
+## 2026-11-27: disk.img
+
+### Done
+
+- **`disk.img`** (`tools/mkdisk.py`; [build.md](build.md)), built by `make` beside `torch.img`: 128 MB, a GPT
+  (`mkpart.py`'s) with `esp` (FAT32, 40 MB, the files `torch.img`'s partition has, `limine.conf` saying
+  `root=hearth:746f7263-6864-6973-6b00-000000000001`) and `hearth` (the host's `mkhearth -r root.tar -n main`, its time
+  2026-01-01), and **Limine's GPT embedding**, ported from `limine.c` as its MBR install was: stage 2's 19-sector first
+  half at the end of the primary's 32 entry sectors, its 18-sector second half at the end of the backup's, both arrays
+  cut to 52 entries, CRCs remade. The same input gives the same bytes. `mkimage.py`'s boot files and Limine's stages
+  are shared functions now (`torch.img` checked byte for byte the same after).
+- A Hearth partition's GPT type is Torch's own, `F31A4727-2183-4AEA-81F7-09AA8D8E73DC` ([storage.md](storage.md)).
+- **It boots on VirtualBox's AHCI**, BIOS and EFI (`vbox.py --image build/x86_64/disk.img`, new), and in QEMU (q35's
+  AHCI, `make run-disk`, new), BIOS and UEFI: init finds the root by UUID on `sdC0`, and `exit` leaves it clean. This
+  is the roadmap's "`disk.img` boots on VirtualBox's AHCI".
+- **Tests**: `boot: disk` in a case boots it from a disk made as `disk.img` is, with the case's command line, and
+  `hearthck` checks its Hearth after the run; in VirtualBox the boot VDI is cloned back to raw for that
+  (`Machine(keep=True)`). Case `disk_boot` (also expects the kernel took the primary GPT: `(?s)\A(?!.*using the
+  backup)`). Mutation-checked: a wrong array CRC in the primary (the kernel falls back to the backup and boots) and
+  hearthck at the wrong offset both fail it. Passes in QEMU and VirtualBox, BIOS and EFI. `test-all` 142 passed
+  (before and after the review's fixes); `test-vbox` of `disk_boot`, `root_` and `hearth_` 12 passed (the virtio
+  cases skipped); `crashtest.py --runs 3` passed; `budget`: port/ 58% (no kernel change).
+
+### Found
+
+- CreateProcess finds no program by a relative path written with `/` (`build/hearth/mkhearth.exe` from the Makefile):
+  `mkdisk.py` runs it by its absolute path.
+- **The review** found: renaming `torchrun.mkdisk` (now `testdisk`, `mkdisk` being the new module) and changing
+  `fsck`'s arguments broke `crashtest.py` on every run, which nothing in `test-all` imports (fixed; 3 runs pass); a
+  VirtualBox disk that couldn't be cloned back left hearthck checking the image as made and passing (now the case
+  fails); a start that failed after the VM booted copied the written disk back over the fresh one the retry would
+  boot (now only a machine that reached its serial line is copied back); `qemu.py --image X --cmdline Y` booted a
+  `run.img` instead of X (now refused); and docs: `vbox.py --image` needs `--type exit` (no `test=`), and `inst`'s
+  step 5 now says the embedding cuts both GPT arrays to 52 entries, which limits what `inst` can add to an existing GPT.
+- `run-disk` (like `qemu.py --image disk.img`) runs on the build's `disk.img` itself, so a run cut short at a timeout
+  leaves it "not unmounted cleanly" for the next. That is what a real disk does; delete it and `make` to start over.
+
+### Accepted for now
+
+- Some PC BIOSes boot a GPT disk only if the protective MBR's entry is marked active, which `bios-install` doesn't do
+  and neither does `mkdisk.py`: for the owner's bring-up ([bringup.md](bringup.md)) to find out.
+- The ESP is 40 MB, not the 256 MB `inst` will make: enough for the kernel and `root.tar` twice over.
+
+### Next
+
+`fatfs`, `mkfat`, `/n/boot` (the ESP of `disk.img` is the first thing to read with it), then the file programs and
+`ed`; Flare's `os_files`, `os_ed` and `os_tar` sessions on Hearth to close N5.
