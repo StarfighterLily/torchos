@@ -595,6 +595,8 @@ pexit(char *msg)
 	c = up->dot;
 	up->dot = nil;
 	cclose(c);
+	if(up == initproc)
+		devshutdown();	/* with its files closed, so the root can be marked clean */
 	freesegs(up);
 	mmurelease(up);
 	if(up == initproc){

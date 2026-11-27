@@ -414,6 +414,35 @@ hsync(Hfs *fs)
 	hcommit(fs);
 }
 
+/* is an inode other than the special files in use? */
+static int
+inuse(Hfs *fs)
+{
+	Hinode *ip;
+
+	for(ip = fs->inodes; ip != nil; ip = ip->link)
+		if(ip != fs->bmapf && ip != fs->imapf && ip != fs->namesf)
+			return 1;
+	return 0;
+}
+
+/* commit, checkpoint, and write the superblock marked clean, and its copy */
+static void
+clean(Hfs *fs)
+{
+	hcommit(fs);
+	hcheckpoint(fs);
+	if(waserror()){
+		fs->broken = 1;
+		nexterror();
+	}
+	fs->sb.flags |= Sclean;
+	hsuperput(fs);
+	superwrite(fs->dev, &fs->sb, fs->sb.nblock-1);
+	bsync(fs->dev);
+	poperror();
+}
+
 /*
  * Only the special files may still be in use. A clean unmount commits,
  * checkpoints, and writes the superblock marked clean, and its copy. A
@@ -423,28 +452,39 @@ hsync(Hfs *fs)
 void
 hunmount(Hfs *fs)
 {
-	Hinode *ip;
-
-	for(ip = fs->inodes; ip != nil; ip = ip->link)
-		if(ip != fs->bmapf && ip != fs->imapf && ip != fs->namesf)
-			error(Einuse);
-	if(!fs->rdonly && !fs->broken){
-		hcommit(fs);
-		hcheckpoint(fs);
-		if(waserror()){
-			fs->broken = 1;
-			nexterror();
-		}
-		fs->sb.flags |= Sclean;
-		hsuperput(fs);
-		superwrite(fs->dev, &fs->sb, fs->sb.nblock-1);
-		bsync(fs->dev);
-		poperror();
-	}
+	if(inuse(fs))
+		error(Einuse);
+	if(!fs->rdonly && !fs->broken)
+		clean(fs);
 	if(fs->tx.n > 0)
 		hjdiscard(fs);
 	hiput(fs, fs->namesf);
 	hiput(fs, fs->imapf);
 	hiput(fs, fs->bmapf);
 	freefs(fs);
+}
+
+/*
+ * The machine is ending with the file system still mounted (a root is
+ * in the namespaces of processes that outlive init): everything committed
+ * and checkpointed, so the next mount has nothing to replay, and marked
+ * clean unless a file removed while open is still open, its inode and
+ * blocks never to be freed. It stays mounted, taking no more changes.
+ */
+void
+hhalt(Hfs *fs)
+{
+	Hinode *ip;
+
+	if(fs->rdonly || fs->broken)
+		return;
+	for(ip = fs->inodes; ip != nil; ip = ip->link)
+		if(ip->removed)
+			break;
+	if(ip != nil){
+		hcommit(fs);
+		hcheckpoint(fs);
+	}else
+		clean(fs);
+	fs->rdonly = 1;
 }

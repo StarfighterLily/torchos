@@ -852,6 +852,74 @@ review(void)
 	everything();
 }
 
+/*
+ * hhalt, the machine ending with the file system mounted and a file
+ * held: nothing to replay at the next mount, which finds it clean, the
+ * file there; and no changes taken after it. The second time the file
+ * was removed while held, so it isn't marked clean (the inode is never
+ * freed). The disk is put back as it was after each.
+ */
+static void
+halts(void)
+{
+	uchar *saved;
+	Hinode *dp, *ip, *rp;
+	Hfs *f2;
+	int i, found;
+
+	remount(1);
+	saved = malloc(nblock * Hbsize);
+	if(saved == nil)
+		fail("no memory");
+	memmove(saved, mem, nblock * Hbsize);
+	for(i = 0; i < 2; i++){
+		if(waserror())
+			fail("halt: %s", herrstr());
+		dp = get(0);
+		ip = hcreate(fs, dp, "halted", 0644, 0);
+		hwrite(fs, ip, "still here", 10, 0);
+		if(i == 1)
+			hremove(fs, dp, "halted");
+		hhalt(fs);
+		poperror();
+		if(!fs->rdonly)
+			fail("halt: still taking changes");
+		if(!waserror()){
+			hiput(fs, hcreate(fs, dp, "after", 0644, 0));
+			fail("halt: a create after it");
+		}
+		clean("a create after a halt");
+		hiput(fs, ip);
+		hiput(fs, dp);
+		if(waserror())
+			fail("halt: unmount: %s", herrstr());
+		hunmount(fs);
+		poperror();
+		clean("halt");
+		bforget(dev);
+		if(waserror())
+			fail("halt: mount: %s", herrstr());
+		f2 = hmount(dev, 1);
+		rp = higet(f2, Iroot);
+		found = hlookup(f2, rp, "halted", 6) != 0;
+		hiput(f2, rp);
+		poperror();
+		if(f2->nreplayed != 0)
+			fail("halt %d: %llu transactions replayed", i, (unsigned long long)f2->nreplayed);
+		if(f2->unclean != i)
+			fail("halt %d: unclean %d", i, f2->unclean);
+		if(found != (i == 0))
+			fail("halt %d: the file %sfound", i, found ? "" : "not ");
+		hunmount(f2);
+		if(i == 0)
+			check("a halt");
+		memmove(mem, saved, nblock * Hbsize);
+		bforget(dev);
+		mount();
+	}
+	free(saved);
+}
+
 /* Blocks the inode table and the root directory have, extent blocks too. */
 static u64
 held(void)
@@ -1707,6 +1775,8 @@ main(int argc, char **argv)
 	basics();
 	phase = "names";
 	names();
+	phase = "halt";
+	halts();
 	phase = "random";
 	randomops(steps);
 	phase = "faults";

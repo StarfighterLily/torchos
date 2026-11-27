@@ -1944,3 +1944,55 @@ at a random point, replay, `hearthck`, every file old or new), then `#H`.
 ### Next
 
 Root selection (`root=hearth:...`, `init` attaching and binding it), then Torch's own `mkhearth` and `hearthck`.
+
+## 2026-11-27: the root on Hearth
+
+### Done
+
+- **Root selection** in `init` ([storage.md](storage.md), "Choosing the root at boot"; init(8)): `root=` read from
+  `#c/bootargs`; `hearth:UUID` found by reading block 1 of every partition (and whole disk) in `#S`;
+  `hearth:sdV0/hearth` names one; `ask`, or a root not found or not attachable, lists what was found and asks on the
+  console (a path, a UUID, or `rom`/an empty line for the live system). The root's disk alone is made writable,
+  attached as `main`, and bound in a clean namespace: `bind -c '#H/main' /`, `bind -a '#R' /`, `bind -c /bin /bin`,
+  `bind -a '#R/bin' /bin`, then the root's `/lib/namespace`. A failed attach puts the disk back to read-only, a failed
+  bind detaches.
+- **Shutdown**: `Dev` has a `shutdown`, run by `pexit` for process 1 once its files and namespace are closed, before
+  the halt. `#H`'s halts each attached file system, the last attached first: `hhalt` (shared code) commits,
+  checkpoints and marks it clean unless a removed file is still open, then takes no more changes; the file system stays
+  attached for the processes still running. A `torch: hearth: main: clean` line says what happened.
+- **Tests**: `root_hearth` (UUID, AHCI: passes in VirtualBox BIOS and EFI too), `root_ask` (a path that isn't Hearth,
+  a wrong answer, then a UUID with dashes in odd places), `root_rom` (`ask` answered `rom`: nothing attached, the disk
+  read-only), `root_path` (the partition named; a removed file held open by a process outliving init, so not marked
+  clean). hearthck checks the three that end clean. `hearthtest` has a halt phase (clean with a file held, not clean
+  with a removed one held, nothing to replay either way, no change taken after), mutation-checked. `test-all` 136
+  passed; `test-vbox ONLY=root_` 2 passed (the virtio cases skipped); `hosttest` 11 passed; `budget`: port/ 58%.
+
+### Found
+
+- **A union's first element needs `-c` of its own.** `bind -a '#R/bin' /bin` left `/bin` refusing creation ("mounted
+  directory forbids creation"): the original directory joins the union with no flags, as in Plan 9. `bind -c /bin /bin`
+  first makes it take creates.
+- **`'#H/main/bin/hello'` is the union too**: the disk's `/bin` Chan has the mount on it however it's reached, so after
+  `rm /bin/hello` that name finds `#R`'s copy. `ls -l`'s device letter is how a case tells which.
+- **The kernel review** found: the docs said the image cache held the root's files in use (it holds no Chan: exec
+  closes it; the reason to leave the root attached is the processes outliving init); shutdown in slot order would halt
+  a file system before one attached from a file in it, whose commit would then be refused; a damaged file system was
+  reported as "a removed file still open"; a file's size (build-dependent) in a transcript; `mountroot` left `main`
+  attached or the disk writable when it failed; paths too long for `init`'s buffers were cut, not refused. All fixed.
+- Shell heredocs ate `\n` in C strings again (a `python - <<EOF` patch to `devhearth.c`): the build failed and the
+  harness ran the old kernel without a word. Edit tool for anything with a backslash, and check `make`'s result before
+  reading a test run.
+
+### Accepted for now
+
+- The shutdown order (last attached first) has no test: making a Hearth inside a Hearth from the guest wants Torch's
+  own `mkhearth`. It comes with that.
+- Still no device cache flush, so "clean" means "in the disk's cache" on a disk with a write cache. A file removed while
+  open at the halt leaks its inode (no orphan list); hearthck then says so. Two file systems with one UUID: the first
+  found is taken.
+
+### Next
+
+Torch's own `mkhearth` and `hearthck` (the shared code built for user mode), with the nested-Hearth shutdown case; then
+`disk.img` (GPT: ESP and Hearth, Limine's stage 2 embedded in the shrunk partition arrays as `bios-install` does) booting
+on VirtualBox's AHCI.

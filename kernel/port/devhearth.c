@@ -1147,6 +1147,53 @@ Out:
 	return n;
 }
 
+/*
+ * Process 1 has ended, and the machine does next: each file system
+ * still attached (the root, usually) is put on the disk as an unmount
+ * would, but stays attached, taking no more changes, for whatever still
+ * runs until the halt (processes that outlive init have it in their
+ * namespaces, and may have files in it open). The last attached goes
+ * first: one attached from a file in another must commit before that
+ * one stops taking writes. One being attached or detached is left be.
+ */
+static void
+hshutdown(void)
+{
+	Hslot *s;
+	u32 id, best;
+	int i, k, n, done[Nfs];
+
+	memset(done, 0, sizeof done);
+	for(n = 0; n < Nfs; n++){
+		k = -1;
+		best = 0;
+		qlock(&hlk);
+		for(i = 0; i < Nfs; i++)
+			if(!done[i] && shown(&slots[i]) && (k < 0 || slots[i].id >> 8 > best >> 8)){
+				k = i;
+				best = slots[i].id;
+			}
+		qunlock(&hlk);
+		if(k < 0)
+			break;
+		done[k] = 1;
+		s = &slots[k];
+		id = best;
+		qlock(&s->lk);
+		if(s->fs != nil && s->id == id && !s->fs->rdonly){
+			if(waserror())
+				print("hearth: %s: at shutdown: %s\n", s->name, up->errstr);
+			else{
+				hhalt(s->fs);
+				poperror();
+				print("torch: hearth: %s: %s\n", s->name, s->fs->broken ? "damaged: not written" :
+					s->fs->sb.flags & Sclean ? "clean" : "on the disk, a removed file still open");
+			}
+		}
+		qunlock(&s->lk);
+	}
+}
+
 Dev hearthdevtab = {
 	.dc = 'H',
 	.name = "hearth",
@@ -1160,4 +1207,5 @@ Dev hearthdevtab = {
 	.write = hwrite1,
 	.remove = hremove1,
 	.wstat = hwstat1,
+	.shutdown = hshutdown,
 };

@@ -210,6 +210,7 @@ void	hformat(Bdev*, u64 nblock, char *name, uchar uuid[16]);
 Hfs*	hmount(Bdev*, int rdonly);
 void	hsync(Hfs*);
 void	hunmount(Hfs*);		/* error if an inode is still in use: then the fs is still mounted */
+void	hhalt(Hfs*);		/* at the machine's end: on the disk, clean if it can be, and read-only */
 void	htxbegin(Hfs*);
 void	htxend(Hfs*);
 void	htxerr(Hfs*);		/* htxend for one that failed: broken, unless the error came before any change */

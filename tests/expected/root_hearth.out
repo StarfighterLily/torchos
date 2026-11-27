@@ -1,0 +1,60 @@
+Torch x86_64
+Torch: light it and see.
+% cat '#H/ctl'
+attach main #S/sdC1/hearth
+% x=`{cat /dev/sdC1/ctl}
+% echo $x($#x)
+writable
+% ls /
+adm/
+bin/
+dev/
+env/
+home/
+lib/
+n/
+net/
+proc/
+srv/
+sys/
+tmp/
+% echo hello > /home/greeting
+% cat /home/greeting
+hello
+% ls '#H/main/home'
+greeting
+% mkdir /adm/new
+% ls '#H/main/adm'
+new/
+% x=`{ls -l /bin/hello}
+% echo $x(1) $x(2)
+-rwx H
+% rm /bin/hello
+% x=`{ls -l /bin/hello}
+% echo $x(1) $x(2)
+-r-x R
+% hello
+hello, world
+argv[0] hello
+% echo new > /bin/new
+% ls '#H/main/bin/new'
+#H/main/bin/new
+% rm /bin/new
+% ns
+bind -c '#H/main' /
+bind -a '#R' /
+bind -c /bin /bin
+bind -a '#R/bin' /bin
+bind '#c' /dev
+bind -a '#m' /dev
+bind -a '#P' /dev
+bind -a '#S' /dev
+bind '#p' /proc
+bind -c '#e' /env
+bind -c '#s' /srv
+bind -c '#g' /n/seg
+mount -c '#s/tmp' /tmp
+% cd /home
+% pwd
+/home
+% exit

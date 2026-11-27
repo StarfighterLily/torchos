@@ -1,0 +1,9 @@
+Torch x86_64
+Torch: light it and see.
+% cat '#H/ctl'
+attach main #S/sdV0/hearth
+% echo kept > /home/f
+% sleep 100 < /home/f &
+% rm /home/f
+% ls /home
+% exit

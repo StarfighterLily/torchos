@@ -1,0 +1,17 @@
+# root_rom: root=ask (N5) answered rom: the live system, the boot image alone at /, though the disk has a Hearth file
+# system. Nothing is attached and the disk stays read-only.
+cmdline: root=ask
+disk: 16M gpt
+part: linux 2048 32000 hearth
+hearth: 1 -n main -r root.tar
+qemu: -device virtio-blk-pci,drive=disk0
+---
+\u root (a path, a UUID, or rom):
+\erom
+cat '#H/ctl'
+x=`{cat /dev/sdV0/ctl}
+echo $x($#x)
+x=`{ls -l /bin/hello}
+echo $x(1) $x(2)
+ns
+exit

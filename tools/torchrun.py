@@ -36,9 +36,10 @@ A case is tests/cases/NAME: a header, a line of ---, then what to type.
     hearth: 1 -n main           a Hearth file system made by mkhearth (build/hearth) in partition 1
                                 (or "disk": the whole disk), with these options; -r root.tar is the
                                 build's. The UUID and time are fixed, so the bytes are the same each run.
-                                After the run, hearthck checks it: the case must detach it (a file
-                                system left attached has a journal to replay, which hearthck refuses)
-    hearthck: no                not checked after the run: a case that leaves it attached on purpose
+                                After the run, hearthck checks it: the case must detach it, or leave
+                                it to the kernel's shutdown when process 1 ends (a root); one left
+                                with a journal to replay, which hearthck refuses, fails
+    hearthck: no                not checked after the run: a case that leaves it damaged on purpose
     ---
     echo hello                  typed on the serial line after the next "% " prompt
     echo abd\\x08c               \\xHH anywhere in a typed line is that byte (here a backspace)

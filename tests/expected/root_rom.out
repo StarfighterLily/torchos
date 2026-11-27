@@ -1,0 +1,23 @@
+Torch x86_64
+init: Hearth file systems:
+	sdV0/hearth	main	746f7263-6874-6573-7400-000000000001
+root (a path, a UUID, or rom): rom
+Torch: light it and see.
+% cat '#H/ctl'
+% x=`{cat /dev/sdV0/ctl}
+% echo $x($#x)
+readonly
+% x=`{ls -l /bin/hello}
+% echo $x(1) $x(2)
+-r-x R
+% ns
+bind '#c' /dev
+bind -a '#m' /dev
+bind -a '#P' /dev
+bind -a '#S' /dev
+bind '#p' /proc
+bind -c '#e' /env
+bind -c '#s' /srv
+bind -c '#g' /n/seg
+mount -c '#s/tmp' /tmp
+% exit

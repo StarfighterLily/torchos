@@ -442,12 +442,28 @@ The kernel's command line (from `limine.conf`, or the Android boot image) says w
 | | |
 |-|-|
 | `root=rom` | `#R` alone: the live system |
-| `root=hearth:UUID` | The Hearth file system with that UUID, on whichever disk has it (found by reading each disk's partitions' superblocks) |
+| `root=hearth:UUID` | The Hearth file system with that UUID, on whichever disk has it (found by reading the superblock of each disk's partitions, and of each whole disk's `data`) |
 | `root=hearth:sdC0/hearth` | That partition |
-| `root=ask` | `init` lists the Hearth file systems it found and asks on the console |
+| `root=ask` | `init` lists the Hearth file systems it found (path, name, UUID) and asks on the console for a path, a UUID or `rom` |
 
-`init` makes the root's disk writable, attaches it (`attach main ...` to `#H/ctl`), binds it at `/` with `-c`, binds
-`#R` after it, and goes on with `/lib/namespace`.
+A root that isn't found, or can't be attached, is said so and asked for as with `ask`, so a machine whose disk moved
+can still be booted from the console; an empty answer is the live system. Two file systems with one UUID (a cloned
+disk) aren't told apart: the first found in `#S`'s order is taken. `init` makes the root's disk writable (that disk
+only: a root that then fails to attach makes it read-only again, and one that fails to bind is detached), attaches
+it (`attach main #S/sdC0/hearth` to `#H/ctl`) and, in a clean namespace, binds it at `/` with `-c` and `#R` after it,
+then `/bin` over itself with `-c` and `#R/bin` after that, so a program made in `/bin` goes to the disk and one the
+disk lacks comes from the boot image (`ns` shows the four binds). Then it goes on with the root's `/lib/namespace`, as
+init(8) says.
+
+The root is never detached. When process 1 ends, each device's `shutdown` runs before the halt, and `#H`'s puts each
+attached file system on the disk as an unmount would (committed, checkpointed, marked clean) but leaves it attached and
+read-only for whatever still runs: processes that outlive init have the root in their namespaces, and may have files
+in it open. The last attached goes first, so one attached from a file in another commits before that one stops taking
+writes. A file system isn't marked clean if a file removed while open is still open, since that inode and its blocks
+are never freed (there's no orphan list); the next mount then has nothing to replay but says it wasn't unmounted
+cleanly. One being attached or detached at that moment is left as it is, and so is one attached after. Until the
+device cache flush exists (FLUSH CACHE, virtio's `F_FLUSH`: owed, docs/log.md), a disk with a write cache may still
+hold some of what the superblock calls clean when the power goes.
 
 ## Installing
 

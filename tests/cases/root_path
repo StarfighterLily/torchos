@@ -1,0 +1,17 @@
+# root_path: root=hearth:sdV0/hearth (N5), the partition named rather than found by UUID. A file removed while a
+# process that outlives init still has it open: at the machine's end the file system is committed and checkpointed
+# but not marked clean (its inode is never freed: there's no orphan list), so hearthck, which would say so, is off.
+cmdline: root=hearth:sdV0/hearth
+disk: 16M gpt
+part: linux 2048 32000 hearth
+hearth: 1 -n main -r root.tar
+hearthck: no
+qemu: -device virtio-blk-pci,drive=disk0
+expect: torch: hearth: main: on the disk, a removed file still open
+---
+cat '#H/ctl'
+echo kept > /home/f
+sleep 100 < /home/f &
+rm /home/f
+ls /home
+exit

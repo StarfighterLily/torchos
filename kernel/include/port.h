@@ -758,6 +758,7 @@ struct Dev {
 	long	(*write)(Chan*, void*, long, vlong);
 	void	(*remove)(Chan*);
 	int	(*wstat)(Chan*, uchar*, int);
+	void	(*shutdown)(void);	/* the machine is ending: what's held put on the disk */
 };
 
 extern Dev *devtab[];		/* devtab.c: every device, ending with nil */
@@ -775,6 +776,7 @@ typedef int Devgen(Chan*, char *name, Dirtab*, int ntab, int i, Dir*);	/* -1 pas
 /* dev.c: what most devices do the same way */
 void	devreset(void);		/* each device's reset, at boot */
 void	devinit(void);		/* each device's init, from the first process */
+void	devshutdown(void);	/* each device's shutdown, as process 1 ends */
 int	devno(Rune dc);		/* devtab index, or -1 */
 Chan*	devattach(Rune dc, char *spec);
 Chan*	devclone(Chan*);

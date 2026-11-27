@@ -52,8 +52,9 @@ makes process 1 that program instead of `/bin/init`, which is how the user-mode 
 self-test in a kernel process (`ktest`) in its place.
 
 Process 1 starts with `/dev/cons` open as file descriptors 0 (to read), 1 and 2, in a note group of its own, so any
-program can be process 1 for a test; `init` may close and reopen them. When process 1 ends, the machine does (QEMU's
-exit device, or a halt).
+program can be process 1 for a test; `init` may close and reopen them. When process 1 ends, the machine does: once
+its files and namespace are closed, each `Dev`'s `shutdown()` runs (`#H` puts the file systems still attached on the
+disk, [storage.md](storage.md), "Choosing the root at boot"), then QEMU's exit device, or a halt.
 
 Until step 7 exists (N6), the other CPUs are **parked**: the Limine boot path sends each to a halt with interrupts
 off, instead of leaving it spinning in the loader's loop. A spinning CPU wastes a core, and under VirtualBox on

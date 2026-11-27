@@ -1,0 +1,35 @@
+# root_hearth: root=hearth:UUID (N5). init finds the Hearth file system with that UUID by reading the disks'
+# partitions' superblocks, makes its disk writable, attaches it as main and binds it at / with the boot image after
+# it at / and /bin; /lib/namespace and /lib/startup are then the disk's. What's made at / goes to the disk; a program
+# removed from the disk's /bin still runs, from the boot image's (ls -l shows which), and one made in /bin goes to the
+# disk. Exiting ends the machine with the file system committed and marked clean, which hearthck checks. On AHCI
+# (sdC1), so VirtualBox runs it too.
+cmdline: root=hearth:746f7263-6874-6573-7400-000000000001
+disk: 16M gpt ahci
+part: linux 2048 32000 hearth
+hearth: 1 -n main -r root.tar
+expect: torch: hearth: main: \S+sdC1/hearth
+expect: torch: hearth: main: clean
+---
+cat '#H/ctl'
+x=`{cat /dev/sdC1/ctl}
+echo $x($#x)
+ls /
+echo hello > /home/greeting
+cat /home/greeting
+ls '#H/main/home'
+mkdir /adm/new
+ls '#H/main/adm'
+x=`{ls -l /bin/hello}
+echo $x(1) $x(2)
+rm /bin/hello
+x=`{ls -l /bin/hello}
+echo $x(1) $x(2)
+hello
+echo new > /bin/new
+ls '#H/main/bin/new'
+rm /bin/new
+ns
+cd /home
+pwd
+exit

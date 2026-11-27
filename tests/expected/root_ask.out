@@ -1,0 +1,16 @@
+Torch x86_64
+init: root=hearth:sdV0/other: not found
+init: Hearth file systems:
+	sdV0/hearth	main	746f7263-6874-6573-7400-000000000001
+root (a path, a UUID, or rom): sdV0/nothing
+init: sdV0/nothing: not a Hearth file system
+init: Hearth file systems:
+	sdV0/hearth	main	746f7263-6874-6573-7400-000000000001
+root (a path, a UUID, or rom): 746f72636874657374-00-000000000001
+Torch: light it and see.
+% cat '#H/ctl'
+attach main #S/sdV0/hearth
+% echo made > /made
+% ls '#H/main/made'
+#H/main/made
+% exit

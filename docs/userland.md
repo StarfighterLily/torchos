@@ -6,8 +6,8 @@ C (D2), statically linked (D6), built on the host until Ember's native compiler 
 ## Startup
 
 1. **The kernel** starts process 1 with `#R` at `/` and runs `/bin/init` ([kernel.md](kernel.md)).
-2. **`init`** reads the kernel's command line from `/dev/bootargs`, finds and attaches the root
-   ([storage.md](storage.md), "Choosing the root"), binds it at `/` with `#R` behind it, builds the namespace from
+2. **`init`** reads the kernel's command line from `#c/bootargs`, finds and attaches the root
+   ([storage.md](storage.md), "Choosing the root at boot"), binds it at `/` with `#R` behind it, builds the namespace from
    `/lib/namespace`, opens `/dev/cons` as fds 0, 1 and 2, and runs `/lib/startup` with rc.
 3. **`/lib/startup`** (V6's `/etc/rc`) is an rc script that starts the services. Each step can be disabled by a word
    on the command line (`nonet`, `nolantern`):
@@ -32,7 +32,9 @@ cat /lib/motd
 4. **`init`** then runs `rc -i` on the console (or Lantern, if `/adm/lantern` says so, which runs rc in its first
    window), and a `login` on each serial line that `/adm/serial` names. As on Flare, a shell that dies of a note
    (killed, a fault) is replaced; one that ends of itself (`exit`, Ctrl+D) shuts the system down cleanly (Hearth
-   synced, disks flushed, `power off` written to `/dev/power`). init can't be killed and ignores notes.
+   synced, disks flushed, `power off` written to `/dev/power`). init can't be killed and ignores notes. As built (N5)
+   init just ends, and the kernel's shutdown puts Hearth on the disk (the device cache flush and `/dev/power` are
+   still owed).
 
 There's no login at the console (one owner, [design.md](design.md) principle 1). If `/adm/keys/machine` is encrypted,
 `tinderbox` asks for the passphrase on the console at startup; without it, the machine runs but can't make sealed

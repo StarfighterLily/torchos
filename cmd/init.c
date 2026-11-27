@@ -8,10 +8,286 @@
  * of a note (killed, a fault) is replaced; one that ends of itself
  * (exit, Ctrl+D) ends init, and so the machine. init ignores notes.
  *
- * The namespace is made again from /lib/namespace (newns), from a clean
- * one whose / is the boot image. Until N5 brings disks there is no root
- * to find, so the command line in /dev/bootargs isn't read yet.
+ * First the root (docs/storage.md, "Choosing the root at boot"), as
+ * root= on the kernel's command line says: rom (or none) is the boot
+ * image alone; hearth:UUID the Hearth file system with that UUID on any
+ * disk, found by reading each partition's superblock; hearth:sdV0/hearth
+ * that partition; ask lists what was found and asks on the console, as a
+ * root that can't be had does too. A Hearth root's disk is made
+ * writable, the file system attached as main, and bound at / with the
+ * boot image after it, at / and /bin. Then the namespace is made from
+ * /lib/namespace, the root's, in a clean namespace.
  */
+
+enum {
+	Nfound	= 32,
+	Bsize	= 4096,		/* Hearth's superblock is block 1 */
+	Ncmd	= 1024,
+};
+
+typedef struct Found Found;
+struct Found {
+	char	path[64];	/* under #S: sdV0/hearth */
+	uchar	uuid[16];
+	char	name[32];
+};
+
+static Found found[Nfound];
+static int nfound;
+static uchar blk[Bsize];
+
+/* the value of name= on the kernel's command line, in buf; 0 if there's none */
+static int
+bootarg(char *name, char *buf, int n)
+{
+	char cmd[Ncmd], *f[64];
+	int fd, k, i, nf, len;
+
+	if((fd = open("#c/bootargs", OREAD)) < 0)
+		return 0;
+	k = read(fd, cmd, sizeof cmd - 1);
+	close(fd);
+	if(k <= 0)
+		return 0;
+	cmd[k] = 0;
+	if(k == sizeof cmd - 1)
+		fprint(2, "init: the command line is longer than %d bytes: the rest isn't read\n", k);
+	nf = getfields(cmd, f, nelem(f), 1, " \t\n");
+	len = strlen(name);
+	for(i = 0; i < nf; i++)
+		if(strncmp(f[i], name, len) == 0 && f[i][len] == '='){
+			snprint(buf, n, "%s", f[i] + len + 1);
+			return 1;
+		}
+	return 0;
+}
+
+static int
+hexval(int c)
+{
+	if(c >= '0' && c <= '9')
+		return c - '0';
+	if(c >= 'a' && c <= 'f')
+		return c - 'a' + 10;
+	if(c >= 'A' && c <= 'F')
+		return c - 'A' + 10;
+	return -1;
+}
+
+/* 32 hex digits, dashes anywhere between them: 0, or -1 if it isn't one */
+static int
+parseuuid(char *s, uchar *u)
+{
+	int n, h, l;
+
+	for(n = 0; n < 16; n++){
+		while(*s == '-')
+			s++;
+		if((h = hexval(s[0])) < 0 || (l = hexval(s[1])) < 0)
+			return -1;
+		u[n] = h<<4 | l;
+		s += 2;
+	}
+	return *s == 0 ? 0 : -1;
+}
+
+static void
+fmtuuid(uchar *u, char *buf, int n)
+{
+	snprint(buf, n, "%02x%02x%02x%02x-%02x%02x-%02x%02x-%02x%02x-%02x%02x%02x%02x%02x%02x",
+		u[0], u[1], u[2], u[3], u[4], u[5], u[6], u[7], u[8], u[9], u[10], u[11], u[12], u[13], u[14], u[15]);
+}
+
+/* is #S/path a Hearth file system? Its UUID and name in f */
+static int
+probe(char *path, Found *f)
+{
+	char buf[80];
+	int fd, ok;
+
+	if(strlen(path) >= sizeof f->path)
+		return 0;	/* longer than any name #S gives */
+	snprint(buf, sizeof buf, "#S/%s", path);
+	if((fd = open(buf, OREAD)) < 0)
+		return 0;
+	ok = pread(fd, blk, Bsize, Bsize) == Bsize && memcmp(blk, "HEARTH1\0", 8) == 0;
+	close(fd);
+	if(!ok)
+		return 0;
+	snprint(f->path, sizeof f->path, "%s", path);
+	memmove(f->uuid, blk + 24, 16);
+	memmove(f->name, blk + 40, 31);
+	f->name[31] = 0;
+	return 1;
+}
+
+/* every Hearth file system on every disk: a partition, or a whole disk (its data) */
+static void
+scan(void)
+{
+	Dir *disks, *files;
+	char buf[80];
+	long nd, nf, i, j;
+	int fd;
+
+	nfound = 0;
+	if((fd = open("#S", OREAD)) < 0)
+		return;
+	nd = dirread(fd, &disks);
+	close(fd);
+	for(i = 0; i < nd; i++){
+		if(!(disks[i].qid.type & QTDIR))
+			continue;
+		snprint(buf, sizeof buf, "#S/%s", disks[i].name);
+		if((fd = open(buf, OREAD)) < 0)
+			continue;
+		nf = dirread(fd, &files);
+		close(fd);
+		for(j = 0; j < nf && nfound < Nfound; j++){
+			if(strcmp(files[j].name, "ctl") == 0)
+				continue;
+			snprint(buf, sizeof buf, "%s/%s", disks[i].name, files[j].name);
+			if(probe(buf, &found[nfound]))
+				nfound++;
+		}
+		if(nf > 0)
+			free(files);
+	}
+	if(nd > 0)
+		free(disks);
+}
+
+/* a file system root= can name: a path under #S, or a UUID among those found; nil if none */
+static Found*
+lookup(char *spec)
+{
+	static Found one;
+	uchar u[16];
+	int i;
+
+	if(strchr(spec, '/') != nil)
+		return probe(spec, &one) ? &one : nil;
+	if(parseuuid(spec, u) < 0)
+		return nil;
+	for(i = 0; i < nfound; i++)
+		if(memcmp(found[i].uuid, u, 16) == 0)
+			return &found[i];
+	return nil;
+}
+
+/* "data" from a write to a control file: 0, or -1 with the error set */
+static int
+ctl(char *file, char *msg)
+{
+	int fd, r;
+
+	if((fd = open(file, OWRITE)) < 0)
+		return -1;
+	r = write(fd, msg, strlen(msg)) == (long)strlen(msg) ? 0 : -1;
+	close(fd);
+	return r;
+}
+
+/* the Hearth file system at #S/path attached and bound at /, the boot image after it: 0, or -1 */
+static int
+mountroot(char *path)
+{
+	char disk[64], buf[128], cmd[128], *p;
+
+	snprint(disk, sizeof disk, "%s", path);
+	if((p = strchr(disk, '/')) != nil)
+		*p = 0;
+	snprint(buf, sizeof buf, "#S/%s/ctl", disk);
+	if(ctl(buf, "writable") < 0){
+		fprint(2, "init: %s: %r\n", buf);
+		return -1;
+	}
+	snprint(cmd, sizeof cmd, "attach main #S/%s", path);
+	if(ctl("#H/ctl", cmd) < 0){
+		fprint(2, "init: %s: %r\n", cmd);
+		ctl(buf, "readonly");	/* only the root's disk is to be writable */
+		return -1;
+	}
+	if(rfork(RFCNAMEG) < 0 || bind("#H/main", "/", MREPL|MCREATE) < 0){
+		fprint(2, "init: bind #H/main /: %r\n");
+		ctl("#H/ctl", "detach main");	/* so another root can be main */
+		ctl(buf, "readonly");
+		return -1;
+	}
+	/* the disk's /bin made a union taking creates first, so a new program goes to the disk */
+	if(bind("#R", "/", MAFTER) < 0 || bind("/bin", "/bin", MREPL|MCREATE) < 0 || bind("#R/bin", "/bin", MAFTER) < 0)
+		fprint(2, "init: bind #R: %r\n");	/* the disk's own may be enough */
+	chdir("/");
+	return 0;
+}
+
+/* a line from the console, its newline gone: 0 at its end */
+static int
+readline(char *buf, int n)
+{
+	int k;
+	char c;
+
+	k = 0;
+	while(read(0, &c, 1) == 1){
+		if(c == '\n'){
+			buf[k] = 0;
+			return 1;
+		}
+		if(k < n-1)
+			buf[k++] = c;
+	}
+	buf[k] = 0;
+	return k > 0;
+}
+
+/* the Hearth file systems found, and the owner asked which: nil for the boot image */
+static Found*
+ask(void)
+{
+	char line[128], u[40];
+	Found *f;
+	int i;
+
+	for(;;){
+		print("init: Hearth file systems:%s\n", nfound == 0 ? " none" : "");
+		for(i = 0; i < nfound; i++){
+			fmtuuid(found[i].uuid, u, sizeof u);
+			print("\t%s\t%s\t%s\n", found[i].path, found[i].name, u);
+		}
+		print("root (a path, a UUID, or rom): ");
+		if(!readline(line, sizeof line) || strcmp(line, "rom") == 0 || line[0] == 0)
+			return nil;
+		if((f = lookup(line)) != nil)
+			return f;
+		print("init: %s: not a Hearth file system\n", line);
+	}
+}
+
+/* the root: 1 on Hearth, 0 the boot image, whose namespace is to be cleaned yet */
+static int
+findroot(void)
+{
+	char spec[128];
+	Found *f;
+
+	if(!bootarg("root", spec, sizeof spec) || strcmp(spec, "rom") == 0)
+		return 0;
+	scan();
+	f = nil;
+	if(strncmp(spec, "hearth:", 7) == 0){
+		if((f = lookup(spec + 7)) == nil)
+			print("init: root=%s: not found\n", spec);
+	}else if(strcmp(spec, "ask") != 0)
+		print("init: root=%s: not a root\n", spec);
+	for(;;){
+		if(f == nil && (f = ask()) == nil)
+			return 0;
+		if(mountroot(f->path) == 0)
+			return 1;
+		f = nil;
+	}
+}
 
 static void
 ignore(void *u, char *msg)
@@ -81,7 +357,10 @@ main(int argc, char *argv[])
 	USED(argv);
 	notify(ignore);
 	/* a line that fails has said why itself; the rest still made the namespace */
-	newns(nil, "/lib/namespace");
+	if(findroot())
+		addns(nil, "/lib/namespace");	/* the clean namespace mountroot made */
+	else
+		newns(nil, "/lib/namespace");
 	if(dirstat("/lib/startup", &d) == 0)
 		run(startup, 0, msg, sizeof msg);
 	for(;;){

@@ -44,6 +44,14 @@ devinit(void)
 			devtab[i]->init();
 }
 
+void
+devshutdown(void)
+{
+	for(int i = 0; devtab[i] != nil; i++)
+		if(devtab[i]->shutdown != nil)
+			devtab[i]->shutdown();
+}
+
 int
 openmode(int omode)
 {

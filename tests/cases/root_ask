@@ -1,0 +1,21 @@
+# root_ask: a root that can't be had (N5). root=hearth:sdV0/other names a partition that isn't Hearth, so init says
+# so, lists the Hearth file systems it found (the partition's path, the file system's name and UUID) and asks on the
+# console; an answer that isn't one is refused and the question asked again; a UUID (dashes anywhere) is taken. The
+# root is then the disk's (its startup ran: the transcript would show a second motd otherwise) and the machine ends
+# with it clean.
+cmdline: root=hearth:sdV0/other
+disk: 16M gpt
+part: linux 2048 32000 hearth
+part: data 32001 32700 other
+hearth: 1 -n main -r root.tar
+qemu: -device virtio-blk-pci,drive=disk0
+expect: torch: hearth: main: clean
+---
+\u root (a path, a UUID, or rom):
+\esdV0/nothing
+\u root (a path, a UUID, or rom):
+\e746f72636874657374-00-000000000001
+cat '#H/ctl'
+echo made > /made
+ls '#H/main/made'
+exit

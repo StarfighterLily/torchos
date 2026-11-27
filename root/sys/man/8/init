@@ -6,15 +6,67 @@ init \- process 1
 .SH DESCRIPTION
 The kernel runs
 .I init
-as process 1. It makes the namespace from
+as process 1. First it finds the root, as
+.B root=
+on the kernel's command line (read from
+.BR #c/bootargs )
+says:
+.TP
+.B rom
+(or no
+.BR root= )
+The boot image alone, the live system.
+.TP
+.BI hearth: uuid
+The Hearth file system with that UUID (32 hex digits; dashes are ignored), on whichever disk has it:
+.I init
+reads the superblock of every partition, and of every whole disk, in
+.BR #S .
+.TP
+.BI hearth: disk / partition
+That one, such as
+.BR hearth:sdC0/hearth .
+.TP
+.B ask
+.I Init
+lists the Hearth file systems it found (path, name, UUID) and asks on the console for a path, a UUID, or
+.B rom
+(an empty line, or the console's end, is
+.BR rom ).
+.PP
+A root that can't be found, or can't be attached, is said so and then asked for as with
+.BR ask .
+For a Hearth root,
+.I init
+writes
+.B writable
+to its disk's
+.B ctl
+(see
+.IR sd (3);
+no other disk is made writable), attaches it as
+.B main
+through
+.B #H/ctl
+(see
+.IR hearth (3)),
+and in a clean namespace binds
+.B #H/main
+at
+.B /
+with creation allowed, then the boot image after it at
+.B /
+and at
+.BR /bin ,
+the disk's
+.B /bin
+taking what's created there. So a program the disk lacks comes from the boot image.
+.PP
+Then it makes the namespace from the root's
 .B /lib/namespace
-with
-.I newns
 (see
 .IR bind (2)),
-starting from a clean one whose
-.B /
-is the boot image; a line there that fails is reported, and the rest still run.
+starting from a clean one for the boot image; a line there that fails is reported, and the rest still run.
 Then it runs
 .B /lib/startup
 with
@@ -49,12 +101,11 @@ at
 .B /lib/startup
 .SH SEE ALSO
 .IR bind (1),
-.IR ns (1)
+.IR ns (1),
+.IR hearth (3),
+.IR sd (3)
 .SH BUGS
-Until there are disks (N5),
-.I init
-doesn't read
-.B /dev/bootargs
-to find a root, and
-.B /
-is always the boot image.
+A Hearth root's
+.B main
+is never detached: when process 1 ends, the kernel commits and checkpoints it and marks it clean (not if a file
+removed while open is still open), and the machine halts.
