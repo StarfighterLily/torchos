@@ -20,7 +20,11 @@ Directories are named, not listed.
 .B -l
 The long form: the mode
 .RB ( d
-or
+a directory,
+.B a
+append only,
+.B l
+exclusive use, or
 .BR - ,
 then
 .BR r ,
@@ -31,6 +35,8 @@ for the one owner), the device letter
 the boot image,
 .B c
 the console,
+.B H
+a Hearth disk,
 .B p
 .BR /proc ...),
 the length in bytes, the date and time written (UTC), and the name.

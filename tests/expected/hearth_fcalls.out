@@ -1,0 +1,21 @@
+Torch x86_64
+Torch: light it and see.
+% echo writable > /dev/sdC1/ctl
+% echo attach main /dev/sdC1/hearth > '#H/ctl'
+% fcalls '#H/main'
+small: read while removing: every name once
+large: read while removing: every name once
+directory read at offset 3: bad offset in directory read
+wstat of name and length on a 0444 file: permission denied
+refused wstat: nothing changed
+wstat making a file a directory: permission denied
+wstat of another owner: permission denied
+fsync on Hearth: ok
+fsync on the boot image: file system read-only
+fstat of a file removed with its directory: f, 6 bytes
+fcalls: 0 bad
+% echo $status
+
+% ls '#H/main'
+% echo detach main > '#H/ctl'
+% exit

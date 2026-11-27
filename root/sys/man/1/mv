@@ -1,0 +1,31 @@
+.TH MV 1
+.SH NAME
+mv \- move files
+.SH SYNOPSIS
+.B mv
+.I from to
+.br
+.B mv
+.I from ... dir
+.SH DESCRIPTION
+.I Mv
+moves
+.I from
+to
+.IR to ,
+or each
+.I from
+into the directory
+.IR dir ,
+under its own name. A file already there is replaced.
+.PP
+Within one directory a move is a rename and nothing is copied. To
+another directory, or another file system, a file is copied, keeping
+its permissions and time written, and the original removed. A
+directory can only be renamed within its own directory.
+.SH DIAGNOSTICS
+A file that couldn't be moved is named, with why, and the status is
+.BR errors ;
+a copy that failed part way is removed, leaving the original.
+.SH SEE ALSO
+.IR rm (1)

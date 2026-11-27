@@ -18,6 +18,8 @@ mingw32-make budget                 # line budget (docs/design.md §6)
 mingw32-make test-vbox              # the same cases in VirtualBox, BIOS and EFI, 2 at a time: before a milestone is done
 mingw32-make vbox                   # boot in VirtualBox, BIOS and EFI (tools/vbox.py)
 mingw32-make hosttest               # Hearth's shared code on the host with ASan+UBSan (SEEDS=n, 8 by default; minutes)
+python tools/crashtest.py           # Hearth in Torch: QEMU killed mid-write, booted again, checked (200 runs, ~30 min)
+python tools/crashtest.py --runs 1 --seed N --keep   # one run again: disk and logs left in build/x86_64/crash/
 ```
 
 Hearth's code (`kernel/port/hearth/`) is built twice: into the kernel and for the host (`build/hearth/`: `mkhearth`,
@@ -71,6 +73,10 @@ disk: 1M ahci                       on AHCI port 1 instead (sdC1; no qemu: line 
                                     test=sd disk=sdC1 runs sd_rw's checks on it. q35's boot disk is always sdC0
 part: linux 100 599 hearth          one partition: type (esp data linux; hex byte for mbr), first, last, name;
                                     part: - [N] leaves entries empty (tests/cases/sd_gptnames)
+hearth: 1 -n main                   mkhearth (build/hearth, host) into partition 1 (or "disk"), these options
+                                    (-r root.tar is the build's); hearthck checks it after the run, so the case
+                                    must `echo detach main > '#H/ctl'` before exit, or say:
+hearthck: no                        left attached on purpose (a journal to replay: hearthck refuses it)
 ---
 echo hello                          typed on the serial line at rc's next "% " prompt (cmdline: root=rom)
 echo abd\x08c                       \xHH is that byte: \x08 backspace, \x1b[A up, \x15 ^U, \x12 ^R
@@ -104,7 +110,8 @@ words, then check nothing leaked (`leak()` runs a test twice and compares `/dev/
 
 Rules (from docs/build.md, learned on Flare):
 
-- The transcript is everything from the banner on, **minus lines starting `torch: `**. Anything that varies between
+- The transcript is everything from the banner on, **minus lines starting `torch: `** (one
+  printed in the middle of a program's line is cut out and the halves joined). Anything that varies between
   runs, machines or builds (addresses, sizes, times, counts of ranges) must be on a `torch: ` line, and is checked with
   `expect:` if it matters.
 - Test well inside a limit, never on its edge.

@@ -132,6 +132,7 @@ struct Hinode {
 	int	nxblk, maxxblk;
 	int	extdirty;
 	u64	nblk;		/* the file's blocks: the extents' total */
+	u32	nopen;		/* #H's: Chans that have it open (DMEXCL) */
 	Hinode	*link;		/* Hfs.inodes */
 };
 
@@ -244,6 +245,7 @@ int	hbmapget(Hfs*, int which, u64 bit);	/* which is Ibmap or Iimap */
 /* inode.c: inodes and their data */
 Hinode*	higet(Hfs*, u64 ino);
 Hinode*	higet1(Hfs*, u64 ino, int free);	/* free: the slot must be free, for a new inode */
+Hinode*	hiopen(Hfs*, u64 ino, u32 gen);	/* as a qid names it: nil if it's not in use, or another file's now */
 void	hiput(Hfs*, Hinode*);
 void	hiupdate(Hfs*, Hinode*);
 void	hiextload(Hfs*, Hinode*);

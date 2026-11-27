@@ -1,0 +1,25 @@
+.TH TOUCH 1
+.SH NAME
+touch \- set files' times
+.SH SYNOPSIS
+.B touch
+[
+.B -c
+] [
+.B -t
+.I time
+]
+.I file ...
+.SH DESCRIPTION
+.I Touch
+sets the time each file was written to now, or to
+.I time
+(seconds since the start of 1970, UTC). A file that isn't there is
+made, empty, unless
+.B -c
+is given.
+.SH DIAGNOSTICS
+A file that couldn't be touched is named, with why, and the status is
+.BR errors .
+.SH SEE ALSO
+.IR ls (1)

@@ -1,0 +1,104 @@
+# hearth_files: files in a #H tree (N5): permissions kept and enforced (chmod), a directory's limiting a new file's;
+# renames within a directory (mv: a wstat of the name), over a file there too, and moves to another directory (a
+# copy, keeping the permissions); times set by touch; append-only files; a file removed while open still read
+# through its fd; an exclusive-use file opened once at a time; sync written to #H/ctl and to name.ctl commits, and
+# the running transaction is committed within 5 seconds with nothing asking. On AHCI (sdC1), so VirtualBox runs it
+# too; hearthck checks the partition after.
+# (The commit count is word 14 of name.ctl: # blocks N free N # inodes N # journal N # commits N.)
+cmdline: root=rom
+disk: 16M gpt ahci
+part: linux 2048 32000 hearth
+hearth: 1 -n main
+---
+echo writable > /dev/sdC1/ctl
+echo attach main /dev/sdC1/hearth > '#H/ctl'
+bind -c '#H/main' /n/seg
+cd /n/seg
+echo one > a
+chmod 400 a
+x=`{ls -l a}
+echo $x(1)
+echo two > a
+cat a
+chmod u+w a
+echo two > a
+cat a
+chmod 000 a
+cat a
+chmod 644 a
+chmod q+r a
+chmod 999 a
+mkdir d
+chmod 500 d
+echo x > d/f
+chmod 700 d
+mkdir d/sub
+x=`{ls -ld d/sub}
+echo $x(1)
+chmod 300 d
+echo x > d/g
+chmod 700 d
+x=`{ls -l d/g}
+echo $x(1)
+rm d/g
+mv a b
+ls
+cat b
+echo three > c
+mv c b
+cat b
+ls
+chmod 600 b
+mv b d
+ls . d
+x=`{ls -l d/b}
+echo $x(1)
+mv d/b d/e
+ls d
+mv d e
+ls
+mv e x/y
+touch -t 86400 e
+x=`{ls -ld e}
+echo $x(4)
+touch new
+ls new
+touch -c none
+ls none
+echo first > log
+chmod +a log
+x=`{ls -l log}
+echo $x(1)
+echo second >> log
+echo third > log
+cat log
+cat /lib/motd > big
+{ rm big; wc -c } < big
+ls big
+echo excl > x
+chmod +l x
+x=`{ls -l x}
+echo $x(1)
+{ cat x } < x
+cat x
+echo sync main > '#H/ctl'
+c0=`{cat '#H/main.ctl'}
+touch t1
+echo sync > '#H/main.ctl'
+c1=`{cat '#H/main.ctl'}
+~ $c1(14) $c0(14) || echo name.ctl committed
+touch t2
+echo sync main > '#H/ctl'
+c2=`{cat '#H/main.ctl'}
+~ $c2(14) $c1(14) || echo ctl committed
+echo sync > '#H/main.ctl'
+c3=`{cat '#H/main.ctl'}
+~ $c3(14) $c2(14) && echo nothing to commit
+touch t3
+sleep 6
+c4=`{cat '#H/main.ctl'}
+~ $c4(14) $c3(14) || echo committed by itself
+echo frob > '#H/main.ctl'
+cd /
+echo detach main > '#H/ctl'
+exit

@@ -178,6 +178,7 @@ uint	convD2M(Dir*, uchar*, uint);	/* the record's size; BIT16SZ if only its size
 uint	sizeD2M(Dir*);
 int	statcheck(uchar*, uint);	/* 0 if a well-made stat record of exactly that many bytes */
 void	nulldir(Dir*);	/* every field "leave as it is", for dirwstat */
+int	fsync(int);	/* the file's changes on the disk: a dirfwstat of a nulldir */
 
 /* malloc.c */
 void*	malloc(usize);

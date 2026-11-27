@@ -19,10 +19,13 @@ tmp/
 bind
 calls
 cat
+chmod
 count
+crashfs
 date
 echo
 fault
+fcalls
 heap
 hello
 init
@@ -32,6 +35,7 @@ ls
 mcalls
 mkdir
 mount
+mv
 notes
 ns
 pci
@@ -48,6 +52,7 @@ script
 sleep
 threads
 torture
+touch
 unmount
 wc
 % pwd

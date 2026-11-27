@@ -1,0 +1,118 @@
+.TH HEARTH 3
+.SH NAME
+hearth \- Hearth disk file systems
+.SH SYNOPSIS
+.nf
+.B #H/ctl
+.BI #H/ name
+.BI #H/ name .ctl
+.fi
+.SH DESCRIPTION
+.B #H
+serves Hearth file systems, Torch's own, from partitions of disks
+(see
+.IR sd (3)).
+Writing
+.IP
+.EX
+attach main /dev/sdV0/hearth
+.EE
+.PP
+to
+.B ctl
+attaches the file system on that partition (or any file used as a
+disk) under the name
+.BR main :
+its tree is then
+.BR #H/main ,
+bound where it's wanted with
+.IR bind (1),
+and
+.B #H/main.ctl
+is its control file. The disk must have been made writable first,
+unless
+.B readonly
+follows the file's name; a file system attached so refuses every
+change with
+.BR "file system read-only" .
+A file system's own name can be anything but
+.BR ctl ,
+a name with a
+.BR / ,
+or one ending
+.BR .ctl ,
+of at most 23 bytes; 16 may be attached at once.
+.PP
+.B detach
+.I name
+writes everything out, marks the file system clean and lets the
+partition go. It fails with
+.B "file in use"
+while a file in the tree is open, and then the file system stays
+attached. A name bound from a tree before it was detached is left
+naming nothing:
+.BR "hearth: file system not attached" .
+.PP
+Reading
+.B ctl
+gives the
+.B attach
+commands for what's attached.
+.B sync
+.I name
+there, or
+.B sync
+written to
+.IB name .ctl ,
+puts every change made so far on the disk before the write returns;
+.IR fsync (2)
+does the same for a program. Otherwise changes reach the disk
+within 5 seconds, or sooner when there are many: a machine that stops
+without a
+.B detach
+loses at most those, and the next
+.B attach
+puts the file system back as it was at the last of them (the
+journal). Reading
+.IB name .ctl
+gives counts: the file system's blocks and those free, the inodes in
+use, the journal's length, the commits, checkpoints and transactions
+replayed since it was attached, and
+.B "# read-only"
+or
+.B "# damaged"
+when it is so.
+.PP
+Files in a tree are ordinary: permissions are kept (only the owner's
+bits are asked about, there being one owner) and a new file's are
+limited by its directory's, as Plan 9's;
+a
+.I dirwstat
+changes a name within its directory, a length, the permissions and the
+time written. A file whose mode has
+.B DMAPPEND
+is written only at its end, and opening it truncated leaves it as it
+is; one with
+.B DMEXCL
+can be open only once at a time. A
+.I dirwstat
+that would be refused changes nothing. A file removed while open can still be read and written through
+what has it open; it's freed when the last of them closes it.
+.SH DIAGNOSTICS
+.B "not a hearth file system"
+for a partition that isn't one;
+.B "hearth: the journal must be replayed: mount it writable"
+for a read-only
+.B attach
+of one that stopped without a
+.BR detach .
+A block whose check fails is
+.BR "hearth: bad block" " n" ;
+after a change fails half done (a disk error, a damaged block), the
+file system refuses changes with
+.B "hearth: file system damaged; remount it"
+until it's detached and attached again, when the journal puts it back
+as of the last commit.
+.SH SEE ALSO
+.IR sd (3),
+.IR bind (1)

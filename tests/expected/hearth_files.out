@@ -1,0 +1,138 @@
+Torch x86_64
+Torch: light it and see.
+% echo writable > /dev/sdC1/ctl
+% echo attach main /dev/sdC1/hearth > '#H/ctl'
+% bind -c '#H/main' /n/seg
+% cd /n/seg
+% echo one > a
+% chmod 400 a
+% x=`{ls -l a}
+% echo $x(1)
+-r--
+% echo two > a
+rc: a: permission denied
+% cat a
+one
+% chmod u+w a
+% echo two > a
+% cat a
+two
+% chmod 000 a
+% cat a
+cat: a: permission denied
+% chmod 644 a
+% chmod q+r a
+usage: chmod 755|[ugoa][+-=][rwxal] file...
+% chmod 999 a
+usage: chmod 755|[ugoa][+-=][rwxal] file...
+% mkdir d
+% chmod 500 d
+% echo x > d/f
+rc: d/f: permission denied
+% chmod 700 d
+% mkdir d/sub
+% x=`{ls -ld d/sub}
+% echo $x(1)
+drwx
+% chmod 300 d
+% echo x > d/g
+% chmod 700 d
+% x=`{ls -l d/g}
+% echo $x(1)
+--w-
+% rm d/g
+% mv a b
+% ls
+b
+d/
+% cat b
+two
+% echo three > c
+% mv c b
+% cat b
+three
+% ls
+b
+d/
+% chmod 600 b
+% mv b d
+% ls . d
+.:
+d/
+d:
+b
+sub/
+% x=`{ls -l d/b}
+% echo $x(1)
+-rw-
+% mv d/b d/e
+% ls d
+e
+sub/
+% mv d e
+% ls
+e/
+% mv e x/y
+mv: e: a directory moves only within its own
+% touch -t 86400 e
+% x=`{ls -ld e}
+% echo $x(4)
+1970-01-02
+% touch new
+% ls new
+new
+% touch -c none
+touch: none: file does not exist
+% ls none
+ls: none: file does not exist
+% echo first > log
+% chmod +a log
+% x=`{ls -l log}
+% echo $x(1)
+arw-
+% echo second >> log
+% echo third > log
+% cat log
+first
+second
+third
+% cat /lib/motd > big
+% { rm big; wc -c } < big
+     25
+% ls big
+ls: big: file does not exist
+% echo excl > x
+% chmod +l x
+% x=`{ls -l x}
+% echo $x(1)
+lrw-
+% { cat x } < x
+cat: x: exclusive use file already open
+% cat x
+excl
+% echo sync main > '#H/ctl'
+% c0=`{cat '#H/main.ctl'}
+% touch t1
+% echo sync > '#H/main.ctl'
+% c1=`{cat '#H/main.ctl'}
+% ~ $c1(14) $c0(14) || echo name.ctl committed
+name.ctl committed
+% touch t2
+% echo sync main > '#H/ctl'
+% c2=`{cat '#H/main.ctl'}
+% ~ $c2(14) $c1(14) || echo ctl committed
+ctl committed
+% echo sync > '#H/main.ctl'
+% c3=`{cat '#H/main.ctl'}
+% ~ $c3(14) $c2(14) && echo nothing to commit
+nothing to commit
+% touch t3
+% sleep 6
+% c4=`{cat '#H/main.ctl'}
+% ~ $c4(14) $c3(14) || echo committed by itself
+committed by itself
+% echo frob > '#H/main.ctl'
+echo: write error: unknown control message: frob
+% cd /
+% echo detach main > '#H/ctl'
+% exit

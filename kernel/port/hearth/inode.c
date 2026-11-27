@@ -88,6 +88,28 @@ higet1(Hfs *fs, u64 ino, int free)
 }
 
 Hinode*
+hiopen(Hfs *fs, u64 ino, u32 gen)
+{
+	Hinode *ip;
+	Hdinode d;
+
+	/* the special files have no names; the root is a directory like any other */
+	if((ino < Ifirst && ino != Iroot) || ino >= fs->inotab.d.length / Hinosize)
+		return nil;
+	for(ip = fs->inodes; ip != nil; ip = ip->link)
+		if(ip->d.ino == ino){
+			if(ip->removed || ip->d.gen != gen)
+				return nil;
+			ip->ref++;
+			return ip;
+		}
+	slotread(fs, ino, &d);
+	if((d.flags & Fused) == 0 || d.gen != gen)
+		return nil;
+	return higet(fs, ino);
+}
+
+Hinode*
 higet(Hfs *fs, u64 ino)
 {
 	return higet1(fs, ino, 0);

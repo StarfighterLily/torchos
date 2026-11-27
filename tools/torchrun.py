@@ -33,6 +33,12 @@ A case is tests/cases/NAME: a header, a line of ---, then what to type.
                                 GPT, a byte in hex for an MBR), first and last sector, and its
                                 name (GPT), the rest of the line; "part: - 5" leaves 5 entries
                                 empty (1 if no number is given)
+    hearth: 1 -n main           a Hearth file system made by mkhearth (build/hearth) in partition 1
+                                (or "disk": the whole disk), with these options; -r root.tar is the
+                                build's. The UUID and time are fixed, so the bytes are the same each run.
+                                After the run, hearthck checks it: the case must detach it (a file
+                                system left attached has a journal to replay, which hearthck refuses)
+    hearthck: no                not checked after the run: a case that leaves it attached on purpose
     ---
     echo hello                  typed on the serial line after the next "% " prompt
     echo abd\\x08c               \\xHH anywhere in a typed line is that byte (here a backspace)
@@ -47,7 +53,8 @@ A case is tests/cases/NAME: a header, a line of ---, then what to type.
 
 The transcript is what the serial line carried from the kernel's banner on,
 without the lines beginning "torch: " (boot diagnostics, which differ between
-machines and firmware). It must equal tests/expected/NAME.out, and QEMU must
+machines and firmware; one printed in the middle of a line is cut out of it).
+It must equal tests/expected/NAME.out, and QEMU must
 end through isa-debug-exit with the case's status.
 
 Each run leaves build/ARCH/test/NAME-FW.log (the raw serial log) and .out
@@ -59,6 +66,7 @@ import difflib
 import os
 import re
 import shlex
+import subprocess
 import sys
 import time
 
@@ -94,6 +102,8 @@ class Case:
         self.table = None
         self.parts = []
         self.nent = mkpart.NENT
+        self.hearth = None
+        self.hearthck = True
         self.script = []
         with open(path, encoding="utf-8") as f:
             lines = f.read().split("\n")
@@ -146,6 +156,10 @@ class Case:
                         continue
                     kind, first, last, *name = value.split(" ", 3)
                     self.parts.append((kind, int(first), int(last), name[0] if name else ""))
+                elif key == "hearth":
+                    self.hearth = shlex.split(value)
+                elif key == "hearthck":
+                    self.hearthck = value != "no"
                 elif key == "clock":
                     self.clock = float(value)
                 else:
@@ -159,7 +173,10 @@ def transcript(raw, last=False):
     at = text.rfind(BANNER) if last else text.find(BANNER)
     if at < 0:
         return ""
-    return "\n".join(shown(line) for line in text[at:].split("\n") if not line.startswith("torch: "))
+    # A diagnostic is one print, a whole line, but the kernel doesn't wait for a program's line to end before it:
+    # one printed in the middle of another line (a late clock check in VirtualBox) is cut out, the halves joined.
+    text = re.sub(r"(?<=[^\n])torch: [^\n]*\n", "", text[at:])
+    return "\n".join(shown(line) for line in text.split("\n") if not line.startswith("torch: "))
 
 
 def shown(line):
@@ -282,6 +299,55 @@ def mkdisk(path, size, table=None, parts=(), nent=mkpart.NENT):
         f.write(disk)
 
 
+def fsplace(case):
+    """Where the case's Hearth file system is on its disk: the byte it starts at, and its size."""
+    where = case.hearth[0]
+    if where == "disk":
+        return 0, case.disk
+    _, first, last, _ = case.parts[int(where) - 1]
+    return first * 512, (last - first + 1) * 512
+
+
+def hearthtool(name):
+    return os.path.join(ROOT, "build", "hearth", name + (".exe" if os.name == "nt" else ""))
+
+
+def mkfs(path, case, build):
+    """mkhearth over the partition (or the whole disk) the case's hearth: line names."""
+    start, size = fsplace(case)
+    opts = case.hearth[1:]
+    opts = [os.path.join(build, "root.tar") if o == "root.tar" else o for o in opts]
+    fs = path + ".hearth"
+    if os.path.exists(fs):
+        os.remove(fs)
+    r = subprocess.run([hearthtool("mkhearth"), "-s", str(size), "-t", "0", "-u", "746f7263-6874-6573-7400-000000000001"] + opts + [fs],
+                       capture_output=True, text=True)
+    if r.returncode != 0:
+        sys.exit(f"{case.name}: mkhearth: {r.stderr.strip()}")
+    with open(fs, "rb") as f:
+        data = f.read()
+    os.remove(fs)
+    with open(path, "r+b") as f:
+        f.seek(start)
+        f.write(data)
+
+
+def fsck(path, case):
+    """hearthck of the case's file system after the run: None, or what it said."""
+    start, size = fsplace(case)
+    fs = path + ".hearth"
+    with open(path, "rb") as f:
+        f.seek(start)
+        data = f.read(size)
+    with open(fs, "wb") as f:
+        f.write(data)
+    r = subprocess.run([hearthtool("hearthck"), fs], capture_output=True, text=True)
+    os.remove(fs)
+    if r.returncode != 0:
+        return "hearthck: " + (r.stdout + r.stderr).strip().replace("\n", "\n    ")
+    return None
+
+
 def machine(case, image, arch, fw, vm, work, tag, extra, disk):
     """The virtual machine to run case in, and the seconds it is given."""
     if vm == "vbox":
@@ -310,6 +376,8 @@ def run(case, fw, arch, update, vm="qemu"):
     if case.disk:
         disk = os.path.join(work, tag + "-disk.img")
         mkdisk(disk, case.disk, case.table, case.parts, case.nent)
+        if case.hearth:
+            mkfs(disk, case, build)
         extra = ["-drive", f"file={disk},if=none,id=disk0,format=raw" + (",readonly=on" if case.diskro else "")]
         if case.diskahci:
             extra += ["-device", "ide-hd,drive=disk0,bus=ide.1"]     # q35's AHCI, port 1
@@ -347,6 +415,9 @@ def run(case, fw, arch, update, vm="qemu"):
     with open(os.path.join(work, tag + ".out"), "w", encoding="utf-8", newline="\n") as f:
         f.write(got)
     discard(image)
+    checked = None
+    if disk and case.hearth and case.hearthck and problem is None and status == case.exit:
+        checked = fsck(disk, case)
     if disk:
         discard(disk)
 
@@ -365,6 +436,8 @@ def run(case, fw, arch, update, vm="qemu"):
             problem = "the log has no torch: time line"
         elif abs(int(m[-1]) - ended) > case.clock:
             problem = f"the kernel's clock said {m[-1]}, this host's {ended:.0f}: more than {case.clock:g} s apart"
+    if problem is None and checked is not None:
+        problem = checked
     if problem is not None:
         return label, problem, f"    the log is build/{arch}/test/{tag}.log\n"
 

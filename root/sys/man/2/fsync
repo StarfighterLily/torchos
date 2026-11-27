@@ -1,0 +1,33 @@
+.TH FSYNC 2
+.SH NAME
+fsync \- put a file's changes on the disk
+.SH SYNOPSIS
+.EX
+#include <u.h>
+#include <libc.h>
+
+int   fsync(int fd)
+.EE
+.SH DESCRIPTION
+.I Fsync
+returns once the changes made to the file open as
+.I fd
+(and, on a Hearth disk, every other change to that file system) are
+on the disk, so a machine that stops after it loses none of them.
+It's Plan 9's way: a
+.I dirfwstat
+of a
+.B Dir
+that
+.I nulldir
+made, changing nothing, which a file server takes as a request to
+commit the file.
+.SH DIAGNOSTICS
+It returns 0, or \-1 with the error: a file server that changes nothing
+for it (the boot image's
+.BR "file system read-only" ,
+a device's
+.BR "permission denied" ),
+or the disk's.
+.SH SEE ALSO
+.IR hearth (3)

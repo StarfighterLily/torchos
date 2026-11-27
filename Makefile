@@ -175,13 +175,13 @@ run-iso: iso
 debug: all
 	$(PYTHON) tools/qemu.py --arch $(ARCH) --debug
 
-test: all
+test: all $(HB)/mkhearth$(EXE) $(HB)/hearthck$(EXE)
 	$(PYTHON) tools/torchrun.py --arch $(ARCH) $(if $(ONLY),--only $(ONLY)) $(if $(UPDATE),--update)
 
-test-all: all
+test-all: all $(HB)/mkhearth$(EXE) $(HB)/hearthck$(EXE)
 	$(PYTHON) tools/torchrun.py --arch $(ARCH) --fw all $(if $(ONLY),--only $(ONLY))
 
-test-vbox: all
+test-vbox: all $(HB)/mkhearth$(EXE) $(HB)/hearthck$(EXE)
 	$(PYTHON) tools/torchrun.py --arch $(ARCH) --vm vbox --fw all $(if $(ONLY),--only $(ONLY))
 
 vbox: all

@@ -1,0 +1,16 @@
+# hearth_fcalls: fcalls (N5) on a #H tree: directories read a record or two at a time while their entries are
+# removed, inline and in blocks (every name once); a directory read at an offset no listing left off at; a wstat
+# refused part way through its fields changes nothing; fsync on Hearth and on the boot image; fstat of an open file
+# whose directory is gone too. On AHCI (sdC1), so VirtualBox runs it too; hearthck checks the partition after the run.
+cmdline: root=rom
+disk: 16M gpt ahci
+part: linux 2048 32000 hearth
+hearth: 1 -n main
+---
+echo writable > /dev/sdC1/ctl
+echo attach main /dev/sdC1/hearth > '#H/ctl'
+fcalls '#H/main'
+echo $status
+ls '#H/main'
+echo detach main > '#H/ctl'
+exit

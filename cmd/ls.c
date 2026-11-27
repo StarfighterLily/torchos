@@ -6,7 +6,8 @@
  * ls [-dlp] [name...]: names in order; a directory named is listed
  * (under its name, if there are others), unless -d. A directory's own
  * entries end in / as on Flare. -l is Torch's long form: one owner, so
- * one set of permissions, then the device letter, the length, the date
+ * one set of permissions (after d, a for append only, l for exclusive
+ * use, or -), then the device letter, the length, the date
  * written and the name. -p prints only the last element of each name.
  */
 
@@ -41,6 +42,19 @@ basename(char *s)
 	return p != nil && p[1] != 0 ? p + 1 : s;
 }
 
+/* Plan 9's first letter: a directory, append only, exclusive use, or a plain file */
+static int
+kind(u32 mode)
+{
+	if(mode & DMDIR)
+		return 'd';
+	if(mode & DMAPPEND)
+		return 'a';
+	if(mode & DMEXCL)
+		return 'l';
+	return '-';
+}
+
 static void
 entry(Dir *d, char *name)
 {
@@ -52,7 +66,7 @@ entry(Dir *d, char *name)
 		name = basename(name);
 	if(lflag){
 		tm = gmtime(d->mtime);
-		Bprint(&out, "%c%c%c%c %c %8lld %04d-%02d-%02d %02d:%02d ", isdir ? 'd' : '-',
+		Bprint(&out, "%c%c%c%c %c %8lld %04d-%02d-%02d %02d:%02d ", kind(d->mode),
 			d->mode & 0400 ? 'r' : '-', d->mode & 0200 ? 'w' : '-', d->mode & 0100 ? 'x' : '-',
 			d->type != 0 ? d->type : '?', d->length, tm->year, tm->mon + 1, tm->mday, tm->hour, tm->min);
 	}

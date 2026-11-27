@@ -1,0 +1,61 @@
+# hearth_attach: #H (N5) attaches a Hearth file system on a partition under a name, refusing a disk that isn't
+# writable, a name or a partition attached already, a bad name and a partition that isn't Hearth; a detach while a
+# file is open fails, and a tree bound before a detach is gone after it; what was written is there when the file
+# system is attached again; one attached read-only refuses changes; a file inside a tree can be attached (not a
+# file system here: what matters is that the attach, walking through #H, doesn't deadlock it). Sizes and counts
+# are left out of the transcript: name.ctl's words are shown without its numbers. hearthck checks the partition
+# after the run.
+cmdline: root=rom
+disk: 16M gpt
+part: linux 2048 32000 hearth
+part: data 32001 32700 other
+hearth: 1 -n main
+qemu: -device virtio-blk-pci,drive=disk0
+---
+echo attach main /dev/sdV0/hearth > '#H/ctl'
+echo writable > /dev/sdV0/ctl
+echo attach main /dev/sdV0/hearth > '#H/ctl'
+echo attach main /dev/sdV0/other > '#H/ctl'
+echo attach second /dev/sdV0/hearth > '#H/ctl'
+echo attach a/b /dev/sdV0/other > '#H/ctl'
+echo attach a.ctl /dev/sdV0/other > '#H/ctl'
+echo attach second /dev/sdV0/other > '#H/ctl'
+echo attach second /dev/sdV0/nothing > '#H/ctl'
+echo frob > '#H/ctl'
+cat '#H/ctl'
+ls -p '#H'
+x=`{cat '#H/main.ctl'}
+for(w in $x) ~ $w [0-9]* || echo -n $w' '; echo
+bind -c '#H/main' /n/seg
+mkdir /n/seg/d
+echo hello > /n/seg/d/f
+echo more >> /n/seg/d/f
+cat /n/seg/d/f
+cat /bin/rc > /n/seg/rc
+~ `{wc -c < /bin/rc} `{wc -c < /n/seg/rc} && echo same length
+ls /n/seg /n/seg/d
+echo attach inner /n/seg/d/f > '#H/ctl'
+echo attach inner '#H/main/d/f' readonly > '#H/ctl'
+ls -p '#H'
+{ echo detach main > '#H/ctl' } < /n/seg/d/f
+rm /n/seg/d
+cat '#H/ctl'
+echo detach main > '#H/ctl'
+echo detach main > '#H/ctl'
+ls /n/seg
+cat '#H/ctl'
+echo attach main /dev/sdV0/hearth > '#H/ctl'
+bind -c '#H/main' /n/seg
+cat /n/seg/d/f
+~ `{wc -c < /bin/rc} `{wc -c < /n/seg/rc} && echo same length
+rm /n/seg/d/f /n/seg/d /n/seg/rc
+ls /n/seg
+echo detach main > '#H/ctl'
+echo attach ro /dev/sdV0/hearth readonly > '#H/ctl'
+cat '#H/ctl'
+x=`{cat '#H/ro.ctl'}
+for(w in $x) ~ $w [0-9]* || echo -n $w' '; echo
+echo new > '#H/ro/new'
+mkdir '#H/ro/d'
+echo detach ro > '#H/ctl'
+exit

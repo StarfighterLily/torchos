@@ -1,0 +1,87 @@
+Torch x86_64
+Torch: light it and see.
+% echo attach main /dev/sdV0/hearth > '#H/ctl'
+echo: write error: disk is read-only
+% echo writable > /dev/sdV0/ctl
+% echo attach main /dev/sdV0/hearth > '#H/ctl'
+% echo attach main /dev/sdV0/other > '#H/ctl'
+echo: write error: main is attached already
+% echo attach second /dev/sdV0/hearth > '#H/ctl'
+echo: write error: /dev/sdV0/hearth is attached already, as main
+% echo attach a/b /dev/sdV0/other > '#H/ctl'
+echo: write error: bad file system name: a/b
+% echo attach a.ctl /dev/sdV0/other > '#H/ctl'
+echo: write error: bad file system name: a.ctl
+% echo attach second /dev/sdV0/other > '#H/ctl'
+echo: write error: not a hearth file system
+% echo attach second /dev/sdV0/nothing > '#H/ctl'
+echo: write error: file does not exist
+% echo frob > '#H/ctl'
+echo: write error: unknown control message: frob
+% cat '#H/ctl'
+attach main /dev/sdV0/hearth
+% ls -p '#H'
+ctl
+main/
+main.ctl
+% x=`{cat '#H/main.ctl'}
+% for(w in $x) ~ $w [0-9]* || echo -n $w' '; echo
+# blocks free # inodes # journal # commits checkpoints replayed 
+% bind -c '#H/main' /n/seg
+% mkdir /n/seg/d
+% echo hello > /n/seg/d/f
+% echo more >> /n/seg/d/f
+% cat /n/seg/d/f
+hello
+more
+% cat /bin/rc > /n/seg/rc
+% ~ `{wc -c < /bin/rc} `{wc -c < /n/seg/rc} && echo same length
+same length
+% ls /n/seg /n/seg/d
+/n/seg:
+d/
+rc
+/n/seg/d:
+f
+% echo attach inner /n/seg/d/f > '#H/ctl'
+echo: write error: not a hearth file system
+% echo attach inner '#H/main/d/f' readonly > '#H/ctl'
+echo: write error: not a hearth file system
+% ls -p '#H'
+ctl
+main/
+main.ctl
+% { echo detach main > '#H/ctl' } < /n/seg/d/f
+echo: write error: file in use
+% rm /n/seg/d
+rm: /n/seg/d: directory not empty
+% cat '#H/ctl'
+attach main /dev/sdV0/hearth
+% echo detach main > '#H/ctl'
+% echo detach main > '#H/ctl'
+echo: write error: main isn't attached
+% ls /n/seg
+ls: /n/seg: hearth: file system not attached
+% cat '#H/ctl'
+% echo attach main /dev/sdV0/hearth > '#H/ctl'
+% bind -c '#H/main' /n/seg
+% cat /n/seg/d/f
+hello
+more
+% ~ `{wc -c < /bin/rc} `{wc -c < /n/seg/rc} && echo same length
+same length
+% rm /n/seg/d/f /n/seg/d /n/seg/rc
+% ls /n/seg
+% echo detach main > '#H/ctl'
+% echo attach ro /dev/sdV0/hearth readonly > '#H/ctl'
+% cat '#H/ctl'
+attach ro /dev/sdV0/hearth readonly
+% x=`{cat '#H/ro.ctl'}
+% for(w in $x) ~ $w [0-9]* || echo -n $w' '; echo
+# blocks free # inodes # journal # commits checkpoints replayed # read-only 
+% echo new > '#H/ro/new'
+rc: #H/ro/new: file system read-only
+% mkdir '#H/ro/d'
+mkdir: #H/ro/d: file system read-only
+% echo detach ro > '#H/ctl'
+% exit

@@ -267,6 +267,8 @@ class Machine:
         vmlog = os.path.join(self.vbox.work, self.name, "Logs", "VBox.log")
         if os.path.exists(vmlog):
             shutil.copyfile(vmlog, os.path.join(self.vbox.work, f"{self.tag}-vbox.log"))
+        if self.started and self.disk and os.path.exists(self.diskvdi):
+            self.save_disk()        # before unregistervm --delete takes the VDI with it
         for _ in range(20):        # the VM's session takes a moment to let go of it
             if self.manage("unregistervm", self.name, "--delete", check=False).returncode == 0:
                 break
@@ -274,6 +276,20 @@ class Machine:
                 break
             time.sleep(0.5)
         shutil.rmtree(os.path.join(self.vbox.work, self.name), ignore_errors=True)    # its logs
+
+    def save_disk(self):
+        """What the machine wrote to its disk, back in the raw image it was made from, for hearthck to check."""
+        raw = self.disk + ".back"
+        for _ in range(20):        # the powered-off VM's session takes a moment to let go of the VDI
+            if os.path.exists(raw):
+                os.remove(raw)
+            if self.manage("clonemedium", "disk", self.diskvdi, raw, "--format", "RAW", check=False).returncode == 0:
+                self.manage("closemedium", "disk", raw, check=False)
+                os.replace(raw, self.disk)
+                return
+            time.sleep(0.5)
+        with open(self.errlog, "a", encoding="utf-8") as f:
+            f.write("VirtualBox wouldn't give the disk back: hearthck checks the image as it was made\n")
 
     def kill(self):
         if self.serial:

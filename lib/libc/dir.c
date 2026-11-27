@@ -195,6 +195,16 @@ nulldir(Dir *d)
 	d->name = d->uid = d->gid = d->muid = "";
 }
 
+/* the file's changes on the disk when it returns: Plan 9's wstat that changes nothing (docs/storage.md) */
+int
+fsync(int fd)
+{
+	Dir d;
+
+	nulldir(&d);
+	return dirfwstat(fd, &d);
+}
+
 static uchar*
 putv(uchar *p, u64 v, int n)
 {

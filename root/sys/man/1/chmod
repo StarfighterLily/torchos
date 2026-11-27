@@ -1,0 +1,49 @@
+.TH CHMOD 1
+.SH NAME
+chmod \- change files' permissions
+.SH SYNOPSIS
+.B chmod
+.I mode file ...
+.SH DESCRIPTION
+.I Chmod
+sets each file's permissions.
+.I Mode
+is octal, as
+.BR 755 ,
+or says what to change:
+.BR u ,
+.BR g ,
+.B o
+or
+.B a
+(all three, which is also what none means), then
+.B +
+to add,
+.B -
+to take away or
+.B =
+to set, then the bits:
+.BR r ,
+.BR w ,
+.BR x ,
+and
+.B a
+(append only) and
+.B l
+(exclusive use), which belong to the file rather than to anyone.
+So
+.B chmod +x prog
+makes a program,
+.B chmod -w notes
+stops it being written, and
+.B chmod +a log
+makes a file that's only added to.
+.PP
+There is one owner, so only the first three bits are asked about
+when a file is opened; all nine are kept.
+.SH DIAGNOSTICS
+A file whose permissions couldn't be changed is named, with why, and
+the status is
+.BR errors .
+.SH SEE ALSO
+.IR ls (1)

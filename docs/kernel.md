@@ -14,7 +14,7 @@ kernel/
   port/        portable: proc.c sched.c sysproc.c sysfile.c chan.c ns.c mnt.c (9P client) dev*.c
                page.c segment.c commit.c image.c alloc.c error.c rendez.c timer.c parse.c (the ctl grammar)
                pci.c (enumeration, BARs, MSI: the same wherever there is PCI) sdpart.c (GPT and MBR, for #S)
-               bcache.c (the block cache)
+               bcache.c (the block cache) devhearth.c (#H: Hearth's trees, over the shared code)
                hearth/*.c (fmt.c the format, fs.c alloc.c inode.c dir.c, journal.c, check.c hearthck: shared with the host tools)
                ip/*.c
                lock.c cons.c tty.c (the line discipline) kbd.c mouse.c

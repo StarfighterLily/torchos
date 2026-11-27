@@ -243,8 +243,8 @@ the whole transaction.
   commit block and syncs again: the transaction is on the disk once its commit block is, and the CRC in it means a
   commit block that reached the disk before some of what it covers doesn't count.
 - A transaction commits when it reaches a quarter of the journal (at the end of the operation that took it there),
-  when a program asks (`fsync`, which is a write of `sync` to the file system's `ctl`, or the library's
-  `fsync(fd)`), at unmount, and every 5 seconds (`#H`'s, once it's there). A single operation the journal can't hold
+  when a program asks (a write of `sync` to the file system's `ctl`, or the library's `fsync(fd)`), at unmount, and
+  every 5 seconds (`#H`'s kernel process `hsync`). A single operation the journal can't hold
   (it would have to change about a quarter of the journal's worth of metadata) breaks the file system.
 - **A checkpoint**, when half the journal has been written since the last, syncs every committed block home and then
   writes the superblock saying replay starts where the next transaction will go. Unmounting commits, checkpoints, and
@@ -284,14 +284,46 @@ the journal puts it back as of the last commit, as ext4 does when it can't finis
 ```
 % cat '#H/ctl'
 attach main /dev/sdC0/hearth
-attach ash /dev/sdC1/ash
+attach usb /dev/sdU0/p1 readonly
 % echo sync main > '#H/ctl'
 % echo attach usb /dev/sdU0/p1 > '#H/ctl'     # then '#H/usb' is its tree
+% echo detach usb > '#H/ctl'                  # "file in use" while a file in it is open
 ```
 
-Each attached tree is `#H/name/`, with a `ctl` of its own (`sync`, `readonly`, `stats`) at `#H/name.ctl` so it doesn't
-take a name in the tree. Opening a file holds its inode in memory; reads go through the block cache, with read-ahead
-for files read in order; writes allocate blocks near the file's last extent.
+`attach name file [readonly]` opens the file (a partition of `#S`, or any file used as a disk) in the writer's
+namespace, writable unless `readonly`, and mounts it; the same file can't be attached twice. Each attached tree is
+`#H/name/`, with a `ctl` of its own at `#H/name.ctl` so it doesn't take a name in the tree: `sync` written, counters
+read (blocks and those free, inodes, the journal's length, commits, checkpoints, transactions replayed). At most 16
+are attached at once; hearth(3) is the manual.
+
+- **Files.** A qid's path is the inode's generation above its number, so a Chan to a removed file whose slot another
+  file has now finds nothing rather than that file; `Chan.dev` is the file system's slot with a serial number above it,
+  given at attach, so a Chan kept across a detach (a `bind` of the tree) finds `hearth: file system not attached`. A
+  Chan holds its inode only while it's open, so a detach is refused only while a file is open.
+- **Permissions** are kept and checked at open, the owner's bits only (D7); a new file's are limited by its directory's
+  (`perm & (~0666 | dir & 0666)`, `0777` for a directory), as Plan 9's file servers do. An append-only file
+  (`DMAPPEND`) is written only at its end, and `OTRUNC` leaves it as it is; an exclusive-use file (`DMEXCL`) is open
+  once at a time (`exclusive use file already open`).
+- **Directories** are read as stat records from offset 0 on, each read going on from the last (another offset is
+  `bad offset in directory read`, as Plan 9's servers say). A directory changed between reads is found again after the
+  last name given, or failing that at the first record at or past where the read had got to, so a reader never
+  lands inside a record that a removal moved or joined to another.
+- **wstat** changes the name (within the directory: moving between directories is a copy, as Plan 9's `mv` does), the
+  length, the permissions (never `DMDIR`) and the time written; the owner can't be other than `torch`. Everything
+  that could refuse is asked before anything changes (permissions, the name's being free and allowed), so a refused
+  wstat changes nothing; only no room or the disk's error can come between its changes, as Plan 9's wstat(5) wants
+  all or none. A wstat that changes nothing (`nulldir`) commits the file system's running transaction: that's
+  `fsync(fd)`, Plan 9's convention.
+- **Locks.** The shared code takes none: a slot's QLock is held across each call into it, and the slot's file system
+  and id change only with it held, so an operation takes it and then looks. The table's lock is held only for a
+  moment, never across I/O or while waiting for a slot, so a slow disk holds up only its own file system, and an
+  `attach` can open a file reached through a tree of `#H`'s (the root's, once that's Hearth). An attach or detach under
+  way marks its slot busy: not shown, not to be had, its name taken. User memory is read and written through a buffer
+  of the kernel's, 128 KB at a time, with no lock held: a fault that fails (a stack at its limit) can't leave a block
+  of the cache held, or the file system broken.
+
+Reads go through the block cache (read-ahead for files read in order is still to come); writes allocate blocks near
+the file's last extent.
 
 Hearth's code is shared between the kernel and the host tools (`tools/mkhearth`, `tools/hearthck`), as Flare's
 `disk.em` and `--disk-tool` read each other's disks: `kernel/port/hearth/*.c` compiles in both. It includes

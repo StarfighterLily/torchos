@@ -258,7 +258,10 @@ be checked and what's written seen). `disk: 1M gpt` (or `mbr`) writes a partitio
 and last sector, and for a GPT its name, the rest of the line; `part: -` leaves an entry empty (`part: - 600`, that
 many). A GPT has 128 entries, or `disk: 2M gpt entries=1024`. `tools/mkpart.py`
 writes the table, with Python's own CRC32, so the kernel's reading of it is checked against code it shares nothing
-with.
+with. `hearth: 1 -n main` makes a Hearth file system in partition 1 (or `hearth: disk`, the whole disk) with
+`build/hearth/mkhearth` and those options (`-r root.tar` is the build's), at a fixed UUID and time so its bytes are
+the same each run; after the run `hearthck` checks it, and the case fails on any problem, so a case must detach it (a
+journal left to replay is refused) unless it says `hearthck: no` (`hearth_attach`, `hearth_files`).
 
 A QEMU that dies as it starts for want of host memory (a large guest beside three others) has its case run again,
 alone, once the rest are done; only if that fails too does the case fail, with QEMU's own message. Keep `-m` in a
@@ -295,7 +298,8 @@ make test-vbox             # the same cases in VirtualBox, BIOS and EFI: with te
 ```
 
 Cases that write a disk get a fresh copy of `disk.img`, and `hearthck` of it is appended to their output, as Flare's
-`--disk-tool check` was.
+`--disk-tool check` was. (As built: a case's own disk, made each run, with `hearth:` for a file system on it, which
+`hearthck` checks after the run, failing the case rather than appending to its output.)
 
 **Rules from Flare's tests**, which held there and will again:
 
@@ -318,7 +322,7 @@ Cases that write a disk get a fresh copy of `disk.img`, and `hearthck` of it is 
 | **torture** | On Torch: every table and limit filled and checked to fail cleanly and recover, as on Flare (fds, channels, pipes, processes, mount entries, memory, commit and copy-on-write, stacks, zombies and orphans, posts, mounts, exec with bad files, notes); `torture fuzz` makes random system calls with hostile arguments in sandboxed children |
 | **Parser fuzzing** | `fatfs`, `#R`'s tar reader, the ELF loader, the 9P server library, PNG, the DHCP and DNS clients, fed mutated inputs on the host (libFuzzer where available, a simple mutator otherwise) |
 | **Network tests** | `tcptest` against a host peer: transfers with checksums, with `#l`'s drop, reorder and duplicate faults turned on |
-| **Crash tests** | A disk case that kills QEMU at a random moment during writes, then boots again: `hearthck` must be clean and every file either old or new, never mixed |
+| **Crash tests** | A disk case that kills QEMU at a random moment during writes, then boots again: `hearthck` must be clean and every file either old or new, never mixed. As built: `tools/crashtest.py` (200 runs, 4 at a time): `/bin/crashfs` (process 1, `crash=write crashseed=N`) makes a sequence of creates, appends, removes, renames and fsyncs from the seed, printing `synced K` after each fsync; QEMU is killed at a random moment; a second boot (`crash=check`) attaches the file system, so replaying its journal, and lists every file's length and FNV-1a hash; the listing must be the state the script's model of the same sequence has after some K ops, K at least the last synced, and then `hearthck` must be clean. A file's bytes are a pattern of the op that made it, so another file's block or garbage shows. Odd seeds use a 5 MB file system (a 79-block journal: commits at a quarter of it, checkpoints), even ones 18 MB |
 | **Hardware runs** | Before a hardware milestone is done, the cases marked `hw` run on VirtualBox and then by hand on the laptop, from the stick, with the transcript saved to `docs/hw/` |
 
 A milestone is done when its cases pass on the whole matrix, `torture all` passes, the replay test passes, and `make

@@ -12,7 +12,7 @@ What was done, what was found, and what moved, milestone by milestone, newest la
 | N2 Interrupts, time, keyboard, console | Done: QEMU and VirtualBox, BIOS and UEFI. **Owed**: `#c` as files, keymaps loaded through `kbmap`, and `^C` as a note (all N3, with processes and files); the keyboard's lights; the PS/2 mouse and Shift+PageUp on VirtualBox (seen only in QEMU; the keyboard's case, `kbd_keys`, passes there) |
 | N3 Processes, the first programs, rc | Done in QEMU, BIOS and UEFI: processes, the scheduler, files, user mode, exec, rfork, await, pipes, notes, `#p`, `#e`, `limit procs` and `limit fds`, `killtree`; libc and libbio; `init`, `rc`, `echo cat ls wc pwd ps kill sleep date mkdir`, `fault`, `count`, `torture`; Flare's `os_boot`, `os_calls`, `os_faults`, `os_rc`, `os_rc2`, `os_proc`, `os_notes` in native form, and `os_torture`. Every session passes in VirtualBox too (BIOS, EFI; `make test-vbox`). **Owed**: the monitor's cases moved to rc and the monitor gone; rc's functions in `/env`, `<{}` and here documents |
 | N4 Namespaces, 9P, copy-on-write, commit, shared text | Done in QEMU, BIOS and UEFI: namespaces, `bind`/`mount`/`unmount`, unions, `#s`, `devmask`/`nomount`, `/proc/n/ns`; `#M` and 9P, `wstat`, `lib9p`, `ramfs` and `/tmp`, `rofs`, `sandbox`; copy-on-write `rfork` and commit; `RFMEM`, `segattach`, `rendezvous`, semaphores, libc's `Lock`, `libthread`; the image cache (shared text) and `/proc/n/segment`; `#g`; `limit mem`; the ctl grammar and the replay test (`replay`, `os_replay`); Flare's `os_ns`, `os_mount`, `os_srv` and `os_heap` (its `heap` half) in native form; every session also in VirtualBox (BIOS, EFI). **Owed**: `os_heap`'s `ed` half (with `ed`, N5) |
-| N5 Disks and Hearth | Started: PCI enumeration (ECAM and the ports), `#P/pci`, `pci`; MSI and MSI-X (`pciintrenable`); PCI drivers; the virtio core, virtio-blk, `#S` (`ctl`, `data`, write protection); GPT and MBR partitions; AHCI; the block cache; Hearth's format and shared code, `mkhearth` and `hearthck` on the host, `make hosttest` (ASan). **Next**: the journal, then `#H` |
+| N5 Disks and Hearth | Started: PCI enumeration (ECAM and the ports), `#P/pci`, `pci`; MSI and MSI-X (`pciintrenable`); PCI drivers; the virtio core, virtio-blk, `#S` (`ctl`, `data`, write protection); GPT and MBR partitions; AHCI; the block cache; Hearth's format and shared code, `mkhearth` and `hearthck` on the host, `make hosttest` (ASan); the journal; `#H` (attach, detach, trees, the 5-second commit, `fsync`), `chmod` `mv` `touch` `fcalls`, the crash test (`tools/crashtest.py`). **Next**: root selection, then Torch's own `mkhearth` and `hearthck`, `fatfs` |
 | N6 onwards | Not started |
 
 ## 2026-11-16: N0, and the first part of N1
@@ -1866,3 +1866,81 @@ at a random point, replay, `hearthck`, every file old or new), then `#H`.
 ### Next
 
 `#H`: attach and detach, a tree per file system, the 5-second commit, `fsync`; then root selection.
+
+## 2026-11-26: #H, the crash test
+
+### Done
+
+- **`#H`** (`port/devhearth.c`, about 1,000 lines), in [storage.md](storage.md) ("In the kernel: #H") and hearth(3):
+  `#H/ctl` takes `attach name file [readonly]`, `detach name`, `sync name` and reads back as the attach commands;
+  each file system is `#H/name/` and `#H/name.ctl` (`sync`; counters). A qid's path is the inode's generation above its
+  number (`hiopen`, new in the shared code, finds an inode as a qid names it), `Chan.dev` the slot with a serial number
+  above it, so a Chan to a removed file or a detached tree finds nothing; a Chan holds its inode only while open, and
+  detach is refused only while a file is open. Permissions checked at open (the owner's bits), a new file's limited by
+  its directory's; `DMAPPEND` (and `OTRUNC` leaving such a file be), `DMEXCL` (`nopen` in `Hinode`); directories read
+  from 0 on, found again after a change; wstat of name, length, mode and time, every refusal asked first; a wstat
+  changing nothing is fsync (Plan 9's convention, `fsync(fd)` in libc, fsync(2)). The kernel process `hsync` commits
+  every 5 seconds.
+- **Programs**: `chmod`, `mv` (a rename within a directory, a copy to another), `touch`; `ls -l` shows `a` and `l` as
+  Plan 9's does; `fcalls`, the native start of Flare's `os_files` program. Manual pages for each.
+- **Tests**: `hearth:` and `hearthck:` case headers (`torchrun.py` runs the host's `mkhearth` into a partition, and
+  `hearthck` after the run); cases `hearth_attach` (virtio), `hearth_files` and `hearth_fcalls` (AHCI, so in
+  VirtualBox too, BIOS and EFI: they pass there). **The crash test**, `tools/crashtest.py` with `/bin/crashfs`
+  ([build.md](build.md), "Crash tests"): QEMU killed at a random moment while `crashfs` changes the disk, booted
+  again to replay and list it, the listing matched against the model's state after some K ops at or past the last
+  fsync, then `hearthck`. **200 runs pass** (seeds 1000 to 1199): 134 replayed transactions, 6 were found past the
+  last fsync (the 5-second or quarter-journal commit), 67 were killed before any fsync; the longest got 166 ops in.
+  The roadmap's "the crash test passes 200 runs" is met, with the coverage below. `fcalls`' read-while-removing
+  test was mutation-checked: without the resync, the block directory gives the false `hearth: bad block`.
+  `test-all` 128 cases: all pass (the last full run 127, with `pci_intr_ports` (UEFI) once cut short in early boot,
+  QEMU itself ending, and `pci_intr` (UEFI) once hung in the firmware before the kernel, each then passing every time
+  of 8 and 6: noted, not this change's); `hosttest` 11 passed; `test-vbox ONLY=hearth_` 4 passed (the virtio case
+  skipped); `budget`: port/ 58%.
+
+### Found
+
+- **The kernel review** found: `attach` held the table's lock while opening its file, so attaching anything reached
+  through an `#H` tree deadlocked all of `#H` (reproduced; with the root on Hearth that's every attach); a fault on a
+  user buffer that fails (a stack at its limit) inside `hread`/`hwrite` raised an error with a block of the cache
+  held, locked for good; a directory read's saved offset could land inside a record that a removal had joined to the
+  one before (a false "bad block") or moved (inline directories); the table lock held while waiting for a slot, so one
+  slow disk would hold up every file system; wstat renamed before finding it wasn't allowed to change the length;
+  `DMEXCL` stored but not enforced; `hearth_files` read the wrong word of `main.ctl`, so its 5-second check could never
+  fail; small leaks and a stat of an orphan failing. All fixed: the table lock is held only for a moment, a slot busy
+  while it's attached or detached; user memory goes through a kernel buffer with no lock held; each a case now
+  (`hearth_attach`'s inner attach, `hearth_fcalls`, `hearth_files`' sync checks).
+- A local set after `waserror()` and read in its handler must be `volatile`, again: `attach`'s `start` wasn't, a failed
+  attach reset `syncing` after starting `hsync`, and the next attach started a second, which `sleep` caught as two
+  processes on one Rendez (a panic, happily).
+- **Writes to a disk are slow in QEMU**: about 10 ops a second in the crash test. The block cache writes one 4 KB request
+  per dirty block (`writedirty`), each through `#S` and an interrupt. Clustering contiguous blocks is owed.
+- **In VirtualBox, `hearthck` after a case checked nothing**: `vbox.py` converts the raw disk to a VDI and
+  `unregistervm --delete` took the VDI with it, so the check saw the image as made. `vbox.py` now clones the VDI
+  back to raw after power-off (a case leaving the file system attached then fails there, as it should).
+- A kernel diagnostic can come in the middle of a program's line (VirtualBox's late `torch: clock: the tsc is ...
+  behind the hpet` in `hearth_files`, BIOS): the harness dropped only lines starting `torch: `. `transcript()` now
+  cuts one out wherever it starts and joins the halves; each is one `print` ending in a newline.
+- Torch's rc wants `x=...` without spaces, and has no `<[3]`; `{ rm f; wc -c } < f` reads a removed file.
+
+### Moved
+
+- [storage.md](storage.md): "In the kernel: #H" as built (name.ctl takes only `sync`; `readonly` is attach's; fsync is
+  a wstat of nulldir; files, permissions, directories, wstat, locks). [build.md](build.md): `hearth:`, the crash test as
+  built. [kernel.md](kernel.md): devhearth.c.
+
+### Accepted for now
+
+- `sync` and the 5-second commit put a transaction on the disk, but there's still no device cache flush (FLUSH CACHE,
+  `F_FLUSH`): owed before Hearth is trusted on real hardware.
+- `stat` and `remove` scan the parent directory for the file's name; read-ahead isn't there; a write goes through the
+  kernel 128 KB at a time, each piece its own operation. Paths in `#H/ctl` aren't quoted when read back.
+- The crash test kills QEMU in the writing boot only, never during the replay (the host test does that), and at
+  about 10 ops a second it reaches a checkpoint seldom: 2 of the 200 runs are known to have (the 5 MB file system's
+  79-block journal is as small as the format allows). The host test's crash phase covers checkpoints and replay
+  thoroughly; clustering the cache's writes would make this test reach them too.
+- `fcalls` doesn't yet test a read-while-removing for inline directories in a way a missing resync fails (3 entries
+  happened to work without it).
+
+### Next
+
+Root selection (`root=hearth:...`, `init` attaching and binding it), then Torch's own `mkhearth` and `hearthck`.
