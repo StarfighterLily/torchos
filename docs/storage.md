@@ -436,11 +436,43 @@ copying files there), and any USB stick formatted elsewhere:
 ```
 % fatfs /dev/sdU0/p1 /n/stick          # posts /srv/fat.sdU0p1 and mounts it
 % cp /n/stick/photos/*.jpg /home/photos/
-% unmount /n/stick
+% unmount /n/stick; rm /srv/fat.sdU0p1 # and the server ends
 ```
 
-`mkfat` formats a partition. Being a user program, `fatfs` can't take the kernel down with a bad FAT image; it gets
-the fuzzing a parser of foreign data deserves ([build.md](build.md)).
+On a machine whose root is on a disk, `/lib/startup` mounts that disk's `esp`, if it has one, at `/n/boot`: `init`
+leaves the disk's name in `$rootdisk`. The live system mounts nothing.
+
+The parsing and changing of the file system is a library, `libfat` (`lib/libfat/`), which `fatfs` serves, `mkfat`
+formats with, and the host's `fattest` runs against a model and against damaged images ([build.md](build.md)); being a
+user program, `fatfs` can't take the kernel down with a bad FAT image. The format is Microsoft's *FAT32 File System
+Specification* (fatgen103); the type is chosen by the count of clusters, as it says, and by nothing else.
+
+- **Names** are UTF-8 in 9P and UTF-16 on the disk. A file is found by its long name or its 8.3 one, without regard to
+  case (ASCII, Latin-1, Greek and Cyrillic letters); the case a name is made with is kept. A name that is already an
+  8.3 one in capitals gets no long entry; any other gets one, with an 8.3 name made from it (`~1`). A long name
+  that can't be a file's name here (a `/`, a control character, half a surrogate pair, over 255 bytes in UTF-8) isn't
+  shown: the 8.3 one is. 8.3 names' high bytes are code page 437. `"*/:<>?\|`, control characters, and a dot or a
+  space at the end are refused in a new name, as Windows would lose the file.
+- **Modes**: everything is `torch`'s, directories 0777, files 0777, or 0555 with the read-only attribute, which
+  `chmod` sets from the owner's `w` and nothing else. No `DMAPPEND`, no `DMEXCL`. Times are kept as UTC.
+- **Qids**: the path is where the file's directory entry is, with a count of the files the server has seen go from
+  that place, so no two files it has served share one; the version counts the server's own writes.
+- **The order of writes**, so that a machine stopped at any moment leaves at worst lost clusters, a file short of what
+  was being added to it, or (stopped within a rename) a file under both its names: a file's data as it's written; then
+  the FAT (a chain the disk has is joined to what's added to it after that is there), then the directory entries, when
+  the file is closed, or by `fsync`, or when anything else changes the tree.
+  A removed file's entry goes before its clusters do, and those only when it's no longer open. The FAT's copies are
+  all written. The clean bit (FAT16 and FAT32) is cleared on the disk before a change and set again once
+  nothing is waiting to be written; a volume that was not clean when the server started is said so and left
+  so.
+- **Damage** (a chain that leaves the volume, a directory within itself) is an error to the call that met it, and from
+  then on the server refuses changes: `file system damaged`. A failed write the same.
+- **Limits**: the format's. A file of 4 GB less a byte, a directory of 65,536 entries (a fixed root's own size), 2^28
+  clusters. Nothing is written back after a server is killed, so it's the close that says a file is on the disk.
+
+`mkfat [-t 12|16|32] [-c sectors] [-n label] [-s size] file` formats a partition or a file, choosing the type and the
+cluster's size as Windows does for the size. All of the reserved sectors, and at least the first 8 KB, are zeroed, so
+that what was there before (Hearth's superblock is at 4 KB) isn't found again.
 
 ## Choosing the root at boot
 

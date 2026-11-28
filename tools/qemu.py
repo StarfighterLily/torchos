@@ -107,6 +107,7 @@ class Qemu:
         self.lock = threading.Lock()
         self.proc = None
         self.serial = None
+        self.reader = None
         self.qmp = None
         self.qmpfile = None
 
@@ -167,7 +168,8 @@ class Qemu:
         self.qmpfile = self.qmp.makefile("rw", encoding="utf-8", newline="\n")
         self.qmpfile.readline()                         # the greeting
         self.command("qmp_capabilities")
-        threading.Thread(target=self._reader, daemon=True).start()
+        self.reader = threading.Thread(target=self._reader, daemon=True)
+        self.reader.start()
 
     def _reader(self):
         while True:
@@ -233,7 +235,7 @@ class Qemu:
             status = self.proc.wait(timeout)
         except subprocess.TimeoutExpired:
             return None
-        time.sleep(0.1)                                 # let the reader take the last bytes
+        self.reader.join(10)                            # to the connection's end: a busy host is slow to the last bytes
         return status
 
     def wait_for(self, needle, start, deadline):
@@ -246,7 +248,8 @@ class Qemu:
             if at >= 0:
                 return at + len(needle)
             if not self.running() or time.time() > deadline:
-                time.sleep(0.1)
+                if not self.running():
+                    self.reader.join(10)
                 with self.lock:
                     at = self.output.find(needle, start)
                 return at + len(needle) if at >= 0 else -1

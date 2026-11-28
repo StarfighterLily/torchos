@@ -1,0 +1,102 @@
+.TH FATFS 4
+.SH NAME
+fatfs \- a file server for FAT file systems
+.SH SYNOPSIS
+.B fatfs
+[
+.B -r
+] [
+.B -s
+.I name
+]
+.I device
+[
+.I mtpt
+]
+.SH DESCRIPTION
+.I Fatfs
+serves the FAT12, FAT16 or FAT32 file system in
+.IR device ,
+a partition such as
+.B /dev/sdC0/esp
+or any file, over 9P2000. It's posted as
+.BI /srv/ name
+(with no
+.BR -s ,
+.B fat.
+and the device's name under
+.BR /dev :
+.BR fat.sdC0esp ),
+and mounted at
+.IR mtpt ,
+if there is one, so that files may be created in it.
+.I Fatfs
+returns at once: the server is a child of its own, in a note group of its own, and ends when nothing is mounted from
+it and its post is removed.
+.PP
+With
+.BR -r ,
+or if
+.I device
+can't be opened for writing, nothing may be changed. A disk must be made writable before its partition is written (see
+.IR sd (3));
+until then a change fails with
+.BR "disk is read-only" .
+.PP
+Names are kept as they're made, in UTF-8 here and UTF-16 on the disk, and found in any case, by the long name or the
+8.3 one. A name may not hold
+.BR "\(dq*/:<>?\e|" ,
+or a control character, nor end in a dot or a space.
+.PP
+Everything belongs to
+.B torch
+and may be executed; a file has write permission unless it has FAT's read-only attribute, which
+.IR chmod (1)
+sets with
+.B u-w
+and clears with
+.BR u+w .
+Directories can always be written. Times are in UTC, files' to two seconds. There are no append-only or exclusive files.
+.PP
+What's written to a file is sure to be on the disk once the file is closed, or after
+.IR fsync (2);
+a file made, removed or renamed is so at once.
+A machine stopped before then leaves at worst some space that no file has, a file without what was being added to
+it, or one under both its names. FAT16's and FAT32's clean bit is off on the disk meanwhile, and
+.I fatfs
+says
+.B "not unmounted cleanly"
+of one it finds so.
+.PP
+.B /lib/startup
+runs it for the EFI partition
+.RB ( esp )
+of the disk the root is on, at
+.BR /n/boot :
+the kernel, the boot image and
+.B limine.conf
+are there.
+.SH EXAMPLES
+A USB stick, or a disk from another system:
+.IP
+.EX
+% echo writable > /dev/sdC1/ctl
+% fatfs /dev/sdC1/p1 /n/stick
+% cat /n/stick/notes.txt
+% unmount /n/stick
+% rm /srv/fat.sdC1p1
+.EE
+.SH SEE ALSO
+.IR mkfat (8),
+.IR sd (3),
+.IR mount (1),
+.IR ramfs (4)
+.SH DIAGNOSTICS
+A file system found damaged (a chain of clusters that leaves the volume, a directory within itself) fails the call that
+met it with
+.BR "file system damaged" ,
+and from then on nothing may be changed; so does a write the disk fails.
+.SH BUGS
+Two servers of one device, under different names, will damage it.
+Letters outside ASCII, Latin-1, Greek and Cyrillic are told apart by case.
+A removed file's space is free when the last program using it closes it.

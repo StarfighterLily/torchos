@@ -1,0 +1,102 @@
+# fat_files: mkfat and fatfs (N5) on three partitions: FAT12, FAT16 and FAT32, made by Torch's mkfat over a disk that
+# held other things. mkfat refuses a disk that isn't writable, and a type the size can't be. On FAT32: fatfs posts
+# /srv/fat.sdC1big and mounts it; files, directories, long names, names that aren't ASCII, names found in any case,
+# an existing name in another case refused, names FAT can't have refused, a program run from it, chmod (the
+# read-only attribute), touch, rename, remove, append, truncate, the errors. Unmounted and its post removed, the server
+# ends; served again, all is there. A second server for a device served already is refused by its post's name. On
+# FAT16 and FAT12 the same in short; -r changes nothing; a partition that isn't FAT is said so. fatck.py checks all three after
+# the run. On AHCI (sdC1), so VirtualBox runs it too.
+cmdline: root=rom
+timeout: 120
+disk: 56M gpt ahci
+part: esp 2048 83967 big
+part: data 83968 104447 mid
+part: data 104448 106495 small
+part: data 106496 108543 other
+fat: 1
+fat: 2
+fat: 3
+---
+mkfat
+mkfat -t 32 /dev/sdC1/big
+echo writable > /dev/sdC1/ctl
+mkfat -t 32 -n 'torch stick' /dev/sdC1/big && echo made
+mkfat -v /dev/sdC1/mid
+mkfat -v -t 12 /dev/sdC1/small
+mkfat -t 32 /dev/sdC1/small
+mkfat -n 'twelve chars' /dev/sdC1/small
+fatfs /dev/sdC1/other /n
+fatfs /dev/sdC1/big /n
+ls -l /srv | wc -l
+ls -p /srv
+ls /n
+echo hello > /n/hello.txt
+cat /n/hello.txt /n/HELLO.TXT /n/Hello.Txt
+echo more >> /n/hello.txt
+cat /n/hello.txt
+mkdir /n/EFI /n/EFI/BOOT '/n/a directory with a long name'
+ls -p /n
+echo one > '/n/a directory with a long name/été 日本.text'
+ls '/n/a directory with a long name'
+cat '/n/a directory with a long name/ÉTÉ 日本.TEXT'
+mkdir /n/efi
+echo x > '/n/what?'
+echo x > '/n/dot.'
+cat /bin/hello > /n/EFI/BOOT/hello
+/n/EFI/BOOT/hello
+cat /bin/rc > /n/rc
+~ `{wc -c < /bin/rc} `{wc -c < /n/rc} && echo same length
+/n/rc -c 'echo rc from FAT'
+echo short > /n/rc
+cat /n/rc
+x=`{ls -l /n/rc}
+echo $x(1)
+chmod u-w /n/rc
+x=`{ls -l /n/rc}
+echo $x(1)
+echo no > /n/rc
+chmod +w /n/rc
+chmod u-w /n/EFI
+mv /n/rc '/n/rc has a new name'
+cat '/n/rc has a new name'
+mv /n/hello.txt /n/Hello.txt
+ls -p /n
+echo two > /n/two
+mv /n/two '/n/RC has a NEW name'
+ls -p /n
+rm /n/EFI/BOOT
+rm /n/nothing
+cd /n/EFI/BOOT
+pwd
+ls ..
+cd /
+rm /n/EFI/BOOT/hello /n/EFI/BOOT
+touch /n/EFI/empty
+wc -c /n/EFI/empty
+fatfs /dev/sdC1/big
+unmount /n
+ls /n
+rm /srv/fat.sdC1big
+for(i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20) if(! ~ `{ps | wc -l} 4) sleep 0.1
+fatfs -r /dev/sdC1/big /n
+ls -p /n
+cat /n/Hello.txt '/n/rc has a new name'
+echo no > /n/no
+rm /n/Hello.txt
+unmount /n
+rm /srv/fat.sdC1big
+fatfs -s mid /dev/sdC1/mid /n
+for(i in 0 1 2 3 4 5 6 7 8 9) for(j in 0 1 2 3 4 5 6 7 8 9) echo $i$j > '/n/file number '$i$j
+ls -p /n | wc -l
+cat '/n/file number 00' '/n/file number 57' '/n/file number 99'
+rm /n/file*[1-9]
+ls -p /n
+unmount /n
+fatfs -s small /dev/sdC1/small /n
+for(i in 1 2 3 4 5 6 7 8 9) cat /bin/rc >> /n/big || echo status $status
+rm /n/big
+mkdir /n/d
+cat /bin/hello > /n/d/hello
+~ `{wc -c < /bin/hello} `{wc -c < /n/d/hello} && echo same length
+unmount /n
+exit

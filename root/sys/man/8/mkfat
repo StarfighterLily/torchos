@@ -1,0 +1,60 @@
+.TH MKFAT 8
+.SH NAME
+mkfat \- make a FAT file system
+.SH SYNOPSIS
+.B mkfat
+[
+.B -v
+] [
+.B -t
+.BR 12 | 16 | 32
+] [
+.B -c
+.I sectors
+] [
+.B -n
+.I label
+] [
+.B -s
+.I size
+]
+.I file
+.SH DESCRIPTION
+.I Mkfat
+makes a FAT file system in
+.IR file :
+a partition, or any file to be used as a disk. Everything that was in it is lost.
+.PP
+The type, FAT12, FAT16 or FAT32, and the size of a cluster are chosen for the size:
+FAT12 under 4 MB, FAT16 under 512 MB, FAT32 above, with the clusters Windows would use.
+.B -t
+gives the type, and
+.B -c
+the cluster as a number of 512-byte sectors, a power of two up to 128. FAT's type is decided by its count of clusters
+and nothing else, so some sizes can't be some types: FAT32 needs 33 MB. An EFI system partition on a disk is FAT32.
+.PP
+.B -n
+gives the volume's label, up to 11 characters, made capitals.
+.B -s
+makes a file to hold
+.I size
+bytes
+.RB ( K ,
+.B M
+or
+.B G
+after the number multiplies), or uses a partition only that far.
+.B -v
+prints the type, the free clusters and their size.
+.SH EXAMPLES
+.EX
+% echo writable > /dev/sdC1/ctl
+% mkfat -t 32 -n boot /dev/sdC1/esp
+% fatfs /dev/sdC1/esp /n
+.EE
+.SH SEE ALSO
+.IR fatfs (4),
+.IR sd (3),
+.IR mkhearth (8)
+.SH DIAGNOSTICS
+The exit status is the error, if it couldn't be made.

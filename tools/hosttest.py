@@ -1,21 +1,29 @@
 #!/usr/bin/env python3
-"""hosttest.py: Hearth's host tests (docs/build.md, "Host unit tests").
+"""hosttest.py: the host tests of Hearth and libfat (docs/build.md, "Host unit tests").
 
-    python tools/hosttest.py --dir build/hearth --root build/x86_64/root.tar [--seeds 8] [--steps 4000]
+    python tools/hosttest.py --dir build/hearth --root build/x86_64/root.tar [--seeds 8] [--steps 4000] [--only fat]
 
 Runs hearthtest (built with ASan and UBSan) for seeds 1..n, a few at a
 time; then makes a file system from root.tar with the sanitized mkhearth
 and checks it with the sanitized hearthck, and makes it twice more with
 the plain mkhearth to see that the same input gives the same bytes.
+Then fattest (the same sanitizers) for the seeds: what each left is checked
+by fatck.py, against what its model holds, and what it left part way
+through its writes, as a machine stopped there would (fatck.py --crash).
 On Windows the sanitizers' runtime is a DLL beside clang's MinGW
 libraries, which is put on the PATH here.
 """
 import argparse
 import concurrent.futures
+import glob
 import os
 import shutil
+import struct
 import subprocess
 import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import fatck  # noqa: E402
 
 
 def runtimepath():
@@ -43,15 +51,8 @@ def run(cmd, env, timeout=1800):
     return p.returncode, p.stdout + p.stderr
 
 
-def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--dir", required=True)
-    ap.add_argument("--root", required=True)
-    ap.add_argument("--seeds", type=int, default=8)
-    ap.add_argument("--steps", type=int, default=4000)
-    a = ap.parse_args()
-
-    env = dict(os.environ, PATH=runtimepath())
+def hearth(a, env):
+    """Hearth's tests: how many passed, and failed."""
     failed = 0
     passed = 0
 
@@ -103,6 +104,86 @@ def main():
         print("FAIL  mkhearth made different bytes from the same input")
     for f in (img, one, two):
         os.remove(f)
+    return passed, failed
+
+
+def volume(name, crash=False):
+    with open(name, "rb") as f:
+        return fatck.Fat(f.read(), crash)
+
+
+def crashes(img):
+    """The volume as a machine stopped after each Kth write would leave it: what's wrong."""
+    with open(img, "rb") as f:
+        vol = bytearray(f.read())
+    with open(img[:-5] + ".log", "rb") as f:
+        log = f.read()
+    writes = []
+    at = 0
+    while at < len(log):
+        off, n = struct.unpack_from("<qi", log, at)
+        writes.append((off, log[at + 12:at + 12 + n]))
+        at += 12 + n
+    # a FAT32 volume's FAT is large: fewer of them
+    every = max(1, len(writes) // (40 if len(vol) > 16 << 20 else 250))
+    for k, (off, data) in enumerate(writes, 1):
+        vol[off:off + len(data)] = data
+        if k % every == 0:
+            problems = fatck.Fat(vol, True).problems
+            if problems:
+                return [f"{img}: stopped after write {k}: {p}" for p in problems]
+    return []
+
+
+def fattest(d, n, steps, env):
+    """One seed of fattest, and fatck of the volumes it leaves: what went wrong ([] if nothing), and its last line."""
+    prefix = os.path.join(d, f"fattest{n}")
+    rc, out = run([exe(d, "fattest"), str(n), str(steps), prefix], env)
+    last = out.strip().splitlines()[-1] if out.strip() else "(no output)"
+    if rc != 0:
+        return [f"exit {rc}"] + out.strip().splitlines()[-30:], last
+    bad = []
+    for img in sorted(glob.glob(prefix + ".*.img")):
+        fat = volume(img)
+        bad += [f"{img}: {p}" for p in fat.problems]
+        with open(img[:-4] + ".lst", encoding="utf-8") as f:
+            want = sorted(f.read().splitlines())
+        if sorted(fat.listing()) != want:
+            bad.append(f"{img}: not what the model has")
+    for img in sorted(glob.glob(prefix + ".*.base")):
+        bad += crashes(img)
+    if not bad:
+        for f in glob.glob(prefix + ".*"):
+            os.remove(f)
+    return bad, last
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--dir", required=True)
+    ap.add_argument("--root", required=True)
+    ap.add_argument("--seeds", type=int, default=8)
+    ap.add_argument("--steps", type=int, default=4000)
+    ap.add_argument("--only", choices=["hearth", "fat"])
+    a = ap.parse_args()
+
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    env = dict(os.environ, PATH=runtimepath())
+    passed = failed = 0
+    if a.only != "fat":
+        passed, failed = hearth(a, env)
+    if a.only != "hearth":
+        workers = max(1, (os.cpu_count() or 2) - 1)
+        with concurrent.futures.ThreadPoolExecutor(workers) as pool:
+            seeds = range(1, a.seeds + 1)
+            for n, (bad, last) in zip(seeds, pool.map(lambda n: fattest(a.dir, n, a.steps, env), seeds)):
+                if bad:
+                    failed += 1
+                    print(f"FAIL  fattest {n}:")
+                    print("\n".join(bad[:30]))
+                else:
+                    passed += 1
+                    print(f"ok    fattest {n}: {last}")
 
     print(f"{passed} passed, {failed} failed")
     sys.exit(1 if failed else 0)

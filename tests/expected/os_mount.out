@@ -46,7 +46,7 @@ ns: mount -c '#|/data' /n
 mcalls: ends
 unmount /n: 0
 the server: ''
-ls /n: seg
+ls /n: boot seg
 mount: 0
 cat /n/hello: hello, world
 the server killed: kill
@@ -183,6 +183,7 @@ mount -c '#s/two' /n
 mount -a '#s/tmp' /n
 % unmount /n
 % ls /n
+boot/
 seg/
 % ps | wc -l
       7

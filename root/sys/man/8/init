@@ -67,7 +67,11 @@ Then it makes the namespace from the root's
 (see
 .IR bind (2)),
 starting from a clean one for the boot image; a line there that fails is reported, and the rest still run.
-Then it runs
+Then, on a Hearth root,
+.B $rootdisk
+is set to the disk it's on
+.RB ( sdC0 );
+the live system has none. Then it runs
 .B /lib/startup
 with
 .IR rc (1),
@@ -103,7 +107,8 @@ at
 .IR bind (1),
 .IR ns (1),
 .IR hearth (3),
-.IR sd (3)
+.IR sd (3),
+.IR fatfs (4)
 .SH BUGS
 A Hearth root's
 .B main

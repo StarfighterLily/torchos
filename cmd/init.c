@@ -16,7 +16,9 @@
  * root that can't be had does too. A Hearth root's disk is made
  * writable, the file system attached as main, and bound at / with the
  * boot image after it, at / and /bin. Then the namespace is made from
- * /lib/namespace, the root's, in a clean namespace.
+ * /lib/namespace, the root's, in a clean namespace, and $rootdisk set to
+ * the disk the root is on (sdC0), for /lib/startup; the live system has
+ * none.
  */
 
 enum {
@@ -35,6 +37,7 @@ struct Found {
 static Found found[Nfound];
 static int nfound;
 static uchar blk[Bsize];
+static char rootdisk[64];	/* the disk the root is on, once it is */
 
 /* the value of name= on the kernel's command line, in buf; 0 if there's none */
 static int
@@ -218,6 +221,7 @@ mountroot(char *path)
 	if(bind("#R", "/", MAFTER) < 0 || bind("/bin", "/bin", MREPL|MCREATE) < 0 || bind("#R/bin", "/bin", MAFTER) < 0)
 		fprint(2, "init: bind #R: %r\n");	/* the disk's own may be enough */
 	chdir("/");
+	snprint(rootdisk, sizeof rootdisk, "%s", disk);
 	return 0;
 }
 
@@ -361,6 +365,8 @@ main(int argc, char *argv[])
 		addns(nil, "/lib/namespace");	/* the clean namespace mountroot made */
 	else
 		newns(nil, "/lib/namespace");
+	if(rootdisk[0] != 0)
+		putenv("rootdisk", rootdisk);
 	if(dirstat("/lib/startup", &d) == 0)
 		run(startup, 0, msg, sizeof msg);
 	for(;;){

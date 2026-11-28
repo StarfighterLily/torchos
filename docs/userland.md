@@ -17,6 +17,7 @@ C (D2), statically linked (D6), built on the host until Ember's native compiler 
 # /lib/startup: run once by init, before the first shell.
 ramfs -s tmp; mount -c /srv/tmp /tmp         # /tmp; startup shares init's namespace, so every shell has it
 usb/start                                     # USB keyboards, mice, disks, Ethernet adapters
+if(! ~ $#rootdisk 0 && ~ esp `{ls -p /dev/$rootdisk}) fatfs /dev/$rootdisk/esp /n/boot   # the EFI partition
 if(! ~ $nonet 1){
     for(e in /net/ether*) ip/ipconfig $e &
     ndb/cs; ndb/dns; mount -a /srv/cs /net
@@ -47,6 +48,7 @@ links.
 | `libc` | System call stubs; `print`, `fprint`, `sprint`, `smprint` with Plan 9's verbs (`%r` the error string, `%q` rc-quoted); strings; `utf`/rune functions; `malloc` and `msize` (first fit on one arena, a free ring in address order, now; size classes per process, an arena per thread later), with `brk` and `sbrk` beside it so the break it knows is the break; `exits`, `sysfatal`, `werrstr`; `dirstat` and friends; `dial`, `announce`, `listen`; `nsec`, `tm` (time and timezones from `/adm/timezone`); `getenv`/`putenv` on `/env`; `fork`, `wait`, `postnote`, `privalloc`, `stackcommit`; `Lock` (`lock`, `unlock`, `canlock`, on semaphores, which `malloc` takes for processes sharing memory) and `ainc`, `adec`, `cas`; `qsort`, `strtol`, `atof`... | Plan 9's libc, rewritten; Flare's `stdio.em`, `malloc.em`, `date.em` behaviour |
 | `libbio` | Buffered I/O: `Bopen`, `Brdline`, `Brdstr`, `Bprint`, `Bgetrune` | Plan 9's bio; Flare's `bio.em` |
 | `libregexp` | `regcomp`, `regexec`, `regsub`: Plan 9's syntax, with UTF-8 | Flare's `regexp.em` semantics, still checked against Python's `re` by `retest` |
+| `libfat` | FAT12, FAT16 and FAT32 with long names: reading, changing and making them, for `fatfs` and `mkfat` ([storage.md](storage.md), "FAT") | Torch's |
 | `libthread` | CSP: `proccreate`, `threadcreate` (coroutines within a process), `Channel`, `send`, `recv`, `alt` | Plan 9's libthread |
 | `libhearth` | Hearth's own code (`kernel/port/hearth/`) for programs, with a block cache over a file descriptor and `hfill` for `mkhearth -r` ([storage.md](storage.md), "In the kernel: #H") | Torch's: the kernel's, shared |
 | `lib9p` | Writing 9P file servers: a `Srv` of operations, fids and tags handled, requests answered later, flush | Plan 9's lib9p; Flare's `fsrv.em` |

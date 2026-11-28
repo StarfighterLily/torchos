@@ -24,6 +24,7 @@ count
 crashfs
 date
 echo
+fatfs
 fault
 fcalls
 heap
@@ -35,6 +36,7 @@ kill
 ls
 mcalls
 mkdir
+mkfat
 mkhearth
 mount
 mv
@@ -76,6 +78,8 @@ startup
 # Its namespace is init's, so what it mounts every shell has.
 ramfs -s tmp
 mount -c /srv/tmp /tmp
+# the EFI partition of the disk the root is on, if there is one (init(8) sets rootdisk; fatfs(4))
+if(! ~ $#rootdisk 0 && ~ esp `{ls -p /dev/$rootdisk}) fatfs /dev/$rootdisk/esp /n/boot
 cat /lib/motd
 % ls -l /lib/motd
 -r-- R       25 1970-01-01 00:00 /lib/motd

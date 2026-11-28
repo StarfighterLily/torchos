@@ -242,7 +242,7 @@ def run(n, seed, args, build, work):
                     f"synced {synced}, {len(listing)} entries")
     if "torch: init ended: ok" not in c and "init ended" in c:
         return done("the check ended badly", "")
-    bad = torchrun.fsck(disk, *torchrun.fsplace(case))
+    bad = torchrun.fsck(disk, *torchrun.fsplace(case, case.hearth[0]))
     if bad is not None:
         return done(bad, "")
     return done(None, f"killed {after:.1f} s in: synced {synced}, found as after op {k}, "

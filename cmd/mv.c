@@ -50,6 +50,12 @@ basename(char *name)
 }
 
 static int
+samefile(Dir *a, Dir *b)
+{
+	return a->type == b->type && a->dev == b->dev && a->qid.path == b->qid.path;
+}
+
+static int
 samedir(char *a, char *b)
 {
 	char *da, *db;
@@ -136,7 +142,8 @@ move(char *from, char *to)
 		name = basename(to);
 		if(strcmp(basename(from), name) == 0)
 			return;
-		if(dirstat(to, &td) == 0 && remove(to) < 0){
+		/* the same file is there, not another to take the place of, where names' case doesn't count (fatfs) */
+		if(dirstat(to, &td) == 0 && !samefile(&d, &td) && remove(to) < 0){
 			fail(to);
 			return;
 		}
@@ -151,9 +158,16 @@ move(char *from, char *to)
 		status = "errors";
 		return;
 	}
-	if(dirstat(to, &td) == 0 && remove(to) < 0){
-		fail(to);
-		return;
+	if(dirstat(to, &td) == 0){
+		if(samefile(&d, &td)){
+			fprint(2, "mv: %s and %s are the same file\n", from, to);
+			status = "errors";
+			return;
+		}
+		if(remove(to) < 0){
+			fail(to);
+			return;
+		}
 	}
 	if(copy(from, to, &d) == 0 && remove(from) < 0)
 		fail(from);

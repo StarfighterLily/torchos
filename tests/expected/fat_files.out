@@ -1,0 +1,167 @@
+Torch x86_64
+Torch: light it and see.
+% mkfat
+usage: mkfat [-v] [-t 12|16|32] [-c sectors] [-n label] [-s size] file
+% mkfat -t 32 /dev/sdC1/big
+mkfat: /dev/sdC1/big: disk is read-only
+% echo writable > /dev/sdC1/ctl
+% mkfat -t 32 -n 'torch stick' /dev/sdC1/big && echo made
+made
+% mkfat -v /dev/sdC1/mid
+FAT16, 10183 free clusters of 2 sectors
+% mkfat -v -t 12 /dev/sdC1/small
+FAT12, 2003 free clusters of 1 sectors
+% mkfat -t 32 /dev/sdC1/small
+mkfat: /dev/sdC1/small: a FAT file system of that type and cluster can't be that size
+% mkfat -n 'twelve chars' /dev/sdC1/small
+mkfat: the label is longer than 11 characters
+% fatfs /dev/sdC1/other /n
+fatfs: /dev/sdC1/other: not a FAT file system
+% fatfs /dev/sdC1/big /n
+% ls -l /srv | wc -l
+      2
+% ls -p /srv
+fat.sdC1big
+tmp
+% ls /n
+% echo hello > /n/hello.txt
+% cat /n/hello.txt /n/HELLO.TXT /n/Hello.Txt
+hello
+hello
+hello
+% echo more >> /n/hello.txt
+% cat /n/hello.txt
+hello
+more
+% mkdir /n/EFI /n/EFI/BOOT '/n/a directory with a long name'
+% ls -p /n
+EFI/
+a directory with a long name/
+hello.txt
+% echo one > '/n/a directory with a long name/été 日本.text'
+% ls '/n/a directory with a long name'
+été 日本.text
+% cat '/n/a directory with a long name/ÉTÉ 日本.TEXT'
+one
+% mkdir /n/efi
+mkdir: /n/efi: file already exists
+% echo x > '/n/what?'
+rc: /n/what?: bad file name
+% echo x > '/n/dot.'
+rc: /n/dot.: bad file name
+% cat /bin/hello > /n/EFI/BOOT/hello
+% /n/EFI/BOOT/hello
+hello, world
+argv[0] /n/EFI/BOOT/hello
+% cat /bin/rc > /n/rc
+% ~ `{wc -c < /bin/rc} `{wc -c < /n/rc} && echo same length
+same length
+% /n/rc -c 'echo rc from FAT'
+rc from FAT
+% echo short > /n/rc
+% cat /n/rc
+short
+% x=`{ls -l /n/rc}
+% echo $x(1)
+-rwx
+% chmod u-w /n/rc
+% x=`{ls -l /n/rc}
+% echo $x(1)
+-r-x
+% echo no > /n/rc
+rc: /n/rc: permission denied
+% chmod +w /n/rc
+% chmod u-w /n/EFI
+chmod: /n/EFI: FAT has no read-only directories
+% mv /n/rc '/n/rc has a new name'
+% cat '/n/rc has a new name'
+short
+% mv /n/hello.txt /n/Hello.txt
+% ls -p /n
+EFI/
+Hello.txt
+a directory with a long name/
+rc has a new name
+% echo two > /n/two
+% mv /n/two '/n/RC has a NEW name'
+% ls -p /n
+EFI/
+Hello.txt
+RC has a NEW name
+a directory with a long name/
+% rm /n/EFI/BOOT
+rm: /n/EFI/BOOT: directory not empty
+% rm /n/nothing
+rm: /n/nothing: file does not exist
+% cd /n/EFI/BOOT
+% pwd
+/n/EFI/BOOT
+% ls ..
+BOOT/
+% cd /
+% rm /n/EFI/BOOT/hello /n/EFI/BOOT
+% touch /n/EFI/empty
+% wc -c /n/EFI/empty
+      0 /n/EFI/empty
+% fatfs /dev/sdC1/big
+fatfs: post /srv/fat.sdC1big: file already exists
+% unmount /n
+% ls /n
+boot/
+seg/
+% rm /srv/fat.sdC1big
+% for(i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20) if(! ~ `{ps | wc -l} 4) sleep 0.1
+% fatfs -r /dev/sdC1/big /n
+% ls -p /n
+EFI/
+Hello.txt
+RC has a NEW name
+a directory with a long name/
+% cat /n/Hello.txt '/n/rc has a new name'
+hello
+more
+two
+% echo no > /n/no
+rc: /n/no: file system read-only
+% rm /n/Hello.txt
+rm: /n/Hello.txt: file system read-only
+% unmount /n
+% rm /srv/fat.sdC1big
+% fatfs -s mid /dev/sdC1/mid /n
+% for(i in 0 1 2 3 4 5 6 7 8 9) for(j in 0 1 2 3 4 5 6 7 8 9) echo $i$j > '/n/file number '$i$j
+% ls -p /n | wc -l
+    100
+% cat '/n/file number 00' '/n/file number 57' '/n/file number 99'
+00
+57
+99
+% rm /n/file*[1-9]
+% ls -p /n
+file number 00
+file number 10
+file number 20
+file number 30
+file number 40
+file number 50
+file number 60
+file number 70
+file number 80
+file number 90
+% unmount /n
+% fatfs -s small /dev/sdC1/small /n
+% for(i in 1 2 3 4 5 6 7 8 9) cat /bin/rc >> /n/big || echo status $status
+cat: write error copying /bin/rc: file system full
+status errors
+cat: write error copying /bin/rc: file system full
+status errors
+cat: write error copying /bin/rc: file system full
+status errors
+cat: write error copying /bin/rc: file system full
+status errors
+% rm /n/big
+% mkdir /n/d
+% cat /bin/hello > /n/d/hello
+% ~ `{wc -c < /bin/hello} `{wc -c < /n/d/hello} && echo same length
+same length
+% unmount /n
+% exit

@@ -17,7 +17,11 @@ or each
 .I from
 into the directory
 .IR dir ,
-under its own name. A file already there is replaced.
+under its own name. A file already there is replaced. Where
+.I to
+names
+.I from
+itself (in other letters' case, on a FAT file system), it's renamed.
 .PP
 Within one directory a move is a rename and nothing is copied. To
 another directory, or another file system, a file is copied, keeping

@@ -116,6 +116,7 @@ tmp/
 8/
 % unmount /n
 % ls /n
+boot/
 seg/
 % bind /lib/motd /lib/startup
 % cat /lib/startup
@@ -136,6 +137,7 @@ rc: /n/y: mounted directory forbids creation
 4/
 8/
 % ls /n
+boot/
 seg/
 % bind /lib/namespace /n
 bind /lib/namespace /n: inconsistent mount
@@ -177,10 +179,12 @@ devmask -
 % bind /sys/man /n
 % rc -c 'cd /n/1; unmount /n; cd ..; pwd; ls; cd ..; ls | wc -l'
 /n
+boot/
 seg/
      12
 % bind '#p' /n
 % rc -c 'cd /n/1; unmount /n; cd ..; ls; cd ..; pwd; ls | wc -l'
+boot/
 seg/
 /
      12

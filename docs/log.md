@@ -12,7 +12,7 @@ What was done, what was found, and what moved, milestone by milestone, newest la
 | N2 Interrupts, time, keyboard, console | Done: QEMU and VirtualBox, BIOS and UEFI. **Owed**: `#c` as files, keymaps loaded through `kbmap`, and `^C` as a note (all N3, with processes and files); the keyboard's lights; the PS/2 mouse and Shift+PageUp on VirtualBox (seen only in QEMU; the keyboard's case, `kbd_keys`, passes there) |
 | N3 Processes, the first programs, rc | Done in QEMU, BIOS and UEFI: processes, the scheduler, files, user mode, exec, rfork, await, pipes, notes, `#p`, `#e`, `limit procs` and `limit fds`, `killtree`; libc and libbio; `init`, `rc`, `echo cat ls wc pwd ps kill sleep date mkdir`, `fault`, `count`, `torture`; Flare's `os_boot`, `os_calls`, `os_faults`, `os_rc`, `os_rc2`, `os_proc`, `os_notes` in native form, and `os_torture`. Every session passes in VirtualBox too (BIOS, EFI; `make test-vbox`). **Owed**: the monitor's cases moved to rc and the monitor gone; rc's functions in `/env`, `<{}` and here documents |
 | N4 Namespaces, 9P, copy-on-write, commit, shared text | Done in QEMU, BIOS and UEFI: namespaces, `bind`/`mount`/`unmount`, unions, `#s`, `devmask`/`nomount`, `/proc/n/ns`; `#M` and 9P, `wstat`, `lib9p`, `ramfs` and `/tmp`, `rofs`, `sandbox`; copy-on-write `rfork` and commit; `RFMEM`, `segattach`, `rendezvous`, semaphores, libc's `Lock`, `libthread`; the image cache (shared text) and `/proc/n/segment`; `#g`; `limit mem`; the ctl grammar and the replay test (`replay`, `os_replay`); Flare's `os_ns`, `os_mount`, `os_srv` and `os_heap` (its `heap` half) in native form; every session also in VirtualBox (BIOS, EFI). **Owed**: `os_heap`'s `ed` half (with `ed`, N5) |
-| N5 Disks and Hearth | Started: PCI enumeration (ECAM and the ports), `#P/pci`, `pci`; MSI and MSI-X (`pciintrenable`); PCI drivers; the virtio core, virtio-blk, `#S` (`ctl`, `data`, write protection); GPT and MBR partitions; AHCI; the block cache; Hearth's format and shared code, `mkhearth` and `hearthck` on the host, `make hosttest` (ASan); the journal; `#H` (attach, detach, trees, the 5-second commit, `fsync`), `chmod` `mv` `touch` `fcalls`, the crash test (`tools/crashtest.py`). **Next**: root selection, then Torch's own `mkhearth` and `hearthck`, `fatfs` |
+| N5 Disks and Hearth | Started: PCI enumeration (ECAM and the ports), `#P/pci`, `pci`; MSI and MSI-X (`pciintrenable`); PCI drivers; the virtio core, virtio-blk, `#S` (`ctl`, `data`, write protection); GPT and MBR partitions; AHCI; the block cache; Hearth's format and shared code, `mkhearth` and `hearthck` on the host, `make hosttest` (ASan); the journal; `#H` (attach, detach, trees, the 5-second commit, `fsync`), `chmod` `mv` `touch` `fcalls`, the crash test (`tools/crashtest.py`); root selection; Torch's own `mkhearth` and `hearthck`; `disk.img`, which boots on VirtualBox's AHCI; `libfat`, `fatfs`, `mkfat`, `/n/boot`. **Next**: the file programs, `ed`, Flare's `os_files`, `os_ed`, `os_tar` |
 | N6 onwards | Not started |
 
 ## 2026-11-16: N0, and the first part of N1
@@ -2090,3 +2090,58 @@ booting on VirtualBox's AHCI; then `fatfs`, `mkfat`, `/n/boot` and the file prog
 
 `fatfs`, `mkfat`, `/n/boot` (the ESP of `disk.img` is the first thing to read with it), then the file programs and
 `ed`; Flare's `os_files`, `os_ed` and `os_tar` sessions on Hearth to close N5.
+
+## 2026-11-28: FAT: fatfs, mkfat, /n/boot
+
+### Done
+
+- **`libfat`** (`lib/libfat/`: `vol.c` the volume, its cache and the order of writes; `name.c` directories and names;
+  `format.c` making one): FAT12, FAT16 and FAT32 with long names, from fatgen103 ([storage.md](storage.md), "FAT",
+  rewritten as built). Serving it, **`fatfs`** (`cmd/fatfs.c`, fatfs(4)); making one, **`mkfat`** (`cmd/mkfat.c`,
+  mkfat(8)).
+- **`/n/boot`**: `init` sets `$rootdisk` on a Hearth root, and `/lib/startup` serves that disk's `esp` there if it has
+  one. Updating Torch is copying files, as the design said: a kernel and `root.tar` rewritten through `/n/boot` boot by
+  BIOS and UEFI (done by hand on a copy of `disk.img`).
+- **`tools/fatck.py`**: a checker written apart from `libfat`. The harness runs it after a case: on the partitions its
+  `fat:` lines name, and on the ESP of a `boot: disk` case.
+- **`fattest`** (`tests/host/fattest.c`, in `make hosttest`; Torch's libraries built for the host through
+  `tools/hostlib/`): a model, transfers that fail, random damage, and the writes of 300 operations logged, the volume
+  checked as a machine stopped at about 250 points among them would leave it (40 for FAT32, whose FAT is large). 7-Zip, the one other FAT reader on this host, agrees on a
+  volume it left.
+- **Tests**: `fat_files` (all three types, made by Torch's `mkfat`), `disk_boot` extended (mkimage.py's ESP read, a file
+  replaced and one made; Torch's `mkhearth -r` of a tar, which an earlier entry said had no test). `test-all` 144 passed;
+  re-recorded after reading the diffs, for the two programs, `/n/boot` and `/lib/startup`'s two lines: `os_boot`, `os_mount`,
+  `os_ns`, `os_rc`, `os_rc2`. `test-vbox` of `fat_`, `disk_`, `root_` and `os_mount` 10 passed (the virtio cases
+  skipped); `hosttest` 19 passed; `crashtest.py --runs 3` passed; `budget`: port/ 58% (no kernel
+  change). 15 mutations of `libfat`: 14 fail `fattest` (one of them, a chain cut without its end written first, on 4 seeds of 7); the other (a freed directory's sectors left in the cache) changes
+  nothing that can be seen, since a cluster is dropped from the cache again when it's next a directory's.
+
+### Found
+
+- **The FAT's own sectors need an order too**: an old chain's last entry, joined to a new cluster whose own entry is in
+  another sector, may be on the disk first. Stopped there, the file's chain runs into free clusters, which another file
+  may then take. `fattest` found it as `cluster 0: ... a chain into free ones`. A join is now kept in the node until the
+  new part is in the FAT on the disk (`fatlink`); cutting a chain writes its new end before what follows is free.
+- **`mv` lost a file**: `mv hello.txt Hello.txt` on FAT found "the file there already", itself, and removed it. `mv`
+  now compares qids first. The file programs still to come (`cp`) need the same check.
+- **A test can't see what it doesn't compare**: the first mutations found `fattest` blind to the qid's generation, the
+  end mark past which a directory holds garbage, a rename that deletes first, and a lost free count. Each has a check now.
+- **The harness lost the end of a log**: `qemu.py` gave the serial reader 0.1 s after QEMU ended, too little on a busy
+  host (`trap_break` cut off mid-line on the first run today). It now reads to the connection's end. `vbox.py` is left as it is.
+- `ls -l`'s fifth field is the time, not the length (`disk_boot`, passing only within a minute): `wc -c <` for a
+  length.
+- The shell ate backslashes in every Python patch that held a `\n` in a string, given in a heredoc, even a quoted one.
+
+### Accepted for now
+
+- A file kept open and written isn't in its directory until it's closed or `fsync`ed, or something else changes the
+  tree: a server killed, or the machine halted, with one open leaves it short. No device cache flush, as with Hearth.
+- A crash within a rename leaves the file under both names, which Torch can't mend: there's no `fatck` on Torch.
+- `mkfat` writes 0 for the sectors before the volume (nothing here reads it), and doesn't stop anyone formatting a
+  partition being served.
+- The `kernel-reviewer` agent wasn't run: no file under `kernel/` changed.
+
+### Next
+
+The file programs (`cp cmp diff du df tar gzip walk test`), then `ed`; Flare's `os_files`, `os_ed` and `os_tar` sessions
+on Hearth, and the full 200-run crash test, to close N5.

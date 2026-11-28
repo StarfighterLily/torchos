@@ -39,10 +39,13 @@ A case is tests/cases/NAME: a header, a line of ---, then what to type.
                                 After the run, hearthck checks it: the case must detach it, or leave
                                 it to the kernel's shutdown when process 1 ends (a root); one left
                                 with a journal to replay, which hearthck refuses, fails
+    fat: 1                      partition 1 (or "disk", the whole disk) holds a FAT file system after the run, which
+                                fatck.py checks; may repeat
     hearthck: no                not checked after the run: a case that leaves it damaged on purpose
     boot: disk                  (default img: a torch.img) boot a disk made as disk.img is (mkdisk.py: GPT, ESP, Hearth from
                                 root.tar, UUID mkdisk.UUID) with the case's cmdline, instead of a
-                                torch.img; its Hearth is checked after the run as hearth:'s is
+                                torch.img; its Hearth is checked after the run as hearth:'s is, and
+                                its ESP as fat:'s is
     ---
     echo hello                  typed on the serial line after the next "% " prompt
     echo abd\\x08c               \\xHH anywhere in a typed line is that byte (here a backspace)
@@ -75,6 +78,7 @@ import sys
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import fatck
 import mkdisk
 import mkimage
 import mkpart
@@ -109,6 +113,7 @@ class Case:
         self.nent = mkpart.NENT
         self.hearth = None
         self.hearthck = True
+        self.fat = []
         self.boot = "img"
         self.script = []
         with open(path, encoding="utf-8") as f:
@@ -164,6 +169,8 @@ class Case:
                     self.parts.append((kind, int(first), int(last), name[0] if name else ""))
                 elif key == "hearth":
                     self.hearth = shlex.split(value)
+                elif key == "fat":
+                    self.fat.append(value)
                 elif key == "hearthck":
                     self.hearthck = value != "no"
                 elif key == "boot":
@@ -309,9 +316,8 @@ def testdisk(path, size, table=None, parts=(), nent=mkpart.NENT):
         f.write(disk)
 
 
-def fsplace(case):
-    """Where the case's Hearth file system is on its disk: the byte it starts at, and its size."""
-    where = case.hearth[0]
+def fsplace(case, where):
+    """Where a file system is on the case's disk ("disk", or a partition's number): the byte it starts at, and its size."""
     if where == "disk":
         return 0, case.disk
     _, first, last, _ = case.parts[int(where) - 1]
@@ -324,7 +330,7 @@ def hearthtool(name):
 
 def mkfs(path, case, build):
     """mkhearth over the partition (or the whole disk) the case's hearth: line names."""
-    start, size = fsplace(case)
+    start, size = fsplace(case, case.hearth[0])
     opts = case.hearth[1:]
     opts = [os.path.join(build, "root.tar") if o == "root.tar" else o for o in opts]
     fs = path + ".hearth"
@@ -355,6 +361,14 @@ def fsck(path, start, size):
     if r.returncode != 0:
         return "hearthck: " + (r.stdout + r.stderr).strip().replace("\n", "\n    ")
     return None
+
+
+def fatfsck(path, start, size):
+    """fatck of the FAT file system at start in the disk image path, after the run: None, or what it said."""
+    with open(path, "rb") as f:
+        f.seek(start)
+        problems = fatck.Fat(f.read(size)).problems
+    return "fatck: " + "\n    ".join(problems) if problems else None
 
 
 def machine(case, image, arch, fw, vm, work, tag, extra, disk):
@@ -433,9 +447,14 @@ def run(case, fw, arch, update, vm="qemu"):
     if case.boot == "disk" and case.hearthck and ran:
         first, last = mkdisk.hearthpart(mkdisk.SIZE_MIB)
         checked = fsck(image, first * 512, (last - first + 1) * 512)
+        if checked is None:
+            checked = fatfsck(image, mkdisk.ESP_START * 512, mkdisk.ESP_MIB * mkdisk.MIB)
     discard(image)
     if disk and case.hearth and case.hearthck and ran and checked is None:
-        checked = fsck(disk, *fsplace(case))
+        checked = fsck(disk, *fsplace(case, case.hearth[0]))
+    for where in case.fat:
+        if ran and checked is None:
+            checked = fatfsck(disk, *fsplace(case, where))
     if disk:
         discard(disk)
 

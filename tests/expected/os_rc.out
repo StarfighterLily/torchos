@@ -6,7 +6,7 @@ namespace
 startup
 done
 % ls /bin | wc -l
-     41
+     43
 % wc < /lib/motd
       1       5      25
 % echo -n no newline; echo
@@ -26,8 +26,8 @@ Torch: light it and see.
 errors
 % wc -l /lib/motd /lib/startup
       1 /lib/motd
-      7 /lib/startup
-      8 total
+      9 /lib/startup
+     10 total
 % wc -c /nothing
 wc: /nothing: file does not exist
 % echo $status
