@@ -172,12 +172,31 @@ permit(u32 perm, int omode)
 		error(Eperm);
 }
 
-/* the name of ino in directory dp, in e: 0 if it has none (removed, but open) */
+/* the last part of the name a Chan was reached by: its file's, unless that's been changed */
+static char*
+lastname(Chan *c)
+{
+	char *p, *n;
+
+	n = c->name != nil ? c->name : "";
+	for(p = n; *p != 0; p++)
+		if(*p == '/' && p[1] != 0)
+			n = p+1;
+	return n;
+}
+
+/* the name of ino in directory dp, in e, perhaps hint: 0 if it has none (removed, but open) */
 static int
-entname(Hfs *fs, Hinode *dp, u64 ino, Hdirent *e)
+entname(Hfs *fs, Hinode *dp, u64 ino, char *hint, Hdirent *e)
 {
 	u64 off;
+	int n;
 
+	n = strlen(hint);
+	if(n > 0 && n <= Hmaxname && hlookup(fs, dp, hint, n) == ino){
+		kstrcpy(e->name, hint, sizeof e->name);
+		return 1;
+	}
 	off = 0;
 	while(hdirnext(fs, dp, &off, e))
 		if(e->ino == ino)
@@ -193,7 +212,6 @@ static void
 nameof(Hslot *s, Chan *c, Hinode *ip, Hdirent *e)
 {
 	Hinode *volatile dp;
-	char *p, *n;
 	volatile int ok;
 
 	if(ip->d.ino == Iroot){
@@ -205,19 +223,14 @@ nameof(Hslot *s, Chan *c, Hinode *ip, Hdirent *e)
 	if(!waserror()){
 		if(!ip->removed){
 			dp = higet(s->fs, ip->d.parent);
-			ok = entname(s->fs, dp, ip->d.ino, e);
+			ok = entname(s->fs, dp, ip->d.ino, lastname(c), e);
 		}
 		poperror();
 	}else if(!c->aux)
 		nexterror();	/* not open, so not removed: a real error */
 	hiput(s->fs, dp);
-	if(ok)
-		return;
-	n = c->name != nil ? c->name : "";
-	for(p = n; *p != 0; p++)
-		if(*p == '/' && p[1] != 0)
-			n = p+1;
-	kstrcpy(e->name, n, sizeof e->name);
+	if(!ok)
+		kstrcpy(e->name, lastname(c), sizeof e->name);
 }
 
 static void
@@ -1021,7 +1034,7 @@ hremove1(Chan *c)
 		error(Enonexist);
 	dp = higet(s->fs, ip->d.parent);
 	permit(dp->d.mode, OWRITE);
-	if(!entname(s->fs, dp, ip->d.ino, &e))
+	if(!entname(s->fs, dp, ip->d.ino, lastname(c), &e))
 		error(Enonexist);
 	hremove(s->fs, dp, e.name);
 	poperror();
@@ -1113,7 +1126,7 @@ hwstat1(Chan *c, uchar *ub, int n)
 		hcheckname(name, len[0]);
 		dp = higet(s->fs, ip->d.parent);
 		permit(dp->d.mode, OWRITE);
-		if(!entname(s->fs, dp, ip->d.ino, &e))
+		if(!entname(s->fs, dp, ip->d.ino, lastname(c), &e))
 			error(Enonexist);
 		if(strcmp(e.name, name) != 0 && hlookup(s->fs, dp, name, len[0]) != 0)
 			error(Eexist);
@@ -1186,8 +1199,7 @@ hshutdown(void)
 			else{
 				hhalt(s->fs);
 				poperror();
-				print("torch: hearth: %s: %s\n", s->name, s->fs->broken ? "damaged: not written" :
-					s->fs->sb.flags & Sclean ? "clean" : "on the disk, a removed file still open");
+				print("torch: hearth: %s: %s\n", s->name, s->fs->broken ? "damaged: not written" : "clean");
 			}
 		}
 		qunlock(&s->lk);

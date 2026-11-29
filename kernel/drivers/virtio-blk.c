@@ -11,8 +11,9 @@
  * and where, the data, and a byte the device writes its answer in. One
  * request at a time on a disk's one queue (#S's lock sees to that).
  *
- * Owed: VIRTIO_BLK_F_FLUSH, for Hearth's journal. Without it the device
- * writes through (5.2.6.2), so a write that's answered is on the disk.
+ * With VIRTIO_BLK_F_FLUSH a write that's answered may still be in the
+ * device's cache, until a flush after it is answered; a device without it
+ * writes through (5.2.6.2).
  */
 
 enum {
@@ -21,6 +22,7 @@ enum {
 	/* feature bits (5.2.3) */
 	Fro	= 5,
 	Fblksize = 6,
+	Fflush	= 9,
 
 	/* the configuration (5.2.4) */
 	Capacity = 0,		/* in 512-byte sectors, whatever the block size */
@@ -29,6 +31,7 @@ enum {
 	/* a request's type and status (5.2.6) */
 	Rin	= 0,
 	Rout	= 1,
+	Rflush	= 4,
 	Sok	= 0,
 
 	Qsize	= 4,		/* descriptors in the queue: one chain of three, as a power of two */
@@ -49,26 +52,40 @@ struct Vblk {
 	Req	*req;		/* malloc'd, so in memory the device can reach */
 };
 
+/* a request of this type, with len bytes of data unless buf is nil */
 static void
-vblkbio(SDunit *u, int write, void *buf, u32 nsec, uvlong sec)
+request(Vblk *v, int type, uvlong sector, void *buf, u32 len)
 {
-	Vblk *v;
 	Vdesc c[3];
 	Vq *q;
+	int n;
 
-	v = u->ctlr;
 	q = &v->d->vq[0];
-	v->req->type = write ? Rout : Rin;
+	v->req->type = type;
 	v->req->reserved = 0;
-	v->req->sector = sec * (u->secsize / 512);
+	v->req->sector = sector;
 	v->req->status = 0xff;
-	c[0] = (Vdesc){PADDR(v->req), 16, 0, 0};
-	c[1] = (Vdesc){PADDR(buf), nsec * u->secsize, write ? 0 : Dwrite, 0};
-	c[2] = (Vdesc){PADDR(&v->req->status), 1, Dwrite, 0};
-	vqput(q, c, 3);
+	n = 0;
+	c[n++] = (Vdesc){PADDR(v->req), 16, 0, 0};
+	if(buf != nil)
+		c[n++] = (Vdesc){PADDR(buf), len, type == Rin ? Dwrite : 0, 0};
+	c[n++] = (Vdesc){PADDR(&v->req->status), 1, Dwrite, 0};
+	vqput(q, c, n);
 	vqwait(q);
 	if(v->req->status != Sok)
 		error(Eio);
+}
+
+static void
+vblkbio(SDunit *u, int write, void *buf, u32 nsec, uvlong sec)
+{
+	request(u->ctlr, write ? Rout : Rin, sec * (u->secsize / 512), buf, nsec * u->secsize);
+}
+
+static void
+vblkflush(SDunit *u)
+{
+	request(u->ctlr, Rflush, 0, nil, 0);	/* its sector is 0 (5.2.6.1) */
 }
 
 void
@@ -89,7 +106,7 @@ virtioblkprobe(Pcidev *p)
 		return;
 	}
 	snprint(v->unit.name, sizeof v->unit.name, "sdV%d", nunit);
-	f = vdevfeatures(d) & (1ULL<<Fversion1 | 1ULL<<Fro | 1ULL<<Fblksize);
+	f = vdevfeatures(d) & (1ULL<<Fversion1 | 1ULL<<Fro | 1ULL<<Fblksize | 1ULL<<Fflush);
 	if(vdevstart(d, f, 1, Qsize, v->unit.name) < 0){
 		/* v stays: its name may be an interrupt's now */
 		print("torch: %s: the device refused to start\n", v->unit.name);
@@ -104,6 +121,8 @@ virtioblkprobe(Pcidev *p)
 	v->unit.sectors = vdevcfg64(d, Capacity) / (v->unit.secsize / 512);
 	v->unit.rdonly = (f & 1ULL<<Fro) != 0;
 	v->unit.bio = vblkbio;
+	if(f & 1ULL<<Fflush)
+		v->unit.flush = vblkflush;
 	v->unit.ctlr = v;
 	if(sdadd(&v->unit) < 0){
 		vdevfail(d);

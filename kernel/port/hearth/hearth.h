@@ -3,7 +3,8 @@
  * shared by the kernel and the host tools. Each side gives it
  * hearthsys.h first: the types, mem* and str*, malloc and free, the
  * kernel's errors (error, waserror, poperror, nexterror), nsec, print,
- * and the block cache's Bdev, Buf, bread, bget, brelse, bdwrite, bsync.
+ * and the block cache's Bdev, Buf, bread, bget, bahead, brelse, bdwrite,
+ * bsync.
  *
  * Every function here may call error(). None takes a lock: the caller
  * holds the file system's across each call (#H's, or the host's one
@@ -20,6 +21,9 @@ enum {
 	Hnext		= 20,
 	Hextper		= 509,		/* extents in an extent block */
 	Hextmax		= 65535,	/* blocks in one extent */
+	Hahead		= 16,		/* blocks read ahead of a file read in order */
+	Hnidx		= 8,		/* directories indexed at once */
+	Hidxmax		= 1<<18,	/* and the most places in their tables, together: 2 MB */
 	Hbitsper	= Hcontents*8,	/* bitmap bits a block */
 	Hnamesz		= 32,		/* a name-table record */
 	Hnameper	= Hcontents/Hnamesz,
@@ -55,6 +59,7 @@ enum {
 	/* an inode's flags */
 	Fused		= 1,
 	Finline		= 2,
+	Forphan		= 4,		/* removed and still open: in the superblock's list */
 
 	/* the superblock's */
 	Sclean		= 1,
@@ -78,6 +83,7 @@ typedef struct Hdirent Hdirent;
 typedef struct Hfs Hfs;
 typedef struct Hset Hset;
 typedef struct Hrun Hrun;
+typedef struct Hidx Hidx;
 
 /* An inode as it is on the disk, unpacked. */
 struct Hdinode {
@@ -93,6 +99,7 @@ struct Hdinode {
 	u64	atime, mtime, ctime, btime;
 	u64	extblk;
 	uchar	map[Hinline];
+	u32	onext;		/* with Forphan: the next in the list */
 };
 
 struct Hsuper {
@@ -107,6 +114,7 @@ struct Hsuper {
 	u64	ninode;
 	u32	flags;
 	u64	made, mounted, checked;
+	u64	orphan;		/* the first inode of a file removed and still open, or 0 */
 	Hdinode	inotab;
 };
 
@@ -131,12 +139,17 @@ struct Hinode {
 	u64	*xblk;
 	int	nxblk, maxxblk;
 	int	extdirty;
+	int	xhint;		/* the extent hbmap last found a block in */
+	u64	xat;		/* and the file's block it begins at */
+	u64	ranext;		/* the block after the last one read */
+	u64	raend;		/* as far as has been read ahead */
 	u64	nblk;		/* the file's blocks: the extents' total */
 	u32	nopen;		/* #H's: Chans that have it open (DMEXCL) */
 	Hinode	*link;		/* Hfs.inodes */
 };
 
 struct Hdirent {
+	u64	at;		/* from hdirnext: where in the directory it is */
 	u64	ino;
 	int	type;
 	int	namelen;
@@ -155,6 +168,24 @@ struct Hrun {
 	u64	len;
 };
 
+/*
+ * A directory of more than a block, as dir.c finds names in it: the hash
+ * of each entry's name and where the entry is, and the room in each
+ * block. Only in memory, and only while vers is the directory's.
+ */
+struct Hidx {
+	u64	ino;		/* 0: nothing here */
+	u32	gen, vers;
+	struct Hidxent {
+		u32	hash;
+		u32	at;	/* the entry's offset in the directory / 4, plus 1; 0 free, ~0 was used */
+	} *v;			/* open addressing */
+	u32	cap, used;	/* a power of two; how many of v aren't free */
+	u16	*room;		/* the largest record each block has room for */
+	u64	nblk, maxblk;
+	u64	clock;		/* when it was last used */
+};
+
 struct Hfs {
 	Bdev	*dev;
 	Hsuper	sb;
@@ -164,10 +195,13 @@ struct Hfs {
 	u64	dstart;		/* the first block past the journal */
 	int	rdonly;
 	int	unclean;	/* it wasn't unmounted cleanly before this mount */
+	int	torn;		/* block 1 was bad, and the superblock's copy used */
 	int	broken;		/* a change failed half done: no more changes */
 	int	sbdirty;
 	int	ntx;		/* operations under way (htxbegin) */
 	u64	bgoal;		/* where the next block is looked for */
+	Hidx	idx[Hnidx];
+	u64	idxclock, nidxmade;
 
 	/* the journal (journal.c) */
 	u64	jhead;		/* where the next transaction goes, from jstart */
@@ -194,6 +228,7 @@ void	hp32(uchar*, u32);
 void	hp64(uchar*, u64);
 void	hseal(uchar *blk, u64 no, int kind);
 int	hsealed(uchar *blk, u64 no, int kind);	/* 1 if the trailer is right */
+int	hsuperis(uchar *blk, uchar uuid[16]);	/* it begins as one does, whatever comes after: its UUID */
 void	hsuperpack(uchar *blk, Hsuper*);
 int	hsuperunpack(Hsuper*, uchar *blk);	/* 0, or -1 if it isn't one */
 void	hinodepack(uchar *p, Hdinode*);
@@ -208,6 +243,7 @@ u64	hjournallen(u64 nblock);
 /* fs.c: the whole file system */
 void	hformat(Bdev*, u64 nblock, char *name, uchar uuid[16]);
 Hfs*	hmount(Bdev*, int rdonly);
+Hfs*	hmountkeep(Bdev*);	/* to write, but files removed while open stay: hearthck -f's */
 void	hsync(Hfs*);
 void	hunmount(Hfs*);		/* error if an inode is still in use: then the fs is still mounted */
 void	hhalt(Hfs*);		/* at the machine's end: on the disk, clean if it can be, and read-only */
@@ -220,7 +256,7 @@ void	hmdirty(Hfs*, Buf*, int kind);	/* changed metadata: sealed, and pinned into
 void	hddirty(Hfs*, Buf*);	/* changed file data */
 void	hwritable(Hfs*);	/* error unless changes are allowed */
 void	hsuperpin(Hfs*);	/* the superblock as it is now, into the running transaction */
-void	hsuperput(Hfs*);	/* and written home, not journaled */
+void	hsuperput(Hfs*);	/* and written to its copy, then home, not journaled */
 noreturn void	hbad(Hfs*, u64 no);	/* a block that isn't what it should be */
 noreturn void	hfail(Hfs*);	/* a change failed part way: error, and no more changes */
 
@@ -249,8 +285,12 @@ Hinode*	higet1(Hfs*, u64 ino, int free);	/* free: the slot must be free, for a n
 Hinode*	hiopen(Hfs*, u64 ino, u32 gen);	/* as a qid names it: nil if it's not in use, or another file's now */
 void	hiput(Hfs*, Hinode*);
 void	hiupdate(Hfs*, Hinode*);
+void	hslotwrite(Hfs*, Hdinode*, u64 ino);
+void	hextroom(Hinode*);	/* room in ext for one more */
+void	hxblkroom(Hinode*, int want);	/* and in xblk for want */
 void	hiextload(Hfs*, Hinode*);
 u64	hbmap(Hfs*, Hinode*, u64 fblk);	/* the disk block of the file's block fblk */
+u64	hahead(Hfs*, Hinode*, u64 fblk, u64 n);	/* the blocks from fblk will be read: how many of n that did */
 u64	hgrow(Hfs*, Hinode*, u32 n, int zero);	/* n more blocks at the end: the first's disk block */
 void	hunline(Hfs*, Hinode*);	/* inline data to a block; the caller writes the inode */
 long	hread(Hfs*, Hinode*, void *buf, long n, u64 off);
@@ -261,6 +301,8 @@ int	hdatakind(Hinode*);	/* Kdir or Kdata: what the file's blocks are */
 /* dir.c: directories, names and the name table */
 int	hdirnext(Hfs*, Hinode *dp, u64 *off, Hdirent*);	/* 1 and the next entry from *off, or 0 at the end */
 u64	hlookup(Hfs*, Hinode *dp, char *name, int len);	/* its inode, or 0 */
+void	hdirdelat(Hfs*, Hinode *dp, u64 off);	/* the entry at off, as hdirnext was given it */
+void	hidxfree(Hfs*);		/* every index forgotten */
 Hinode*	hcreate(Hfs*, Hinode *dp, char *name, u32 mode, u32 uid);
 void	hremove(Hfs*, Hinode *dp, char *name);
 void	hrename(Hfs*, Hinode *dp, char *old, char *new);
@@ -274,5 +316,6 @@ void	hnameof(Hfs*, u32 id, char name[Hnamesz]);
 /* check.c: hearthck */
 int	hcheck(Bdev*, int verbose);	/* how many problems, printed */
 
-/* lib/libhearth/fill.c: mkhearth's, on the host and on Torch; not the kernel's */
+/* lib/libhearth/fill.c and fix.c: mkhearth's and hearthck's, on the host and on Torch; not the kernel's */
 void	hfill(Hfs*, char *path, int isdir, u32 mode, u64 mtime, char *owner, uchar *data, u64 len);
+int	hfix(Bdev*, int verbose, int *left);	/* hearthck -f: how many problems there were, and are */

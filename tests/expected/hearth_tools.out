@@ -1,7 +1,7 @@
 Torch x86_64
 Torch: light it and see.
 % mkhearth
-usage: mkhearth [-s size] [-n name] [-u uuid] [-r tar|dir] file
+usage: mkhearth [-s size] [-o offset] [-n name] [-u uuid] [-r tar|dir] file
 % mkhearth -s 1M /tmp/small.img
 mkhearth: /tmp/small.img: hearth: too small for a file system
 % mkhearth -s 4M -n t -u 00112233-4455-6677-8899-aabbccddeeff /tmp/t.img

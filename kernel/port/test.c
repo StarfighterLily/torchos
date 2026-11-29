@@ -1493,6 +1493,32 @@ bfill(Bdev *d, uvlong n, int c)
 	bdwrite(b);
 }
 
+/* block n saying which it is, to be written later */
+static void
+bsay(Bdev *d, uvlong n)
+{
+	Buf *b;
+
+	b = bget(d, n);
+	memset(b->data, '.', Bsize);
+	b->data[snprint((char*)b->data, Bsize, "block %llu\n", n)] = '.';
+	bdwrite(b);
+}
+
+/* how many of blocks lo to hi the disk has as bsay left them */
+static int
+bsaid(int fd, uvlong lo, uvlong hi)
+{
+	char want[24];
+	int n;
+
+	for(n = 0; lo < hi; lo++){
+		snprint(want, sizeof want, "block %llu", lo);
+		n += strcmp(dfirst(fd, lo), want) == 0;
+	}
+	return n;
+}
+
 /*
  * Another process dirties block 13 and holds it, then changes it again
  * after half a second and gives it back: a bsync meanwhile must wait for it.
@@ -1602,7 +1628,7 @@ bcachetest(void)
 	bfill(d, 9, 'z');
 	bfill(d, 10, 'z');
 	print("bcache: three written later with room for two: %llu written\n", d->nwrite);
-	bstat("two dirty");
+	bstat("at the limit");
 	bdirtymax = save;
 	print("bcache: sync: %s\n", trysync(d));
 
@@ -1702,6 +1728,49 @@ bcachetest(void)
 	print("bcache: close with a block pinned: %s\n", tryclose(d));
 	print("bcache: the disk %s\n", dfirst(fd, 16));
 	bstat("closed again");
+
+	/* blocks next to each other, dirtied in no order, written together; and read together */
+	kflushoff = 1;
+	d = bdevopen(c);
+	for(n = 0; n < 40; n++)
+		bsay(d, 150 + n*7 % 40);
+	print("bcache: 40 in a row: sync: %s\n", trysync(d));
+	print("bcache: %llu written by %llu transfers, %s; %d right\n", d->nwrite, d->nio,
+		d->unflushed ? "not flushed" : "flushed", bsaid(fd, 150, 190));
+	b = bread(d, 160);
+	bwrite(b);
+	print("bcache: written now: %s\n", d->unflushed ? "not flushed" : "flushed");
+	bsay(d, 200);
+	bsay(d, 202);
+	bsay(d, 203);
+	print("bcache: one and two: sync: %s\n", trysync(d));
+	print("bcache: %llu transfers, %s\n", d->nio, d->unflushed ? "not flushed" : "flushed");
+	kpwrite(ctl, "readonly", 8, 0);
+	for(n = 150; n < 153; n++)
+		bfill(d, n, 'n');
+	print("bcache: three in a row refused: sync: %s\n", trysync(d));
+	print("bcache: sync again: %s\n", trysync(d));
+	print("bcache: %s\n", tryb(d, 150));
+	print("bcache: %s\n", tryb(d, 152));
+	kpwrite(ctl, "writable", 8, 0);
+	print("bcache: close: %s\n", tryclose(d));
+	d = bdevopen(c);
+	print("bcache: %s\n", tryb(d, 160));
+	bahead(d, 152, 30);
+	print("bcache: 30 ahead with one there: %llu read by %llu transfers\n", d->nread, d->nio);
+	for(n = 152; n < 182; n++)
+		tryb(d, n);
+	print("bcache: all 30: %llu read; %s\n", d->nread, tryb(d, 181));
+	bahead(d, d->nblock - 2, 10);
+	bahead(d, d->nblock + 2, 10);
+	print("bcache: ahead past the end: %llu read by %llu transfers\n", d->nread, d->nio);
+	d->nblock += 2;		/* as if the device had said it was longer */
+	bahead(d, d->nblock - 2, 2);
+	print("bcache: past the device's end: %s\n", tryb(d, d->nblock - 1));
+	d->nblock -= 2;
+	print("bcache: close: %s\n", tryclose(d));
+	bstat("closed the last time");
+	kflushoff = 0;
 	kpwrite(ctl, "readonly", 8, 0);
 	poperror();
 	cclose(c);

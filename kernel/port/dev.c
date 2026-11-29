@@ -44,12 +44,38 @@ devinit(void)
 			devtab[i]->init();
 }
 
+/* the last in the table first: #H writes to #S's disks */
 void
 devshutdown(void)
 {
-	for(int i = 0; devtab[i] != nil; i++)
+	int i;
+
+	for(i = 0; devtab[i] != nil; i++)
+		;
+	while(--i >= 0)
 		if(devtab[i]->shutdown != nil)
 			devtab[i]->shutdown();
+}
+
+void
+nullstat(uchar *p)
+{
+	memset(p, 0xFF, STATFIXLEN);
+	p[0] = STATFIXLEN - BIT16SZ;
+	p[1] = 0;
+	memset(p + STATFIXLEN - 4*BIT16SZ, 0, 4*BIT16SZ);	/* the strings, empty */
+}
+
+/* p, n bytes of the kernel's memory: what a record says of type, dev and qid wstat never looks at */
+int
+isnullstat(uchar *p, uint n)
+{
+	if(n != STATFIXLEN || statcheck(p, n) < 0)
+		return 0;
+	for(n = 21; n < STATFIXLEN - 4*BIT16SZ; n++)	/* mode, atime, mtime, length */
+		if(p[n] != 0xFF)
+			return 0;
+	return 1;
 }
 
 int

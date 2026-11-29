@@ -10,6 +10,7 @@ data
 % cat /dev/sdC1/ctl
 # model QEMU HARDDISK
 # sectors 2048 512
+# write cache
 readonly
 % read /dev/sdC1/data
 sector 0

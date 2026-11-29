@@ -31,6 +31,16 @@ sector size, and a `bio` function that reads or writes whole sectors through a b
 gives it, physically contiguous so the device can be handed it. `#S` does the rest: byte offsets cut into sectors,
 a part of a sector read before it's written, one request at a time on a disk, and the write protection below.
 
+**A disk's write cache.** A disk may answer a write that is only in its own memory, and write those it has in any
+order. A driver whose disk keeps such a cache gives `#S` a `flush` too (AHCI: `FLUSH CACHE EXT`, if IDENTIFY says a write
+cache is on; virtio-blk: `VIRTIO_BLK_T_FLUSH`, if the device has `F_FLUSH`, without which it writes through), and the
+disk's `ctl` says `# write cache`. `#S` flushes a disk, if it's been written since the last time, for
+`fsync` of any of its files (a wstat that changes nothing, Plan 9's convention), when a file of it opened for writing is
+closed, when `readonly` is written to its `ctl`, and as the machine ends. `fsync` is how everything above asks: the block
+cache's `bsync`, so Hearth's commits; a Hearth whose disk is a file in another, whose commit that makes; `fatfs`, between
+the writes whose order matters; `mkhearth` and `mkfat`. A flush that fails is an error to whoever asked; nothing
+tells which of the writes before it are lost.
+
 **Partitions** (`port/sdpart.c`) are found through sector 0. Behind a protective MBR (an entry of type `EE`, as UEFI
 requires of a GPT disk; a hybrid MBR has one too) they come from the GPT: its primary header, or the backup in the last
 sector if the primary's header or entries fail their CRC. Behind any other MBR they are its four primary partitions
@@ -76,9 +86,11 @@ cut into 4 KB blocks. `bread(dev, blockno)` returns a locked `Buf` with the bloc
 cached; `bget` the same without reading, for a block about to be written whole. The holder gives it back with
 `brelse` (unchanged), `bdwrite` (dirty, to be written later) or `bwrite` (written now, the caller waiting). Dirty
 blocks are written by the `kflush` kernel process every 5 seconds, oldest first, passing over any block someone
-holds; or by `bsync(dev)`, which writes every dirty block the device has, waiting for those others hold, so that when
-it returns they are all on the device (and when the journal requires, below). So a process holding a `Buf` never
-calls `bsync`. A write behind that fails is reported by the device's next `bsync` (and a `torch:` line), and the
+holds; or by `bsync(dev)`, which writes every dirty block the device has, waiting for those others hold, and flushes
+the device, so that when it returns they are all on the disk itself (and when the journal requires, below). So a
+process holding a `Buf` never calls `bsync`. Whoever writes a dirty block behind takes with it the dirty ones next to it on
+the disk, up to 16 (64 KB) in one transfer; if that fails, each is tried alone. `bahead(dev, blockno, n)` reads blocks
+that will be wanted, those next to each other at once; it never fails, and takes no memory anyone else might want. A write behind that fails is reported by the device's next `bsync` (and a `torch:` line), and the
 block is forgotten rather than retried. A block whose read or write failed goes to the end of the list, the first
 to be given back.
 
@@ -93,7 +105,8 @@ grows while there is memory nobody has been promised, and when a commit would fa
 holds that aren't dirty, least recently used first. When nothing more can be committed, a new block takes the place
 of the least recently used idle one; only if every block is held, dirty or pinned does the cache commit as anyone would,
 which may drop a program nobody runs from the image cache. A dirty block can't be given back until it's written, so
-there are at most a sixteenth of the commit limit (at most 32 MB) of them; past that `bdwrite` writes at once. The
+there are at most a sixteenth of the commit limit (at most 32 MB) of them; past that `bdwrite` writes at once (a failure
+being `bsync`'s to report). The
 `Buf`s themselves are the kernel's heap, so there are only as many as would take about a quarter of the memory kept
 back for the kernel. Closing a device writes its dirty blocks and forgets the rest; it fails while any is held, and
 a `bread` while it closes fails. `/dev/sysstat` shows `blocks N dirty M`.
@@ -116,12 +129,12 @@ Blocks are 4 KB. Block numbers are 64-bit. All integers are little-endian.
 | 1 | The superblock |
 | 2 – 2+J−1 | The journal (J blocks; 8,192 = 32 MB by default, less on small disks) |
 | the rest | Every other block belongs to some file, or is free per the bitmap file |
-| last | A copy of the superblock, written when the file system is made and when it's cleanly unmounted |
+| last | A copy of the superblock, written before each write of block 1 that isn't through the journal ("Crash safety") |
 
 **The superblock**: the magic `HEARTH1\0`, the version, the block size, the block count, the file system's 128-bit
 UUID and its name, where the journal is and how long and where replay starts, the count of free blocks and of
-inodes in use, a clean/dirty flag, the times it was made, last mounted and last checked, and the inode table's own
-inode (the table can't hold the inode that says where the table is). The special files' inode numbers are fixed
+inodes in use, a clean/dirty flag, the times it was made, last mounted and last checked, the first of the files
+removed while open ("Crash safety"), and the inode table's own inode (the table can't hold the inode that says where the table is). The special files' inode numbers are fixed
 (below), so the superblock doesn't name them.
 
 **Special files** (inodes below 16, not visible in any directory):
@@ -133,7 +146,7 @@ inode (the table can't hold the inode that says where the table is). The special
 | 3 | The block bitmap: one bit per block, 1 for in use |
 | 4 | The inode bitmap: one bit per inode |
 | 5 | The name table: owner names used in inodes, so an inode stores a 32-bit index (one owner, but 9P wants names, and files copied from other machines keep theirs) |
-| 6 | Lost and found, for the checker |
+| 6 | A directory kept for the checker, empty (it uses `/lost+found`, which can be seen) |
 | 7–15 | Kept for later (allocated, empty). Ordinary files start at 16 |
 
 Because the inode table and bitmaps are files, the file system grows (onto a larger partition) by growing those
@@ -153,7 +166,10 @@ parent directory's inode (for `..` and the checker), a CRC32C, and the data map:
 **Directories** are files of records: inode number (64-bit), record length (16), name length (8), file type (8),
 and the name (1–255 bytes of UTF-8, not NUL-terminated, case kept and significant). A removed entry's space joins
 the record before it. A directory larger than one block gets an in-memory hash index when it's first searched, built
-from its blocks; no index is stored, so there's nothing to keep consistent.
+from its blocks: where each name is, and the room in each block. No index is stored, so there's nothing to keep
+consistent; it only says where to look, and the record there is compared. Each file system keeps the last 8
+directories', 2 MB of them at most; a directory too large for that, or damaged, or with no memory to spare, is read from
+the start.
 
 No hard links (each inode has exactly one name, so `..` and Ash are simple) and no symbolic links ([design.md](design.md),
 §5): `bind` does their work.
@@ -187,6 +203,7 @@ ordinary files have none either; their contents are the file's.
 | 104 | u64 free blocks; 112: u64 inodes in use |
 | 120 | u32 flags: 1 clean (unmounted properly; a mount clears it and an unmount sets it) |
 | 128 | u64 made; 136: last mounted; 144: last checked (nanoseconds since 1970) |
+| 152 | u64 the inode of the last file removed and still open, 0 if none |
 | 256 | the inode table's inode, 256 bytes, as below |
 
 **An inode** (256 bytes; inode n at byte n × 256 of the table):
@@ -195,12 +212,13 @@ ordinary files have none either; their contents are the file's.
 |-|-|
 | 0 | u64 its own number (0 in a free slot) |
 | 8 | u32 mode: 9P's `DMDIR` 1<<31, `DMAPPEND` 1<<30, `DMEXCL` 1<<29, and the permission bits 0777 |
-| 12 | u32 flags: 1 in use, 2 the data is inline |
+| 12 | u32 flags: 1 in use, 2 the data is inline, 4 removed and still open |
 | 16 | u32 the qid version (bumped by each change to the contents); 20: owner; 24: last modifier (name-table indexes); 28: generation (bumped each time the slot is used again, for qids) |
 | 32 | u64 length in bytes; 40: u64 the parent directory's inode |
 | 48 | u64 times: access, 56 modify, 64 change, 72 create |
 | 80 | u64 the first extent block, or 0 |
 | 88 | 160 bytes: the inline data, or 20 extents |
+| 248 | u32 with flag 4: the inode of the file removed before it and still open, 0 if none |
 | 252 | u32 CRC32C of bytes 0–251 |
 
 **An extent** (8 bytes): bits 0–47 the first block, 48–63 how many (an extent of length 0 ends the list). **An
@@ -243,7 +261,8 @@ the whole transaction.
   mode), so a crash can lose the last few seconds of writes but never leaves a file pointing at garbage.
 - **A commit** writes the descriptors and copies and syncs the device (the data goes out here too), then writes the
   commit block and syncs again: the transaction is on the disk once its commit block is, and the CRC in it means a
-  commit block that reached the disk before some of what it covers doesn't count.
+  commit block that reached the disk before some of what it covers doesn't count. A sync flushes the disk's own
+  cache ("The storage device"), so what comes before one is on the disk before anything that comes after it.
 - A transaction commits when it reaches a quarter of the journal (at the end of the operation that took it there),
   when a program asks (a write of `sync` to the file system's `ctl`, or the library's `fsync(fd)`), at unmount, and
   every 5 seconds (`#H`'s kernel process `hsync`). A single operation the journal can't hold
@@ -251,6 +270,15 @@ the whole transaction.
 - **A checkpoint**, when half the journal has been written since the last, syncs every committed block home and then
   writes the superblock saying replay starts where the next transaction will go. Unmounting commits, checkpoints, and
   marks the file system clean.
+- **The superblock** is one block, written home from the journal like any other, so a power cut may leave it half one and
+  half the other (a disk writes sectors, not blocks), and a mount must have it before it can replay anything. So its
+  copy, in the last block, is as good to mount from: each write of block 1 that moves the replay point or says
+  clean or not (a mount's, a checkpoint's, an unmount's) writes the copy first and syncs it. A mount that finds block 1
+  still begins as a superblock but its CRC is wrong takes the copy, if it has the same UUID and says the file system is as
+  long as what it's on, and mends block 1. (Not if block 1 is anything else: the copy may be all that's left of a file
+  system that another was made over.)
+- **A file removed while open** is freed when it's closed for the last time. Until then it's in a list on the disk, from
+  the superblock through each such inode, in the transaction that removed it; a mount frees what's in it.
 - **At mount**, if the superblock says dirty, the transactions from its replay point on are copied home in order, each
   only once it's found whole (its sequence number and UUID, every block there, the CRC right), then synced; the first
   that isn't whole ends the replay. A crash during the replay replays the same again. The superblock (now as the last
@@ -261,8 +289,7 @@ the whole transaction.
 - Making a file system clears its journal, so an older one's transactions can't be replayed into it.
 
 **Freed blocks.** The bitmap says free at once, in the same transaction as the change that freed the blocks, so a crash
-doesn't leak them (except a file removed while open, freed at its last reference: a crash between leaks it until
-there's an orphan list). But a freed block isn't to be had again until that transaction commits (else a crash could leave a
+doesn't leak them. But a freed block isn't to be had again until that transaction commits (else a crash could leave a
 file of the last commit with another file's data in its blocks), and one that's in the journal not until a checkpoint
 (else a replay of its old copy could write over the file that has it now: the problem ext3's revoke records solve,
 solved here by waiting). The file system keeps both lists in memory and the allocator passes over them. An operation
@@ -324,28 +351,41 @@ are attached at once; hearth(3) is the manual.
   of the kernel's, 128 KB at a time, with no lock held: a fault that fails (a stack at its limit) can't leave a block
   of the cache held, or the file system broken.
 
-Reads go through the block cache (read-ahead for files read in order is still to come); writes allocate blocks near
-the file's last extent.
+Reads go through the block cache. What a read wants that's in a row on the disk is read at once, up to 16 blocks, and a
+file being read in order is read 16 blocks ahead; writes allocate blocks near the file's last extent.
 
 Hearth's code is shared between the kernel, the host tools (`tools/hearth/`) and Torch's own `mkhearth` and
 `hearthck`, as Flare's `disk.em` and `--disk-tool` read each other's disks: `kernel/port/hearth/*.c` compiles in all
 three. It includes `hearthsys.h`, of which each side has its own (`kernel/include/`, `tools/hearth/`,
 `lib/libhearth/`), giving the types, `mem*` and `str*`, `malloc`, the kernel's errors (`error`, `waserror`,
 `poperror`, `nexterror`: setjmp outside the kernel), the time, and the block cache's interface (`Bdev`, `Buf`,
-`bread`, `bget`, `brelse`, `bdwrite`, `bsync`). On the host the cache is a small one over a file, keeping every
-block, with hooks for the crash tests; in Torch's programs (`libhearth`: the shared code, `sys.c` and `fill.c`) it is
+`bread`, `bget`, `bahead`, `brelse`, `bdwrite`, `bsync`). On the host the cache is a small one over a file, keeping every
+block, with hooks for the crash tests; in Torch's programs (`libhearth`: the shared code, `sys.c`, `fill.c` and `fix.c`) it is
 one over a file descriptor, kept to 2,048 blocks: past that, the dirty blocks not held are written and the clean ones
-not held or pinned forgotten, and `bsync` writes in block order, a run of contiguous blocks as one `pwrite`.
-`fill.c`'s `hfill`, a file or directory put into a file system being made, is both `mkhearth`s' `-r`. The shared code
+not held or pinned forgotten, and `bsync` writes in block order, a run of contiguous blocks as one `pwrite`, then
+`fsync`s. `fill.c`'s `hfill`, a file or directory put into a file system being made, is both `mkhearth`s' `-r`, and
+`fix.c`'s `hfix` both `hearthck`s' `-f`. The shared code
 takes no locks; `#H` holds a file system's lock across each call into it.
 
 ### Tools
 
 | | |
 |-|-|
-| `mkhearth [-s size] [-n name] [-u uuid] [-r dir\|tar] file` | Makes a file system in a file or partition, optionally filled from a directory or a tar archive, keeping modes, times and owners (on the host, `root.tar`, so the disk has the boot image's modes; on Torch, the installer). `-s` makes a file that size, or uses that much of a partition; `-u` gives the UUID (else random: on Torch, from the clock, there being no random device yet); on the host `-t` gives the time to stamp, so the build's image is the same bytes each time. The journal is a sixteenth of the blocks, at least 64 and at most 8,192; the smallest file system is 2 MB, and the largest it makes is about 8 TB (the block bitmap is made as one extent; the format's own limit is 2^48 blocks) |
-| `hearthck [-v] [-f] file` | Checks everything, changing nothing (it reads the disk, not `#H`'s cache: check a file system detached or attached read-only): superblock (a journal with transactions to replay it refuses, as a read-only mount does: mount it first), every inode's CRC and extents, no block used twice or both used and free, every directory entry pointing at a live inode whose parent is that directory, link from each inode to exactly one entry. `-v` adds a line of totals. `-f`, still to come, fixes what it can and puts the unreachable in lost and found |
-| `hearthdump device` | Prints the superblock, the special files and any inode or block, for debugging |
+| `mkhearth [-s size] [-o offset] [-n name] [-u uuid] [-r dir\|tar] file` | Makes a file system in a file or partition, optionally filled from a directory or a tar archive, keeping modes, times and owners (on the host, `root.tar`, so the disk has the boot image's modes; on Torch, the installer). `-s` makes a file that size, or uses that much of a partition; `-o` puts the file system that many bytes into a file there already (a partition in an image of a disk); `-u` gives the UUID (else random: on Torch, from the clock, there being no random device yet); on the host `-t` gives the time to stamp, so the build's image is the same bytes each time. The journal is a sixteenth of the blocks, at least 64 and at most 8,192; the smallest file system is 2 MB, and the largest it makes is about 8 TB (the block bitmap is made as one extent; the format's own limit is 2^48 blocks) |
+| `hearthck [-v] [-f] [-o offset] [-s size] file` | Checks everything, changing nothing (it reads the disk, not `#H`'s cache: check a file system detached or attached read-only): superblock (a journal with transactions to replay it refuses, as a read-only mount does: mount it first), every inode's CRC and extents, no block used twice or both used and free, every directory entry pointing at a live inode whose parent is that directory, link from each inode to exactly one entry. `-v` adds a line of totals. `-o` and `-s` say where in the file it is. `-f` replays the journal, and if there are problems mends them and checks again (below) |
+| `hearthdump device` | Prints the superblock, the special files and any inode or block, for debugging. Still to come |
+
+**`hearthck -f`** (`lib/libhearth/fix.c`) works in an order in which each step can trust the one before. Inodes: one that
+can't be read is freed; one with blocks that can't be right (out of range, another file's already, or in an extent block
+that can't be read) keeps those up to the first that can't, its length cut to match, and the rest are free. Two that claim
+one block: the special files first, then the lower inode number, has it. Then the bitmaps and the counts, made again from
+the inodes. Then directories: a block that isn't one is emptied; an entry whose name no file may have, that names
+nothing, or whose file another directory has (the one the file says is its parent, if both do), is taken out; parents
+and types are made right. A file no directory has goes in `/lost+found`, as `i` and its inode number (or is freed, if it says it was removed while
+open); so does one of a ring of directories each inside another. The contents of files are never changed. What isn't mended: a file system whose
+inode table's own inode, bitmaps' inodes or name table can't be read. It prints what it does, and Torch's exits with
+`mended` (the host's with 3) if there were problems and now there are none. It mounts the file system, so it must not be
+attached.
 
 `hearthck` runs after every test that writes a disk (`run.sh` does it, as Flare's `--disk-tool check`).
 
@@ -462,7 +502,7 @@ Specification* (fatgen103); the type is chosen by the count of clusters, as it s
   the FAT (a chain the disk has is joined to what's added to it after that is there), then the directory entries, when
   the file is closed, or by `fsync`, or when anything else changes the tree.
   A removed file's entry goes before its clusters do, and those only when it's no longer open. The FAT's copies are
-  all written. The clean bit (FAT16 and FAT32) is cleared on the disk before a change and set again once
+  all written. Between one step and the next the disk is flushed (`fsync` of the device), so its own cache keeps the order. The clean bit (FAT16 and FAT32) is cleared on the disk before a change and set again once
   nothing is waiting to be written; a volume that was not clean when the server started is said so and left
   so.
 - **Damage** (a chain that leaves the volume, a directory within itself) is an error to the call that met it, and from
@@ -498,11 +538,8 @@ The root is never detached. When process 1 ends, each device's `shutdown` runs b
 attached file system on the disk as an unmount would (committed, checkpointed, marked clean) but leaves it attached and
 read-only for whatever still runs: processes that outlive init have the root in their namespaces, and may have files
 in it open. The last attached goes first, so one attached from a file in another commits before that one stops taking
-writes. A file system isn't marked clean if a file removed while open is still open, since that inode and its blocks
-are never freed (there's no orphan list); the next mount then has nothing to replay but says it wasn't unmounted
-cleanly. One being attached or detached at that moment is left as it is, and so is one attached after. Until the
-device cache flush exists (FLUSH CACHE, virtio's `F_FLUSH`: owed, docs/log.md), a disk with a write cache may still
-hold some of what the superblock calls clean when the power goes.
+writes. A file removed while open and still open is freed by the next mount. One being attached or detached at that
+moment is left as it is, and so is one attached after. `#S` then flushes each disk written to since its last flush.
 
 ## Installing
 

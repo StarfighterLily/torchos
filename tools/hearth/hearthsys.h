@@ -68,6 +68,7 @@ int	print(const char*, ...) __attribute__((format(printf, 1, 2)));
 int	snprint(char*, usize, const char*, ...) __attribute__((format(printf, 3, 4)));
 vlong	nsec(void);
 extern vlong	hosttime;	/* what nsec says, if not 0 */
+extern int	hostquiet;	/* tests: print says nothing */
 
 /*
  * The block cache: a Bdev is a file (or memory) as blocks; every block
@@ -82,6 +83,7 @@ typedef struct Bdev Bdev;
 typedef struct Buf Buf;
 struct Bdev {
 	FILE	*f;
+	uvlong	base;		/* from this byte of it */
 	uchar	*mem;		/* or this, nblock*Bsize bytes */
 	uvlong	nblock;
 	u64	nread, nwrite;
@@ -105,11 +107,12 @@ struct Buf {
 	Buf	*hnext;
 	Buf	*next;
 };
-Bdev*	bdevfile(char *path, uvlong nblock, int create);	/* nblock 0: as long as the file is */
+Bdev*	bdevfile(char *path, uvlong base, uvlong nblock, int create);	/* nblock 0: to the file's end */
 Bdev*	bdevmem(uchar *mem, uvlong nblock);
 void	bdevclose(Bdev*);
 Buf*	bread(Bdev*, uvlong no);
 Buf*	bget(Bdev*, uvlong no);
+void	bahead(Bdev*, uvlong no, int n);
 void	brelse(Buf*);
 void	bdwrite(Buf*);
 void	bwrite(Buf*);

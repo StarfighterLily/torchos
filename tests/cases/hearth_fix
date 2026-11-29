@@ -1,0 +1,33 @@
+# hearth_fix: hearthck -f on Torch (N5): a Hearth in a file, with another made over its root directory's one block
+# (mkhearth -o: block 263, the files being inline and their inodes in block 262), so that its files are in no directory.
+# Found, mended, found clean, attached and used, the files in lost+found. And nothing to mend: -f on one that's clean,
+# and on files that aren't one.
+cmdline: root=rom
+timeout: 120
+---
+mkhearth -s 16M -n fix /tmp/fix
+echo attach fix /tmp/fix > '#H/ctl'
+mkdir '#H/fix/dir'
+for(i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14) echo file $i > '#H/fix/a-file-with-a-long-name-'^$i
+echo inside > '#H/fix/dir/inside'
+ls '#H/fix' | wc -l
+echo detach fix > '#H/ctl'
+hearthck /tmp/fix && echo clean
+hearthck -f /tmp/fix && echo nothing to mend
+mkhearth -s 2M -o 1077248 -n over /tmp/fix
+hearthck /tmp/fix || echo problems
+hearthck -o 1077248 -s 2M /tmp/fix && echo the other is clean
+hearthck -f /tmp/fix || echo mended
+hearthck /tmp/fix && echo clean
+echo attach fix /tmp/fix > '#H/ctl'
+ls '#H/fix'
+ls '#H/fix/lost+found'
+cat '#H/fix/lost+found/i17' '#H/fix/lost+found/i16/inside'
+echo new > '#H/fix/new'
+cat '#H/fix/new'
+echo detach fix > '#H/ctl'
+hearthck /tmp/fix && echo clean
+hearthck -f /lib/motd || echo refused
+echo not a file system > /tmp/junk
+hearthck -f /tmp/junk || echo refused
+exit

@@ -121,11 +121,21 @@ hsuperpin(Hfs *fs)
 	hjpin(fs, b);
 }
 
+/*
+ * A write of block 1 that's cut short (by the power going) leaves a block
+ * that's neither superblock, and block 1 is written often: home from the
+ * journal too. So its copy, in the last block, is kept as good a place to
+ * mount from: whatever moves the replay point or says clean or not is in
+ * the copy, on the disk, before it's in block 1.
+ */
 void
 hsuperput(Hfs *fs)
 {
 	fs->sb.inotab = fs->inotab.d;
+	superwrite(fs->dev, &fs->sb, fs->sb.nblock-1);
+	bsync(fs->dev);
 	superwrite(fs->dev, &fs->sb, 1);
+	bsync(fs->dev);
 }
 
 void
@@ -331,18 +341,74 @@ hformat(Bdev *dev, u64 nblock, char *name, uchar uuid[16])
 static void
 freefs(Hfs *fs)
 {
+	hidxfree(fs);
 	hjclose(fs);
 	free(fs->inotab.ext);
 	free(fs->inotab.xblk);
 	free(fs);
 }
 
-Hfs*
-hmount(Bdev *dev, int rdonly)
+/*
+ * The superblock: 1; or, if block 1 is what's left of one whose write was
+ * cut short, its copy: 2; 0 if there's neither. The copy is believed only
+ * then (block 1 still begins as a superblock of the same UUID): a file
+ * system made over this one, of another kind, may have left the last
+ * block as it was. It's looked for at the end of the device.
+ */
+static int
+super(Bdev *dev, Hsuper *s)
+{
+	uchar uuid[16];
+	Buf *b;
+	int sealed, ok;
+
+	b = bread(dev, 1);
+	sealed = hsealed(b->data, 1, Ksuper);
+	ok = sealed && hsuperunpack(s, b->data) == 0;
+	if(sealed || !hsuperis(b->data, uuid)){
+		brelse(b);
+		return ok;
+	}
+	brelse(b);
+	b = bread(dev, dev->nblock-1);
+	ok = hsealed(b->data, dev->nblock-1, Ksuper) && hsuperunpack(s, b->data) == 0 &&
+		s->nblock == dev->nblock && memcmp(s->uuid, uuid, 16) == 0;
+	brelse(b);
+	return ok ? 2 : 0;
+}
+
+/* Files removed while open, and the machine stopped before they were closed: freed now. */
+static void
+orphans(Hfs *fs)
+{
+	Hinode *ip;
+	u64 ino;
+
+	while((ino = fs->sb.orphan) != 0){
+		if(waserror()){
+			print("hearth: files removed while open: %s\n", herrstr());
+			return;		/* what's left is hearthck's */
+		}
+		if(ino < Ifirst)
+			errorf("hearth: inode %llu isn't one", ino);
+		ip = higet(fs, ino);
+		if((ip->d.flags & Forphan) == 0){
+			hiput(fs, ip);
+			errorf("hearth: inode %llu isn't one", ino);
+		}
+		poperror();
+		ip->removed = 1;
+		hiput(fs, ip);
+		if(fs->sb.orphan == ino)
+			return;		/* it couldn't be freed, and that's been said */
+	}
+}
+
+static Hfs*
+mountfs(Bdev *dev, int rdonly, int keep)
 {
 	Hfs *fs;
-	Buf *b;
-	int ok;
+	int which;
 
 	fs = malloc(sizeof *fs);
 	if(fs == nil)
@@ -362,10 +428,8 @@ hmount(Bdev *dev, int rdonly)
 	}
 	if(dev->nblock < 2)
 		error(Enotfs);
-	b = bread(dev, 1);
-	ok = hsealed(b->data, 1, Ksuper) && hsuperunpack(&fs->sb, b->data) == 0;
-	brelse(b);
-	if(!ok)
+	which = super(dev, &fs->sb);
+	if(which == 0)
 		error(Enotfs);
 	if(fs->sb.nblock > dev->nblock || fs->sb.nblock < Hminblocks || fs->sb.jstart != 2 ||
 	   fs->sb.jlen < Hjmin || fs->sb.jlen > Hjmax || fs->sb.jlen > fs->sb.nblock/2 ||
@@ -373,6 +437,13 @@ hmount(Bdev *dev, int rdonly)
 		error(Enotfs);
 	fs->dstart = 2 + fs->sb.jlen;
 	fs->unclean = (fs->sb.flags & Sclean) == 0;
+	if(which == 2){
+		fs->torn = 1;
+		if(!rdonly){
+			superwrite(dev, &fs->sb, 1);
+			bsync(dev);
+		}
+	}
 	hjopen(fs);		/* replays the journal: the superblock may be another now */
 	fs->inotab.d = fs->sb.inotab;
 	fs->inotab.ref = 1;
@@ -393,11 +464,24 @@ hmount(Bdev *dev, int rdonly)
 	if(!rdonly){
 		fs->sb.flags &= ~Sclean;
 		fs->sb.mounted = nsec();
-		superwrite(dev, &fs->sb, 1);
-		bsync(dev);
+		hsuperput(fs);
+		if(!keep)
+			orphans(fs);
 	}
 	poperror();
 	return fs;
+}
+
+Hfs*
+hmount(Bdev *dev, int rdonly)
+{
+	return mountfs(dev, rdonly, 0);
+}
+
+Hfs*
+hmountkeep(Bdev *dev)
+{
+	return mountfs(dev, 0, 1);
 }
 
 /*
@@ -438,8 +522,6 @@ clean(Hfs *fs)
 	}
 	fs->sb.flags |= Sclean;
 	hsuperput(fs);
-	superwrite(fs->dev, &fs->sb, fs->sb.nblock-1);
-	bsync(fs->dev);
 	poperror();
 }
 
@@ -468,23 +550,14 @@ hunmount(Hfs *fs)
  * The machine is ending with the file system still mounted (a root is
  * in the namespaces of processes that outlive init): everything committed
  * and checkpointed, so the next mount has nothing to replay, and marked
- * clean unless a file removed while open is still open, its inode and
- * blocks never to be freed. It stays mounted, taking no more changes.
+ * clean. A file removed and still open is in the superblock's list, which
+ * the next mount frees. It stays mounted, taking no more changes.
  */
 void
 hhalt(Hfs *fs)
 {
-	Hinode *ip;
-
 	if(fs->rdonly || fs->broken)
 		return;
-	for(ip = fs->inodes; ip != nil; ip = ip->link)
-		if(ip->removed)
-			break;
-	if(ip != nil){
-		hcommit(fs);
-		hcheckpoint(fs);
-	}else
-		clean(fs);
+	clean(fs);
 	fs->rdonly = 1;
 }

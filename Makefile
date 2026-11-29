@@ -84,7 +84,7 @@ HB	:= build/hearth
 EXE	:= $(if $(filter Windows_NT,$(OS)),.exe,)
 HOSTCFLAGS := -std=c17 -O1 -g -Wall -Wextra -Werror -Itools/hearth -Ikernel/port/hearth
 SANFLAGS := -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer
-HEARTHSRC := $(wildcard kernel/port/hearth/*.c) tools/hearth/host.c lib/libhearth/fill.c
+HEARTHSRC := $(wildcard kernel/port/hearth/*.c) tools/hearth/host.c lib/libhearth/fill.c lib/libhearth/fix.c
 HEARTHDEP := $(HEARTHSRC) kernel/port/hearth/hearth.h tools/hearth/hearthsys.h
 SEEDS	?= 8
 # libfat, libregexp and libflate the same way, with Torch's own libc replaced by tools/hostlib
@@ -213,13 +213,13 @@ run-disk: all
 debug: all
 	$(PYTHON) tools/qemu.py --arch $(ARCH) --debug
 
-test: all $(HB)/mkhearth$(EXE) $(HB)/hearthck$(EXE)
+test: all $(HB)/mkhearth$(EXE) $(HB)/hearthck$(EXE) $(HB)/hearthls$(EXE)
 	$(PYTHON) tools/torchrun.py --arch $(ARCH) $(if $(ONLY),--only $(ONLY)) $(if $(UPDATE),--update)
 
-test-all: all $(HB)/mkhearth$(EXE) $(HB)/hearthck$(EXE)
+test-all: all $(HB)/mkhearth$(EXE) $(HB)/hearthck$(EXE) $(HB)/hearthls$(EXE)
 	$(PYTHON) tools/torchrun.py --arch $(ARCH) --fw all $(if $(ONLY),--only $(ONLY))
 
-test-vbox: all $(HB)/mkhearth$(EXE) $(HB)/hearthck$(EXE)
+test-vbox: all $(HB)/mkhearth$(EXE) $(HB)/hearthck$(EXE) $(HB)/hearthls$(EXE)
 	$(PYTHON) tools/torchrun.py --arch $(ARCH) --vm vbox --fw all $(if $(ONLY),--only $(ONLY))
 
 vbox: all
@@ -236,6 +236,9 @@ $(HB)/hearthck$(EXE): tools/hearth/hearthck.c $(HEARTHDEP)
 
 $(HB)/hearthtest$(EXE): tests/host/hearthtest.c $(HEARTHDEP)
 	$(HOSTCC) $(HOSTCFLAGS) $(SANFLAGS) -o $@ tests/host/hearthtest.c $(HEARTHSRC)
+
+$(HB)/hearthls$(EXE): tests/host/hearthls.c $(HEARTHDEP)
+	$(HOSTCC) $(HOSTCFLAGS) -o $@ tests/host/hearthls.c $(HEARTHSRC)
 
 $(HB)/mkhearth-san$(EXE): tools/hearth/mkhearth.c $(HEARTHDEP)
 	$(HOSTCC) $(HOSTCFLAGS) $(SANFLAGS) -o $@ tools/hearth/mkhearth.c $(HEARTHSRC)

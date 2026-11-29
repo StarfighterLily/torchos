@@ -19,9 +19,9 @@
  * until a checkpoint (or replaying its old copy could write over the
  * file that has it now: the problem ext3's revoke records solve). The
  * bitmap says free at once, in the same transaction as the change that
- * freed them, so a crash doesn't leak them (but a file removed while
- * open is freed at its last reference, and a crash before that leaks it:
- * there's no orphan list yet); the two lists here say which
+ * freed them, so a crash doesn't leak them (a file removed while open is
+ * freed at its last reference, and is in the superblock's list till then,
+ * which a mount after a crash frees); the two lists here say which
  * free blocks hballoc must pass over. An operation that finds no room
  * while blocks are waiting commits and tries again (htxretry), as ext4
  * does.
@@ -306,7 +306,6 @@ hcheckpoint(Hfs *fs)
 	fs->sb.jreplay = jblk(fs, fs->jhead);
 	fs->sb.jseq = fs->seq;
 	hsuperput(fs);
-	bsync(fs->dev);
 	poperror();
 	fs->jused = 0;
 	setclear(&fs->logged);

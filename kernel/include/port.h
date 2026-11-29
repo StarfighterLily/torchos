@@ -799,6 +799,8 @@ long	readnum(vlong off, char *buf, long n, vlong val, int width);
 uint	convD2M(Dir*, uchar*, uint);	/* a stat record; 0 if it won't fit (BIT16SZ if not even its size) */
 uint	sizeD2M(Dir*);
 int	statcheck(uchar*, uint);	/* 0 if a well-made stat record of exactly that many bytes */
+void	nullstat(uchar*);	/* the record, STATFIXLEN bytes, that leaves everything as it is: fsync's */
+int	isnullstat(uchar*, uint);
 int	openmode(int);		/* OREAD... from what open was given; error if it's nonsense */
 
 /*
@@ -1074,11 +1076,13 @@ struct SDunit {
 	u32	secsize;
 	int	rdonly;		/* the device refuses writes, whatever ctl says */
 	void	(*bio)(SDunit*, int write, void *buf, u32 nsec, uvlong sec);
+	void	(*flush)(SDunit*);	/* what's been written out of the device's cache, or error(); nil if it keeps none */
 	void	*ctlr;		/* the driver's */
 
 	/* devsd.c's */
 	QLock	lk;		/* one request at a time; writable; the partitions */
 	int	writable;
+	int	unflushed;	/* written since the last flush */
 	int	n;		/* its index in #S */
 	SDpart	part[Npart];
 	int	npart;
@@ -1100,7 +1104,8 @@ long	pciread(char *buf, long n, vlong off);	/* #P/pci */
  * too: a process holding a Buf mustn't call them. bpin gives a block back
  * changed but not to be written until a bdwrite or bwrite (a journal's
  * metadata before its transaction commits); bdiscard gives it back
- * forgotten, pinned or not.
+ * forgotten, pinned or not. bahead reads blocks that will be wanted, those
+ * next to each other at once; it never fails, and may do nothing.
  */
 typedef struct Bdev Bdev;
 typedef struct Buf Buf;
@@ -1109,11 +1114,15 @@ enum {
 	Bvalid	= 1,		/* data is the block's */
 	Bdirty	= 2,		/* and the disk doesn't have it yet */
 	Bpinned	= 4,		/* nor may it yet: not dirty, not on the dirty list */
+	Nbcluster = Sdmaxio/Bsize,	/* blocks next to each other written, or read ahead, at once */
 };
 struct Bdev {
 	Chan	*c;
 	uvlong	nblock;
 	u64	nread, nwrite;	/* blocks moved, since it was opened */
+	u64	nio;		/* transfers that moved them */
+	int	unflushed;	/* written since the file was last flushed */
+	QLock	flk;		/* a flush under way */
 	int	nerr;		/* writes behind that failed since the last bsync */
 	char	err[ERRMAX];	/* the first of them */
 
@@ -1138,6 +1147,7 @@ struct Buf {
 	Buf	*hnext;
 	Buf	*next, *prev;	/* most recently used first */
 	Buf	*dnext, *dprev;	/* its device's dirty list */
+	u64	dseq;		/* when it was put there: higher is later */
 };
 extern usize bdirtymax;		/* dirty blocks allowed; past it bdwrite writes at once */
 extern int kflushoff;		/* for tests: kflush leaves dirty blocks be */
@@ -1145,12 +1155,13 @@ Bdev*	bdevopen(Chan*);	/* takes a reference to the Chan */
 void	bdevclose(Bdev*);	/* writes what's dirty and forgets its blocks; error if one is held */
 Buf*	bread(Bdev*, uvlong no);
 Buf*	bget(Bdev*, uvlong no);
+void	bahead(Bdev*, uvlong no, int n);
 void	brelse(Buf*);
 void	bdwrite(Buf*);
 void	bwrite(Buf*);
 void	bpin(Buf*);
 void	bdiscard(Buf*);
-void	bsync(Bdev*);		/* write its dirty blocks now; error if a write since the last bsync failed */
+void	bsync(Bdev*);		/* its dirty blocks on the disk itself; error if a write since the last bsync failed */
 usize	bcachereclaim(usize n);	/* give back up to n pages, least recently used first: how many */
 usize	bcachestat(usize *nbuf, usize *ndirty);	/* how many could be given back */
 

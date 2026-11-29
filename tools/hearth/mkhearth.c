@@ -1,9 +1,11 @@
 /*
  * mkhearth: make a Hearth file system in a file (docs/storage.md, "Tools").
  *
- *	mkhearth [-s size] [-n name] [-u uuid] [-t time] [-r tar|dir] image
+ *	mkhearth [-s size] [-o offset] [-n name] [-u uuid] [-t time] [-r tar|dir] image
  *
  * -s makes the image that size (K, M or G), else it's the image's own.
+ * -o puts it that many bytes into an image there already (a partition of
+ * a disk's image), up to its end or -s.
  * -u gives the UUID as 32 hex digits (dashes allowed), else it's random.
  * -t is the time to stamp, in seconds since 1970 (default now; the
  * build gives 0, so the image is the same bytes each time).
@@ -22,7 +24,7 @@ static char *argv0;
 static noreturn void
 usage(void)
 {
-	fprintf(stderr, "usage: %s [-s size] [-n name] [-u uuid] [-t time] [-r tar|dir] image\n", argv0);
+	fprintf(stderr, "usage: %s [-s size] [-o offset] [-n name] [-u uuid] [-t time] [-r tar|dir] image\n", argv0);
 	exit(2);
 }
 
@@ -203,7 +205,7 @@ int
 main(int argc, char **argv)
 {
 	char *name, *root, *image;
-	u64 sz;
+	u64 sz, base;
 	uchar uuid[16];
 	int haveuuid, i;
 	Bdev *dev;
@@ -213,6 +215,7 @@ main(int argc, char **argv)
 	name = "torch";
 	root = nil;
 	sz = 0;
+	base = 0;
 	haveuuid = 0;
 	hosttime = (vlong)time(nil) * 1000000000LL;
 	for(i = 1; i < argc && argv[i][0] == '-'; i++){
@@ -220,6 +223,7 @@ main(int argc, char **argv)
 			usage();
 		switch(argv[i][1]){
 		case 's': sz = size(argv[++i]); break;
+		case 'o': base = size(argv[++i]); break;
 		case 'n': name = argv[++i]; break;
 		case 'u': parseuuid(argv[++i], uuid); haveuuid = 1; break;
 		case 't': hosttime = strtoll(argv[++i], nil, 10) * 1000000000LL; break;
@@ -232,7 +236,7 @@ main(int argc, char **argv)
 	image = argv[i];
 	if(!haveuuid)
 		randuuid(uuid);
-	dev = bdevfile(image, sz / Hbsize, sz != 0);
+	dev = bdevfile(image, base, sz / Hbsize, sz != 0 && base == 0);
 	if(dev == nil)
 		fail(image, "can't open");
 	if(waserror())

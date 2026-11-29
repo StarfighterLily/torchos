@@ -45,14 +45,17 @@ char*		herrstr(void);
  * pinned are forgotten when there are more than Bcachemax; dirty ones are
  * written then too (as the kernel's are past bdirtymax), so a Hearth of
  * any size is checked or filled in a bounded amount of memory. bsync
- * writes the dirty ones in order, contiguous runs as one pwrite.
+ * writes the dirty ones in order, contiguous runs as one pwrite, and
+ * fsyncs the file: out of the disk's own cache too.
  */
 typedef struct Bdev Bdev;
 typedef struct Buf Buf;
 struct Bdev {
 	int	fd;
+	uvlong	base;		/* the byte of it block 0 is at */
 	uvlong	nblock;
 	u64	nread, nwrite;
+	int	unflushed;	/* written since the last fsync */
 	usize	ncached;
 	Buf	**hash;
 	int	nhash;
@@ -69,10 +72,11 @@ struct Buf {
 	Buf	*hnext;
 	Buf	*next;
 };
-Bdev*	bdevopen(int fd, uvlong nblock);
+Bdev*	bdevopen(int fd, uvlong base, uvlong nblock);
 void	bdevclose(Bdev*);	/* writes what's dirty: error if it can't; the fd stays open */
 Buf*	bread(Bdev*, uvlong no);
 Buf*	bget(Bdev*, uvlong no);
+void	bahead(Bdev*, uvlong no, int n);	/* n blocks that will be wanted, read in one transfer */
 void	brelse(Buf*);
 void	bdwrite(Buf*);
 void	bwrite(Buf*);

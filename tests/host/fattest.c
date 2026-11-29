@@ -9,7 +9,8 @@
  * reads and writes that fail; the volume as it ends is left in prefix.TYPE.img
  * and what the model has in prefix.TYPE.lst, for tools/fatck.py to compare. Then the writes
  * of more operations are logged: the volume before them is left in prefix.TYPE.base
- * and they in prefix.TYPE.log (each its place, length and bytes), for
+ * and they in prefix.TYPE.log (each its place, length and bytes; a flush
+ * has place -1 and none), for
  * hosttest.py to check the volume as the first K of them left it. Then damage: random bytes of the FAT,
  * directories and boot sector changed, and everything read and changed
  * that can be, which must only fail cleanly. Exits 1 at the first difference.
@@ -131,6 +132,20 @@ memio(Fat *f, int write, void *buf, long n, vlong off)
 	return 0;
 }
 
+/* in the log, a place of -1: what came before is on the disk before what comes after */
+static int
+memflush(Fat *f)
+{
+	USED(f);
+	if(logging && nlog < Maxlog){
+		logs[nlog].off = -1;
+		logs[nlog].n = 0;
+		logs[nlog].data = nil;
+		nlog++;
+	}
+	return 0;
+}
+
 static u32
 now(void)
 {
@@ -143,6 +158,7 @@ setup(void)
 {
 	memset(&fat, 0, sizeof fat);
 	fat.io = memio;
+	fat.flush = memflush;
 	fat.now = now;
 	fat.length = memlen;
 }
@@ -836,6 +852,8 @@ renames(void)
 		memmove(end, mem, memlen);
 		memmove(mem, was, memlen);
 		for(k = 0; k < nlog; k++){
+			if(logs[k].off < 0)
+				continue;
 			memmove(mem + logs[k].off, logs[k].data, logs[k].n);
 			free(logs[k].data);
 			setup();

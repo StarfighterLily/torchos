@@ -19,6 +19,7 @@ mingw32-make test-vbox          the same cases in VirtualBox, BIOS and EFI (ONLY
 mingw32-make vbox               boot in VirtualBox (BIOS, EFI): serial logs and screens in build/vbox
 mingw32-make hosttest           Hearth's shared code, libfat, libregexp, libflate, ed and diff on the host, ASan+UBSan (minutes)
 python tools/crashtest.py       Hearth in Torch, QEMU killed mid-write and booted again: 200 runs (--runs, --seed, --keep)
+python tools/crashtest.py --power     the same, the power cut instead: what the disk wasn't told to flush is lost (10 runs)
 python tools/qemu.py --headless --timeout 20 --shot build/shot.png      boot, print the serial log, save the screen
 python tools/qemu.py --headless --smp 1 --cmdline "root=rom test=null"  boot with another kernel command line
 python tools/vbox.py --cmdline root=rom --type "echo hi" --type exit     type at rc in VirtualBox

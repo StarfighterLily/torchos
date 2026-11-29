@@ -24,6 +24,7 @@ fatcorrupt(Fat *f, char *why)
 
 /* a change is to be made: may it? The clean bit is off on the disk before it is */
 static int	setclean(Fat*, int);
+static int	put(Fat*, void*, long, vlong);
 
 int
 fatbegin(Fat *f)
@@ -52,11 +53,36 @@ wrblk(Fat *f, Fblk *b)
 	u32 i, rel;
 
 	if(!b->isfat || !f->mirror)
-		return f->io(f, 1, b->data, f->secsize, (vlong)b->sec * f->secsize);
+		return put(f, b->data, f->secsize, (vlong)b->sec * f->secsize);
 	rel = b->sec - (f->fatsec + f->curfat*f->fatlen);
 	for(i = 0; i < f->nfat; i++)
-		if(f->io(f, 1, b->data, f->secsize, (vlong)(f->fatsec + i*f->fatlen + rel) * f->secsize) < 0)
+		if(put(f, b->data, f->secsize, (vlong)(f->fatsec + i*f->fatlen + rel) * f->secsize) < 0)
 			return -1;
+	return 0;
+}
+
+static int
+put(Fat *f, void *buf, long n, vlong off)
+{
+	f->unflushed = 1;
+	return f->io(f, 1, buf, n, off);
+}
+
+/*
+ * Out of the disk's own write cache, before anything written after: the
+ * order of writes a disk keeps is only that of those on either side of
+ * a flush.
+ */
+static int
+barrier(Fat *f)
+{
+	if(!f->unflushed)
+		return 0;
+	if(f->flush != nil && f->flush(f) < 0){
+		f->bad = 1;
+		return -1;
+	}
+	f->unflushed = 0;
 	return 0;
 }
 
@@ -64,20 +90,25 @@ int
 fatwriteblks(Fat *f, int isfat)
 {
 	Fblk *b;
-	int i, j;
+	int i, j, any;
 
+	any = 0;
 	for(i = 0; i < Fnset; i++)
 		for(j = 0; j < Fnway; j++){
 			b = &f->blk[i][j];
 			if(!b->valid || !b->dirty || b->isfat != isfat)
 				continue;
+			/* a directory's: after the data its entries say is there, with or without a change to the FAT */
+			if(!any && !isfat && barrier(f) < 0)
+				return -1;
 			b->dirty = 0;
+			any = 1;
 			if(wrblk(f, b) < 0){
 				f->bad = 1;
 				return -1;
 			}
 		}
-	return 0;
+	return any ? barrier(f) : 0;
 }
 
 Fblk*
@@ -276,7 +307,7 @@ setclean(Fat *f, int on)
 		b->dirty = dirty;
 		return -1;
 	}
-	return 0;
+	return on ? 0 : barrier(f);
 }
 
 u32
@@ -369,7 +400,7 @@ int
 fatzeroclus(Fat *f, u32 clus)
 {
 	drop(f, clus);
-	if(f->io(f, 1, f->zero, f->cluslen, (vlong)fatclussec(f, clus) * f->secsize) < 0){
+	if(put(f, f->zero, f->cluslen, (vlong)fatclussec(f, clus) * f->secsize) < 0){
 		f->bad = 1;
 		return -1;
 	}
@@ -478,7 +509,8 @@ rw(Fat *f, Fnode *n, int write, uchar *buf, long cnt, u32 off)
 		}
 		if(k > cnt)
 			k = cnt;
-		if(f->io(f, write, buf, k, (vlong)fatclussec(f, c) * f->secsize + o) < 0){
+		if((write ? put(f, buf, k, (vlong)fatclussec(f, c) * f->secsize + o) :
+		   f->io(f, 0, buf, k, (vlong)fatclussec(f, c) * f->secsize + o)) < 0){
 			if(write)
 				f->bad = 1;
 			return -1;
@@ -792,7 +824,7 @@ putinfo(Fat *f)
 	   GET32(s) == 0x41615252 && GET32(s+484) == 0x61417272){
 		PUT32(s+488, f->nfree);
 		PUT32(s+492, f->hint);
-		if(f->io(f, 1, s, f->secsize, (vlong)f->infosec * f->secsize) < 0)
+		if(put(f, s, f->secsize, (vlong)f->infosec * f->secsize) < 0)
 			f->bad = 1;
 	}
 	free(s);
@@ -819,6 +851,8 @@ fatsync(Fat *f)
 	if(fatwriteblks(f, 1) < 0 || fatwriteblks(f, 0) < 0)
 		return -1;
 	putinfo(f);
+	if(barrier(f) < 0)	/* a write of file data alone changes none of those blocks */
+		return -1;
 	if(f->ngone > 0)
 		return 0;	/* clusters still in use that no entry has */
 	if(f->bad || setclean(f, 1) < 0){

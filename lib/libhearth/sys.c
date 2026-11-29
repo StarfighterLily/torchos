@@ -67,7 +67,7 @@ herrstr(void)
 }
 
 Bdev*
-bdevopen(int fd, uvlong nblock)
+bdevopen(int fd, uvlong base, uvlong nblock)
 {
 	Bdev *d;
 
@@ -75,6 +75,7 @@ bdevopen(int fd, uvlong nblock)
 	if(d == nil)
 		return nil;
 	d->fd = fd;
+	d->base = base;
 	d->nblock = nblock;
 	d->nhash = Nhash;
 	d->hash = mallocz(d->nhash * sizeof d->hash[0], 1);
@@ -96,10 +97,11 @@ io(Bdev *d, uvlong no, uchar *data, long n, int write)
 
 	if(write){
 		d->nwrite += n;
-		r = pwrite(d->fd, data, n*Bsize, no*Bsize);
+		d->unflushed = 1;
+		r = pwrite(d->fd, data, n*Bsize, d->base + no*Bsize);
 	}else{
 		d->nread += n;
-		r = pread(d->fd, data, n*Bsize, no*Bsize);
+		r = pread(d->fd, data, n*Bsize, d->base + no*Bsize);
 		if(r >= 0 && r < n*Bsize){
 			memset(data+r, 0, n*Bsize - r);
 			r = n*Bsize;
@@ -182,6 +184,13 @@ void
 bsync(Bdev *d)
 {
 	writedirty(d, 0);
+	if(!d->unflushed)
+		return;
+	if(fsync(d->fd) < 0){
+		snprint(errbuf, sizeof errbuf, "%s: %r", Eio);
+		error(errbuf);
+	}
+	d->unflushed = 0;
 }
 
 /*
@@ -245,6 +254,17 @@ bget(Bdev *d, uvlong no)
 	return b;
 }
 
+static int
+cached(Bdev *d, uvlong no)
+{
+	Buf *b;
+
+	for(b = d->hash[no % d->nhash]; b != nil; b = b->hnext)
+		if(b->no == no)
+			return 1;
+	return 0;
+}
+
 Buf*
 bread(Bdev *d, uvlong no)
 {
@@ -260,6 +280,47 @@ bread(Bdev *d, uvlong no)
 	}
 	b->valid = 1;
 	return b;
+}
+
+/* the first of them not cached, and those after it to the first that is */
+void
+bahead(Bdev *d, uvlong no, int n)
+{
+	Buf *b;
+	uchar *run;
+	int i, k;
+
+	if(n > Runmax)
+		n = Runmax;
+	if(no >= d->nblock || (uvlong)n > d->nblock - no)
+		return;
+	for(; n > 0 && cached(d, no); n--, no++)
+		;
+	for(k = 0; k < n && !cached(d, no+k); k++)
+		;
+	if(d->ncached + k >= Bcachemax)
+		return;		/* trim might write, and if that failed nobody would hear */
+	if(k < 2 || (run = malloc(k*Bsize)) == nil)
+		return;
+	if(io(d, no, run, k, 0) < 0){
+		free(run);
+		return;
+	}
+	if(waserror()){
+		free(run);
+		return;
+	}
+	for(i = 0; i < k; i++){
+		b = bget(d, no+i);
+		if(!b->valid){
+			memmove(b->data, run + i*Bsize, Bsize);
+			b->checked = 0;
+			b->valid = 1;
+		}
+		brelse(b);
+	}
+	poperror();
+	free(run);
 }
 
 void

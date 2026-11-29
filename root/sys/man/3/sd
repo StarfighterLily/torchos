@@ -46,8 +46,17 @@ says what the disk is, its partitions, and whether it may be written:
 # model virtio-blk
 # sectors 2048 512
 # partitions esp hearth ash
+# write cache
 readonly
 .EE
+.PP
+.B "# write cache"
+is there if the disk may say something is written before it is: then what's been written is sure to be on the disk once
+.IR fsync (2)
+of any of its files has returned, the last file of it opened for writing has been closed, or
+.B readonly
+has been written to its
+.BR ctl .
 .PP
 Every disk starts read-only, and a write to its
 .B data
@@ -74,7 +83,7 @@ If it has changed, a partition's file opened before fails with
 .PP
 A request the disk fails is
 .BR "i/o error" ;
-one it doesn't answer within 30 seconds,
+one it doesn't answer within 30 seconds (90 for a write cache to be written out),
 .BR "disk not answering" .
 After either, an AHCI disk is reset; one that doesn't come back from
 that fails every later request with

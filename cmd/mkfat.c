@@ -37,6 +37,13 @@ devio(Fat *f, int write, void *buf, long n, vlong off)
 	return 0;
 }
 
+static int
+devflush(Fat *f)
+{
+	USED(f);
+	return fsync(devfd);
+}
+
 static u32
 now(void)
 {
@@ -126,8 +133,9 @@ main(int argc, char **argv)
 		sysfatal("%s: %r", file);
 	m.serial = nsec() / 1000;
 	f.io = devio;
+	f.flush = devflush;
 	f.now = now;
-	if(fatformat(&f, sz, &m) < 0)
+	if(fatformat(&f, sz, &m) < 0 || fsync(devfd) < 0)
 		sysfatal("%s: %r", file);
 	if(verbose)
 		print("FAT%d, %u free clusters of %u sectors\n", m.type, m.nfree, m.clussec);

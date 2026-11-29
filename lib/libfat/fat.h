@@ -103,10 +103,12 @@ struct Fat {
 	/* the user's, set before fatopen or fatformat */
 	int	(*io)(Fat*, int write, void *buf, long n, vlong off);	/* all n bytes, 0 or -1 */
 	u32	(*now)(void);
+	int	(*flush)(Fat*);	/* what's been written on the disk itself, 0 or -1; nil if it always is */
 	void	*aux;
 	vlong	length;		/* of the file or partition, 0 if not known */
 	int	rdonly;		/* change nothing */
 
+	int	unflushed;	/* written since the last flush */
 	int	bad;		/* damaged, or a write failed: change nothing more */
 	int	wasdirty;	/* not clean when it was opened, so left so */
 	int	marked;		/* not clean on the disk now */

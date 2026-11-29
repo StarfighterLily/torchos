@@ -8,6 +8,7 @@
 jmp_buf	herrlab[Nerrlab];
 int	hnerrlab;
 vlong	hosttime;
+int	hostquiet;
 static char errbuf[ERRMAX];
 
 static noreturn void
@@ -69,6 +70,8 @@ print(const char *fmt, ...)
 	va_list a;
 	int n;
 
+	if(hostquiet)
+		return 0;
 	va_start(a, fmt);
 	n = vprintf(fmt, a);
 	va_end(a);
@@ -110,7 +113,7 @@ newdev(uvlong nblock)
 }
 
 Bdev*
-bdevfile(char *path, uvlong nblock, int create)
+bdevfile(char *path, uvlong base, uvlong nblock, int create)
 {
 	Bdev *d;
 	FILE *f;
@@ -124,10 +127,11 @@ bdevfile(char *path, uvlong nblock, int create)
 	if(nblock == 0){
 		fseeko(f, 0, SEEK_END);
 		len = ftello(f);
-		nblock = len / Bsize;
+		nblock = (uvlong)len > base ? (len - base) / Bsize : 0;
 	}
 	d = newdev(nblock);
 	d->f = f;
+	d->base = base;
 	return d;
 }
 
@@ -161,7 +165,7 @@ io(Bdev *d, uvlong no, uchar *data, int write)
 			memmove(data, d->mem + no*Bsize, Bsize);
 		return 0;
 	}
-	if(fseeko(d->f, (off_t)no*Bsize, SEEK_SET) != 0)
+	if(fseeko(d->f, (off_t)(d->base + no*Bsize), SEEK_SET) != 0)
 		return -1;
 	if(write)
 		return fwrite(data, 1, Bsize, d->f) == Bsize ? 0 : -1;
@@ -222,6 +226,23 @@ bread(Bdev *d, uvlong no)
 	}
 	b->valid = 1;
 	return b;
+}
+
+/* the kernel's never fails: a read that does is for the bread that wants the block */
+void
+bahead(Bdev *d, uvlong no, int n)
+{
+	Buf *b;
+
+	for(; n > 0 && no < d->nblock; n--, no++){
+		for(b = d->hash[no % d->nhash]; b != nil; b = b->hnext)
+			if(b->no == no)
+				break;
+		if(b != nil || waserror())
+			continue;
+		brelse(bread(d, no));
+		poperror();
+	}
 }
 
 void

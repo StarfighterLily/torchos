@@ -1,0 +1,110 @@
+Torch x86_64
+Torch: light it and see.
+% mkhearth -s 16M -n fix /tmp/fix
+% echo attach fix /tmp/fix > '#H/ctl'
+% mkdir '#H/fix/dir'
+% for(i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14) echo file $i > '#H/fix/a-file-with-a-long-name-'^$i
+% echo inside > '#H/fix/dir/inside'
+% ls '#H/fix' | wc -l
+     15
+% echo detach fix > '#H/ctl'
+% hearthck /tmp/fix && echo clean
+clean
+% hearthck -f /tmp/fix && echo nothing to mend
+nothing to mend
+% mkhearth -s 2M -o 1077248 -n over /tmp/fix
+% hearthck /tmp/fix || echo problems
+hearthck: directory 2: hearth: bad block 263
+hearthck: inode 16: in 0 directories
+hearthck: inode 17: in 0 directories
+hearthck: inode 18: in 0 directories
+hearthck: inode 19: in 0 directories
+hearthck: inode 20: in 0 directories
+hearthck: inode 21: in 0 directories
+hearthck: inode 22: in 0 directories
+hearthck: inode 23: in 0 directories
+hearthck: inode 24: in 0 directories
+hearthck: inode 25: in 0 directories
+hearthck: inode 26: in 0 directories
+hearthck: inode 27: in 0 directories
+hearthck: inode 28: in 0 directories
+hearthck: inode 29: in 0 directories
+hearthck: inode 30: in 0 directories
+problems
+% hearthck -o 1077248 -s 2M /tmp/fix && echo the other is clean
+the other is clean
+% hearthck -f /tmp/fix || echo mended
+hearthck: directory 2: hearth: bad block 263
+hearthck: inode 16: in 0 directories
+hearthck: inode 17: in 0 directories
+hearthck: inode 18: in 0 directories
+hearthck: inode 19: in 0 directories
+hearthck: inode 20: in 0 directories
+hearthck: inode 21: in 0 directories
+hearthck: inode 22: in 0 directories
+hearthck: inode 23: in 0 directories
+hearthck: inode 24: in 0 directories
+hearthck: inode 25: in 0 directories
+hearthck: inode 26: in 0 directories
+hearthck: inode 27: in 0 directories
+hearthck: inode 28: in 0 directories
+hearthck: inode 29: in 0 directories
+hearthck: inode 30: in 0 directories
+hearthck: directory 2: block 0: mended
+hearthck: inode 16: in no directory: now lost+found/i16
+hearthck: inode 17: in no directory: now lost+found/i17
+hearthck: inode 18: in no directory: now lost+found/i18
+hearthck: inode 19: in no directory: now lost+found/i19
+hearthck: inode 20: in no directory: now lost+found/i20
+hearthck: inode 21: in no directory: now lost+found/i21
+hearthck: inode 22: in no directory: now lost+found/i22
+hearthck: inode 23: in no directory: now lost+found/i23
+hearthck: inode 24: in no directory: now lost+found/i24
+hearthck: inode 25: in no directory: now lost+found/i25
+hearthck: inode 26: in no directory: now lost+found/i26
+hearthck: inode 27: in no directory: now lost+found/i27
+hearthck: inode 28: in no directory: now lost+found/i28
+hearthck: inode 29: in no directory: now lost+found/i29
+hearthck: inode 30: in no directory: now lost+found/i30
+hearthck: mended
+mended
+% hearthck /tmp/fix && echo clean
+clean
+% echo attach fix /tmp/fix > '#H/ctl'
+% ls '#H/fix'
+lost+found/
+% ls '#H/fix/lost+found'
+i16/
+i17
+i18
+i19
+i20
+i21
+i22
+i23
+i24
+i25
+i26
+i27
+i28
+i29
+i30
+% cat '#H/fix/lost+found/i17' '#H/fix/lost+found/i16/inside'
+file 1
+inside
+% echo new > '#H/fix/new'
+% cat '#H/fix/new'
+new
+% echo detach fix > '#H/ctl'
+% hearthck /tmp/fix && echo clean
+clean
+% hearthck -f /lib/motd || echo refused
+hearthck: /lib/motd: file system read-only
+refused
+% echo not a file system > /tmp/junk
+% hearthck -f /tmp/junk || echo refused
+hearthck: the journal: not a hearth file system
+hearthck: not a hearth file system
+hearthck: can't mend it: not a hearth file system
+refused
+% exit

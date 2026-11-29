@@ -7,6 +7,9 @@ mkhearth, hearthck \- make and check Hearth file systems
 .B -s
 .I size
 ] [
+.B -o
+.I offset
+] [
 .B -n
 .I name
 ] [
@@ -23,6 +26,14 @@ mkhearth, hearthck \- make and check Hearth file systems
 .B hearthck
 [
 .B -v
+] [
+.B -f
+] [
+.B -o
+.I offset
+] [
+.B -s
+.I size
 ]
 .I file
 .SH DESCRIPTION
@@ -44,6 +55,8 @@ or
 after the number multiplies), and a partition is used only that far; without it, the whole of
 .I file
 is used. The smallest is 2 MB.
+.B -o
+makes it that many bytes into a file that's there already, such as the image of a disk.
 .B -n
 names the file system
 .RB ( torch
@@ -60,9 +73,28 @@ changing nothing: the superblock, every inode and its extents, that no block is 
 that every directory entry names a live inode whose parent is that directory, and that every file has exactly one
 entry. It prints each problem found.
 .B -v
-adds a line of totals. A file system whose journal holds transactions not yet replayed is refused: attach it (see
+adds a line of totals.
+.B -o
+and
+.B -s
+say where in
+.I file
+the file system is, and how much of it is its. A file system whose journal holds transactions not yet replayed is
+refused: attach it (see
 .IR hearth (3))
-and detach it again first.
+and detach it again first, or use
+.BR -f .
+.PP
+With
+.B -f
+it replays the journal, and if there are problems, mends them and checks again. An inode that can't be read is freed; a
+file some of whose blocks can't be right is cut short where they begin; a directory's damaged blocks are emptied; entries
+for files that aren't there, or that another directory has, are taken out. Files then in no directory are put in
+.BR /lost+found ,
+each named
+.B i
+and its inode's number, but for those removed while open and never closed, which are freed. No file's contents are changed. The file system must not be attached, and a copy of
+the partition first is wise if what's on it matters.
 .PP
 These are Hearth's own code, built for programs: the kernel's
 .B #H
@@ -87,7 +119,12 @@ if the file system couldn't be made or filled, naming the file and why.
 .I Hearthck
 exits with status
 .B errors
-if it found any problem, or couldn't read the file system.
+if it found any problem, or couldn't read the file system; with
+.BR -f ,
+.B errors
+if there are any still, and
+.B mended
+if there were and now there are none.
 .SH BUGS
 .I Hearthck
 reads the disk itself: a file system attached and being changed is seen as its disk has it, not as
@@ -96,6 +133,6 @@ does. Check one that's detached, or attached read-only.
 .PP
 .I Mkhearth
 reads each file whole into memory to copy it.
-.I Hearthck
-can't yet fix what it finds
-.RB ( -f ).
+.PP
+.I Hearthck -f
+can't mend a file system whose name table, or whose inodes for the inode table and the bitmaps, can't be read.

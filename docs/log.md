@@ -12,7 +12,7 @@ What was done, what was found, and what moved, milestone by milestone, newest la
 | N2 Interrupts, time, keyboard, console | Done: QEMU and VirtualBox, BIOS and UEFI. **Owed**: `#c` as files, keymaps loaded through `kbmap`, and `^C` as a note (all N3, with processes and files); the keyboard's lights; the PS/2 mouse and Shift+PageUp on VirtualBox (seen only in QEMU; the keyboard's case, `kbd_keys`, passes there) |
 | N3 Processes, the first programs, rc | Done in QEMU, BIOS and UEFI: processes, the scheduler, files, user mode, exec, rfork, await, pipes, notes, `#p`, `#e`, `limit procs` and `limit fds`, `killtree`; libc and libbio; `init`, `rc`, `echo cat ls wc pwd ps kill sleep date mkdir`, `fault`, `count`, `torture`; Flare's `os_boot`, `os_calls`, `os_faults`, `os_rc`, `os_rc2`, `os_proc`, `os_notes` in native form, and `os_torture`. Every session passes in VirtualBox too (BIOS, EFI; `make test-vbox`). **Owed**: the monitor's cases moved to rc and the monitor gone; rc's functions in `/env`, `<{}` and here documents |
 | N4 Namespaces, 9P, copy-on-write, commit, shared text | Done in QEMU, BIOS and UEFI: namespaces, `bind`/`mount`/`unmount`, unions, `#s`, `devmask`/`nomount`, `/proc/n/ns`; `#M` and 9P, `wstat`, `lib9p`, `ramfs` and `/tmp`, `rofs`, `sandbox`; copy-on-write `rfork` and commit; `RFMEM`, `segattach`, `rendezvous`, semaphores, libc's `Lock`, `libthread`; the image cache (shared text) and `/proc/n/segment`; `#g`; `limit mem`; the ctl grammar and the replay test (`replay`, `os_replay`); Flare's `os_ns`, `os_mount`, `os_srv` and `os_heap` (its `heap` half) in native form; every session also in VirtualBox (BIOS, EFI) |
-| N5 Disks and Hearth | Done: QEMU and VirtualBox, BIOS and UEFI: PCI enumeration (ECAM and the ports), `#P/pci`, `pci`; MSI and MSI-X (`pciintrenable`); PCI drivers; the virtio core, virtio-blk, `#S` (`ctl`, `data`, write protection); GPT and MBR partitions; AHCI; the block cache; Hearth's format and shared code, `mkhearth` and `hearthck` on the host, `make hosttest` (ASan); the journal; `#H` (attach, detach, trees, the 5-second commit, `fsync`), `chmod` `mv` `touch` `fcalls`, the crash test (`tools/crashtest.py`); root selection; Torch's own `mkhearth` and `hearthck`; `disk.img`, which boots on VirtualBox's AHCI; `libfat`, `fatfs`, `mkfat`, `/n/boot`; `libregexp`, `libflate`; `cp cmp diff df du ed gzip gunzip tar test walk`; Flare's `os_files`, `os_ed`, `os_tar` and `os_heap`'s `ed` half in native form; 200 crash runs. **Owed**: a device cache flush at a commit; clustered writes and read-ahead; the hash index of large directories; `hearthck -f` |
+| N5 Disks and Hearth | Done: QEMU and VirtualBox, BIOS and UEFI: PCI enumeration (ECAM and the ports), `#P/pci`, `pci`; MSI and MSI-X (`pciintrenable`); PCI drivers; the virtio core, virtio-blk, `#S` (`ctl`, `data`, write protection); GPT and MBR partitions; AHCI; the block cache; Hearth's format and shared code, `mkhearth` and `hearthck` on the host, `make hosttest` (ASan); the journal; `#H` (attach, detach, trees, the 5-second commit, `fsync`), `chmod` `mv` `touch` `fcalls`, the crash test (`tools/crashtest.py`); root selection; Torch's own `mkhearth` and `hearthck`; `disk.img`, which boots on VirtualBox's AHCI; `libfat`, `fatfs`, `mkfat`, `/n/boot`; `libregexp`, `libflate`; `cp cmp diff df du ed gzip gunzip tar test walk`; Flare's `os_files`, `os_ed`, `os_tar` and `os_heap`'s `ed` half in native form; 200 crash runs; the disks' write caches flushed (and 20 runs of the power cut, what wasn't flushed lost); clustered writes and read-ahead; the index of large directories; files removed while open freed after a crash; the superblock's copy; `hearthck -f` |
 | N6 onwards | Not started |
 
 ## 2026-11-16: N0, and the first part of N1
@@ -2213,3 +2213,71 @@ and read-ahead; the hash index for large directories; `hearthck -f`; `mkhearth`'
 
 N6, every CPU: starting the others, per-CPU `Mach`, run queues and page caches, IPIs and TLB shootdown, under the big
 kernel lock (D8). The device cache flush is small and could go first.
+
+## 2026-11-29: what N5 owed: the cache flush, and the rest
+
+### Done
+
+- **The device cache flush** ([storage.md](storage.md), "A disk's write cache"): `SDunit.flush`, AHCI's `FLUSH CACHE EXT`
+  (or the 28-bit one) when IDENTIFY says a write cache is on, virtio-blk's with `F_FLUSH`. `#S` flushes a disk written
+  since the last time for `fsync` of any of its files (a wstat of nulldir), on the close of a file opened for writing,
+  on `readonly`, and at the machine's end (`devshutdown` runs the table backwards now: `#H` before `#S`). `bsync` and
+  `bdevclose` ask by that wstat, so a Hearth in a file on a Hearth, or on a file server, flushes through it. `libhearth`,
+  `fatfs` and `mkfat` `fsync` too, `libfat` between the writes whose order matters. `ctl` says `# write cache`.
+- **Clustered writes and read-ahead** (`bcache.c`): whoever writes a block behind takes the dirty ones beside it, up to 64 KB
+  in one transfer; `bahead`, which Hearth's reads use for what they want and, read in order, for 16 blocks more. `hbmap`
+  remembers the extent it last used. The crash test does 30 to 100 ops a second where it did 10.
+- **The index of large directories** (`dir.c`, `Hidx`): where each name is and the room in each block, kept for the last
+  8 directories. `#H` finds a Chan's file's name by the name it was walked to before it looks through the directory.
+- **Files removed while open** are in a list from the superblock (offset 152) through the inodes (248), and freed by the
+  mount after a crash or a halt; a halt with one open is clean now.
+- **The superblock's copy** is written, and synced, before block 1 wherever block 1 isn't written through the journal, and
+  a mount uses it if block 1 is a torn superblock. Until now a power cut during any write of block 1 could leave a file
+  system that didn't mount.
+- **`hearthck -f`** (`lib/libhearth/fix.c`, host and Torch; storage.md says how it goes) and `/lost+found`; `-o` and `-s`
+  for both `hearthck`s and both `mkhearth`s.
+- **Tests**: `crashtest.py --power`, the one that can see a flush: QEMU's `blklogwrites` logs the disk's writes and
+  flushes, and the disk is made as a cut at moments of the log could leave it (any sectors of what came after the last flush), each to
+  mount (`hearthls`), pass `hearthck` and match the model, nothing flushed lost. `hearthtest`: torn writes, orphans, large
+  directories, mending (23 ways of being wrong made by Hearth's own calls, and damaged bytes), a file regrown. `fattest`'s
+  log has flushes, and hosttest.py cuts the power in it. New case `hearth_fix`; `sd_bcache` grew; `root_path` is clean now;
+  the rest re-recorded after reading the diffs (`# write cache`, mkhearth's usage). `test-all` 154 passed; `hosttest` 22
+  passed; `test-vbox`, every case, 110 passed and 44 skipped (QEMU's own hardware, as before); `crashtest.py --power`, 20 runs, 20 passed (1,400 cuts); `crashtest.py`, the full 200 runs, 200 passed (143 of them past a checkpoint, where 2 were); `budget`: port/ 61%. AHCI's flushes seen to reach the disk (`blklogwrites` under q35's AHCI, by hand).
+- **Mutations**: 45 of Hearth's shared code and `fix.c`. 20 lived at first; the tests grew until what's left changes nothing
+  that can be seen: the copy written after block 1 rather than before (the journal isn't reused until both are), the copy believed whatever
+  block 1 is (its UUID is compared too), block 1 not mended when mounted from the copy, the index's version not looked at (it is
+  always kept), a too-large directory tried at each search and read-ahead past an extent's end (only slower), and
+  `hearthck -f`'s checkpoint (it needs a crash during `-f`). In Torch, caught by `--power`: no flush
+  before the commit block, no flush at all, and the superblock and its copy in one flush. `libfat`'s flush before a
+  directory's write lives (`fatck` doesn't compare what files hold).
+
+### Found
+
+- **Dropping the first flush of a commit passes a test that loses sectors at random**: the commit block's CRC covers the copies,
+  so only a cut that keeps all of those and loses a little file data shows it. Half the cuts lose one to three sectors now.
+- **The kernel review** found: a file removed while open whose blocks can't be freed broke every mount, and `-f` with it
+  (it mounts without freeing them now, `hmountkeep`); no flush between a file's data and its directory entry in `libfat` when the FAT
+  didn't change; `libhearth`'s read-ahead could swallow a write's error; no memory for an index taken for a directory too
+  large for one; a bad block in a directory making all of its names unfindable rather than those past it; a flush and a write crossing;
+  read-ahead of a single block reading nothing; `bdwrite` past the dirty limit not clustered. All fixed.
+- The extent hint must be forgotten by `shrink`: with the last extent cut off and the file grown into blocks that join the one
+  before, it points at the wrong block. The mutation that keeps it lived until `regrow` was written.
+- A heredoc ate backslashes in four more patches. A mutation that loops forever must be given a time of its own: it held the others up.
+- QEMU 11.1 on Windows has `blklogwrites` (built in) but no trace events. Its log's superblock is written at each flush, so a
+  disk never flushed has an empty log.
+
+### Accepted for now
+
+- A flush that fails isn't retried by Hearth: the file system is broken until it's attached again. `#S` would ask the disk again at the next,
+  which on some disks then says yes having lost what it had.
+- FAT's clean bit isn't flushed when it's set. No `STANDBY IMMEDIATE` at power off (a disk's heads: `/dev/power`, N10).
+- `hearthck -f` cuts a file at a block another has rather than copying the block, mends nothing in the name table or the bitmaps' own inodes,
+  and keeps nine bytes an inode and a bit a block in memory. Nothing stops it on a file system that's attached.
+- The superblock's copy is looked for at the end of the device: a file system made smaller than its partition (`-s`) doesn't have it
+  found. `hearthdump` is still to come. Operations larger than a quarter of the journal (removing about 250 GB of
+  scattered file) still break the file system.
+- One request at a time on a disk still; read-ahead is done by whoever reads, who waits for it.
+
+### Next
+
+N6, every CPU.

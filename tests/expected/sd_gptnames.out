@@ -23,6 +23,7 @@ z
 # model virtio-blk
 # sectors 2048 512
 # partitions p1 p2 p3 p4 p5 p6 p7 p8 a-name.with_27_characters12 p10 hearth x y z P3 sixteenth
+# write cache
 readonly
 % read /dev/sdV0/p1
 sector 34

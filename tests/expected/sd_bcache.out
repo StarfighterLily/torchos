@@ -16,8 +16,8 @@ bcache: block 6 written now: the disk written now
 bcache: 2 written
 bcache: block 7 written behind: the disk yyyyyyyyyyyyyyyyyyyyyyy
 bcache: after kflush: 4 blocks, 0 dirty, 4 idle
-bcache: three written later with room for two: 4 written
-bcache: two dirty: 7 blocks, 2 dirty, 5 idle
+bcache: three written later with room for two: 6 written
+bcache: at the limit: 7 blocks, 0 dirty, 7 idle
 bcache: sync: ok
 bcache: block 256: block number out of range
 bcache: past the device's end: i/o error
@@ -59,3 +59,20 @@ bcache: block 15 discarded: sector 120
 bcache: close with a block pinned: ok
 bcache: the disk sector 128
 bcache: closed again: 0 blocks, 0 dirty, 0 idle
+bcache: 40 in a row: sync: ok
+bcache: 40 written by 3 transfers, flushed; 40 right
+bcache: written now: not flushed
+bcache: one and two: sync: ok
+bcache: 6 transfers, flushed
+bcache: three in a row refused: sync: disk is read-only
+bcache: sync again: ok
+bcache: block 150
+bcache: block 152
+bcache: close: ok
+bcache: block 160
+bcache: 30 ahead with one there: 30 read by 4 transfers
+bcache: all 30: 30 read; block 181
+bcache: ahead past the end: 32 read by 5 transfers
+bcache: past the device's end: i/o error
+bcache: close: ok
+bcache: closed the last time: 0 blocks, 0 dirty, 0 idle

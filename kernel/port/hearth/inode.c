@@ -44,8 +44,8 @@ slotread(Hfs *fs, u64 ino, Hdinode *d)
 	brelse(b);
 }
 
-static void
-slotwrite(Hfs *fs, Hdinode *d, u64 ino)
+void
+hslotwrite(Hfs *fs, Hdinode *d, u64 ino)
 {
 	Buf *b;
 
@@ -130,12 +130,33 @@ idrop(Hfs *fs, Hinode *ip)
 	free(ip);
 }
 
+/* Out of the superblock's list of files removed while open, in the transaction that frees it. */
+static void
+unorphan(Hfs *fs, Hinode *ip)
+{
+	Hinode *p;
+
+	if((ip->d.flags & Forphan) == 0)
+		return;
+	if(fs->sb.orphan == ip->d.ino){
+		fs->sb.orphan = ip->d.onext;
+		fs->sbdirty = 1;
+		return;
+	}
+	/* the one before it was removed after it, and is open still: it's here */
+	for(p = fs->inodes; p != nil; p = p->link)
+		if((p->d.flags & Forphan) && p->d.onext == ip->d.ino){
+			p->d.onext = ip->d.onext;
+			hiupdate(fs, p);
+			return;
+		}
+}
+
 /*
  * Free a removed inode's blocks and its slot. Called with the last
  * reference gone; if it fails, the file system is broken (its running
  * transaction is never written, so a mount puts it back as of the last
- * commit: a leak the checker finds only if the remove had committed)
- * and the inode is let go all the same.
+ * commit) and the inode is let go all the same.
  */
 static void
 reclaim(Hfs *fs, Hinode *ip)
@@ -152,11 +173,12 @@ reclaim(Hfs *fs, Hinode *ip)
 	}
 	ino = ip->d.ino;
 	gen = ip->d.gen;
+	unorphan(fs, ip);
 	if((ip->d.flags & Finline) == 0)
 		trunc1(fs, ip, 0);	/* its blocks and extent blocks */
 	memset(&d, 0, sizeof d);
 	d.gen = gen;
-	slotwrite(fs, &d, ino);
+	hslotwrite(fs, &d, ino);
 	hifree(fs, ino);
 	poperror();
 	htxend(fs);
@@ -182,8 +204,8 @@ hiput(Hfs *fs, Hinode *ip)
 }
 
 /* Room for one more extent. */
-static void
-extroom(Hinode *ip)
+void
+hextroom(Hinode *ip)
 {
 	Hext *e;
 	int n;
@@ -200,8 +222,8 @@ extroom(Hinode *ip)
 	ip->maxext = n;
 }
 
-static void
-xblkroom(Hinode *ip, int want)
+void
+hxblkroom(Hinode *ip, int want)
 {
 	u64 *x;
 	int n;
@@ -225,7 +247,7 @@ addext(Hfs *fs, Hinode *ip, Hext *e)
 {
 	if(e->len == 0 || e->start < fs->dstart || e->start + e->len > fs->sb.nblock - 1)
 		errorf("hearth: inode %llu: bad extent %llu+%u", ip->d.ino, e->start, e->len);
-	extroom(ip);
+	hextroom(ip);
 	ip->ext[ip->next++] = *e;
 	ip->nblk += e->len;
 }
@@ -249,6 +271,8 @@ hiextload(Hfs *fs, Hinode *ip)
 	ip->next = 0;
 	ip->nblk = 0;
 	ip->nxblk = 0;
+	ip->xhint = 0;
+	ip->xat = 0;
 	if(waserror()){
 		ip->next = 0;
 		ip->nblk = 0;
@@ -265,7 +289,7 @@ hiextload(Hfs *fs, Hinode *ip)
 	for(x = ip->d.extblk; x != 0; ){
 		if(i < Hnext || ++n > (int)(fs->sb.nblock / Hextper + 1))
 			errorf("hearth: inode %llu: bad extent chain at %llu", ip->d.ino, x);
-		xblkroom(ip, ip->nxblk+1);
+		hxblkroom(ip, ip->nxblk+1);
 		ip->xblk[ip->nxblk++] = x;
 		b = hmread(fs, x, Kext);
 		if(waserror()){
@@ -313,7 +337,7 @@ extwrite(Hfs *fs, Hinode *ip)
 		hextpack(ip->d.map + i*8, &ip->ext[i]);
 	need = ip->next > Hnext ? (ip->next - Hnext + Hextper - 1) / Hextper : 0;
 	old = ip->nxblk;
-	xblkroom(ip, need);
+	hxblkroom(ip, need);
 	while(ip->nxblk < need){
 		goal = ip->nxblk ? ip->xblk[ip->nxblk-1] + 1 : ip->next ? ip->ext[0].start : 0;
 		ip->xblk[ip->nxblk] = hballoc(fs, goal, 1, &got);
@@ -357,23 +381,57 @@ hiupdate(Hfs *fs, Hinode *ip)
 		fs->sbdirty = 1;
 		return;
 	}
-	slotwrite(fs, &ip->d, ip->d.ino);
+	hslotwrite(fs, &ip->d, ip->d.ino);
 }
 
-u64
-hbmap(Hfs *fs, Hinode *ip, u64 fb)
+/* the disk block of the file's block fb, and how many of the file's follow it there */
+static u64
+maprun(Hfs *fs, Hinode *ip, u64 fb, u64 *run)
 {
 	u64 at;
 	int i;
 
 	hiextload(fs, ip);
+	i = 0;
 	at = 0;
-	for(i = 0; i < ip->next; i++){
-		if(fb < at + ip->ext[i].len)
+	/* from where the last was found: only the end of the list changes, and shrink forgets this */
+	if(ip->xhint < ip->next && fb >= ip->xat){
+		i = ip->xhint;
+		at = ip->xat;
+	}
+	for(; i < ip->next; i++){
+		if(fb < at + ip->ext[i].len){
+			ip->xhint = i;
+			ip->xat = at;
+			*run = ip->ext[i].len - (fb - at);
 			return ip->ext[i].start + (fb - at);
+		}
 		at += ip->ext[i].len;
 	}
 	errorf("hearth: inode %llu has no block %llu", ip->d.ino, fb);
+}
+
+u64
+hbmap(Hfs *fs, Hinode *ip, u64 fb)
+{
+	u64 run;
+
+	return maprun(fs, ip, fb, &run);
+}
+
+u64
+hahead(Hfs *fs, Hinode *ip, u64 fb, u64 n)
+{
+	u64 blk, run;
+
+	blk = maprun(fs, ip, fb, &run);
+	if(n > run)
+		n = run;
+	if(n > Hahead)
+		n = Hahead;
+	if(n > 1)
+		bahead(fs->dev, blk, n);
+	return n;
 }
 
 static void
@@ -415,8 +473,8 @@ hgrow(Hfs *fs, Hinode *ip, u32 n, int zero)
 	first = 0;
 	firstset = 0;
 	while(n > 0){
-		extroom(ip);
-		xblkroom(ip, ip->nxblk+1);
+		hextroom(ip);
+		hxblkroom(ip, ip->nxblk+1);
 		l = ip->next ? &ip->ext[ip->next-1] : nil;
 		goal = l ? l->start + l->len : fs->bgoal;
 		reserved = 0;
@@ -468,6 +526,8 @@ shrink(Hfs *fs, Hinode *ip, u64 keep)
 	u32 n;
 
 	hiextload(fs, ip);
+	ip->xhint = 0;
+	ip->xat = 0;
 	while(ip->nblk > keep){
 		l = &ip->ext[ip->next-1];
 		n = l->len;
@@ -487,9 +547,10 @@ hread(Hfs *fs, Hinode *ip, void *buf, long n, u64 off)
 {
 	Buf *b;
 	uchar *p;
-	u64 fb;
+	u64 fb, last, want;
 	long k, done;
 	u32 bo;
+	int inorder;
 
 	if(n < 0)
 		error(Ebadarg);
@@ -502,12 +563,24 @@ hread(Hfs *fs, Hinode *ip, void *buf, long n, u64 off)
 		memmove(p, ip->d.map + off, n);
 		return n;
 	}
+	last = (ip->d.length - 1) / Hbsize;
 	for(done = 0; done < n; done += k){
 		fb = (off + done) / Hbsize;
 		bo = (off + done) % Hbsize;
 		k = Hbsize - bo;
 		if(k > n - done)
 			k = n - done;
+		/* what this read wants, at once; and if the file's being read in order, more */
+		inorder = fb == ip->ranext || fb + 1 == ip->ranext;
+		if(!inorder || fb >= ip->raend){
+			want = (bo + (n - done) + Hbsize - 1) / Hbsize;
+			if(inorder && want < Hahead)
+				want = Hahead;
+			if(want > last - fb + 1)
+				want = last - fb + 1;
+			ip->raend = fb + hahead(fs, ip, fb, want);
+		}
+		ip->ranext = fb + 1;
 		b = bread(fs->dev, hbmap(fs, ip, fb));
 		memmove(p + done, b->data + bo, k);
 		brelse(b);

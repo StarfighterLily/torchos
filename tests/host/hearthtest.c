@@ -10,10 +10,12 @@
  * path must give back its blocks and leave nothing on the disk), a
  * damaged block (found, not trusted), a fragmented disk (files of many
  * extents, spilling into extent blocks), the name table past a block,
- * and running out of space and inodes' room; then crashes, at points
- * through the writes of rounds of operations, each replayed and
- * compared. Exits 1 at the first difference, saying the seed and step
- * to run again.
+ * and running out of space and inodes' room; large directories, found
+ * in by their index; files removed while open when the machine stops;
+ * damage of every kind, mended by hearthck -f; then crashes, at points
+ * through the writes of rounds of operations (the one under way torn),
+ * each replayed and compared. Exits 1 at the first difference, saying
+ * the seed and step to run again.
  */
 #include "hearthsys.h"
 #include "hearth.h"
@@ -709,6 +711,13 @@ ckbad(char *what, int want)
 		fail("%s: hearthck found %d problems", what, n);
 }
 
+/* a write the disk was given */
+typedef struct Wlog Wlog;
+struct Wlog {
+	u64	no;
+	uchar	*data;
+};
+
 static u64
 slotblock(u64 ino)
 {
@@ -856,8 +865,9 @@ review(void)
  * hhalt, the machine ending with the file system mounted and a file
  * held: nothing to replay at the next mount, which finds it clean, the
  * file there; and no changes taken after it. The second time the file
- * was removed while held, so it isn't marked clean (the inode is never
- * freed). The disk is put back as it was after each.
+ * was removed while held: hearthck finds nothing wrong, and the next
+ * mount that may write frees it. The disk is put back as it was after
+ * each.
  */
 static void
 halts(void)
@@ -865,9 +875,12 @@ halts(void)
 	uchar *saved;
 	Hinode *dp, *ip, *rp;
 	Hfs *f2;
+	u64 nfree, ninode;
 	int i, found;
 
 	remount(1);
+	nfree = fs->sb.nfree;
+	ninode = fs->sb.ninode;
 	saved = malloc(nblock * Hbsize);
 	if(saved == nil)
 		fail("no memory");
@@ -906,18 +919,998 @@ halts(void)
 		poperror();
 		if(f2->nreplayed != 0)
 			fail("halt %d: %llu transactions replayed", i, (unsigned long long)f2->nreplayed);
-		if(f2->unclean != i)
-			fail("halt %d: unclean %d", i, f2->unclean);
+		if(f2->unclean)
+			fail("halt %d: unclean", i);
 		if(found != (i == 0))
 			fail("halt %d: the file %sfound", i, found ? "" : "not ");
 		hunmount(f2);
-		if(i == 0)
-			check("a halt");
+		check("a halt");
+		if(i == 1){
+			mount();
+			if(fs->sb.nfree != nfree || fs->sb.ninode != ninode)
+				fail("halt: the removed file not freed: %llu blocks and %llu inodes, not %llu and %llu",
+					fs->sb.nfree, fs->sb.ninode, nfree, ninode);
+			hunmount(fs);
+			check("a mount after a halt");
+		}
 		memmove(mem, saved, nblock * Hbsize);
 		bforget(dev);
 		mount();
 	}
 	free(saved);
+}
+
+static Wlog	*wlog;
+static long	nwlog, maxwlog;
+static void	logwrite(Bdev*, uvlong, uchar*);
+
+/* Is it metadata, by its own trailer: the superblock, a directory's... a journal's? */
+static int
+ismeta(uchar *p, u64 no)
+{
+	int k;
+
+	for(k = Ksuper; k <= Kjcommit; k++)
+		if(hsealed(p, no, k))
+			return 1;
+	return 0;
+}
+
+/* Block no of m as a write of data that was cut short leaves it: some of its sectors. */
+static void
+tear(uchar *m, u64 no, uchar *data)
+{
+	int s;
+
+	for(s = 0; s < 8; s++)
+		if(rnd(2))
+			memmove(m + no*Hbsize + s*512, data + s*512, 512);
+}
+
+/*
+ * Files and directories removed while open, the machine stopped at any
+ * write after: the next mount has none of them, and their blocks and
+ * inodes back. And with some closed before that, in any order.
+ */
+static void
+orphantest(void)
+{
+	uchar *base, *m2;
+	Hinode *dp, *ip[6];
+	Hdinode d;
+	Bdev *d2;
+	Hfs *f2;
+	char name[16];
+	u64 nfree, ninode;
+	long K, i;
+	int k, j, round;
+
+	base = malloc(nblock * Hbsize);
+	m2 = malloc(nblock * Hbsize);
+	if(base == nil || m2 == nil)
+		fail("no memory");
+	for(round = 0; round < 6; round++){
+		remount(1);
+		if(waserror())
+			fail("orphans: %s", herrstr());
+		dp = get(0);
+		for(k = 0; k < 6; k++){
+			snprint(name, sizeof name, "orphan%d", k);
+			ip[k] = hcreate(fs, dp, name, k == 2 ? DMDIR|0755 : 0644, 0);
+			if(k != 2)
+				hwrite(fs, ip[k], buf, k*5000, 0);
+		}
+		hsync(fs);
+		hcheckpoint(fs);
+		memmove(base, mem, nblock * Hbsize);
+		dev->logwrite = logwrite;
+		for(k = 0; k < 6; k++){
+			snprint(name, sizeof name, "orphan%d", k);
+			hremove(fs, dp, name);
+		}
+		hsync(fs);
+		/* those closed, and then the rest still open at the end */
+		for(k = 0; k < 6; k++){
+			j = (k*5 + round) % 6;
+			if(k < round){
+				hiput(fs, ip[j]);
+				ip[j] = nil;
+			}
+		}
+		hsync(fs);
+		/* at the end, whatever is left to free is in the list, in the order of the removes */
+		j = 0;
+		for(k = 0; k < 6; k++)
+			if(ip[k] != nil)
+				j++;
+		if((fs->sb.orphan != 0) != (j > 0))
+			fail("orphans: %d open and the list begins %llu", j, fs->sb.orphan);
+		dev->logwrite = nil;
+		poperror();
+		for(K = 0; K <= nwlog; K++){
+			memmove(m2, base, nblock * Hbsize);
+			for(i = 0; i < K; i++)
+				memmove(m2 + wlog[i].no*Hbsize, wlog[i].data, Hbsize);
+			d2 = bdevmem(m2, nblock);
+			if(waserror())
+				fail("orphans: stopped at %ld: %s", K, herrstr());
+			f2 = hmount(d2, 0);
+			nfree = f2->sb.nfree;
+			ninode = f2->sb.ninode;
+			hunmount(f2);
+			poperror();
+			k = hcheck(d2, 0);
+			if(k != 0)
+				fail("orphans: stopped at %ld: hearthck found %d problems", K, k);
+			bdevclose(d2);
+		}
+		/* the last was of all of them removed: what it has, this has once they're closed */
+		if(waserror())
+			fail("orphans: %s", herrstr());
+		for(k = 0; k < 6; k++)
+			hiput(fs, ip[k]);
+		if(fs->sb.orphan != 0)
+			fail("orphans: all closed, and the list has %llu", fs->sb.orphan);
+		hsync(fs);
+		if(fs->sb.nfree != nfree || fs->sb.ninode != ninode)
+			fail("orphans: %llu blocks free and %llu inodes after a crash, %llu and %llu without",
+				nfree, ninode, fs->sb.nfree, fs->sb.ninode);
+		hiput(fs, dp);
+		poperror();
+		for(i = 0; i < nwlog; i++)
+			free(wlog[i].data);
+		nwlog = 0;
+		clean("orphans");
+	}
+	/* a list that names what isn't one: the mount says so, and hearthck */
+	remount(1);
+	dp = get(0);
+	ip[0] = hcreate(fs, dp, "innocent", 0644, 0);
+	fs->sb.orphan = ip[0]->d.ino;
+	fs->sbdirty = 1;
+	d = ip[0]->d;
+	hiput(fs, ip[0]);
+	hiput(fs, dp);
+	hunmount(fs);
+	ckbad("a file in the list of removed ones", 1);
+	print("hearthtest: and as the mount says it:\n");
+	mount();
+	dp = get(0);
+	if(hlookup(fs, dp, "innocent", 8) != d.ino)
+		fail("orphans: a file in the list by mistake, freed");
+	hremove(fs, dp, "innocent");
+	hiput(fs, dp);
+	fs->sb.orphan = 0;
+	fs->sbdirty = 1;
+	remount(1);
+	free(base);
+	free(m2);
+}
+
+/*
+ * Every write of a mount, some changes, a commit, a checkpoint and an
+ * unmount, torn: the superblock's are what matter, since the rest the
+ * journal covers. It mounts each time.
+ */
+static void
+torn(void)
+{
+	uchar *base, *m2;
+	Hinode *dp;
+	Bdev *d2;
+	Hfs *f2;
+	long K, i;
+	int n, ntorn, t;
+
+	base = malloc(nblock * Hbsize);
+	m2 = malloc(nblock * Hbsize);
+	if(base == nil || m2 == nil)
+		fail("no memory");
+	remount(1);
+	hunmount(fs);
+	memmove(base, mem, nblock * Hbsize);
+	dev->logwrite = logwrite;
+	mount();
+	for(i = 0; i < 3; i++){
+		dp = get(0);
+		hiput(fs, hcreate(fs, dp, i == 0 ? "torn0" : i == 1 ? "torn1" : "torn2", 0644, 0));
+		hiput(fs, dp);
+		hsync(fs);
+		bsync(dev);
+		if(i == 1)
+			hcheckpoint(fs);
+	}
+	hunmount(fs);
+	dev->logwrite = nil;
+	ntorn = 0;
+	for(K = 0; K < nwlog; K++){
+		if(!ismeta(wlog[K].data, wlog[K].no))
+			continue;
+		for(t = 0; t < (wlog[K].no == 1 ? 20 : 2); t++){
+			memmove(m2, base, nblock * Hbsize);
+			for(i = 0; i < K; i++)
+				memmove(m2 + wlog[i].no*Hbsize, wlog[i].data, Hbsize);
+			tear(m2, wlog[K].no, wlog[K].data);
+			d2 = bdevmem(m2, nblock);
+			if(waserror())
+				fail("torn: write %ld, of block %llu: %s", K, wlog[K].no, herrstr());
+			f2 = hmount(d2, 0);
+			ntorn += f2->torn;
+			hunmount(f2);
+			poperror();
+			n = hcheck(d2, 0);
+			if(n != 0)
+				fail("torn: write %ld, of block %llu: hearthck found %d problems", K, wlog[K].no, n);
+			bdevclose(d2);
+		}
+	}
+	if(ntorn == 0)
+		fail("torn: no mount needed the superblock's copy");
+	/* but a copy isn't believed when block 1 is another file system's */
+	memmove(m2, mem, nblock * Hbsize);
+	memset(m2 + Hbsize, 0, Hbsize);
+	d2 = bdevmem(m2, nblock);
+	if(!waserror()){
+		hmount(d2, 0);
+		fail("torn: mounted from the copy with no superblock");
+	}
+	bdevclose(d2);
+	memmove(m2, mem, nblock * Hbsize);
+	m2[Hbsize + 24] ^= 1;		/* its UUID */
+	d2 = bdevmem(m2, nblock);
+	if(!waserror()){
+		hmount(d2, 0);
+		fail("torn: mounted from another file system's copy");
+	}
+	bdevclose(d2);
+	for(i = 0; i < nwlog; i++)
+		free(wlog[i].data);
+	nwlog = 0;
+	free(base);
+	free(m2);
+	mount();
+	dp = get(0);
+	hremove(fs, dp, "torn0");
+	hremove(fs, dp, "torn1");
+	hremove(fs, dp, "torn2");
+	hiput(fs, dp);
+	remount(1);
+}
+
+/*
+ * Large directories, more than have indexes at once: names made,
+ * renamed, removed and looked for, against a table of which are there;
+ * what a lookup says is what reading every entry says.
+ */
+enum {
+	Nbig	= Hnidx + 3,
+	Nbigname = 600,
+};
+
+static void
+bigname(char *s, int d, int i, int gen)
+{
+	snprint(s, 64, "n%d.%d.%.*s", i, gen, (i*7 + d) % 40, "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx");
+}
+
+static void
+bigdirs(void)
+{
+	static u64 ino[Nbig][Nbigname];
+	static int gen[Nbig][Nbigname];
+	Hinode *root, *dp, *ip, *big[Nbig];
+	Hdirent e;
+	char name[64], new[64];
+	u64 off, n, got;
+	int d, i, k, most;
+
+	phase = "big directories";
+	step = 0;
+	/* room */
+	for(i = 0; i < Nnode; i++)
+		if(node[i].used && !node[i].isdir){
+			dp = get(i);
+			htrunc(fs, dp, 0);
+			hiput(fs, dp);
+			node[i].len = 0;
+		}
+	remount(1);
+	if(waserror())
+		fail("%s", herrstr());
+	baselab = 1;
+	memset(ino, 0, sizeof ino);
+	root = get(0);
+	for(d = 0; d < Nbig; d++){
+		snprint(name, sizeof name, "big%d", d);
+		big[d] = hcreate(fs, root, name, DMDIR|0755, 0);
+	}
+	most = nblock > 2000 ? Nbigname : 200;
+	for(step = 0; step < 12000; step++){
+		d = rnd(4) ? rnd(3) : rnd(Nbig);	/* some more than others */
+		i = rnd(most);
+		if(step % 1000 < 400)
+			i = step % most;	/* a run of them */
+		k = rnd(10);
+		bigname(name, d, i, gen[d][i]);
+		if(k < 6 && ino[d][i] == 0){
+			ip = hcreate(fs, big[d], name, 0644, 0);
+			ino[d][i] = ip->d.ino;
+			hiput(fs, ip);
+		}else if(k == 6 && ino[d][i] != 0){
+			hremove(fs, big[d], name);
+			ino[d][i] = 0;
+		}else if(k == 7 && ino[d][i] != 0){
+			gen[d][i]++;
+			bigname(new, d, i, gen[d][i]);
+			hrename(fs, big[d], name, new);
+		}else{
+			got = hlookup(fs, big[d], name, strlen(name));
+			if(got != ino[d][i])
+				fail("%s in directory %d is %llu, not %llu", name, d, got, ino[d][i]);
+			bigname(new, d, i, gen[d][i] + 1);
+			if(hlookup(fs, big[d], new, strlen(new)) != 0)
+				fail("%s found, and not there", new);
+		}
+		if(rnd(2000) == 0)
+			fs->idx[rnd(Hnidx)].vers++;		/* made again */
+		if(rnd(3000) == 0){
+			/* half of the index's table gone: it fills, and is made again */
+			for(k = 0; k < Hnidx; k++)
+				if(fs->idx[k].v != nil)
+					fs->idx[k].used = fs->idx[k].cap;
+		}
+		clean("big directories");
+	}
+	if(fs->nidxmade > 12000/40)
+		fail("%llu indexes made in 12000 operations", fs->nidxmade);
+	k = 0;
+	for(i = 0; i < Hnidx; i++)
+		k += fs->idx[i].v != nil;
+	if(k < Hnidx/2)
+		fail("only %d directories indexed", k);
+	for(d = 0; d < Nbig; d++){
+		n = 0;
+		for(i = 0; i < most; i++){
+			bigname(name, d, i, gen[d][i]);
+			if(hlookup(fs, big[d], name, strlen(name)) != ino[d][i])
+				fail("at the end, %s in directory %d", name, d);
+			n += ino[d][i] != 0;
+		}
+		for(off = 0; hdirnext(fs, big[d], &off, &e); n--)
+			if(sscanf(e.name, "n%d.", &i) != 1 || ino[d][i] != e.ino)
+				fail("directory %d has %s, which it shouldn't", d, e.name);
+		if(n != 0)
+			fail("directory %d: %lld entries missing", d, (vlong)n);
+		for(i = 0; i < most; i++)
+			if(ino[d][i] != 0){
+				bigname(name, d, i, gen[d][i]);
+				if(i % 2){
+					/* as hearthck -f does, by where it is */
+					off = 0;
+					while(hdirnext(fs, big[d], &off, &e) && e.ino != ino[d][i])
+						;
+					hdirdelat(fs, big[d], e.at);
+					hdiradd(fs, big[d], "back", 4, e.ino, Tfile);
+					hremove(fs, big[d], "back");
+				}else
+					hremove(fs, big[d], name);
+				if(hlookup(fs, big[d], name, strlen(name)) != 0)
+					fail("%s removed and still in directory %d", name, d);
+			}
+		snprint(name, sizeof name, "big%d", d);
+		hremove(fs, root, name);
+		hiput(fs, big[d]);
+	}
+	/* room given back is used again */
+	big[0] = hcreate(fs, root, "steady", DMDIR|0755, 0);
+	for(i = 0; i < 400; i++){
+		snprint(name, sizeof name, "s%03d", i);
+		hiput(fs, hcreate(fs, big[0], name, 0644, 0));
+	}
+	off = big[0]->d.length;
+	for(k = 0; k < 2000; k++){
+		i = rnd(400);
+		snprint(name, sizeof name, "s%03d", i);
+		hremove(fs, big[0], name);
+		hiput(fs, hcreate(fs, big[0], name, 0644, 0));
+	}
+	if(big[0]->d.length != off)
+		fail("a directory of %llu bytes grew to %llu and has no more in it", off, big[0]->d.length);
+	for(i = 0; i < 400; i++){
+		snprint(name, sizeof name, "s%03d", i);
+		hremove(fs, big[0], name);
+	}
+	hremove(fs, root, "steady");
+	hiput(fs, big[0]);
+	/* one too large for the tables: searched all the same, and the others keep theirs */
+	big[0] = hcreate(fs, root, "toobig", DMDIR|0755, 0);
+	for(i = 0; i < 400; i++){
+		snprint(name, sizeof name, "t%d", i);
+		hiput(fs, hcreate(fs, big[0], name, 0644, 0));
+	}
+	for(i = 0; i < Hnidx; i++)
+		if(fs->idx[i].ino == big[0]->d.ino){
+			free(fs->idx[i].v);
+			free(fs->idx[i].room);
+			fs->idx[i].v = nil;
+			fs->idx[i].room = nil;
+			fs->idx[i].cap = fs->idx[i].used = fs->idx[i].nblk = fs->idx[i].maxblk = 0;
+		}
+	for(i = 0; i < 400; i++){
+		snprint(name, sizeof name, "t%d", i);
+		if(hlookup(fs, big[0], name, strlen(name)) == 0)
+			fail("%s not found with no index", name);
+		hremove(fs, big[0], name);
+		snprint(name, sizeof name, "u%d", i);
+		hiput(fs, hcreate(fs, big[0], name, 0644, 0));
+	}
+	for(i = 0; i < 400; i++){
+		snprint(name, sizeof name, "u%d", i);
+		hremove(fs, big[0], name);
+	}
+	hremove(fs, root, "toobig");
+	hiput(fs, big[0]);
+	hiput(fs, root);
+	poperror();
+	baselab = 0;
+	clean("big directories");
+	remount(1);
+	everything();
+}
+
+/* Everything under dp read: a broken thing is an error. */
+static void
+readall(Hfs *f, u64 ino, int depth)
+{
+	Hinode *dp;
+	Hdirent e;
+	u64 off;
+	long n;
+
+	if(depth > 100)
+		fail("mending: directories 100 deep");
+	dp = higet(f, ino);
+	if((dp->d.mode & DMDIR) == 0){
+		for(off = 0; (n = hread(f, dp, buf, sizeof buf, off)) > 0; off += n)
+			;
+		if(off != dp->d.length)
+			fail("mending: inode %llu: read %llu of %llu bytes", ino, off, dp->d.length);
+	}else
+		for(off = 0; hdirnext(f, dp, &off, &e); )
+			readall(f, e.ino, depth+1);
+	hiput(f, dp);
+}
+
+static void
+reseal(uchar *m, u64 no)
+{
+	uchar *p;
+
+	p = m + no*Hbsize;
+	hseal(p, no, hg32(p + Hcontents + 8));
+}
+
+static void
+recrc(uchar *p)
+{
+	hp32(p + 252, crc32c(0, p, 252));
+}
+
+/* some file (or directory, of blocks or inline) of those in use: held, or nil */
+static Hinode*
+someinode(Hfs *f, int dir, int blocks)
+{
+	Hinode *ip;
+	u64 ino;
+	int tries;
+
+	for(tries = 0; tries < 300; tries++){
+		ino = Ifirst + rnd(f->inotab.d.length / Hinosize - Ifirst);
+		if(!hbmapget(f, Iimap, ino))
+			continue;
+		if(waserror())
+			continue;	/* it's been damaged already */
+		ip = higet(f, ino);
+		poperror();
+		if(((ip->d.mode & DMDIR) != 0) == dir && (!blocks || (ip->d.flags & Finline) == 0))
+			return ip;
+		hiput(f, ip);
+	}
+	return nil;
+}
+
+static u64	wrongino, wrongparent;
+static int	nwrong;
+
+/* a's entry in its parent taken out, and its parent said to be another */
+static void
+unname(Hfs *f, Hinode *a, u64 parent)
+{
+	Hinode *dp;
+	Hdirent e;
+	u64 off;
+
+	dp = higet(f, a->d.parent);
+	for(off = 0; hdirnext(f, dp, &off, &e); )
+		if(e.ino == a->d.ino){
+			hdirdelat(f, dp, e.at);
+			break;
+		}
+	hiput(f, dp);
+	a->d.parent = parent;
+	hiupdate(f, a);
+}
+
+/*
+ * The file system on d made wrong in one of the ways that take Hearth's
+ * own code, not bytes changed here and there, to make: everything it has
+ * still reads, and is sealed.
+ */
+static void
+wrong(Bdev *d, int how)
+{
+	Hinode *a, *b, *dp, *dq;
+	Hdirent e;
+	Hfs *f;
+	u64 off, x;
+	u32 got;
+	Hext ext;
+	int i;
+
+	f = hmount(d, 0);
+	f->txmax = ~0ULL;
+	a = someinode(f, 0, how >= 10 && how <= 15);
+	b = someinode(f, 0, 1);
+	dp = someinode(f, 1, 0);
+	dq = someinode(f, 1, 0);
+	off = 0;
+	if(a == nil || b == nil || dp == nil || dq == nil)
+		goto out;
+	htxbegin(f);
+	switch(how){
+	case 0:		/* a file in two directories: it stays in its parent */
+		hdiradd(f, dp, "again", 5, a->d.ino, Tfile);
+		wrongino = a->d.ino;
+		wrongparent = a->d.parent;
+		break;
+	case 1:		/* a name twice in a directory; the second's file is, or isn't, in another too */
+		if(a->d.parent != dp->d.ino && hdirnext(f, dp, &off, &e)){
+			hdiradd(f, dp, e.name, e.namelen, a->d.ino, Tfile);
+			if(rnd(2))
+				unname(f, a, dp->d.ino);
+		}
+		break;
+	case 2:		/* an entry of the wrong type */
+		if(hdirnext(f, dp, &off, &e)){
+			hdirdelat(f, dp, e.at);
+			hdiradd(f, dp, e.name, e.namelen, e.ino, e.type == Tdir ? Tfile : Tdir);
+		}
+		break;
+	case 3:		/* a name no file can have */
+		if(a->d.parent == dp->d.ino)
+			break;
+		hdiradd(f, dp, "a/b", 3, a->d.ino, Tfile);
+		unname(f, a, dp->d.ino);
+		break;
+	case 4:		/* an entry for what isn't in use, or never was */
+		hdiradd(f, dp, "ghost", 5, rnd(3) ? 500000 + rnd(1000) : rnd(Ifirst), Tfile);
+		break;
+	case 5:		/* a parent that isn't */
+		(rnd(2) ? a : dp)->d.parent = rnd(f->inotab.d.length / Hinosize);
+		hiupdate(f, a);
+		hiupdate(f, dp);
+		break;
+	case 6:		/* the root's */
+		b = (hiput(f, b), higet(f, Iroot));
+		b->d.parent = dp->d.ino;
+		hiupdate(f, b);
+		break;
+	case 7:		/* an owner with no name */
+		a->d.uid = 1000000;
+		a->d.muid = 1000001;
+		hiupdate(f, a);
+		break;
+	case 8:		/* a file, or a directory with what's in it, in no directory */
+		a = (hiput(f, a), rnd(2) ? someinode(f, 1, 0) : someinode(f, 0, 0));
+		if(a == nil || a->d.ino == Iroot)
+			break;
+		dq = (hiput(f, dq), higet(f, a->d.parent));
+		while(hdirnext(f, dq, &off, &e))
+			if(e.ino == a->d.ino){
+				hdirdelat(f, dq, e.at);
+				break;
+			}
+		break;
+	case 9:		/* a directory in one that's in it, or itself */
+		if(dp->d.ino < Ifirst)
+			break;
+		dq = (hiput(f, dq), higet(f, dp->d.parent));
+		while(hdirnext(f, dq, &off, &e))
+			if(e.ino == dp->d.ino){
+				hdirdelat(f, dq, e.at);
+				break;
+			}
+		b = (hiput(f, b), someinode(f, 1, 0));
+		for(i = 0; i < 300 && b != nil && b->d.parent != dp->d.ino; i++)
+			b = (hiput(f, b), someinode(f, 1, 0));
+		if(b == nil || b->d.parent != dp->d.ino)
+			b = (hiput(f, b), higet(f, dp->d.ino));
+		hdiradd(f, b, "round", 5, dp->d.ino, Tdir);
+		dp->d.parent = b->d.ino;
+		hiupdate(f, dp);
+		break;
+	case 10:	/* longer than its blocks, or they more than it needs */
+		a->d.length = rnd(2) ? a->d.length + 3*Hbsize : a->d.length / 3;
+		hiupdate(f, a);
+		break;
+	case 11:	/* another's blocks */
+	case 12:
+		hiextload(f, a);
+		hiextload(f, b);
+		a->ext[rnd(a->next)] = b->ext[rnd(b->next)];
+		a->extdirty = 0;
+		hiupdate(f, a);
+		break;
+	case 13:	/* blocks there aren't */
+		hiextload(f, a);
+		a->ext[rnd(a->next)].start = rnd(2) ? nblock + rnd(100) : rnd(f->dstart);
+		a->extdirty = 0;
+		hiupdate(f, a);
+		break;
+	case 14:	/* an extent block that isn't, or is another's */
+		hiextload(f, b);
+		a->d.extblk = b->nxblk > 0 && rnd(2) ? b->xblk[0] : b->ext[0].start;
+		hiupdate(f, a);
+		break;
+	case 15:	/* the list of extents running on into what's past its end */
+		hiextload(f, a);
+		if(a->nxblk > 0){
+			Buf *eb = hmread(f, a->xblk[a->nxblk-1], Kext);
+			hp64(eb->data, a->xblk[0]);
+			hmdirty(f, eb, Kext);
+		}
+		break;
+	case 16:	/* a block in use said to be free */
+		hiextload(f, b);
+		hbfree(f, b->ext[0].start, 1);
+		break;
+	case 17:	/* and one free said not to be */
+		if(f->sb.nfree > 10)
+			hballoc(f, rnd(nblock), 3, &got);
+		break;
+	case 18:	/* in the list of those removed while open, and not */
+		f->sb.orphan = a->d.ino;
+		f->sbdirty = 1;
+		if(rnd(2)){
+			a->d.flags |= Forphan;
+			hiupdate(f, a);
+		}
+		break;
+	case 19:	/* a directory of no blocks, not inline */
+		if(dp->d.ino == Iroot)
+			break;
+		dp->d.flags &= ~Finline;
+		memset(dp->d.map, 0, Hinline);
+		dp->d.length = 0;
+		dp->extdirty = -1;
+		hiupdate(f, dp);
+		break;
+	case 20:	/* a directory's last record short of its block's end, by too little for another */
+		dq = (hiput(f, dq), someinode(f, 1, 1));
+		if(dq == nil)
+			break;
+		x = hbmap(f, dq, rnd(dq->d.length / Hbsize));
+		{
+			Buf *eb = hmread(f, x, Kdir);
+			int rl, last = 0, o;
+
+			for(o = 0; o < Hcontents; o += rl){
+				hdirrec(eb->data + o, Hcontents - o, &e, &rl);
+				last = o;
+			}
+			rl = hg16(eb->data + last + 8);
+			if(rl - (e.ino != 0 ? hrecsize(e.namelen) : Hdirhdr) >= 8)
+				hp16(eb->data + last + 8, rl - (rnd(2) ? 4 : 8));
+			hmdirty(f, eb, Kdir);
+		}
+		break;
+	case 22:	/* a file in two directories, neither its parent */
+		if(a->d.parent != dp->d.ino && a->d.parent != dq->d.ino && dp != dq){
+			x = a->d.parent;
+			hdiradd(f, dp, "one", 3, a->d.ino, Tfile);
+			hdiradd(f, dq, "other", 5, a->d.ino, Tfile);
+			unname(f, a, x);
+		}
+		break;
+	case 21:	/* an extent past where they end */
+		hiextload(f, a);
+		if(a->next < Hnext-1){
+			ext.start = f->dstart + rnd(nblock - f->dstart - 10);
+			ext.len = 1 + rnd(5);
+			hextpack(a->d.map + a->next*8, &ext);
+			hiupdate(f, a);
+		}
+		break;
+	}
+out:
+	if(a != nil && b != nil && dp != nil && dq != nil)
+		htxend(f);
+	hiput(f, a);
+	hiput(f, b);
+	hiput(f, dp);
+	hiput(f, dq);
+	hunmount(f);
+}
+
+/* A file of as many extents as the room allows, spilling into extent blocks, for mending to find. */
+static void
+scatter(void)
+{
+	Hinode *dp, *one, *two;
+	u64 n;
+
+	if(waserror())
+		fail("scatter: %s", herrstr());
+	dp = get(0);
+	one = hcreate(fs, dp, "scatter1", 0644, 0);
+	two = hcreate(fs, dp, "scatter2", 0644, 0);
+	for(n = 0; n < 700 && fs->sb.nfree > 100; n++){
+		memset(buf, n, Hbsize);
+		hwrite(fs, one, buf, Hbsize, n*Hbsize);
+		hwrite(fs, two, buf, Hbsize, n*Hbsize);
+	}
+	if(one->nxblk == 0)
+		fail("scatter: %d extents", one->next);
+	hiput(fs, one);
+	hiput(fs, two);
+	hiput(fs, dp);
+	poperror();
+}
+
+/*
+ * The file system damaged, in ways and places at random, and mended:
+ * hearthck then finds nothing wrong, it mounts, everything in it can be
+ * read, and it works. Damage that a check sum shows (every other round
+ * has only that) costs no file but those whose own inode it hit.
+ */
+static void
+mending(int rounds)
+{
+	static int hit[Nnode];
+	uchar *good, *m2, *p;
+	u64 *metab, *inob, special[8];
+	int nmeta, nino, nspecial, round, k, n, left, i, sealed, why, nmended;
+	Hinode *ip, *dp;
+	Bdev *d2;
+	Hfs *f2;
+	u64 no, x;
+	u32 slot;
+
+	phase = "mending";
+	scatter();
+	remount(1);
+	good = malloc(nblock * Hbsize);
+	m2 = malloc(nblock * Hbsize);
+	metab = malloc(nblock * sizeof metab[0]);
+	inob = malloc(nblock * sizeof inob[0]);
+	if(good == nil || m2 == nil || metab == nil || inob == nil)
+		fail("no memory");
+	hsync(fs);
+	nino = 0;
+	for(x = 0; x < fs->inotab.nblk; x++)
+		inob[nino++] = hbmap(fs, &fs->inotab, x);
+	nspecial = 0;
+	for(i = 0; i < fs->inotab.nxblk && nspecial < 8; i++)
+		special[nspecial++] = fs->inotab.xblk[i];
+	for(i = 0; i < fs->imapf->nxblk && nspecial < 8; i++)
+		special[nspecial++] = fs->imapf->xblk[i];
+	hunmount(fs);
+	memmove(good, mem, nblock * Hbsize);
+	nmeta = 0;
+	for(no = 2 + hjournallen(nblock); no < nblock-1; no++){
+		if(!hsealed(good + no*Hbsize, no, Kdir) && !hsealed(good + no*Hbsize, no, Kbitmap) &&
+		   !hsealed(good + no*Hbsize, no, Kext))
+			continue;
+		for(i = 0; i < nspecial && special[i] != no; i++)
+			;
+		if(i == nspecial)
+			metab[nmeta++] = no;
+	}
+	nmended = 0;
+	for(step = round = 0; round < rounds; step = ++round){
+		memmove(m2, good, nblock * Hbsize);
+		sealed = round & 1;
+		wrongino = 0;
+		for(k = 1 + rnd(6); k > 0; k--){
+			why = rnd(sealed ? 9 : 3);
+			/* the inode table's first block has the special files': only the root's and lost and found's are hit there */
+			no = inob[rnd(nino)];
+			slot = rnd(Hinoperblk);
+			if(no == inob[0])
+				slot = rnd(4) ? Ifirst-1 : rnd(2) ? Iroot : Ilost;
+			p = m2 + no*Hbsize + slot*Hinosize;
+			switch(why){
+			case 0:		/* a byte of an inode */
+				p[rnd(Hinosize)] ^= 1 << rnd(8);
+				break;
+			case 1: case 2:	/* of a directory's block, a bitmap's... */
+				x = metab[rnd(nmeta)];
+				if(!sealed && hsealed(good + x*Hbsize, x, Kext))
+					break;		/* a file's, whose tail it would cost */
+				for(n = 1 + rnd(20); n > 0; n--)
+					m2[x*Hbsize + rnd(Hbsize)] ^= 1 << rnd(8);
+				break;
+			case 3:		/* an inode, its CRC right */
+				p[rnd(252)] ^= 1 << rnd(8);
+				recrc(p);
+				break;
+			case 4:		/* the same, its extents most of all */
+				p[88 + rnd(Hinline)] ^= 1 << rnd(8);
+				recrc(p);
+				break;
+			case 5:		/* the extents of another */
+				memmove(p + 88, m2 + inob[rnd(nino)]*Hbsize + slot*Hinosize + 88, 8*(1 + rnd(Hnext)));
+				recrc(p);
+				break;
+			case 6:		/* a block, its trailer right */
+				x = metab[rnd(nmeta)];
+				for(n = 1 + rnd(3); n > 0; n--)
+					m2[x*Hbsize + rnd(Hcontents)] ^= 1 << rnd(8);
+				reseal(m2, x);
+				break;
+			case 7:		/* the superblock's counts; or block 1 torn */
+				if(rnd(2)){
+					hp64(m2 + Hbsize + 104, rnd(nblock));
+					hp64(m2 + Hbsize + 112, rnd(1000));
+					hp64(m2 + Hbsize + 152, rnd(3) ? rnd(100) : 0);
+					reseal(m2, 1);
+				}else
+					m2[Hbsize + 600] ^= 0xFF;
+				break;
+			case 8:		/* a directory in a ring: its parent its child, or anything */
+				hp64(p + 40, rnd(nino * Hinoperblk));
+				recrc(p);
+				break;
+			}
+		}
+		for(i = 0; i < Nnode; i++){
+			x = inob[node[i].ino / Hinoperblk]*Hbsize + (node[i].ino % Hinoperblk)*Hinosize;
+			hit[i] = memcmp(m2 + x, good + x, Hinosize) != 0;
+		}
+		/* or made wrong first, by one thing or a few, and not damaged besides */
+		if(sealed && rnd(4)){
+			memmove(m2, good, nblock * Hbsize);
+			hostquiet = getenv("LOUD") == nil;
+			wrongino = 0;
+			nwrong = rnd(3) ? 1 : 4;
+			for(k = nwrong; k > 0; k--){
+				d2 = bdevmem(m2, nblock);
+				if(waserror()){
+					/* what was wrong already was in the way */
+					bcrash(d2);
+					d2->held = 0;
+				}else{
+					wrong(d2, rnd(23));
+					poperror();
+				}
+				hnerrlab = 0;
+				bdevclose(d2);
+			}
+			hostquiet = 0;
+		}
+		d2 = bdevmem(m2, nblock);
+		hostquiet = getenv("LOUD") == nil;
+		n = hfix(d2, 0, &left);
+		if(left != 0){
+			hostquiet = 0;
+			hcheck(d2, 1);
+			fail("%d problems, %d left", n, left);
+		}
+		nmended += n != 0;
+		if(d2->held != 0 || hnerrlab != 0)
+			fail("mending left %d blocks held, %d error labels", d2->held, hnerrlab);
+		if(waserror())
+			fail("mended: %s", herrstr());
+		f2 = hmount(d2, 0);
+		readall(f2, Iroot, 0);
+		if(!sealed)
+			for(i = 0; i < Nnode; i++){
+				if(!node[i].used || node[i].isdir)
+					continue;
+				x = inob[node[i].ino / Hinoperblk];
+				if(hit[i])
+					continue;
+				ip = higet(f2, node[i].ino);
+				if(ip->d.length != node[i].len)
+					fail("%s: length %llu, was %llu", node[i].name, ip->d.length, node[i].len);
+				for(x = 0; x < node[i].len; x += Maxwrite){
+					n = node[i].len - x < Maxwrite ? node[i].len - x : Maxwrite;
+					if(hread(f2, ip, buf, n, x) != n || memcmp(buf, node[i].data + x, n) != 0)
+						fail("%s changed by mending", node[i].name);
+				}
+				hiput(f2, ip);
+			}
+		if(wrongino != 0 && nwrong == 1){
+			ip = higet(f2, wrongino);
+			if(ip->d.parent != wrongparent)
+				fail("inode %llu moved from %llu to %llu", wrongino, wrongparent, ip->d.parent);
+			hiput(f2, ip);
+		}
+		/* and it works */
+		dp = higet(f2, Iroot);
+		ip = hcreate(f2, dp, "after-mending", 0644, 0);
+		hwrite(f2, ip, buf, 3 * Hbsize, 0);
+		hiput(f2, ip);
+		hremove(f2, dp, "after-mending");
+		hiput(f2, dp);
+		hunmount(f2);
+		poperror();
+		n = hcheck(d2, 0);
+		hostquiet = 0;
+		if(n != 0){
+			hcheck(d2, 1);
+			fail("mended, then used: %d problems", n);
+		}
+		bdevclose(d2);
+	}
+	if(nmended < rounds / 2)
+		fail("only %d of %d damaged", nmended, rounds);
+	printf("hearthtest: %d of %d damaged file systems mended\n", nmended, rounds);
+	/* a file removed while open whose blocks can't be freed (their bits are clear): the mount fails at it, -f mends it */
+	for(i = 0; i < 3; i++){
+		memmove(m2, good, nblock * Hbsize);
+		d2 = bdevmem(m2, nblock);
+		if(waserror())
+			fail("orphan to mend: %s", herrstr());
+		f2 = hmount(d2, 0);
+		dp = higet(f2, Iroot);
+		ip = hcreate(f2, dp, "doomed", 0644, 0);
+		hwrite(f2, ip, buf, 5*Hbsize, 0);
+		x = ip->d.ino;
+		hremove(f2, dp, "doomed");
+		if(i == 0)
+			hbfree(f2, hbmap(f2, ip, 2), 1);
+		else if(i == 1){
+			ip->ext[0].start = nblock + 5;
+			ip->extdirty = 0;
+			hiupdate(f2, ip);
+		}			/* and one there's nothing wrong with, but something else is */
+		hiput(f2, dp);
+		hhalt(f2);
+		if(i == 2){
+			memset(m2 + inob[1]*Hbsize, 0xFF, 8);
+			hp64(m2 + Hbsize + 104, 1);
+			reseal(m2, 1);
+		}
+		hiput(f2, ip);
+		hunmount(f2);
+		poperror();
+		bcrash(d2);
+		hostquiet = getenv("LOUD") == nil;
+		n = hfix(d2, 0, &left);
+		hostquiet = 0;
+		if(n == 0 || left != 0)
+			fail("orphan to mend %d: %d problems, %d left", i, n, left);
+		if(waserror())
+			fail("orphan to mend: %s", herrstr());
+		f2 = hmount(d2, 0);
+		if(f2->broken || f2->sb.orphan != 0 || hbmapget(f2, Iimap, x))
+			fail("orphan to mend %d: broken %d, the list begins %llu, its inode %s", i, f2->broken, f2->sb.orphan,
+				hbmapget(f2, Iimap, x) ? "in use" : "free");
+		hunmount(f2);
+		poperror();
+		bdevclose(d2);
+	}
+	free(good);
+	free(m2);
+	free(metab);
+	free(inob);
+	mount();
+	dp = get(0);
+	hremove(fs, dp, "scatter1");
+	hremove(fs, dp, "scatter2");
+	hiput(fs, dp);
+	remount(1);
 }
 
 /* Blocks the inode table and the root directory have, extent blocks too. */
@@ -933,6 +1926,64 @@ held(void)
 	n = fs->inotab.nblk + fs->inotab.nxblk + dp->nblk + dp->nxblk;
 	hiput(fs, dp);
 	return n;
+}
+
+/*
+ * A file of two extents, the second looked at last, cut to the first, and
+ * grown into blocks that join the first and then a new second: which
+ * doesn't begin where the old one did.
+ */
+static void
+regrow(void)
+{
+	Hinode *dp, *x, *y, *w;
+	u64 x0;
+
+	remount(1);
+	if(waserror())
+		fail("regrow: %s", herrstr());
+	dp = get(0);
+	x = hcreate(fs, dp, "x", 0644, 0);
+	y = hcreate(fs, dp, "y", 0644, 0);
+	w = hcreate(fs, dp, "w", 0644, 0);
+	memset(buf, 'x', 4*Hbsize);
+	hwrite(fs, x, buf, Hbsize, 0);
+	hwrite(fs, y, buf, Hbsize, 0);
+	hwrite(fs, x, buf, Hbsize, Hbsize);
+	x0 = hbmap(fs, x, 0);
+	if(hbmap(fs, y, 0) != x0+1 || hbmap(fs, x, 1) != x0+2)
+		fail("regrow: the blocks aren't where they should be");
+	htrunc(fs, y, 0);
+	hsync(fs);
+	hcheckpoint(fs);
+	hread(fs, x, buf, 1, Hbsize);
+	htrunc(fs, x, Hbsize);
+	hsync(fs);
+	hcheckpoint(fs);
+	fs->bgoal = x0+2;
+	hwrite(fs, w, buf, Hbsize, 0);
+	if(hbmap(fs, w, 0) != x0+2)
+		fail("regrow: the block after isn't taken");
+	memset(buf, 'a', Hbsize);
+	memset(buf + Hbsize, 'b', Hbsize);
+	hwrite(fs, x, buf, 2*Hbsize, Hbsize);
+	if(x->next != 2 || x->ext[0].len != 2)
+		fail("regrow: %d extents, the first of %u", x->next, x->ext[0].len);
+	if(hbmap(fs, x, 1) != x0+1 || hbmap(fs, x, 2) != x->ext[1].start)
+		fail("regrow: block 1 is %llu, not %llu", hbmap(fs, x, 1), x0+1);
+	bsync(dev);
+	if(mem[(x0+1)*Hbsize] != 'a' || mem[x->ext[1].start*Hbsize] != 'b')
+		fail("regrow: written to the wrong blocks");
+	hremove(fs, dp, "x");
+	hremove(fs, dp, "y");
+	hremove(fs, dp, "w");
+	hiput(fs, x);
+	hiput(fs, y);
+	hiput(fs, w);
+	hiput(fs, dp);
+	poperror();
+	clean("regrow");
+	remount(1);
 }
 
 /* Many small files, every other removed, then one large file: many extents. */
@@ -999,12 +2050,47 @@ fragment(void)
 			fail("fragment: block %llu of big", i / Hbsize);
 	}
 	htrunc(fs, ip, len / 3);
+	/* grown again into other blocks than it had, with where the last one read was in the middle of it */
+	for(i = 1; i < n/2; i += 2){
+		snprint(name, sizeof name, "frag%llu", i);
+		hremove(fs, dp, name);
+	}
+	hsync(fs);
+	hcheckpoint(fs);
+	hread(fs, ip, buf, 1, (ip->d.length - 1));
+	htrunc(fs, ip, 30 * Hbsize);
+	for(i = 30 * Hbsize; i < len / 2; i += 3*Hbsize){
+		memset(buf, (int)(i / Hbsize) + 77, 3*Hbsize);
+		hwrite(fs, ip, buf, 3*Hbsize, i);
+		if(i / Hbsize % 50 == 0){
+			hread(fs, ip, buf, 1, 35 * Hbsize);
+			if(buf[0] != (uchar)(33 + 77))
+				fail("fragment: block 35 of big, grown again");
+		}
+	}
+	for(i = 30 * Hbsize; i + 3*Hbsize <= len / 2; i += 3*Hbsize){
+		hread(fs, ip, buf, 3*Hbsize, i);
+		if(buf[0] != (uchar)(i / Hbsize + 77) || buf[3*Hbsize - 1] != (uchar)(i / Hbsize + 77))
+			fail("fragment: block %llu of big, grown again", i / Hbsize);
+		/* from the end back: the hint is no use, or wrong */
+		hread(fs, ip, buf, 1, len/2 - 1 - (i - 30*Hbsize));
+	}
+	htrunc(fs, ip, 25 * Hbsize);
+	for(i = 25; i < 60; i++){
+		memset(buf, (int)i + 99, Hbsize);
+		hwrite(fs, ip, buf, Hbsize, i * Hbsize);
+	}
+	for(i = 25; i < 60; i++){
+		hread(fs, ip, buf, Hbsize, i * Hbsize);
+		if(buf[0] != (uchar)(i + 99))
+			fail("fragment: block %llu of big, grown a third time", i);
+	}
 	hiput(fs, ip);
 	hiput(fs, dp);
 	remount(1);
 	dp = get(0);
 	hremove(fs, dp, "big");
-	for(i = 1; i < n; i += 2){
+	for(i = (n/2) | 1; i < n; i += 2){
 		snprint(name, sizeof name, "frag%llu", i);
 		hremove(fs, dp, name);
 	}
@@ -1158,19 +2244,11 @@ struct Ver {
 	uchar	*data;
 };
 
-typedef struct Wlog Wlog;
-struct Wlog {
-	u64	no;
-	uchar	*data;
-};
-
 static Snap	*snaps[Maxsnap];
 static int	nsnap;
 static Ver	vers[Maxver];
 static int	nver;
-static Wlog	*wlog;
-static long	nwlog, maxwlog;
-static long	ncrash, nreplay;
+static long	ncrash, nreplay, ntears;
 static void	crashpoints(uchar *base, uchar *m2);
 
 static uchar*
@@ -1371,6 +2449,13 @@ crashat(uchar *base, uchar *m2, long K)
 	memmove(m2, base, Ncrashblk * Hbsize);
 	for(i = 0; i < K; i++)
 		memmove(m2 + wlog[i].no*Hbsize, wlog[i].data, Hbsize);
+	/* the write under way done in part, unless it's file data, which needn't be all old or all new */
+	if(K < nwlog && rnd(2) && ismeta(wlog[K].data, wlog[K].no)){
+		tear(m2, wlog[K].no, wlog[K].data);
+		ntears++;
+		if(memcmp(m2 + wlog[K].no*Hbsize, wlog[K].data, Hbsize) == 0)
+			K++;
+	}
 	for(j = 0; j+1 < nsnap && snaps[j+1]->cwrite < K; j++)
 		;
 	s = snaps[j];
@@ -1509,6 +2594,9 @@ crashpoints(uchar *base, uchar *m2)
 		K = rnd(nwlog + 1);
 		crashat(base, m2, K);
 	}
+	for(k = 0; k < nwlog; k++)
+		if(wlog[k].no == 1)
+			crashat(base, m2, k);	/* the superblock's, going home */
 }
 
 static void
@@ -1532,7 +2620,7 @@ revokeround(uchar *base, uchar *m2)
 {
 	Hinode *dp, *sub, *ip;
 	char name[32];
-	u64 x, got;
+	u64 x, got, nck;
 	int d, i, f;
 	int kids[8];
 
@@ -1565,6 +2653,7 @@ revokeround(uchar *base, uchar *m2)
 	hremove(fs, dp, node[d].name);
 	memset(&node[d], 0, sizeof node[d]);
 	csync();
+	nck = fs->ncheckpoint;
 	if(hbmapget(fs, Ibmap, x))
 		fail("revoke: block %llu not freed", x);
 	fs->bgoal = x;		/* where the next file's first block is looked for */
@@ -1583,7 +2672,8 @@ revokeround(uchar *base, uchar *m2)
 	clean("revoke");
 	crashpoints(base, m2);
 	endround();
-	if(got == x)
+	/* a checkpoint at the commit that freed it lets it be had */
+	if(got == x && nck == 0)
 		fail("revoke: block %llu, freed and in the journal, had again", x);
 }
 
@@ -1785,17 +2875,25 @@ main(int argc, char **argv)
 	damage();
 	phase = "review";
 	review();
+	phase = "regrow";
+	regrow();
 	phase = "fragment";
 	fragment();
 	phase = "random again";
 	randomops(steps / 4);
+	phase = "orphans";
+	orphantest();
+	phase = "torn";
+	torn();
+	mending(steps / 20 > 50 ? steps / 20 : 50);
+	bigdirs();
 	phase = "crash";
 	crashes(steps / 100 > 10 ? steps / 100 : 10);
 	phase = "journal edges";
 	journaledges();
 	printf("hearthtest: seed %llu: %ld steps on %llu blocks; %d faults, %d of %d episodes ending read only; "
-		"%ld crashes, %ld replays cut short: ok\n",
-		seed, steps, nblock, nfaults, nbroken, nepisode, ncrash, nreplay);
+		"%ld crashes (%ld with a write torn), %ld replays cut short: ok\n",
+		seed, steps, nblock, nfaults, nbroken, nepisode, ncrash, ntears, nreplay);
 	hunmount(fs);
 	bdevclose(dev);
 	free(mem);

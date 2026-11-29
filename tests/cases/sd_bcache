@@ -6,3 +6,4 @@ disk: 1M ahci
 timeout: 90
 expect: torch: bcache: block 11: disk is read-only
 expect: torch: bcache: block 12: disk is read-only
+expect: torch: bcache: block 151: disk is read-only

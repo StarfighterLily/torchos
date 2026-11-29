@@ -23,6 +23,7 @@ python tools/hosttest.py --dir build/hearth --root build/x86_64/root.tar --only 
 python tools/fatck.py image [--at BYTES] [--list]   check a FAT file system in an image
 python tools/crashtest.py           # Hearth in Torch: QEMU killed mid-write, booted again, checked (200 runs, ~30 min)
 python tools/crashtest.py --runs 1 --seed N --keep   # one run again: disk and logs left in build/x86_64/crash/
+python tools/crashtest.py --power   # the power cut instead: what the disk was not told to flush is lost (QEMU blklogwrites)
 ```
 
 Hearth's code (`kernel/port/hearth/`) is built twice: into the kernel and for the host (`build/hearth/`: `mkhearth`,

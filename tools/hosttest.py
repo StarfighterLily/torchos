@@ -20,6 +20,7 @@ import argparse
 import concurrent.futures
 import glob
 import os
+import random
 import shutil
 import struct
 import subprocess
@@ -118,6 +119,35 @@ def volume(name, crash=False):
         return fatck.Fat(f.read(), crash)
 
 
+def powercuts(vol, writes, n, rng):
+    """The power cut n times among the writes: all before the last flush is there, and of those since any sectors."""
+    flushes = [i for i, (off, _) in enumerate(writes) if off < 0]
+    moments = sorted([rng.randrange(len(writes)) for _ in range(n // 2)] + [rng.choice(flushes) for _ in range(n - n // 2)])
+    done = 0
+    for m in moments:
+        last = max([i for i in flushes if i < m], default=-1)
+        for off, data in writes[done:last + 1]:
+            if off >= 0:
+                vol[off:off + len(data)] = data
+        done = max(done, last + 1)
+        sectors = [(off + s, data[s:s + 512]) for off, data in writes[last + 1:m] if off >= 0 for s in range(0, len(data), 512)]
+        for _ in range(3):
+            cut = bytearray(vol)
+            if rng.random() < 0.5 and sectors:
+                gone = set(rng.sample(range(len(sectors)), min(len(sectors), rng.randrange(1, 4))))
+            else:
+                share = rng.random()
+                gone = set(i for i in range(len(sectors)) if rng.random() < share)
+            for i, (off, data) in enumerate(sectors):
+                if i not in gone:
+                    cut[off:off + len(data)] = data
+            problems = fatck.Fat(cut, True).problems
+            if problems:
+                return [f"the power cut at write {m}, {len(gone)} of {len(sectors)} sectors since flush {last} lost: {p}"
+                        for p in problems]
+    return []
+
+
 def crashes(img):
     """The volume as a machine stopped after each Kth write would leave it: what's wrong."""
     with open(img, "rb") as f:
@@ -132,7 +162,12 @@ def crashes(img):
         at += 12 + n
     # a FAT32 volume's FAT is large: fewer of them
     every = max(1, len(writes) // (40 if len(vol) > 16 << 20 else 250))
+    problems = powercuts(bytearray(vol), writes, 20 if len(vol) > 16 << 20 else 120, random.Random(len(writes)))
+    if problems:
+        return [f"{img}: {p}" for p in problems]
     for k, (off, data) in enumerate(writes, 1):
+        if off < 0:
+            continue
         vol[off:off + len(data)] = data
         if k % every == 0:
             problems = fatck.Fat(vol, True).problems

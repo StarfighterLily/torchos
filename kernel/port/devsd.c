@@ -14,6 +14,12 @@
  * a file too, the same but for its own sectors; the table is read when
  * the disk's directory is first looked at, and again when its ctl says
  * partitions.
+ *
+ * A disk with a write cache may hold what's been written until it's
+ * flushed: by fsync of any of the disk's files (a wstat that changes
+ * nothing), which is how the block cache asks; when a file opened for
+ * writing is closed; when readonly is written to ctl; and as the machine
+ * ends. A disk not written since the last flush isn't asked.
  */
 
 enum {
@@ -198,10 +204,71 @@ sdopen(Chan *c, int omode)
 	return devopen(c, omode, nil, 0, sdgen);
 }
 
+/* u->lk held. What was written is on the disk itself, or error: then the next call asks again. */
+static void
+flush(SDunit *u)
+{
+	if(!u->unflushed)
+		return;
+	if(u->flush != nil)
+		u->flush(u);
+	u->unflushed = 0;
+}
+
+static void
+sdflush(SDunit *u)
+{
+	qlock(&u->lk);
+	if(waserror()){
+		qunlock(&u->lk);
+		nexterror();
+	}
+	flush(u);
+	poperror();
+	qunlock(&u->lk);
+}
+
+/* the same where there's nobody to give an error to */
+static void
+trysdflush(SDunit *u)
+{
+	if(waserror()){
+		print("torch: %s: flush: %s\n", u->name, up->errstr);
+		return;
+	}
+	sdflush(u);
+	poperror();
+}
+
 static void
 sdclose(Chan *c)
 {
-	USED(c);
+	if((c->flag & COPEN) && (c->mode & 3) != OREAD && TYPE(c->qid.path) >= Qdata)
+		trysdflush(units[UNIT(c->qid.path)]);
+}
+
+static void
+sdshutdown(void)
+{
+	int i;
+
+	for(i = 0; i < nunit; i++)
+		trysdflush(units[i]);
+}
+
+/* fsync, or refused */
+static int
+sdwstat(Chan *c, uchar *db, int n)
+{
+	uchar k[STATFIXLEN];
+
+	if(n != STATFIXLEN || (c->qid.type & QTDIR))
+		error(Eperm);
+	memmove(k, db, n);
+	if(!isnullstat(k, n))
+		error(Eperm);
+	sdflush(units[UNIT(c->qid.path)]);
+	return n;
 }
 
 /*
@@ -222,7 +289,8 @@ sdrw(Chan *c, SDunit *u, char *buf, long n, vlong off, int write)
 	ss = u->secsize;
 	if(off < 0 || n < 0)
 		error(Ebadarg);
-	b = malloc(Sdmaxio);
+	/* no larger than it need be: malloc clears it */
+	b = malloc(n < Sdmaxio - 2*(long)ss ? n + 2*ss : Sdmaxio);
 	if(b == nil)
 		error(Enomem);
 	qlock(&u->lk);
@@ -257,6 +325,7 @@ sdrw(Chan *c, SDunit *u, char *buf, long n, vlong off, int write)
 			u->bio(u, 0, b, nsec, sec);
 		if(write){
 			memmove(b + o, buf + done, k);
+			u->unflushed = 1;	/* even if it fails: part may be there */
 			u->bio(u, 1, b, nsec, sec);
 		}else
 			memmove(buf + done, b + o, k);
@@ -294,6 +363,8 @@ sdread(Chan *c, void *buf, long n, vlong off)
 			k += snprint(tmp+k, sizeof tmp - k, " %s", u->part[i].name);
 		k += snprint(tmp+k, sizeof tmp - k, "\n");
 	}
+	if(u->flush != nil)
+		k += snprint(tmp+k, sizeof tmp - k, "# write cache\n");
 	snprint(tmp+k, sizeof tmp - k, "%s\n", u->writable ? "writable" : "readonly");
 	poperror();
 	qunlock(&u->lk);
@@ -310,9 +381,10 @@ sdctl(void *arg, int nf, char **f, char *line)
 		if(u->rdonly)
 			error("the disk itself is read-only");
 		u->writable = 1;
-	}else if(nf == 1 && strcmp(f[0], "readonly") == 0)
+	}else if(nf == 1 && strcmp(f[0], "readonly") == 0){
 		u->writable = 0;
-	else if(nf == 1 && strcmp(f[0], "partitions") == 0)
+		flush(u);
+	}else if(nf == 1 && strcmp(f[0], "partitions") == 0)
 		sdreadparts(u);
 	else
 		errorf("unknown control message: %s", line);
@@ -351,5 +423,6 @@ Dev sddevtab = {
 	.read = sdread,
 	.write = sdwrite,
 	.remove = devremove,
-	.wstat = devwstat,
+	.wstat = sdwstat,
+	.shutdown = sdshutdown,
 };

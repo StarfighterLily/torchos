@@ -91,6 +91,15 @@ hsealed(uchar *b, u64 no, int kind)
 
 static char magic[8] = "HEARTH1";
 
+int
+hsuperis(uchar *b, uchar uuid[16])
+{
+	if(memcmp(b, magic, 8) != 0)
+		return 0;
+	memmove(uuid, b+24, 16);
+	return 1;
+}
+
 /* The contents only: the caller seals it with the number it goes to. */
 void
 hsuperpack(uchar *b, Hsuper *s)
@@ -112,6 +121,7 @@ hsuperpack(uchar *b, Hsuper *s)
 	hp64(b+128, s->made);
 	hp64(b+136, s->mounted);
 	hp64(b+144, s->checked);
+	hp64(b+152, s->orphan);
 	hinodepack(b+256, &s->inotab);
 }
 
@@ -137,6 +147,7 @@ hsuperunpack(Hsuper *s, uchar *b)
 	s->made = hg64(b+128);
 	s->mounted = hg64(b+136);
 	s->checked = hg64(b+144);
+	s->orphan = hg64(b+152);
 	if(s->version != Hversion || s->bsize != Hbsize)
 		return -1;
 	return hinodeunpack(&s->inotab, b+256, Iinotab);
@@ -161,6 +172,7 @@ hinodepack(uchar *p, Hdinode *d)
 	hp64(p+72, d->btime);
 	hp64(p+80, d->extblk);
 	memmove(p+88, d->map, Hinline);
+	hp32(p+248, d->onext);
 	hp32(p+252, crc32c(0, p, 252));
 }
 
@@ -189,6 +201,7 @@ hinodeunpack(Hdinode *d, uchar *p, u64 ino)
 	d->btime = hg64(p+72);
 	d->extblk = hg64(p+80);
 	memmove(d->map, p+88, Hinline);
+	d->onext = hg32(p+248);
 	if(d->ino == 0 && (d->flags & Fused) == 0){
 		d->ino = ino;
 		return 0;
@@ -208,7 +221,9 @@ hinodevalid(Hdinode *d)
 {
 	u64 i;
 
-	if((d->flags & ~(Fused|Finline)) != 0 || (d->mode & ~(DMDIR|DMAPPEND|DMEXCL|0777)) != 0)
+	if((d->flags & ~(Fused|Finline|Forphan)) != 0 || (d->onext != 0 && (d->flags & Forphan) == 0))
+		return -1;
+	if((d->mode & ~(DMDIR|DMAPPEND|DMEXCL|0777)) != 0)
 		return -1;
 	if(d->flags & Finline){
 		if(d->length > Hinline || d->extblk != 0)

@@ -5,6 +5,7 @@ echo: write error: the disk itself is read-only
 % cat /dev/sdV0/ctl
 # model virtio-blk
 # sectors 2048 512
+# write cache
 readonly
 % echo hello >/dev/sdV0/data
 echo: write error: disk is read-only

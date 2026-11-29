@@ -18,8 +18,8 @@
  * error the disk is reset, so nothing it was still doing can land in the
  * next command's buffer.
  *
- * Owed: FLUSH CACHE EXT for Hearth's journal. A disk's write cache may
- * hold a write that's been answered; hot plug; ATAPI drives.
+ * A disk's write cache may hold a write that's been answered, until a
+ * FLUSH CACHE after it is. Owed: hot plug; ATAPI drives.
  */
 
 enum {
@@ -99,8 +99,11 @@ enum {
 	Writedma = 0xca,
 	Readdmaext = 0x25,
 	Writedmaext = 0x35,
+	Flushcache = 0xe7,
+	Flushcacheext = 0xea,
 
 	Waitms	= 30*1000,	/* a command the disk hasn't answered by then never will be */
+	Flushms	= 90*1000,	/* but a full cache to a slow disk may take longer (ATA8-ACS, FLUSH CACHE) */
 	Identms	= 5*1000,	/* the same for IDENTIFY, at boot, where the wait holds up everything */
 	Stopms	= 500,		/* PxCMD.CR and FR, after ST and FRE are cleared (10.1.2) */
 	Readyms	= 5*1000,	/* a disk's BSY and DRQ to clear after a reset */
@@ -118,6 +121,7 @@ struct Port {
 	u8	*mem;		/* command list, FISes and table */
 	uintptr	pa;		/* mem's physical address */
 	int	lba48;
+	int	flushcmd;
 	int	failed;		/* a reset didn't bring the disk back */
 	u32	is;		/* PxIS bits since the command was issued */
 	Rendez	rz;
@@ -333,7 +337,8 @@ ahciintr(Ureg *u, void *a)
 
 /*
  * Run ATA command cmd on the port's disk: nsec sectors at lba, len bytes
- * to or from physical address pa through one PRD, waiting at most ms.
+ * to or from physical address pa through one PRD (none if len is 0),
+ * waiting at most ms.
  * Waited for by sleeping when there's a process, else by spinning
  * (IDENTIFY, at boot). nil, or the error the disk or the wait came to.
  */
@@ -351,7 +356,7 @@ command(Port *p, int cmd, uvlong lba, u32 nsec, uintptr pa, u32 len, int write, 
 	if(p->failed)
 		return Efailed;
 	h = (u32*)(p->mem + Mcl);
-	h[0] = 5 | (write ? Chw : 0) | 1<<16;	/* a FIS of 5 words; 1 PRD */
+	h[0] = 5 | (write ? Chw : 0) | (len > 0)<<16;	/* a FIS of 5 words; 1 PRD, or none */
 	h[1] = 0;
 	h[2] = p->pa + Mct;
 	h[3] = (u64)(p->pa + Mct) >> 32;
@@ -377,7 +382,7 @@ command(Port *p, int cmd, uvlong lba, u32 nsec, uintptr pa, u32 len, int write, 
 	prd[0] = pa;		/* bit 0 is reserved: buffers are at least word aligned */
 	prd[1] = (u64)pa >> 32;
 	prd[2] = 0;
-	prd[3] = (len - 1) | Prdi;	/* an even count, less one */
+	prd[3] = (len > 0 ? len - 1 : 0) | Prdi;	/* an even count, less one */
 	p->is = 0;
 	__atomic_thread_fence(__ATOMIC_SEQ_CST);	/* the table before the port is told */
 	w32(p->r, Pci, 1);
@@ -425,6 +430,17 @@ ahcibio(SDunit *u, int write, void *buf, u32 nsec, uvlong sec)
 		error(e);
 }
 
+static void
+ahciflush(SDunit *u)
+{
+	Port *p;
+	char *e;
+
+	p = u->ctlr;
+	if((e = command(p, p->flushcmd, 0, 0, 0, 0, 0, Flushms)) != nil)
+		error(e);
+}
+
 /*
  * The IDENTIFY string of nw words at word w, into s, its trailing blanks
  * gone: each word holds two bytes, the first in its top byte.
@@ -448,7 +464,8 @@ idstring(u16 *id, int w, int nw, char *s, int n)
 
 /*
  * What IDENTIFY DEVICE says (ATA8-ACS 7.16): the model, the sectors and
- * their size, LBA48 or not. -1 if the disk has no LBA.
+ * their size, LBA48 or not, a write cache in use or not (words 82 and 85,
+ * bit 5) and what flushes it. -1 if the disk has no LBA.
  */
 static int
 identify(Port *p)
@@ -466,6 +483,10 @@ identify(Port *p)
 	if((id[83] & 0xc000) == 0x4000 && (id[83] & 1<<10)){
 		p->lba48 = 1;
 		p->unit.sectors = id[100] | (u64)id[101] << 16 | (u64)id[102] << 32 | (u64)id[103] << 48;
+	}
+	if((id[83] & 0xc000) == 0x4000 && (id[82] & 1<<5) && (id[87] & 0xc000) == 0x4000 && (id[85] & 1<<5)){
+		p->flushcmd = p->lba48 && (id[83] & 1<<13) ? Flushcacheext : Flushcache;
+		p->unit.flush = ahciflush;
 	}
 	p->unit.secsize = 512;
 	if((id[106] & 0xc000) == 0x4000 && (id[106] & 1<<12)){

@@ -60,6 +60,13 @@ devio(Fat *f, int write, void *buf, long n, vlong off)
 	return 0;
 }
 
+static int
+devflush(Fat *f)
+{
+	USED(f);
+	return fsync(devfd);
+}
+
 static u32
 now(void)
 {
@@ -440,6 +447,7 @@ main(int argc, char **argv)
 		sysfatal("%s: %r", argv[0]);
 	fat.length = d.length;
 	fat.io = devio;
+	fat.flush = devflush;
 	fat.now = now;
 	if(fatopen(&fat) < 0)
 		sysfatal("%s: %r", argv[0]);

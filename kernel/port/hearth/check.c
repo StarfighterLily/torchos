@@ -5,9 +5,9 @@
  * directory entry naming a live inode whose parent is that directory,
  * every inode named exactly once and reachable from the root, the
  * inode bitmap, the counts, the names. It mounts the file system read
- * only and changes nothing (-f, fixing, is still to come). A file
- * system whose journal holds transactions to replay can't be mounted
- * read only, so it says that and checks nothing more.
+ * only and changes nothing (lib/libhearth/fix.c is -f). A file system
+ * whose journal holds transactions to replay can't be mounted read only,
+ * so it says that and checks nothing more.
  */
 #include "hearthsys.h"
 #include "hearth.h"
@@ -16,6 +16,8 @@ enum {
 	Cused	= 1,
 	Cdir	= 2,
 	Cbad	= 4,		/* unreadable: its blocks and entries aren't known */
+	Corphan	= 8,		/* removed while open */
+	Clisted	= 16,		/* and in the list of them */
 	Maxsay	= 20,		/* problems of one kind printed */
 };
 
@@ -168,7 +170,7 @@ inode(Ck *c, u64 ino, uchar *p)
 		if(say(c, Sinode))
 			print("hearthck: inode %llu: wrong type\n", ino);
 	}
-	c->state[ino] = Cused | (dir ? Cdir : 0);
+	c->state[ino] = Cused | (dir ? Cdir : 0) | (t.d.flags & Forphan ? Corphan : 0);
 	c->parent[ino] = t.d.parent;
 	if(t.d.uid >= c->nnames || t.d.muid >= c->nnames)
 		if(say(c, Sinode))
@@ -333,6 +335,26 @@ directory(Ck *c, u64 ino)
 	hiput(c->fs, ip);
 }
 
+/* Files removed while open, and not closed before the machine stopped: the next mount frees them. */
+static void
+orphans(Ck *c)
+{
+	Hinode *ip;
+	u64 ino;
+
+	for(ino = c->fs->sb.orphan; ino != 0; ){
+		if(ino < Ifirst || ino >= c->nslot || (c->state[ino] & (Cused|Corphan|Cbad|Clisted)) != (Cused|Corphan)){
+			if(say(c, Sinode))
+				print("hearthck: inode %llu: in the list of files removed while open, and shouldn't be\n", ino);
+			return;
+		}
+		c->state[ino] |= Clisted;
+		ip = higet(c->fs, ino);
+		ino = ip->d.onext;
+		hiput(c->fs, ip);
+	}
+}
+
 static void
 tree(Ck *c)
 {
@@ -344,6 +366,13 @@ tree(Ck *c)
 	for(ino = Ifirst; ino < c->nslot; ino++){
 		if((c->state[ino] & Cused) == 0)
 			continue;
+		if(c->state[ino] & Corphan){
+			if((c->state[ino] & Clisted) == 0 && say(c, Sinode))
+				print("hearthck: inode %llu: removed while open, and never to be freed\n", ino);
+			if(c->nref[ino] != 0 && say(c, Sentry))
+				print("hearthck: inode %llu: removed, but in %u directories\n", ino, c->nref[ino]);
+			continue;
+		}
 		if(c->nref[ino] != 1){
 			if(say(c, Sentry))
 				print("hearthck: inode %llu: in %u directories\n", ino, c->nref[ino]);
@@ -442,6 +471,8 @@ copy(Ck *c)
 	brelse(b);
 	if(!ok && say(c, Sother))
 		print("hearthck: the superblock's copy is bad\n");
+	if(c->fs->torn && say(c, Sother))
+		print("hearthck: the superblock is bad: its copy used\n");
 }
 
 static void
@@ -511,6 +542,7 @@ hcheck(Bdev *dev, int verbose)
 	if(extents(c, &fs->inotab) < 0)
 		error("hearthck: can't read the inode table");
 	inodes(c);
+	orphans(c);
 	tree(c);
 	bset = bitmap(c, fs->bmapf, fs->sb.nblock, Sbmap);
 	iset = bitmap(c, fs->imapf, c->nslot, Simap);

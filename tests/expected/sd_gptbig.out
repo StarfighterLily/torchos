@@ -4,6 +4,7 @@ Torch: light it and see.
 # model virtio-blk
 # sectors 4096 512
 # partitions first far p603
+# write cache
 readonly
 % read /dev/sdV0/first
 sector 300

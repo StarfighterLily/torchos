@@ -18,12 +18,18 @@
  * the cache gives back blocks nobody holds that aren't dirty, least
  * recently used first (bcachereclaim). A dirty block can't be given back
  * until it's written, so there are at most bdirtymax: past that bdwrite
- * writes at once. The Bufs themselves are the kernel's heap, out of the
+ * writes at once, and bsync says if that failed. The Bufs themselves are the kernel's heap, out of the
  * floor kept back from the commit limit, so there are only so many that
  * they'd take about a quarter of it; past that, and when nothing more
  * can be committed, a new block takes the least recently used idle Buf.
  * A Buf whose read or write failed goes to the end of the list, the next
  * to be taken or given back.
+ *
+ * What's been written may be in the device's own cache. bsync has the
+ * file flushed, as a program's fsync would (a wstat that changes nothing):
+ * so does the commit of a Hearth whose disk is a file in another Hearth,
+ * or in a file server's tree. So what a bsync returned from has is on the
+ * disk before anything written after it, which the journal rests on.
  *
  * A pinned block (bpin: a journal's metadata before its transaction
  * commits) is changed but not to be written: it isn't on the dirty list
@@ -41,7 +47,10 @@
  *
  * kflush never waits for a Buf (it passes over one it can't have at
  * once), so a holder may sleep as long as it likes; bsync and bdevclose
- * do wait, which is why a holder mustn't call them.
+ * do wait, which is why a holder mustn't call them. Whoever writes a
+ * dirty block takes with it the dirty ones next to it on the disk that it
+ * needn't wait for, up to Nbcluster in one transfer: a request costs a
+ * disk about the same whatever its size.
  */
 
 enum {
@@ -56,6 +65,7 @@ static Buf **hash;
 static uint nhash;		/* a power of two */
 static Buf lru = { .next = &lru, .prev = &lru };	/* lru.next is the most recently used */
 static usize nbuf, nidle, ndirty, npinned, nbufmax;
+static u64 dirtyseq;
 static Bdev *bdevs;
 usize bdirtymax;
 int kflushoff;
@@ -63,6 +73,8 @@ int kflushoff;
 static QLock flushlk;		/* kflush's pass over the devices; a device leaving them */
 static Rendez flushr;
 static int flushing;		/* kflush has been started */
+
+static void	writeout(Buf*);
 
 static uint
 hashof(Bdev *d, uvlong no)
@@ -166,6 +178,7 @@ setdirty(Buf *b)
 		return;
 	d = b->dev;
 	b->flags |= Bdirty;
+	b->dseq = ++dirtyseq;
 	b->dnext = nil;
 	b->dprev = d->dtail;
 	if(d->dtail != nil)
@@ -257,26 +270,55 @@ limits(void)
 	free(h);
 }
 
-/* the block's contents to or from the device */
+/* n blocks' contents, from block no, to or from the device in one transfer */
 static void
-bio(Buf *b, int write)
+bio(Bdev *d, uchar *data, uvlong no, int n, int write)
 {
 	Chan *c;
-	long n;
+	long r;
 
-	c = b->dev->c;
-	if(write)
-		n = devtab[c->type]->write(c, b->data, Bsize, b->no * Bsize);
-	else
-		n = devtab[c->type]->read(c, b->data, Bsize, b->no * Bsize);
-	if(n != Bsize)
+	c = d->c;
+	if(write){
+		/* after it, so that a flush meanwhile doesn't count; and if it fails, part may be there */
+		if(waserror()){
+			d->unflushed = 1;
+			nexterror();
+		}
+		r = devtab[c->type]->write(c, data, n*Bsize, no*Bsize);
+		poperror();
+		d->unflushed = 1;
+	}else
+		r = devtab[c->type]->read(c, data, n*Bsize, no*Bsize);
+	if(r != n*Bsize)
 		error(Eio);	/* the device is shorter than it said */
 	ilock(&bcachelock);
 	if(write)
-		b->dev->nwrite++;
+		d->nwrite += n;
 	else
-		b->dev->nread++;
+		d->nread += n;
+	d->nio++;
 	iunlock(&bcachelock);
+}
+
+/* what's been written to d out of every cache under it, or error */
+static void
+devflush(Bdev *d)
+{
+	uchar null[STATFIXLEN];
+
+	nullstat(null);
+	qlock(&d->flk);		/* one that finds nothing to flush waits for who's flushing it */
+	if(waserror()){
+		d->unflushed = 1;
+		qunlock(&d->flk);
+		nexterror();
+	}
+	if(d->unflushed){
+		d->unflushed = 0;	/* before: a write during the flush may not be in it */
+		devtab[d->c->type]->wstat(d->c, null, sizeof null);
+	}
+	poperror();
+	qunlock(&d->flk);
 }
 
 /* the least recently used idle Buf, taken from its block; with bcachelock held */
@@ -293,7 +335,7 @@ recycle(void)
 	return nil;
 }
 
-/* a Buf with a page, its ref the caller's; its page committed already */
+/* a Buf with a page, its ref the caller's, its page committed already: nil, and not committed, if there's no memory */
 static Buf*
 newbuf(void)
 {
@@ -306,11 +348,25 @@ newbuf(void)
 		free(b);
 		pagefree(pg);
 		uncommit(1);
-		error(Enomem);
+		return nil;
 	}
 	b->page = pg;
 	b->data = pageva(pg);
 	return b;
+}
+
+/* b, nobody's and in no list, is block no's, and held: with bcachelock held */
+static void
+install(Buf *b, Bdev *d, uvlong no)
+{
+	b->dev = d;
+	b->no = no;
+	b->flags = 0;
+	b->checked = 0;
+	b->ref = 0;
+	hold(b);
+	hashadd(b);
+	lrufront(b);
 }
 
 static void
@@ -361,21 +417,13 @@ bget(Bdev *d, uvlong no)
 				lrudel(b);
 		}
 		if(b != nil){
-			b->dev = d;
-			b->no = no;
-			b->flags = 0;
-			b->checked = 0;
-			b->ref = 0;
-			hold(b);
-			hashadd(b);
-			lrufront(b);
+			install(b, d, no);
 			iunlock(&bcachelock);
 			break;
 		}
 		iunlock(&bcachelock);
-		if(!grow && (full || commit(1) < 0))
+		if((!grow && (full || commit(1) < 0)) || (nb = newbuf()) == nil)
 			error(Enomem);
-		nb = newbuf();
 		/* and look again: another process may have read the block meanwhile */
 	}
 	if(nb != nil){
@@ -403,12 +451,116 @@ bread(Bdev *d, uvlong no)
 		brelse(b);
 		nexterror();
 	}
-	bio(b, 0);
+	bio(d, b->data, no, 1, 0);
 	poperror();
 	ilock(&bcachelock);
 	b->flags |= Bvalid;
 	iunlock(&bcachelock);
 	return b;
+}
+
+/*
+ * A Buf for a block that has none, locked: nil if it has one, or if a new
+ * one would take more than memory nobody wants and the cache's own.
+ */
+static Buf*
+bnew(Bdev *d, uvlong no)
+{
+	Buf *b, *nb;
+
+	nb = nil;
+	b = nil;
+	ilock(&bcachelock);
+	if(d->closing || lookup(d, no) != nil)
+		goto out;
+	if(nbuf < nbufmax && commitfree(1) == 0){
+		iunlock(&bcachelock);
+		if((nb = newbuf()) == nil)
+			return nil;
+		ilock(&bcachelock);
+		if(d->closing || lookup(d, no) != nil)
+			goto out;	/* another process got in meanwhile */
+		b = nb;
+		nb = nil;
+		nbuf++;
+		nidle++;	/* until hold */
+	}else if((b = recycle()) != nil)
+		lrudel(b);
+	if(b != nil){
+		install(b, d, no);
+		if(!canqlock(&b->lk))
+			panic("bcache: a new block locked");
+	}
+out:
+	iunlock(&bcachelock);
+	if(nb != nil){
+		freebuf(nb);
+		uncommit(1);
+	}
+	return b;
+}
+
+/* 1, or 0 if it can't be read */
+static int
+tryread(Bdev *d, uchar *data, uvlong no, int n)
+{
+	if(waserror())
+		return 0;
+	bio(d, data, no, n, 0);
+	poperror();
+	return 1;
+}
+
+/* v's n blocks, next to each other, locked and not valid, read: those that can't be are left so */
+static void
+readrun(Buf **v, int n)
+{
+	uchar *run;
+	int i, ok;
+
+	run = n > 1 ? malloc(n*Bsize) : nil;
+	ok = run != nil && tryread(v[0]->dev, run, v[0]->no, n);
+	for(i = 0; i < n; i++){
+		if(ok)
+			memmove(v[i]->data, run + i*Bsize, Bsize);
+		else if(run == nil)	/* one, or no memory */
+			ok = tryread(v[i]->dev, v[i]->data, v[i]->no, 1);
+		ilock(&bcachelock);
+		if(ok)
+			v[i]->flags |= Bvalid;
+		else
+			lruback(v[i]);
+		iunlock(&bcachelock);
+		brelse(v[i]);
+		if(run == nil)
+			ok = 0;
+	}
+	free(run);
+}
+
+/*
+ * The n blocks from no will be wanted: those not in the cache are read,
+ * as many at once as are next to each other. A read that fails is for the
+ * bread that wants the block to find out.
+ */
+void
+bahead(Bdev *d, uvlong no, int n)
+{
+	Buf *v[Nbcluster], *b;
+	int k;
+
+	k = 0;
+	for(; n > 0 && no < d->nblock; n--, no++){
+		b = bnew(d, no);
+		if(b != nil)
+			v[k++] = b;
+		if(k > 0 && (b == nil || k == Nbcluster)){
+			readrun(v, k);
+			k = 0;
+		}
+	}
+	if(k > 0)
+		readrun(v, k);
 }
 
 void
@@ -423,17 +575,18 @@ brelse(Buf *b)
 void
 bdwrite(Buf *b)
 {
+	int full;
+
 	ilock(&bcachelock);
 	unpin(b);
-	if((b->flags & Bdirty) == 0 && ndirty >= bdirtymax){
-		iunlock(&bcachelock);
-		bwrite(b);
-		return;
-	}
+	full = (b->flags & Bdirty) == 0 && ndirty >= bdirtymax;
 	b->flags |= Bvalid;
 	setdirty(b);
 	iunlock(&bcachelock);
-	brelse(b);
+	if(full)
+		writeout(b);	/* now, and the dirty ones next to it, making room for more */
+	else
+		brelse(b);
 }
 
 void
@@ -447,7 +600,7 @@ bwrite(Buf *b)
 		brelse(b);
 		nexterror();
 	}
-	bio(b, 1);
+	bio(b->dev, b->data, b->no, 1, 1);
 	poperror();
 	ilock(&bcachelock);
 	setclean(b);
@@ -492,7 +645,7 @@ bdiscard(Buf *b)
  * kept against its device for bsync to report, and the block forgotten.
  */
 static void
-writeout(Buf *b)
+writeone(Buf *b)
 {
 	Bdev *d;
 
@@ -506,32 +659,96 @@ writeout(Buf *b)
 		iunlock(&bcachelock);
 		return;
 	}
-	bio(b, 1);
+	bio(d, b->data, b->no, 1, 1);
 	poperror();
 	ilock(&bcachelock);
 	setclean(b);
 	iunlock(&bcachelock);
 }
 
+/* v's n blocks, next to each other, in one transfer; or if that fails, each alone, to find which it is */
+static void
+writerun(Buf **v, int n)
+{
+	uchar *volatile run;
+	int i;
+
+	run = n > 1 ? malloc(n*Bsize) : nil;
+	if(run != nil){
+		for(i = 0; i < n; i++)
+			memmove(run + i*Bsize, v[i]->data, Bsize);
+		if(!waserror()){
+			bio(v[0]->dev, run, v[0]->no, n, 1);
+			poperror();
+			free(run);
+			ilock(&bcachelock);
+			for(i = 0; i < n; i++)
+				setclean(v[i]);
+			iunlock(&bcachelock);
+			return;
+		}
+		free(run);
+	}
+	for(i = 0; i < n; i++)
+		writeone(v[i]);
+}
+
 /*
- * d's dirty blocks, oldest first, as many as there were when it began
- * (those dirtied meanwhile can wait). If wait, every one, waiting for
- * those others hold; else those nobody holds.
+ * A dirty block to be written with b, locked: block no if it's dirty too
+ * and can be had without waiting. With bcachelock held.
+ */
+static Buf*
+companion(Bdev *d, uvlong no)
+{
+	Buf *b;
+
+	b = lookup(d, no);
+	if(b == nil || (b->flags & Bdirty) == 0 || !canqlock(&b->lk))
+		return nil;
+	hold(b);
+	return b;
+}
+
+/* the dirty block b, held and locked, written with those next to it, and all let go */
+static void
+writeout(Buf *b)
+{
+	Buf *v[2*Nbcluster], *x;
+	int lo, hi;
+
+	lo = hi = Nbcluster;	/* v[lo..hi), b in the middle */
+	v[hi++] = b;
+	ilock(&bcachelock);
+	while(hi - lo < Nbcluster && b->no >= (uvlong)(Nbcluster - lo + 1) &&
+	      (x = companion(b->dev, b->no - (Nbcluster - lo + 1))) != nil)
+		v[--lo] = x;
+	while(hi - lo < Nbcluster && (x = companion(b->dev, b->no + (hi - Nbcluster))) != nil)
+		v[hi++] = x;
+	iunlock(&bcachelock);
+	writerun(v + lo, hi - lo);
+	while(lo < hi)
+		brelse(v[lo++]);
+}
+
+/*
+ * d's dirty blocks, oldest first, those that were when it began (those
+ * dirtied meanwhile can wait, but may go with one next to them). If wait,
+ * every one, waiting for those others hold; else those nobody holds.
  */
 static void
 writedirty(Bdev *d, int wait)
 {
 	Buf *b;
-	usize n;
+	u64 last;
 
 	ilock(&bcachelock);
-	n = d->ndirty;
+	last = dirtyseq;
 	iunlock(&bcachelock);
-	while(n-- > 0){
+	for(;;){
 		ilock(&bcachelock);
 		for(b = d->dhead; b != nil && !wait && b->ref != 0; b = b->dnext)
 			;
-		if(b == nil){
+		if(b == nil || b->dseq > last){
 			iunlock(&bcachelock);
 			return;
 		}
@@ -548,7 +765,8 @@ writedirty(Bdev *d, int wait)
 		}
 		if(b->flags & Bdirty)
 			writeout(b);
-		brelse(b);
+		else
+			brelse(b);
 	}
 }
 
@@ -591,6 +809,7 @@ bsync(Bdev *d)
 {
 	writedirty(d, 1);
 	writeerr(d);
+	devflush(d);
 }
 
 Bdev*
@@ -672,13 +891,15 @@ bdevclose(Bdev *d)
 		freebuf(gone);
 	}
 	uncommit(n);
-	cclose(d->c);
 	if(waserror()){
+		cclose(d->c);
 		free(d);
 		nexterror();
 	}
 	writeerr(d);
+	devflush(d);
 	poperror();
+	cclose(d->c);
 	free(d);
 }
 

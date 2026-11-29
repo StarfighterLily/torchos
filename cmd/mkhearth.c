@@ -4,7 +4,7 @@
  * (kernel/port/hearth/) built for user mode, as the host's
  * tools/hearth/mkhearth.c is for the host.
  *
- *	mkhearth [-s size] [-n name] [-u uuid] [-r tar|dir] file
+ *	mkhearth [-s size] [-o offset] [-n name] [-u uuid] [-r tar|dir] file
  */
 #include "hearthsys.h"		/* u.h and libc.h first */
 #include "hearth.h"
@@ -18,7 +18,7 @@ static Hfs *fs;
 static noreturn void
 usage(void)
 {
-	fprint(2, "usage: mkhearth [-s size] [-n name] [-u uuid] [-r tar|dir] file\n");
+	fprint(2, "usage: mkhearth [-s size] [-o offset] [-n name] [-u uuid] [-r tar|dir] file\n");
 	exits("usage");
 }
 
@@ -239,7 +239,7 @@ void
 main(int argc, char **argv)
 {
 	char *name, *root, *file;
-	u64 sz;
+	u64 sz, base, most;
 	uchar uuid[16];
 	int haveuuid, fd;
 	Bdev *dev;
@@ -248,9 +248,11 @@ main(int argc, char **argv)
 	name = "torch";
 	root = nil;
 	sz = 0;
+	base = 0;
 	haveuuid = 0;
 	ARGBEGIN{
 	case 's': sz = size(EARGF(usage())); break;
+	case 'o': base = size(EARGF(usage())); break;
 	case 'n': name = EARGF(usage()); break;
 	case 'u': parseuuid(EARGF(usage()), uuid); haveuuid = 1; break;
 	case 'r': root = EARGF(usage()); break;
@@ -262,9 +264,9 @@ main(int argc, char **argv)
 	if(!haveuuid)
 		randuuid(uuid);
 
-	/* -s: a file made that size, or a partition used that far */
+	/* -s: a file made that size, or a partition used that far; with -o, part of what's there */
 	fd = -1;
-	if(sz != 0)
+	if(sz != 0 && base == 0)
 		fd = create(file, ORDWR, 0666);
 	if(fd < 0)
 		fd = open(file, ORDWR);
@@ -272,9 +274,10 @@ main(int argc, char **argv)
 		sysfail(file);
 	if(dirfstat(fd, &d) < 0)
 		sysfail(file);
-	if(sz == 0 || (d.length > 0 && (u64)d.length < sz))
-		sz = d.length;
-	dev = bdevopen(fd, sz / Hbsize);
+	most = (u64)d.length > base ? d.length - base : 0;
+	if(sz == 0 || ((most > 0 || base > 0) && most < sz))
+		sz = most;
+	dev = bdevopen(fd, base, sz / Hbsize);
 	if(dev == nil)
 		fail(file, "out of memory");
 	if(waserror())

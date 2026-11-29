@@ -4,6 +4,7 @@
     python tools/crashtest.py                    200 runs, 4 at a time, BIOS
     python tools/crashtest.py --runs 20 --seed 7 --jobs 2 --fw uefi
     python tools/crashtest.py --runs 1 --seed 123 --keep     one run again, its disk and logs kept
+    python tools/crashtest.py --power            10 runs, each the power cut at 40 moments of the disk's log
 
 Each run makes a fresh disk with a Hearth partition (the host's mkhearth) and boots Torch with
 init=/bin/crashfs (cmd/crashfs.c) and crash=write: it attaches the partition and changes it, op after op, printing
@@ -11,6 +12,13 @@ init=/bin/crashfs (cmd/crashfs.c) and crash=write: it attaches the partition and
 with crash=check attaches it, which replays the journal, lists every directory and file (its length and an FNV-1a
 hash) and detaches it. The listing must be what this script's model of the same op sequence has after some K ops, K
 no less than the last "synced" seen; then hearthck of the partition must find nothing wrong.
+
+QEMU killed loses nothing the disk was given: the host has it. A power cut loses what the disk was given and not told
+to flush, so with --power the disk's writes and flushes are logged (QEMU's blklogwrites) and after the run, for moments
+in the log, the disk is made as a cut then could leave it: everything before the last flush, and of the writes since, any
+sectors, in any order. Each time the file system mounts (tests/host/hearthls.c), hearthck finds nothing wrong, and the
+listing is the model's after some K ops, K no less than with none of those writes: what's flushed stays. At the log's
+end, with nothing after the last flush, K is no less than the last "synced": an fsync that returned is on the disk.
 
 The model here and cmd/crashfs.c's op() make the same sequence from the seed: change one, change the other.
 The logs of a failed run are kept in build/ARCH/crash/.
@@ -21,6 +29,8 @@ import os
 import random
 import re
 import shutil
+import struct
+import subprocess
 import sys
 import time
 import types
@@ -149,11 +159,17 @@ def matches(seed, maxbytes, synced, listing):
     return None
 
 
-def boot(image, disk, work, fw, until, timeout):
-    """Run QEMU until the serial log has until (then stop it), or it ends; the log."""
+def boot(image, disk, work, fw, until, timeout, log=None):
+    """Run QEMU until the serial log has until (then stop it), or it ends; the log. The disk's writes go to log."""
+    if log is None:
+        drive = ["-drive", f"file={disk},if=none,id=disk0,format=raw"]
+    else:
+        disk, name = disk.replace("\\", "/"), log.replace("\\", "/")
+        drive = ["-blockdev", f"driver=file,filename={disk},node-name=diskfile",
+                 "-blockdev", f"driver=file,filename={name},node-name=logfile",
+                 "-blockdev", "driver=blklogwrites,node-name=disk0,file=diskfile,log=logfile"]
     q = qemu.Qemu(image, "x86_64", fw, smp=1, mem="256M", workdir=work,
-                  extra=["-drive", f"file={disk},if=none,id=disk0,format=raw",
-                         "-device", "virtio-blk-pci,drive=disk0"])
+                  extra=drive + ["-device", "virtio-blk-pci,drive=disk0"])
     for attempt in range(3):
         try:
             q.start()
@@ -176,6 +192,99 @@ def boot(image, disk, work, fw, until, timeout):
     return q.text()
 
 
+def readlog(path):
+    """A blklogwrites log (dm-log-writes's format): [(byte offset, data)], a flush being (None, None)."""
+    with open(path, "rb") as f:
+        log = f.read()
+    if len(log) < 512:
+        return []
+    magic, version, count, size = struct.unpack_from("<QQQI", log)
+    if magic != 0x6A736677736872 or version != 1:
+        return []               # QEMU writes its superblock at the first flush
+    out = []
+    at = size
+    for _ in range(count):
+        sector, sectors, flags, datalen = struct.unpack_from("<QQQQ", log, at)
+        at += size
+        if flags & 1:
+            out.append((None, None))
+        if sectors > 0 and not flags & (4 | 8):
+            out.append((sector * size, log[at:at + sectors * size]))
+            at += sectors * size
+    return out
+
+
+def whose(disk, case, seed, maxbytes, least, work, tag):
+    """The op K, at least least, the file system on the disk image is as of, and what's wrong with it."""
+    start, size = torchrun.fsplace(case, case.hearth[0])
+    img = os.path.join(work, tag + "-cut.img")
+    with open(img, "wb") as f:
+        f.write(disk)
+    r = subprocess.run([torchrun.hearthtool("hearthls"), str(start), str(size), img], capture_output=True, text=True)
+    if r.returncode != 0:
+        return None, f"it won't mount: {(r.stdout + r.stderr).strip()}"
+    k = matches(seed, maxbytes, least, r.stdout.splitlines())
+    if k is None:
+        return None, f"it matches no state of the model after op {least} or a later one"
+    bad = torchrun.fsck(img, *torchrun.fsplace(case, case.hearth[0]))
+    return k, bad
+
+
+def cuts(base, log, case, seed, maxbytes, synced, rng, work, tag):
+    """The power cut at moments in the log: what went wrong, or None, and a line about it."""
+    flushes = [i for i, (off, _) in enumerate(log) if off is None]
+    if not flushes:
+        return "the disk was never flushed", ""
+    start, _ = torchrun.fsplace(case, case.hearth[0])
+    moments = sorted(rng.randrange(len(log)) for _ in range(40))
+    # and at flushes, when there's most that may be lost
+    moments = sorted(moments + [rng.choice(flushes) for _ in range(30)])
+    disk = bytearray(base)
+    done = 0
+    lost = 0
+    floor = {}
+    for m in moments:
+        last = max([i for i in flushes if i < m], default=-1)
+        for off, data in log[done:last + 1]:
+            if off is not None:
+                disk[off:off + len(data)] = data
+        done = max(done, last + 1)
+        if disk[start + 4096:start + 4104] != b"HEARTH1\0":
+            continue
+        if last not in floor:
+            k, bad = whose(disk, case, seed, maxbytes, max(floor.values(), default=0), work, tag)
+            if bad:
+                return f"cut after flush {last}, nothing since kept: {bad}", ""
+            floor[last] = k
+        cut = bytearray(disk)
+        sectors = []
+        for off, data in log[last + 1:m]:
+            if off is not None:
+                sectors += [(off + s, data[s:s + 512]) for s in range(0, len(data), 512)]
+        # each moment loses its own share, from nearly none to nearly all, or just a few: what only they'd show
+        if sectors and rng.random() < 0.5:
+            gone = set(rng.sample(range(len(sectors)), min(len(sectors), rng.randrange(1, 4))))
+            kept = [s for i, s in enumerate(sectors) if i not in gone]
+        else:
+            share = rng.random()
+            kept = [s for s in sectors if rng.random() > share]
+        lost += len(sectors) - len(kept)
+        for off, data in kept:
+            cut[off:off + 512] = data
+        _, bad = whose(cut, case, seed, maxbytes, floor[last], work, tag)
+        if bad:
+            return f"cut at {m} of {len(log)}, {len(kept)} sectors of {len(sectors)} kept since flush {last}: {bad}", ""
+    for off, data in log[done:flushes[-1]]:
+        if off is not None:
+            disk[off:off + len(data)] = data
+    k, bad = whose(disk, case, seed, maxbytes, synced, work, tag)
+    if bad:
+        return f"fsync returned after op {synced}, and at the last flush: {bad}", ""
+    os.remove(os.path.join(work, tag + "-cut.img"))
+    return None, (f"{len(log) - len(flushes)} writes, {len(flushes)} flushes; {len(moments)} cuts, {lost} sectors lost; "
+                  f"synced {synced}, at the last flush as after op {k}")
+
+
 def run(n, seed, args, build, work):
     """One run: (seed, problem or None, a line about it)."""
     tag = f"crash{n}-{args.fw}"
@@ -186,8 +295,14 @@ def run(n, seed, args, build, work):
     torchrun.testdisk(disk, size, "gpt", case.parts)
     torchrun.mkfs(disk, case, build)
     rng = random.Random(seed)
-    after = rng.uniform(0, args.within)
+    after = rng.uniform(args.within / 2, args.within) if args.power else rng.uniform(0, args.within)
     logs = {}
+    base = log = None
+    if args.power:
+        with open(disk, "rb") as f:
+            base = f.read()
+        log = os.path.join(work, tag + "-disk.log")
+        open(log, "wb").close()
 
     def image(mode):
         path = os.path.join(work, f"{tag}-{mode}.img")
@@ -203,13 +318,15 @@ def run(n, seed, args, build, work):
                     f.write((text or "").replace("\r", ""))
         if problem is None and not args.keep:
             torchrun.discard(disk)
+            if log is not None:
+                torchrun.discard(log)
         for mode in ("write", "check"):
             p = os.path.join(work, f"{tag}-{mode}.img")
             if os.path.exists(p):
                 torchrun.discard(p)
         return seed, problem, line
 
-    w = boot(image("write"), disk, work, args.fw, ("crash: go", after), 120)
+    w = boot(image("write"), disk, work, args.fw, ("crash: go", after), 120, log)
     logs["write"] = w
     if w is None:
         return done("QEMU didn't start", "")
@@ -221,6 +338,10 @@ def run(n, seed, args, build, work):
     stats = f", {stats[-1][0]} commits and {stats[-1][1]} checkpoints by then" if stats else ""
     synced = [int(s) for s in re.findall(r"^synced (\d+)", w, re.M)]
     synced = synced[-1] if synced else 0
+
+    if args.power:
+        problem, line = cuts(base, readlog(log), case, seed, maxbytes, synced, rng, work, tag)
+        return done(problem, line + stats)
 
     c = boot(image("check"), disk, work, args.fw, None, 120)
     logs["check"] = c
@@ -251,7 +372,8 @@ def run(n, seed, args, build, work):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--runs", type=int, default=200)
+    ap.add_argument("--runs", type=int, default=None, help="200, or 10 with --power")
+    ap.add_argument("--power", action="store_true", help="cut the power at moments of the disk's log, losing what wasn't flushed")
     ap.add_argument("--jobs", type=int, default=4)
     ap.add_argument("--seed", type=int, default=None, help="the first run's seed (the rest follow it)")
     ap.add_argument("--within", type=float, default=12.0, help="kill within this many seconds of the start")
@@ -259,6 +381,8 @@ def main():
     ap.add_argument("--arch", default="x86_64")
     ap.add_argument("--keep", action="store_true", help="keep every run's disk and logs")
     args = ap.parse_args()
+    if args.runs is None:
+        args.runs = 10 if args.power else 200
     build = os.path.join(ROOT, "build", args.arch)
     work = os.path.join(build, "crash")
     os.makedirs(work, exist_ok=True)
