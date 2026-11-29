@@ -20,13 +20,21 @@ bind
 calls
 cat
 chmod
+cmp
 count
+cp
 crashfs
 date
+df
+diff
+du
 echo
+ed
 fatfs
 fault
 fcalls
+gunzip
+gzip
 heap
 hearthck
 hello
@@ -54,10 +62,13 @@ rofs
 sandbox
 script
 sleep
+tar
+test
 threads
 torture
 touch
 unmount
+walk
 wc
 % pwd
 /

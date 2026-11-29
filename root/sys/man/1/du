@@ -1,0 +1,29 @@
+.TH DU 1
+.SH NAME
+du \- how much is in files and directories
+.SH SYNOPSIS
+.B du
+[
+.B -abs
+]
+[
+.I file ...
+]
+.SH DESCRIPTION
+.I Du
+prints the size of each file named, or of what's in each directory
+(the current one if none is named), in KB, each file's length rounded
+up; for a directory, a line too for each one inside it, before it.
+.B -a
+prints a line for each file as well,
+.B -s
+only the total of each name given, and
+.B -b
+counts in bytes, with nothing rounded.
+.PP
+Sizes are the files' lengths, not the room they take on a disk. What's
+mounted in a directory counts; a directory bound inside itself isn't
+gone into.
+.SH SEE ALSO
+.IR df (1),
+.IR walk (1)

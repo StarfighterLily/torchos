@@ -17,7 +17,7 @@ mingw32-make test-all           the same on BIOS and UEFI: run before calling an
 mingw32-make budget             line counts against docs/design.md §6
 mingw32-make test-vbox          the same cases in VirtualBox, BIOS and EFI (ONLY= too): before a milestone is done
 mingw32-make vbox               boot in VirtualBox (BIOS, EFI): serial logs and screens in build/vbox
-mingw32-make hosttest           Hearth's shared code and libfat on the host, ASan+UBSan: random ops, faults, crashes, damage (minutes)
+mingw32-make hosttest           Hearth's shared code, libfat, libregexp, libflate, ed and diff on the host, ASan+UBSan (minutes)
 python tools/crashtest.py       Hearth in Torch, QEMU killed mid-write and booted again: 200 runs (--runs, --seed, --keep)
 python tools/qemu.py --headless --timeout 20 --shot build/shot.png      boot, print the serial log, save the screen
 python tools/qemu.py --headless --smp 1 --cmdline "root=rom test=null"  boot with another kernel command line
@@ -32,7 +32,7 @@ console (a `% ` prompt on the screen and the serial line); `exit` or Ctrl+D at r
 
 The userland: `lib/libc` (with `fcall.h`, 9P messages), `lib/libbio`, `lib/lib9p` (file servers), `lib/libthread`
 (procs, threads, channels: a program using it defines `threadmain`), `lib/libhearth` (Hearth's shared code built for
-programs: `mkhearth`, `hearthck`), `lib/libfat` (FAT: `fatfs`, `mkfat`); a program is `cmd/NAME.c`, or every `.c` in `cmd/NAME/` (rc). `/tmp` is a `ramfs`
+programs: `mkhearth`, `hearthck`), `lib/libfat` (FAT: `fatfs`, `mkfat`), `lib/libregexp` (`ed`), `lib/libflate` (`gzip`); a program is `cmd/NAME.c`, or every `.c` in `cmd/NAME/` (rc). `/tmp` is a `ramfs`
 that `/lib/startup` mounts.
 
 Skills in `.claude/skills/` have the detail: `torch-build` (build, test, writing cases), `torch-run` (booting and
@@ -50,8 +50,8 @@ kernel/include/  u.h (types) lib.h (print, mem*, str*) port.h (portable data and
                  architecture must provide)
 lib/libc/        the C library for programs; cmd/ a program per file, built into root.tar's /bin
 tools/           host tools in Python: mkimage (torch.img) mkdisk (disk.img) mkpart (GPT, MBR) mkiso mkxorriso mkroot mkar mkfont mksyms qemu torchrun budget
-                 hosttest fatck; in C tools/hearth/ (mkhearth, hearthck, the host's hearthsys.h: Hearth's code is shared) and
-                 tools/hostlib/ (u.h, libc.h: Torch's libraries built for the host's tests)
+                 hosttest (fatck regexpgen flatecheck progcheck); in C tools/hearth/ (mkhearth, hearthck, the host's hearthsys.h: Hearth's code is shared) and
+                 tools/hostlib/ (u.h, libc.h: Torch's libraries built for the host's tests; prog.h: its programs)
 tests/cases/     transcript tests; tests/expected/ their recorded output; tests/host/ tests built for the host
 root/            files that go into root.tar as they are
 third_party/     limine/ (binary release) fonts/ (Spleen). Not ours: don't edit

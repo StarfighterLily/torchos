@@ -1,0 +1,140 @@
+# os_files: the file programs on a root that's a Hearth (N5): Flare's os_files session in native form (its /tmp, on
+# its disk, is /home/t here, and its fcalls the native one), then what N5 has beside it: cp -r and -x and what it
+# refuses, cmp, du, df, walk, test. hearthck checks the file system after the run. VirtualBox runs it too.
+boot: disk
+cmdline: root=hearth:746f7263-6864-6973-6b00-000000000001
+timeout: 120
+---
+cd /home
+echo hello > t/a
+mkdir t
+echo hello > t/a
+echo more >> t/a
+cat t/a
+x=`{ls -l t/a}
+echo $x(1 2 3)
+cp t/a t/b
+mv t/b t/c
+ls t
+cat /lib/motd t/a > t/big
+wc t/big
+chmod -w t/c
+echo x > t/c
+x=`{ls -l t/c}
+echo $x(1)
+chmod +w t/c
+echo x > t/c
+chmod -w t/c
+rm t/c
+rm t
+rm -r t
+ls
+mkdir f
+fcalls f
+rm f
+cp
+cp t/a
+mkdir t t/d t/d/e
+echo one > t/d/one
+echo two > t/d/e/two
+chmod 500 t/d/e
+touch -t 86400 t/d/one
+cp t/d/one t/d/e/two t/nonesuch
+cp t/d t2
+cp -r t/d t2
+walk -e xnp t2
+cp -r t/d t2
+walk t2
+cp -rx t/d t3
+x=`{ls -l t2/one}
+y=`{ls -l t3/one}
+! ~ $x(4) 1970-01-02 && ~ $y(4) 1970-01-02 && echo -x kept the time
+cp t/d/one t/d/one
+cp t/d/one t/d
+cp -r t/d t/d/e
+chmod 700 t/d/e
+cp -r t/d t/d/e/new
+cp -r . t/d
+cp t/d/nonesuch t
+cp t/d/one t/d/e t
+chmod 400 t/d/e/two
+cp -x t/d/e/two t/two
+x=`{ls -l t/two}
+echo $x(1)
+cp t/d/one t/two
+cat t/two
+chmod 700 t2/e t3/e t2/d/e
+rm -r t2 t3
+cmp t/d/one t/d/one && echo the same
+cp t/d/one t/e1
+echo ona > t/e2
+cmp t/e1 t/e2
+cmp -s t/e1 t/e2; echo $status
+cmp -l t/e1 t/e2
+cmp -L t/e1 t/e2
+echo more >> t/e1
+echo one > t/e2
+cmp t/e1 t/e2
+cat t/e1 | cmp - t/e1 && echo through a pipe
+cmp t/e1 t/e2 4
+cmp t/e1 t/e2 0 1
+cmp t/e1 t/nonesuch
+cmp t/e1
+cp /bin/rc t/rc
+cmp /bin/rc t/rc && t/rc -c 'echo a copy of rc runs'
+rm t/rc
+echo 1234567 > t/e1
+du t
+du -a t
+du -b t
+du -s t t/e1
+du -ab t/d t/nonesuch
+walk t
+walk -d t
+walk -f t/d
+walk -n 1 t
+walk -n 2, t
+walk -n 1,1 t
+walk -x t/d /lib/startup
+walk -e sn t/e1 t/d/one
+walk -e xp t
+walk t/nonesuch
+walk -e z
+mkdir t/loop
+bind t t/loop
+walk t
+du -s t/loop
+unmount t/loop
+test -d t && echo a directory
+test -f t || echo not a file
+test -e t/nonesuch || echo not there
+test -f t/e1 -a -s t/e1 -a -r t/e1 -a -w t/e1 && echo a file with something in it
+test -x t/e1 || echo it does not run
+test -x /bin/ls && echo ls does
+chmod 600 t/two
+test -w t/two && echo two can be written
+chmod 400 t/two
+test -w t/two || echo two can not be
+test abc '=' abc -a abc '!=' abd && echo strings
+test -z '' -a -n x && echo none, some
+test 10 -gt 9 -a 10 -ge 10 -a -1 -lt 0 -a 3 -eq 3 -a 3 -ne 4 -a 3 -le 3 && echo numbers
+test ! '(' 1 -eq 1 -a 1 -eq 2 ')' && echo brackets
+test 1 -eq 2 -o 2 -eq 2 && echo or
+test t/e1 -nt t/d/one && test t/d/one -ot t/e1 && echo newer, older
+test t -same t/d/.. && echo the same
+test; echo $status
+test ''; echo $status
+test x && echo a word is so
+test -n '=' -n || echo '-n is a word there'
+test 1 -eq
+test 1 -eq x
+test '(' x
+test x y
+x=`{df main}
+~ $x(7) main && ~ $x(8) [0-9]* && ~ $x(11) *% && echo df
+df | wc -l
+df nonesuch
+cd /
+rm -r /home/t
+ls /home
+exit

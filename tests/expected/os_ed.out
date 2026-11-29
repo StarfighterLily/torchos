@@ -1,0 +1,300 @@
+Torch x86_64
+Torch: light it and see.
+% cd /home
+% echo Welcome to Torch. This is /lib/motd, read from the disk or the > motd
+% echo cartridge by /bin/init through open and read, in user mode. >> motd
+% ed motd
+123
+H
+,n
+1	Welcome to Torch. This is /lib/motd, read from the disk or the
+2	cartridge by /bin/init through open and read, in user mode.
+a
+a line added after the last
+and another
+.
+2
+cartridge by /bin/init through open and read, in user mode.
+/motd/
+Welcome to Torch. This is /lib/motd, read from the disk or the
+s/motd/MOTD/p
+Welcome to Torch. This is /lib/MOTD, read from the disk or the
+s/(read) from/\1 off/
+.n
+1	Welcome to Torch. This is /lib/MOTD, read off the disk or the
+1s/o/0/gp
+Welc0me t0 T0rch. This is /lib/MOTD, read 0ff the disk 0r the
+1,2j
+1p
+Welc0me t0 T0rch. This is /lib/MOTD, read 0ff the disk 0r thecartridge by /bin/init through open and read, in user mode.
+u
+1p
+Welc0me t0 T0rch. This is /lib/MOTD, read 0ff the disk 0r the
+$-1,$d
+=
+2
+g/o/s/[aeiou]/_/
+,p
+Welc0me t0 T0rch. This is /lib/MOTD, read 0ff the disk 0r the
+c_rtridge by /bin/init through open and read, in user mode.
+u
+,p
+Welc0me t0 T0rch. This is /lib/MOTD, read 0ff the disk 0r the
+cartridge by /bin/init through open and read, in user mode.
+v/Torch/d
+,p
+?
+line out of range
+q
+?
+changes not written
+w tmp.txt
+0
+Q
+% ed -p 'ed% ' tmp.txt
+0
+ed% $a
+three
+two
+one
+.
+ed% 2,3m0
+ed% ,n
+1	two
+2	one
+3	three
+ed% 3t$
+ed% ,n
+1	two
+2	one
+3	three
+4	three
+ed% 1ka
+ed% 'a,'a+1p
+two
+one
+ed% x
+?
+ed% h
+unknown command
+ed% /nothing/
+?
+ed% 5
+?
+ed% ,s/e/E/2
+ed% ,p
+two
+one
+threE
+threE
+ed% r /lib/motd
+25
+ed% w
+45
+ed% !wc -c tmp.txt
+     45 tmp.txt
+!
+ed% q
+% cat tmp.txt
+two
+one
+threE
+threE
+Torch: light it and see.
+% ed -p 'ed% '
+ed% H
+ed% a
+zéro été 日本
+	tab\back
+.
+ed% ,l
+zéro été 日本$
+\ttab\\back$
+ed% 1s/é./<&>/gp
+z<ér>o <ét><é >日本
+ed% s/[本日]+$/(&)/p
+z<ér>o <ét><é >(日本)
+ed% s/ /\
+/g
+ed% ,n
+1	z<ér>o
+2	<ét><é
+3	>(日本)
+4		tab\back
+ed% g/[ <]/s/$/!/\
+a\
+after that\
+.\
+-p
+z<ér>o!
+<ét><é!
+ed% ,n
+1	z<ér>o!
+2	after that
+3	<ét><é!
+4	after that
+5	>(日本)
+6		tab\back
+ed% 1,3g/e/m$
+ed% ,n
+1	z<ér>o!
+2	<ét><é!
+3	after that
+4	>(日本)
+5		tab\back
+6	after that
+ed% ?z<?
+z<ér>o!
+ed% //s/x*/-/gp
+-z-<-é-r->-o-!-
+ed% ?a?
+after that
+ed% w
+?
+no file name
+ed% f u.txt
+u.txt
+ed% w
+69
+ed% 1W u.txt
+17
+ed% 1,2w! u.txt
+?
+what is ! u.txt
+ed% w /lib/nonesuch/x
+?
+/lib/nonesuch/x: file does not exist
+ed% w /dev
+?
+/dev: file is a directory
+ed% 1,$d
+ed% 1p
+?
+line out of range
+ed% i
+x
+.
+ed% s/x/xx/p
+xx
+ed% s//&&&&&&&&/gp
+xxxxxxxxxxxxxxxx
+ed% s/.+/&&&&&&&&&&&&&&&&/
+ed% s/.+/&&&&&&&&&&&&&&&&/
+ed% s/.+/&&&&&&&&&&&&&&&&/
+ed% s/x/y/60000
+ed% s/y.*//
+ed% s/.*/[&]/
+ed% s/\[xx/&\
+/
+ed% 1p
+[xx
+ed% =
+2
+ed% w long.txt
+60003
+ed% e nonesuch
+?
+nonesuch: file does not exist
+ed% e /lib
+?
+/lib: is a directory
+ed% e u.txt
+86
+ed% wq
+86
+% wc long.txt
+      2       2   60003 long.txt
+% cat u.txt
+-z-<-é-r->-o-!-
+<ét><é!
+after that
+>(日本)
+	tab\back
+after that
+-z-<-é-r->-o-!-
+% echo typed > t
+% ed -p 'ed% ' t
+6
+ed% a
+the text so far
+
+?
+ed% ,n
+1	typed
+2	the text so far
+ed% ^X
+?
+ed% k1
+?
+ed% m
+?
+ed% mx
+?
+ed% s
+?
+ed% //
+?
+ed% s/(/x/
+?
+ed% s/a/b/q
+?
+ed% g/x/g/y/p
+?
+ed% d junk
+?
+ed% 3p
+?
+ed% p3
+?
+ed% 1;$p
+typed
+the text so far
+ed% ,+1p
+?
+ed% 1,
+the text so far
+ed% -
+typed
+ed% .+1p
+the text so far
+ed% q
+?
+ed% q
+% echo one > t
+% ed -p 'ed% ' t
+4
+ed% a
+zwei
+.
+ed% ?
+ed% % cat t
+one
+% chmod 400 t
+% ed -p 'ed% ' t
+4
+ed% 1s/one/1/
+ed% w
+?
+ed% h
+t: permission denied
+ed% q
+?
+ed% Q
+% chmod 600 t
+% { echo 1i; echo zero; echo .; echo ',s/e/E/'; echo W; echo q; echo q } | ed - t
+% cat t
+one
+zEro
+onE
+% echo ,p | ed t
+13
+one
+zEro
+onE
+% ed -x
+usage: ed [-] [-p prompt] [file]
+% ed a b
+usage: ed [-] [-p prompt] [file]
+% rm motd tmp.txt u.txt long.txt t
+% ls
+% exit

@@ -1,0 +1,274 @@
+/*
+ * prog.c: the host's side of tools/hostlib/prog.h. Exits 0 for success,
+ * 1 for any other status, 3 for a usage message.
+ */
+#include <fcntl.h>
+#include <sys/stat.h>
+#ifdef _WIN32
+#include <io.h>
+#define hopen	_open
+#define hread	_read
+#define hwrite	_write
+#define hclose	_close
+#define hseek	_lseeki64
+#define Bin	_O_BINARY
+#else
+#include <unistd.h>
+#define hopen	open
+#define hread	read
+#define hwrite	write
+#define hclose	close
+#define hseek	lseek
+#define Bin	0
+#endif
+#include <errno.h>
+
+static int	sysopen(char *name, int flags) { return hopen(name, flags|Bin, 0666); }
+static long	sysread(int fd, void *b, long n) { return hread(fd, b, n); }
+static long	syswrite(int fd, const void *b, long n) { return hwrite(fd, b, n); }
+static int	sysclose(int fd) { return hclose(fd); }
+static long long	sysseek(int fd, long long o, int w) { return hseek(fd, o, w); }
+static int	sysstat(char *name, long long *size, int *dir) { struct stat s; if(stat(name, &s) < 0) return -1; *size = s.st_size; *dir = (s.st_mode & S_IFDIR) != 0; return 0; }
+static int	sysflags(int mode, int make) { return (mode == 0 ? O_RDONLY : mode == 1 ? O_WRONLY : O_RDWR) | (make ? O_CREAT|O_TRUNC : 0); }
+
+#include "prog.h"
+#undef main
+#include <string.h>
+
+int	progmain(int, char**);
+
+static int
+failed(void)
+{
+	werrstr("%s", errno == ENOENT ? "file does not exist" : strerror(errno));
+	return -1;
+}
+
+int
+open(char *name, int mode)
+{
+	int fd;
+
+	fd = sysopen(name, sysflags(mode, 0));
+	return fd < 0 ? failed() : fd;
+}
+
+int
+create(char *name, int mode, u32 perm)
+{
+	int fd;
+
+	USED(perm);
+	fd = sysopen(name, sysflags(mode, 1));
+	return fd < 0 ? failed() : fd;
+}
+
+long
+read(int fd, void *b, long n)
+{
+	n = sysread(fd, b, n);
+	return n < 0 ? failed() : n;
+}
+
+long
+write(int fd, void *b, long n)
+{
+	n = syswrite(fd, b, n);
+	return n < 0 ? failed() : n;
+}
+
+int
+close(int fd)
+{
+	return sysclose(fd);
+}
+
+vlong
+seek(int fd, vlong off, int whence)
+{
+	return sysseek(fd, off, whence);
+}
+
+void
+exits(char *msg)
+{
+	exit(msg == nil || *msg == 0 ? 0 : strcmp(msg, "usage") == 0 ? 3 : 1);
+}
+
+/* the host's, with %r the error string put in first */
+int
+vsnprint(char *buf, int n, const char *fmt, va_list arg)
+{
+	char f[1024], err[ERRMAX], *d;
+	int k;
+
+	err[0] = 0;
+	d = f;
+	for(; *fmt != 0; fmt++){
+		if(fmt[0] == '%' && fmt[1] == 'r'){
+			errstr(err, sizeof err);
+			for(char *s = err; *s != 0; s++)
+				if((*d++ = *s) == '%')
+					*d++ = '%';
+			errstr(err, sizeof err);
+			fmt++;
+		}else if(fmt[0] == '%' && fmt[1] == '%'){
+			*d++ = *fmt++;
+			*d++ = *fmt;
+		}else
+			*d++ = *fmt;
+	}
+	*d = 0;
+	k = vsnprintf(buf, n, f, arg);
+	return k < n ? k : n-1;
+}
+
+char*
+vsmprint(const char *fmt, va_list arg)
+{
+	char *s;
+
+	if((s = malloc(65536)) == nil)
+		return nil;
+	vsnprint(s, 65536, fmt, arg);
+	return realloc(s, strlen(s) + 1);
+}
+
+int
+snprint(char *buf, int n, const char *fmt, ...)
+{
+	va_list a;
+	int k;
+
+	va_start(a, fmt);
+	k = vsnprint(buf, n, fmt, a);
+	va_end(a);
+	return k;
+}
+
+char*
+smprint(const char *fmt, ...)
+{
+	va_list a;
+	char *s;
+
+	va_start(a, fmt);
+	s = vsmprint(fmt, a);
+	va_end(a);
+	return s;
+}
+
+int
+fprint(int fd, const char *fmt, ...)
+{
+	va_list a;
+	char *s;
+	int n;
+
+	va_start(a, fmt);
+	s = vsmprint(fmt, a);
+	va_end(a);
+	n = write(fd, s, strlen(s));
+	free(s);
+	return n;
+}
+
+void
+sysfatal(const char *fmt, ...)
+{
+	va_list a;
+	char *s;
+
+	va_start(a, fmt);
+	s = vsmprint(fmt, a);
+	va_end(a);
+	write(2, s, strlen(s));
+	write(2, "\n", 1);
+	exits("fatal");
+}
+
+char*
+strdup(const char *s)
+{
+	char *t;
+
+	if((t = malloc(strlen(s) + 1)) != nil)
+		strcpy(t, s);
+	return t;
+}
+
+int
+dirstat(char *name, Dir *d)
+{
+	long long size;
+	int dir;
+
+	memset(d, 0, sizeof *d);
+	if(sysstat(name, &size, &dir) < 0)
+		return failed();
+	d->mode = dir ? DMDIR|0777 : 0666;
+	d->length = size;
+	return 0;
+}
+
+int
+dirfstat(int fd, Dir *d)
+{
+	USED(fd);
+	memset(d, 0, sizeof *d);
+	return 0;
+}
+
+long
+dirread(int fd, Dir **d)
+{
+	USED(fd);
+	*d = nil;
+	werrstr("no directories on the host");
+	return -1;
+}
+
+int
+notify(void (*f)(void*, char*))
+{
+	USED(f);
+	return 0;
+}
+
+int
+noted(int how)
+{
+	USED(how);
+	return -1;
+}
+
+int
+fork(void)
+{
+	werrstr("no fork on the host");
+	return -1;
+}
+
+int
+exec(char *name, char **argv)
+{
+	USED(name);
+	USED(argv);
+	return -1;
+}
+
+int
+waitpid(void)
+{
+	return -1;
+}
+
+int
+main(int argc, char **argv)
+{
+#ifdef _WIN32
+	_setmode(0, _O_BINARY);
+	_setmode(1, _O_BINARY);
+#endif
+	return progmain(argc, argv);
+}

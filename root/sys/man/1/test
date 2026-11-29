@@ -1,0 +1,98 @@
+.TH TEST 1
+.SH NAME
+test \- whether something is so
+.SH SYNOPSIS
+.B test
+.I expr
+.SH DESCRIPTION
+.IR Test 's
+status is null if the expression is so, and
+.B false
+if not, for
+.IR rc (1)'s
+.B if
+and
+.BR while .
+It's made of
+.TP
+.BI -e " file"
+there's such a file;
+.TP
+.BI -f " file"
+it's not a directory;
+.TP
+.BI -d " file"
+it is one;
+.TP
+.BI -r " file"
+it can be read (opened and closed again, to see);
+.TP
+.BI -w " file"
+it can be written;
+.TP
+.BI -x " file"
+it can be run, or is a directory that can be gone into;
+.TP
+.BI -s " file"
+there's something in it;
+.TP
+.BI -A " file"
+it's only added to;
+.TP
+.BI -L " file"
+only one at a time can open it;
+.TP
+.IB file1 " -nt " file2
+the first was written after the second;
+.TP
+.IB file1 " -ot " file2
+or before;
+.TP
+.IB file1 " -same " file2
+they're one file;
+.TP
+.BI -n " string"
+the string isn't empty;
+.TP
+.BI -z " string"
+it is;
+.TP
+.I string
+the same as
+.BR -n ;
+.TP
+.IB s1 " = " s2
+.PD 0
+.TP
+.IB s1 " != " s2
+.PD
+the strings are the same, or aren't;
+.TP
+.IB n1 " -eq " n2
+the numbers are the same; and
+.BR -ne ,
+.BR -lt ,
+.BR -le ,
+.BR -gt ,
+.BR -ge ;
+.TP
+.BI ! " expr"
+not so;
+.TP
+.IB expr " -a " expr
+both;
+.TP
+.IB expr " -o " expr
+either, after the
+.BR -a s;
+.TP
+.BI ( " expr " )
+.PP
+each a separate argument. Rc needs
+.B =
+and the brackets quoted.
+.SH SEE ALSO
+.IR rc (1),
+whose
+.B ~
+compares strings with patterns

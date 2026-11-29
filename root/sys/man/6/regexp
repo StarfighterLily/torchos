@@ -1,0 +1,70 @@
+.TH REGEXP 6
+.SH NAME
+regexp \- regular expressions
+.SH DESCRIPTION
+A regular expression is a pattern that some strings match. A string is searched for the first place that matches:
+.TP
+.I c
+a character matches itself, but for those below;
+.TP
+.BI \e c
+one of those as itself;
+.TP
+.B .
+any character but a newline;
+.TP
+.BI [ abc ]
+any one of those in the brackets, where
+.IB a - z
+is all those between, a
+.B ]
+that's first is itself, and
+.B \e
+takes away a character's meaning;
+.TP
+.BI [^ abc ]
+any one that isn't, nor a newline;
+.TP
+.B ^
+nothing, at the start of a line;
+.TP
+.B $
+nothing, at the end of one;
+.TP
+.IB e *
+any number of what
+.I e
+matches, one after another, or none;
+.TP
+.IB e +
+one or more;
+.TP
+.IB e ?
+one or none;
+.TP
+.IB "e1 e2"
+(with nothing between) what
+.I e1
+matches and then what
+.I e2
+does;
+.TP
+.IB e1 | e2
+what either does;
+.TP
+.BI ( e )
+the same as
+.IR e :
+together, for what comes after, and remembered.
+.PP
+The order above is that of how tightly they hold, closest first. Characters are Unicode's, in UTF-8; a byte that isn't
+UTF-8 counts as one.
+.PP
+Where there's more than one match, the one that starts first is found; of those, the one that takes the first way of each
+.BR |
+and as many turns of each loop as lets the rest match. (Plan 9's finds the longest, which is the same but for some uses of
+.BR | .)
+A loop takes a turn that matches nothing only if it takes no other.
+.SH SEE ALSO
+.IR ed (1),
+.IR regexp (2)

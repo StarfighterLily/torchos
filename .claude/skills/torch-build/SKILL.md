@@ -17,8 +17,9 @@ mingw32-make test-all               # BIOS and UEFI: required before a change is
 mingw32-make budget                 # line budget (docs/design.md §6)
 mingw32-make test-vbox              # the same cases in VirtualBox, BIOS and EFI, 2 at a time: before a milestone is done
 mingw32-make vbox                   # boot in VirtualBox, BIOS and EFI (tools/vbox.py)
-mingw32-make hosttest               # Hearth's shared code and libfat on the host, ASan+UBSan (SEEDS=n, 8 by default; minutes)
-python tools/hosttest.py --dir build/hearth --root build/x86_64/root.tar --only fat     libfat's alone (a minute)
+mingw32-make hosttest               # Hearth's shared code, libfat, libregexp, libflate, ed and diff on the host, ASan+UBSan (SEEDS=n, 8 by default; minutes)
+python tools/hosttest.py --dir build/hearth --root build/x86_64/root.tar --only fat     libfat's alone (a minute);
+                                    or hearth, regexp, flate, prog (ed and diff)
 python tools/fatck.py image [--at BYTES] [--list]   check a FAT file system in an image
 python tools/crashtest.py           # Hearth in Torch: QEMU killed mid-write, booted again, checked (200 runs, ~30 min)
 python tools/crashtest.py --runs 1 --seed N --keep   # one run again: disk and logs left in build/x86_64/crash/
@@ -80,6 +81,10 @@ hearth: 1 -n main                   mkhearth (build/hearth, host) into partition
                                     must `echo detach main > '#H/ctl'` before exit, or say:
 fat: 1                              partition 1 (or "disk") holds a FAT file system after the run: fatck.py checks it;
                                     may repeat (fat_files)
+tar: 1 lib/ lib/motd                partition 1 begins with a tar archive (gzipped or not) of just these after the run:
+                                    Python's tarfile reads it, and what root.tar has too must be the same (os_tar)
+mktar: 2 gnu gz                     partition 2 begins with an archive made by Python's tarfile: long names (pax or gnu),
+                                    links, names with .. (torchrun.py's mktar(); os_tar)
 hearthck: no                        left attached on purpose (a journal to replay: hearthck refuses it)
 boot: disk                          boot from a disk made as disk.img is (tools/mkdisk.py: GPT, esp, hearth from
                                     root.tar) instead of torch.img; with cmdline: root=hearth:746f7263-6864-6973-6b00-

@@ -23,6 +23,7 @@ strecpy(char *d, char *e, const char *s)
 	return d;
 }
 
+#ifndef snprint	/* prog.c has its own, with %r */
 int
 snprint(char *buf, int n, const char *fmt, ...)
 {
@@ -34,6 +35,7 @@ snprint(char *buf, int n, const char *fmt, ...)
 	va_end(a);
 	return k < n ? k : n-1;
 }
+#endif
 
 void
 werrstr(const char *fmt, ...)

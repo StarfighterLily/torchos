@@ -1,0 +1,44 @@
+# os_diff: diff (N5) in /tmp (a ramfs): its usual form, -u, -e put through ed, -b and -w; a last line with no newline;
+# binary files, pipes, a file and a directory, directories, -r, the errors, the status. That what it says makes the
+# one file from the other, and is as short as can be, is checked on the host (tools/progcheck.py).
+cmdline: root=rom
+timeout: 120
+---
+cd /tmp
+for(i in a b c d e f g h i j k l) echo $i >> x
+for(i in a B c d e f g h j k l m m) echo $i >> y
+diff x x; echo status $status
+diff x y
+echo status $status
+diff -u x y
+diff -e x y
+cp x z
+{ diff -e x y; echo w; echo q } | ed - z
+cmp z y && echo the script made y
+diff /dev/null x | read -n 2
+diff x /dev/null | read
+echo . > p; echo .. >> p; echo . >> p
+cp /dev/null q
+{ diff -e q p; echo w; echo q } | ed - q
+cat q
+cat x | diff - y | wc -l
+diff <x - y | wc -l
+echo a' 'b > p; echo ' a	b ' > q
+diff -b p q | wc -l
+diff -w p q && echo the same but for blanks
+echo -n one > p; echo one > q
+diff p q
+diff -u q p
+cp /bin/echo p; cp /bin/cat q
+diff p q; echo $status
+mkdir d e d/s e/s
+cp x d; cp y e/x; cp x e/y; echo 1 > d/s/one; echo 2 > e/s/one; echo f > d/mixed; mkdir e/mixed; cp y d/same; cp y e/same
+diff d e
+diff -r d e
+diff -ru d/s e/s
+diff d x
+diff y e
+diff x nonesuch; echo $status
+diff x
+diff -eu x y
+exit

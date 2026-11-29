@@ -1,0 +1,103 @@
+/*
+ * prog.h: what a program of Torch's (cmd/) uses of Torch's C library,
+ * on the host's (prog.c), so that it can be run there with the
+ * sanitizers (docs/build.md, "Host unit tests"). Included before
+ * everything else (clang -include); the program's main is progmain, and
+ * Torch's names that are also the host's have a t_ before them. A long
+ * is 32 bits on some hosts, so what's tested stays small.
+ */
+#pragma once
+
+#include <u.h>
+#include <libc.h>
+
+#define main		progmain
+#define open		t_open
+#define create		t_create
+#define read		t_read
+#define write		t_write
+#define close		t_close
+#define seek		t_seek
+#define exits		t_exits
+#define print		t_print
+#define fprint		t_fprint
+#define snprint		t_snprint
+#define smprint		t_smprint
+#define vsnprint	t_vsnprint
+#define vsmprint	t_vsmprint
+#define fork		t_fork
+#define exec		t_exec
+#define waitpid		t_waitpid
+#define strdup		t_strdup
+
+enum {
+	OREAD	= 0,
+	OWRITE	= 1,
+	ORDWR	= 2,
+	NCONT	= 0,
+	NDFLT	= 1,
+};
+
+#define DMDIR		0x80000000U
+
+typedef struct Qid Qid;
+struct Qid {
+	u64	path;
+	u32	vers;
+	u8	type;
+};
+
+typedef struct Dir Dir;
+struct Dir {
+	u16	type;
+	u32	dev;
+	Qid	qid;
+	u32	mode;
+	u32	mtime;
+	vlong	length;
+	char	*name;
+};
+
+typedef long long jmp_buf[64];
+#define setjmp(b)	__builtin_setjmp((void**)(b))
+#define longjmp(b, v)	__builtin_longjmp((void**)(b), 1)
+
+int	open(char*, int);
+int	create(char*, int, u32);
+int	close(int);
+long	read(int, void*, long);
+long	write(int, void*, long);
+vlong	seek(int, vlong, int);
+noreturn void	exits(char*);
+noreturn void	sysfatal(const char*, ...);
+int	print(const char*, ...) __attribute__((format(printf, 1, 2)));
+int	fprint(int, const char*, ...) __attribute__((format(printf, 2, 3)));
+int	snprint(char*, int, const char*, ...) __attribute__((format(printf, 3, 4)));
+char*	smprint(const char*, ...) __attribute__((format(printf, 1, 2)));
+int	vsnprint(char*, int, const char*, va_list);
+char*	vsmprint(const char*, va_list);
+char*	strdup(const char*);
+int	dirstat(char*, Dir*);
+int	dirfstat(int, Dir*);
+long	dirread(int, Dir**);
+int	notify(void (*)(void*, char*));
+int	noted(int);
+int	fork(void);
+int	exec(char*, char**);
+int	waitpid(void);
+
+#define ARGBEGIN	for(argv++, argc--; argv[0] != nil && argv[0][0] == '-' && argv[0][1] != 0; argc--, argv++){ \
+				char *_args, *_argt; \
+				int _argc; \
+				_args = &argv[0][1]; \
+				if(_args[0] == '-' && _args[1] == 0){ \
+					argc--; \
+					argv++; \
+					break; \
+				} \
+				_argc = 0; \
+				_argt = nil; \
+				while(*_args != 0 && (_argc = *_args++) != 0) \
+					switch(_argc)
+#define ARGEND		USED(_argt); USED(_argc); USED(_args); } USED(argv); USED(argc);
+#define EARGF(x)	(_argt = _args, _args = "", (*_argt != 0 ? _argt : argv[1] != nil ? (argc--, *++argv) : ((x), abort(), (char*)nil)))

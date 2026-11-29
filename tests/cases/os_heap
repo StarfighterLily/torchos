@@ -1,8 +1,49 @@
-# os_heap: the break and malloc (N4; Flare's os_heap, its heap half: ed comes with N5). brk's limits; pages made,
-# written, freed and made again, commit taken and given back; a write to a freed page faults; realloc; a heap copied
-# by fork; twenty rounds of random malloc, realloc and free on forty blocks, the free ring checked after each; and
-# running out under limit mem and getting it all back.
+# os_heap: the break and malloc (N4; Flare's os_heap). brk's limits; pages made by brk, written, freed and made again,
+# commit taken and given back; a write to a freed page faults; realloc; a heap copied by fork; twenty rounds of random
+# malloc, realloc and free on forty blocks, the free ring checked after each; and running out under limit mem and
+# getting it all back. Then (N5) a text grown in ed, with undo, t and m, and ed itself running out under limit mem: it
+# says so, and has its text still.
 cmdline: root=rom
 ---
 heap; echo status $status
+ed -p 'ed% ' /lib/namespace
+H
+,t$
+,t$
+,t$
+,t$
+,t$
+1,200t$
+=
+u
+=
+u
+=
+$-1,$n
+1,2t1
+1,2m2
+2,3m0
+$-2,$m1
+1,7n
+w /dev/null
+Q
+rc -c 'echo limit mem 3000000 > /proc/$pid/ctl; ed -p ''ed% '' /lib/namespace'
+H
+,t$
+,t$
+,t$
+,t$
+,t$
+,t$
+,t$
+,t$
+,t$
+,t$
+,t$
+,t$
+,t$
+,t$
+$p
+1p
+Q
 exit

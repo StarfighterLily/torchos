@@ -1,0 +1,201 @@
+.TH ED 1
+.SH NAME
+ed \- edit text a line at a time
+.SH SYNOPSIS
+.B ed
+[
+.B -
+] [
+.B -p
+.I prompt
+] [
+.I file
+]
+.SH DESCRIPTION
+.I Ed
+keeps the lines of
+.I file
+and takes commands to look at them and change them, until
+.B w
+writes them back. It says how many bytes it read, or
+.BI ? file
+if it couldn't (a new file). With
+.BR - ,
+it doesn't say the counts of bytes read and written, for a script.
+.PP
+A command is one letter, after the addresses of the lines it's for.
+An address is
+.TP
+.I n
+the line of that number;
+.TP
+.B .
+the current line, usually the last one changed or printed;
+.TP
+.B $
+the last line;
+.TP
+.BI / re /
+the next line matching the expression (see
+.IR regexp (6)),
+going round from the last to the first;
+.BI ? re ?
+the one before. An empty expression is the last one used;
+.TP
+.BI ' x
+the line marked
+.I x
+with
+.BR k ;
+.PP
+with any of
+.BI + n
+and
+.BI - n
+after it (or alone, from the current line), 1 if there's no
+.IR n .
+Two with a comma between are a range; with a semicolon, the first is
+made the current line before the second is found.
+.B ,
+or
+.B %
+alone is every line. Where a command says one address it uses the last
+of those given; given none, most use the current line.
+.TP
+.BR a ", " i ", " c
+Text after the line, before it, or in place of the lines: what's typed
+up to a line that's just a dot. Line 0 is before the first.
+.TP
+.B d
+Delete the lines.
+.TP
+.BR p ", " n ", " l
+Print them;
+.B n
+with their numbers,
+.B l
+with what can't be seen shown as
+.BR \et ,
+.BI \ex hh
+and a
+.B $
+at the end. Any of these may follow another command that changes
+lines, to print the current one after it.
+.TP
+.B =
+Print the line's number, or with no address, how many lines there are.
+.TP
+.I "(nothing)"
+Print the line addressed, or with no address, the next.
+.TP
+.B j
+Join the lines into one; with fewer than two addresses, the line and
+the next.
+.TP
+.BI m a
+.PD 0
+.TP
+.BI t a
+.PD
+Move or copy the lines to after line
+.IR a .
+.TP
+.BI k x
+Mark the line with a letter.
+.TP
+.BI s/ re / to / flags
+Put
+.I to
+in place of the first match in each line; any character may be used for the
+.BR / .
+In
+.I to
+.B &
+is what matched and
+.BR \e1 " to " \e9
+what its ( ) did; a
+.B \e
+before a newline puts a newline there, making two lines of one. The flags are
+.B g
+for every match, a number for that one, and
+.B p
+to print the line. A last delimiter left off prints it too.
+.TP
+.BI g/ re / commands
+.PD 0
+.TP
+.BI v/ re / commands
+.PD
+Do the commands (
+.B p
+if there are none) for each of the lines, or of them all, that matches,
+or for
+.B v
+that doesn't. Every line of them but the last ends with a
+.BR \e .
+.TP
+.B u
+Undo what the last command that changed something did, or
+.BR u .
+.TP
+.BI r " file"
+Read a file in after the line, or the last line.
+.TP
+.BI w " file"
+.PD 0
+.TP
+.BI W " file"
+.PD
+Write the lines, or all of them, to the file, or, for
+.BR W ,
+add them to its end.
+.B wq
+quits after it.
+.TP
+.BI e " file"
+.PD 0
+.TP
+.BI E " file"
+.PD
+Edit another file;
+.B E
+even if there are changes not written.
+.TP
+.BI f " file"
+Print the file's name, having changed it if one is given. The other
+commands use that name if they're given none.
+.TP
+.BR q ", " Q
+Quit;
+.B Q
+even if there are changes not written. The end of the input is a
+.BR q .
+.TP
+.BR h ", " H
+Say what the last error was;
+.B H
+turns on saying it always, or off.
+.TP
+.B P
+Turn the prompt on, or off.
+.TP
+.BI ! command
+Run a command with
+.IR rc (1).
+.PP
+An error prints
+.BR ? .
+With changes not written,
+.B q
+and
+.B e
+say it once, and do it if they're asked again. An interrupt stops what
+.I ed
+is doing and is an error; nothing typed is lost but the line it was in.
+.PP
+Lines may be of any length and hold any bytes, and there may be as
+many as there's memory for, with as much again to undo with.
+.SH SEE ALSO
+.IR diff (1),
+.IR rc (1),
+.IR regexp (6)

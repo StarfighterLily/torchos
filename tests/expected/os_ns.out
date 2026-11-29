@@ -44,6 +44,7 @@ status
 2/
 3/
 4/
+6/
 8/
 % bind -a /lib /n
 % ls /n
@@ -51,6 +52,7 @@ status
 2/
 3/
 4/
+6/
 8/
 motd
 namespace
@@ -61,6 +63,7 @@ startup
 2/
 3/
 4/
+6/
 8/
 motd
 namespace
@@ -87,6 +90,7 @@ bind -a /lib /n
 2/
 3/
 4/
+6/
 8/
 motd
 namespace
@@ -113,6 +117,7 @@ tmp/
 2/
 3/
 4/
+6/
 8/
 % unmount /n
 % ls /n
@@ -135,6 +140,7 @@ rc: /n/y: mounted directory forbids creation
 2/
 3/
 4/
+6/
 8/
 % ls /n
 boot/

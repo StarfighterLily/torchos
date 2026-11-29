@@ -9,7 +9,7 @@
 #	                    debug to wait for a debugger
 #	make vbox           boot in VirtualBox, BIOS and EFI: serial log and screen in build/vbox
 #	make budget         line counts against docs/design.md §6
-#	make hosttest       Hearth's shared code and libfat on the host, with ASan and UBSan    SEEDS=n
+#	make hosttest       Hearth's shared code, libfat, libregexp, libflate, ed and diff on the host, with ASan and UBSan    SEEDS=n
 #
 # On Windows this is run as mingw32-make. Recipes are plain program
 # invocations with no shell syntax, so it works the same from Git Bash,
@@ -49,7 +49,7 @@ ROOTFILES := $(wildcard root/* root/*/* root/*/*/* root/*/*/*/*)
 UCFLAGS	:= --target=$(TARGET) -std=c17 -ffreestanding -fno-builtin -nostdlib -fno-stack-protector -fno-pic \
 	-fno-omit-frame-pointer -fno-asynchronous-unwind-tables -O2 -g \
 	-Wall -Wextra -Werror -Wno-format-invalid-specifier -Ilib/libc/include -Ilib/libbio -Ilib/lib9p -Ilib/libthread \
-	-Ilib/libhearth -Ikernel/port/hearth -Ilib/libfat -MMD -MP
+	-Ilib/libhearth -Ikernel/port/hearth -Ilib/libfat -Ilib/libregexp -Ilib/libflate -MMD -MP
 UASFLAGS := --target=$(TARGET) -g -Wall -Werror -Ilib/libc/include -MMD -MP
 LIBCSRC	:= $(wildcard lib/libc/*.c) $(wildcard lib/libc/$(ARCH)/*.S)
 LIBCOBJ	:= $(patsubst %,$(B)/%.o,$(basename $(filter-out %/start.S,$(LIBCSRC))))
@@ -61,15 +61,19 @@ LIBTHREADOBJ := $(patsubst %.c,$(B)/%.o,$(wildcard lib/libthread/*.c))
 LIBHEARTHOBJ := $(patsubst %.c,$(B)/%.o,$(wildcard lib/libhearth/*.c)) \
 	$(patsubst kernel/port/hearth/%.c,$(B)/lib/hearth/%.o,$(wildcard kernel/port/hearth/*.c))
 LIBFATOBJ := $(patsubst %.c,$(B)/%.o,$(wildcard lib/libfat/*.c))
+LIBREGEXPOBJ := $(patsubst %.c,$(B)/%.o,$(wildcard lib/libregexp/*.c))
+LIBFLATEOBJ := $(patsubst %.c,$(B)/%.o,$(wildcard lib/libflate/*.c))
 # libthread has main (a program using it has threadmain): only one without its own takes it
-ULIBS	:= $(B)/lib/lib9p.a $(B)/lib/libbio.a $(B)/lib/libthread.a $(B)/lib/libhearth.a $(B)/lib/libfat.a $(B)/lib/libc.a
+ULIBS	:= $(B)/lib/lib9p.a $(B)/lib/libbio.a $(B)/lib/libthread.a $(B)/lib/libhearth.a $(B)/lib/libfat.a \
+	$(B)/lib/libregexp.a $(B)/lib/libflate.a $(B)/lib/libc.a
 # A program is cmd/NAME.c, or every .c in cmd/NAME/ for one too big for a file (rc).
 CMDS	:= $(basename $(notdir $(wildcard cmd/*.c)))
 CMDDIRS	:= $(patsubst cmd/%/,%,$(sort $(dir $(wildcard cmd/*/*.c))))
 CMDBIN	:= $(addprefix $(B)/root/bin/,$(CMDS))
 DIRBIN	:= $(addprefix $(B)/root/bin/,$(CMDDIRS))
 DIROBJ	:= $(patsubst %.c,$(B)/%.o,$(wildcard cmd/*/*.c))
-UOBJ	:= $(LIBCOBJ) $(LIBBIOOBJ) $(LIB9POBJ) $(LIBTHREADOBJ) $(LIBHEARTHOBJ) $(LIBFATOBJ) $(CRT0) $(patsubst %,$(B)/cmd/%.o,$(CMDS)) $(DIROBJ)
+UOBJ	:= $(LIBCOBJ) $(LIBBIOOBJ) $(LIB9POBJ) $(LIBTHREADOBJ) $(LIBHEARTHOBJ) $(LIBFATOBJ) $(LIBREGEXPOBJ) $(LIBFLATEOBJ) $(CRT0) \
+	$(patsubst %,$(B)/cmd/%.o,$(CMDS)) $(DIROBJ)
 
 # Hearth's shared code (kernel/port/hearth/) built for the host too
 # (docs/storage.md, "In the kernel: #H"): mkhearth and hearthck, and the
@@ -83,8 +87,12 @@ SANFLAGS := -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-fra
 HEARTHSRC := $(wildcard kernel/port/hearth/*.c) tools/hearth/host.c lib/libhearth/fill.c
 HEARTHDEP := $(HEARTHSRC) kernel/port/hearth/hearth.h tools/hearth/hearthsys.h
 SEEDS	?= 8
-# libfat the same way, with Torch's own libc replaced by tools/hostlib
-FATSRC	:= $(wildcard lib/libfat/*.c) lib/libc/utf.c tools/hostlib/host.c
+# libfat, libregexp and libflate the same way, with Torch's own libc replaced by tools/hostlib
+HOSTLIB	:= lib/libc/utf.c tools/hostlib/host.c
+HOSTLIBDEP := $(HOSTLIB) tools/hostlib/u.h tools/hostlib/libc.h
+FATSRC	:= $(wildcard lib/libfat/*.c) $(HOSTLIB)
+REGEXPSRC := $(wildcard lib/libregexp/*.c) $(HOSTLIB)
+FLATESRC := $(wildcard lib/libflate/*.c) $(HOSTLIB)
 
 # The output directories are made here, once, so no recipe needs mkdir.
 $(shell $(PYTHON) -c "import os,sys;[os.makedirs(d,exist_ok=True) for d in sys.argv[1:]]" $(sort $(dir $(KOBJ) $(UOBJ))) $(B)/test $(B)/root/bin $(HB))
@@ -156,6 +164,12 @@ $(B)/lib/libhearth.a: $(LIBHEARTHOBJ)
 
 $(B)/lib/libfat.a: $(LIBFATOBJ)
 	$(PYTHON) tools/mkar.py $(AR) $@ $(LIBFATOBJ)
+
+$(B)/lib/libregexp.a: $(LIBREGEXPOBJ)
+	$(PYTHON) tools/mkar.py $(AR) $@ $(LIBREGEXPOBJ)
+
+$(B)/lib/libflate.a: $(LIBFLATEOBJ)
+	$(PYTHON) tools/mkar.py $(AR) $@ $(LIBFLATEOBJ)
 
 ULINK	= $(LD) $(ARCHLDFLAGS) -nostdlib -static --build-id=none -T lib/libc/$(ARCH)/user.ld -o $@ $(CRT0)
 
@@ -229,10 +243,27 @@ $(HB)/mkhearth-san$(EXE): tools/hearth/mkhearth.c $(HEARTHDEP)
 $(HB)/hearthck-san$(EXE): tools/hearth/hearthck.c $(HEARTHDEP)
 	$(HOSTCC) $(HOSTCFLAGS) $(SANFLAGS) -o $@ tools/hearth/hearthck.c $(HEARTHSRC)
 
-$(HB)/fattest$(EXE): tests/host/fattest.c $(FATSRC) lib/libfat/fat.h tools/hostlib/u.h tools/hostlib/libc.h
+$(HB)/fattest$(EXE): tests/host/fattest.c $(FATSRC) lib/libfat/fat.h $(HOSTLIBDEP)
 	$(HOSTCC) -std=c17 -O1 -g -Wall -Wextra -Werror -Itools/hostlib -Ilib/libfat $(SANFLAGS) -o $@ tests/host/fattest.c $(FATSRC)
 
-hosttest: $(HB)/fattest$(EXE) $(HB)/hearthtest$(EXE) $(HB)/mkhearth-san$(EXE) $(HB)/hearthck-san$(EXE) $(HB)/mkhearth$(EXE) $(HB)/hearthck$(EXE) $(B)/root.tar
+$(HB)/retest$(EXE): tests/host/retest.c $(REGEXPSRC) $(wildcard lib/libregexp/*.h) $(HOSTLIBDEP)
+	$(HOSTCC) -std=c17 -O1 -g -Wall -Wextra -Werror -Itools/hostlib -Ilib/libregexp $(SANFLAGS) -o $@ tests/host/retest.c $(REGEXPSRC)
+
+$(HB)/flatetest$(EXE): tests/host/flatetest.c $(FLATESRC) $(wildcard lib/libflate/*.h) $(HOSTLIBDEP)
+	$(HOSTCC) -std=c17 -O1 -g -Wall -Wextra -Werror -Itools/hostlib -Ilib/libflate $(SANFLAGS) -o $@ tests/host/flatetest.c $(FLATESRC)
+
+# programs of Torch's, on the host: tools/hostlib/prog.h in front of them
+PROGFLAGS := -std=c17 -O1 -g -Wall -Wextra -Werror -Wno-format-invalid-specifier -Itools/hostlib -Ilib/libbio -Ilib/libregexp
+PROGSRC	:= lib/libbio/bio.c $(REGEXPSRC)
+PROGDEP	:= $(PROGSRC) lib/libbio/bio.h lib/libregexp/regexp.h tools/hostlib/prog.h $(HOSTLIBDEP)
+
+$(HB)/prog.o: tools/hostlib/prog.c tools/hostlib/prog.h $(HOSTLIBDEP)
+	$(HOSTCC) $(PROGFLAGS) $(SANFLAGS) -c -o $@ tools/hostlib/prog.c
+
+$(HB)/diff$(EXE) $(HB)/ed$(EXE): $(HB)/%$(EXE): cmd/%.c $(HB)/prog.o $(PROGDEP)
+	$(HOSTCC) $(PROGFLAGS) -include tools/hostlib/prog.h $(SANFLAGS) -o $@ $< $(PROGSRC) $(HB)/prog.o
+
+hosttest: $(HB)/diff$(EXE) $(HB)/ed$(EXE) $(HB)/retest$(EXE) $(HB)/flatetest$(EXE) $(HB)/fattest$(EXE) $(HB)/hearthtest$(EXE) $(HB)/mkhearth-san$(EXE) $(HB)/hearthck-san$(EXE) $(HB)/mkhearth$(EXE) $(HB)/hearthck$(EXE) $(B)/root.tar
 	$(PYTHON) tools/hosttest.py --dir $(HB) --root $(B)/root.tar --seeds $(SEEDS)
 
 clean:

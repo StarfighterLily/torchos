@@ -1,0 +1,150 @@
+Torch x86_64
+Torch: light it and see.
+% cd /tmp
+% for(i in a b c d e f g h i j k l) echo $i >> x
+% for(i in a B c d e f g h j k l m m) echo $i >> y
+% diff x x; echo status $status
+status 
+% diff x y
+2c2
+< b
+---
+> B
+9d8
+< i
+12a12,13
+> m
+> m
+% echo status $status
+status some
+% diff -u x y
+--- x
++++ y
+@@ -1,12 +1,13 @@
+ a
+-b
++B
+ c
+ d
+ e
+ f
+ g
+ h
+-i
+ j
+ k
+ l
++m
++m
+% diff -e x y
+12a
+m
+m
+.
+9d
+2c
+B
+.
+% cp x z
+% { diff -e x y; echo w; echo q } | ed - z
+% cmp z y && echo the script made y
+the script made y
+% diff /dev/null x | read -n 2
+0a1,12
+> a
+% diff x /dev/null | read
+1,12d0
+% echo . > p; echo .. >> p; echo . >> p
+% cp /dev/null q
+% { diff -e q p; echo w; echo q } | ed - q
+% cat q
+.
+..
+.
+% cat x | diff - y | wc -l
+      9
+% diff <x - y | wc -l
+      9
+% echo a' 'b > p; echo ' a	b ' > q
+% diff -b p q | wc -l
+      4
+% diff -w p q && echo the same but for blanks
+the same but for blanks
+% echo -n one > p; echo one > q
+% diff p q
+1c1
+< one
+\ No newline at end of file
+---
+> one
+% diff -u q p
+--- q
++++ p
+@@ -1 +1 @@
+-one
++one
+\ No newline at end of file
+% cp /bin/echo p; cp /bin/cat q
+% diff p q; echo $status
+binary files p q differ
+some
+% mkdir d e d/s e/s
+% cp x d; cp y e/x; cp x e/y; echo 1 > d/s/one; echo 2 > e/s/one; echo f > d/mixed; mkdir e/mixed; cp y d/same; cp y e/same
+% diff d e
+d/mixed is a file, e/mixed a directory
+common subdirectories: d/s and e/s
+diff d/x e/x
+2c2
+< b
+---
+> B
+9d8
+< i
+12a12,13
+> m
+> m
+only in e: y
+% diff -r d e
+d/mixed is a file, e/mixed a directory
+diff d/s/one e/s/one
+1c1
+< 1
+---
+> 2
+diff d/x e/x
+2c2
+< b
+---
+> B
+9d8
+< i
+12a12,13
+> m
+> m
+only in e: y
+% diff -ru d/s e/s
+diff -u d/s/one e/s/one
+--- d/s/one
++++ e/s/one
+@@ -1 +1 @@
+-1
++2
+% diff d x
+% diff y e
+2c2
+< B
+---
+> b
+8a9
+> i
+12,13d12
+< m
+< m
+% diff x nonesuch; echo $status
+diff: nonesuch: file does not exist
+error
+% diff x
+usage: diff [-beruw] file1 file2
+% diff -eu x y
+usage: diff [-beruw] file1 file2
+% exit

@@ -2,6 +2,8 @@
  * u.h, the host's: Torch's types, so that a library of Torch's builds
  * for the host's tests (docs/build.md, "Host unit tests").
  */
+#pragma once
+
 #include <stdint.h>
 #include <stddef.h>
 #include <stdarg.h>

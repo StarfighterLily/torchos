@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""hosttest.py: the host tests of Hearth and libfat (docs/build.md, "Host unit tests").
+"""hosttest.py: the host tests of Hearth, libfat, libregexp, libflate, ed and diff (docs/build.md, "Host unit tests").
 
-    python tools/hosttest.py --dir build/hearth --root build/x86_64/root.tar [--seeds 8] [--steps 4000] [--only fat]
+    python tools/hosttest.py --dir build/hearth --root build/x86_64/root.tar [--seeds 8] [--steps 4000] [--only regexp]
 
 Runs hearthtest (built with ASan and UBSan) for seeds 1..n, a few at a
 time; then makes a file system from root.tar with the sanitized mkhearth
@@ -10,6 +10,9 @@ the plain mkhearth to see that the same input gives the same bytes.
 Then fattest (the same sanitizers) for the seeds: what each left is checked
 by fatck.py, against what its model holds, and what it left part way
 through its writes, as a machine stopped there would (fatck.py --crash).
+Then libregexp against Python's re (regexpgen.py makes the cases) and
+libflate against its zlib (flatecheck.py), and ed and diff against what
+they should do (progcheck.py).
 On Windows the sanitizers' runtime is a DLL beside clang's MinGW
 libraries, which is put on the PATH here.
 """
@@ -24,6 +27,9 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import fatck  # noqa: E402
+import flatecheck  # noqa: E402
+import progcheck  # noqa: E402
+import regexpgen  # noqa: E402
 
 
 def runtimepath():
@@ -158,21 +164,32 @@ def fattest(d, n, steps, env):
     return bad, last
 
 
+def retest(a, env):
+    """libregexp: what's wrong, and a line."""
+    cases = list(regexpgen.FIXED)
+    for seed in range(1, a.seeds + 1):
+        cases += regexpgen.cases(1500, seed) + regexpgen.cases(1000, seed + 1000, True)
+    p = subprocess.run([os.path.abspath(exe(a.dir, "retest"))], input=("\n".join(cases) + "\n").encode(errors="surrogateescape"),
+                       env=env, capture_output=True, timeout=600)
+    out = (p.stdout + p.stderr).decode("utf-8", "replace").strip().splitlines() or ["(no output)"]
+    return ([] if p.returncode == 0 else out[-30:]), out[-1]
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--dir", required=True)
     ap.add_argument("--root", required=True)
     ap.add_argument("--seeds", type=int, default=8)
     ap.add_argument("--steps", type=int, default=4000)
-    ap.add_argument("--only", choices=["hearth", "fat"])
+    ap.add_argument("--only", choices=["hearth", "fat", "regexp", "flate", "prog"])
     a = ap.parse_args()
 
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     env = dict(os.environ, PATH=runtimepath())
     passed = failed = 0
-    if a.only != "fat":
+    if a.only in (None, "hearth"):
         passed, failed = hearth(a, env)
-    if a.only != "hearth":
+    if a.only in (None, "fat"):
         workers = max(1, (os.cpu_count() or 2) - 1)
         with concurrent.futures.ThreadPoolExecutor(workers) as pool:
             seeds = range(1, a.seeds + 1)
@@ -184,6 +201,21 @@ def main():
                 else:
                     passed += 1
                     print(f"ok    fattest {n}: {last}")
+
+    for name, test in (("regexp", lambda: retest(a, env)),
+                       ("flate", lambda: flatecheck.check(exe(a.dir, "flatetest"), a.root, env)),
+                       ("prog", lambda: progcheck.check(a.dir, env))):
+        if a.only not in (None, name):
+            continue
+        what = "programs" if name == "prog" else "lib" + name
+        bad, last = test()
+        if bad:
+            failed += 1
+            print(f"FAIL  {what}:")
+            print("\n".join(bad[:30]))
+        else:
+            passed += 1
+            print(f"ok    {what}: {last}")
 
     print(f"{passed} passed, {failed} failed")
     sys.exit(1 if failed else 0)

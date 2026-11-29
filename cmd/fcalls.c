@@ -209,8 +209,8 @@ syncs(void)
 		print("fsync on Hearth: ok\n");
 	close(fd);
 	remove(path("s"));
-	if((fd = open("/lib/motd", OREAD)) < 0){
-		fail("open /lib/motd: %r");
+	if((fd = open("#R/lib/motd", OREAD)) < 0){
+		fail("open #R/lib/motd: %r");
 		return;
 	}
 	if(fsync(fd) >= 0)

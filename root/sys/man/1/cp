@@ -1,0 +1,44 @@
+.TH CP 1
+.SH NAME
+cp \- copy files
+.SH SYNOPSIS
+.B cp
+[
+.B -rx
+]
+.I from to
+.br
+.B cp
+[
+.B -rx
+]
+.I from ... dir
+.SH DESCRIPTION
+.I Cp
+copies
+.I from
+to
+.IR to ,
+or each
+.I from
+into the directory
+.IR dir ,
+under its own name. A file made has the original's permissions; one
+that's there already keeps its own, and what was in it is lost.
+.PP
+.B -r
+copies a directory and everything in it. Where
+.I to
+is there already the copy goes into it, with what it holds. A file
+isn't copied onto itself, nor a directory into itself.
+.B -x
+keeps the times written, and the permissions of what was there
+already become the original's.
+.SH DIAGNOSTICS
+What couldn't be copied is named, with why; the rest is copied, and
+the status is
+.BR errors .
+A copy that failed part way is left as it was then.
+.SH SEE ALSO
+.IR mv (1),
+.IR tar (1)

@@ -73,10 +73,9 @@ main(int argc, char *argv[])
 	Dir d, nd;
 	u32 mode;
 
-	ARGBEGIN{
-	default:
-		goto Usage;
-	}ARGEND
+	/* not ARGBEGIN: -w is a mode */
+	argc--;
+	argv++;
 	if(argc < 2 || newmode(argv[0], 0, &mode) < 0)
 		goto Usage;
 	status = nil;

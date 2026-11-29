@@ -1,0 +1,71 @@
+.TH TAR 1
+.SH NAME
+tar \- archives of files
+.SH SYNOPSIS
+.B tar
+.BR c | t | x [ vz ][ f
+.IR archive ]
+[
+.I name ...
+]
+.SH DESCRIPTION
+.I Tar
+keeps many files in one, in a format other systems' tars read and
+write. The first argument's letters say what to do:
+.TP
+.B c
+Write an archive of the files named, and of the directories with
+everything in them, to standard output.
+.TP
+.B t
+List what's in the archive on standard input.
+.TP
+.B x
+Take out what's in it, into the current directory, making the
+directories needed. What's there already of the same name is written
+over, or replaced if it can't be written.
+.TP
+.B f
+The archive is the file named by the next argument.
+.TP
+.B v
+Say the name of each file as it's done, on the standard error output;
+with
+.BR t ,
+list each in full: its kind and permissions, size and time.
+.TP
+.B z
+The archive is compressed: goes through
+.IR gzip (1).
+.PP
+With
+.B t
+and
+.BR x ,
+only the names given, and what's in them, are listed or taken out.
+Times and permissions are kept; everything taken out belongs to who
+takes it out.
+.PP
+Names are kept without a
+.B /
+at the front, and taken out without one. One with
+.B ..
+in it isn't taken out, nor anything that isn't a file or a directory:
+Torch has no links. Names too long for the old format are written as
+POSIX's pax does, and read so or as GNU's tar does.
+.SH EXAMPLES
+.TP
+.B tar czf /tmp/home.tgz /home
+Back a directory up.
+.TP
+.B @{ cd /n/new; tar xzf /tmp/home.tgz }
+Put it back somewhere else.
+.SH DIAGNOSTICS
+What couldn't be read or made is named, the rest is done, and the
+status is
+.BR errors ;
+.B failed
+if the archive itself couldn't be read or written.
+.SH SEE ALSO
+.IR cp (1),
+.IR gzip (1)

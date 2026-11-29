@@ -1,0 +1,46 @@
+.TH FLATE 2
+.SH NAME
+deflate, inflate, crc32 \- compression
+.SH SYNOPSIS
+.EX
+#include <u.h>
+#include <libc.h>
+#include <flate.h>
+
+int     deflate(void *w, int (*wr)(void*, void*, int), int level,
+                void *r, int (*rd)(void*, void*, int))
+int     inflate(void *w, int (*wr)(void*, void*, int),
+                void *r, int (*get)(void*))
+u32     crc32(u32 crc, void *buf, usize n)
+.EE
+.SH DESCRIPTION
+.I Deflate
+compresses what it gets from
+.I rd
+into RFC 1951's format, without a header, and
+.I inflate
+undoes it. They give
+.I wr
+the result, in pieces, with
+.IR w ;
+it returns how many bytes it took, anything but all of them being an error.
+.I Rd
+is asked, with
+.IR r ,
+for up to so many bytes, and returns how many it put there, 0 at the end, or -1.
+.I Get
+returns one byte, or -1 at the end; it's never called for more than is needed, so what follows what was compressed
+is still there to read.
+.I Level
+is 1, for speed, to 9, for size.
+.PP
+Both return 0, or -1 with the error string saying why.
+.PP
+.I Crc32
+returns the check that gzip and PNG use of
+.I buf
+after what
+.I crc
+is the check of, which is 0 to begin with.
+.SH SEE ALSO
+.IR gzip (1)

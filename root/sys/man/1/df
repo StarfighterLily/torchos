@@ -1,0 +1,21 @@
+.TH DF 1
+.SH NAME
+df \- how full file systems are
+.SH SYNOPSIS
+.B df
+[
+.I name ...
+]
+.SH DESCRIPTION
+.I Df
+prints the size of each Hearth file system attached, or of those
+named, and how much of it is used and free, in KB, from its control
+file (see
+.IR hearth (3)).
+.SH SEE ALSO
+.IR du (1),
+.IR hearth (3)
+.SH BUGS
+Other file systems,
+.IR fatfs (4)'s
+among them, have no such file yet.

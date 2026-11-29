@@ -1,0 +1,72 @@
+.TH DIFF 1
+.SH NAME
+diff \- differences between two files
+.SH SYNOPSIS
+.B diff
+[
+.B -beruw
+]
+.I file1 file2
+.SH DESCRIPTION
+.I Diff
+says which lines to change to make
+.I file1
+the same as
+.IR file2 :
+as few as can be, except in files that differ enough to take a long
+time over. Each change is a line like
+.IR ed (1)'s
+commands,
+.IP
+.EX
+3,5c7
+.EE
+.PP
+for lines 3 to 5 of the first file changed into line 7 of the second,
+with
+.B a
+for lines added after one and
+.B d
+for lines deleted; then the first file's lines, with
+.BR < ,
+and the second's, with
+.BR > .
+A last line with no newline is said to have none.
+.TP
+.B -e
+Commands for
+.I ed
+instead, the last change first. For a script to put through it, add
+.B w
+and
+.BR q :
+.B { diff -e old new; echo w; echo q } | ed - old
+.TP
+.B -u
+The changes in groups with three lines around them, as other systems'
+.I patch
+reads.
+.TP
+.B -b
+Runs of blanks are all the same, and those at a line's end nothing.
+.TP
+.B -w
+Blanks are all nothing.
+.PP
+.B -
+is standard input. Of a file and a directory, the file is compared
+with the one of its name in the directory. Of two directories, the
+files of the same name in both are compared, and those in only one
+are named;
+.B -r
+goes into the directories in both. Files with zero bytes in them
+aren't text: it's said only that they differ.
+.SH DIAGNOSTICS
+The status is null for no differences,
+.B some
+for some, and
+.B error
+if something couldn't be read.
+.SH SEE ALSO
+.IR cmp (1),
+.IR ed (1)

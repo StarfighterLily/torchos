@@ -1,0 +1,73 @@
+.TH WALK 1
+.SH NAME
+walk \- the names of files, and of all in directories
+.SH SYNOPSIS
+.B walk
+[
+.B -dfx
+] [
+.B -n
+[
+.IR min ,] max
+] [
+.B -e
+.I fields
+] [
+.I name ...
+]
+.SH DESCRIPTION
+.I Walk
+prints each name, and for a directory every name in it, and in those
+in it, a line each, in order. With none it's the current directory.
+.TP
+.B -d
+Only directories.
+.TP
+.B -f
+Only what isn't one.
+.TP
+.B -x
+Only what can be run (or, for a directory, gone into).
+.TP
+.BI -n " min,max"
+Only those so many directories down, the names given being 0;
+.I max
+alone is from 0, and
+.IB min ,
+to the bottom. It doesn't go further down than it has to.
+.TP
+.BI -e " fields"
+What to print of each, a letter a field with spaces between:
+.B p
+the name in full (what's printed if not said),
+.B n
+its last element,
+.B s
+the size,
+.B x
+the permissions,
+.B m
+and
+.B a
+the times written and read, in seconds since 1970,
+.BR U ,
+.B G
+and
+.B M
+the owner, the group and who wrote it,
+.B q
+the qid and
+.B D
+the device.
+.PP
+A directory bound inside itself isn't gone into again.
+.SH EXAMPLES
+.TP
+.B walk -f /sys | wc -l
+How many files there are.
+.TP
+.B for(f in `{walk -f src}) if(test $f -nt prog) echo $f
+Those changed since.
+.SH SEE ALSO
+.IR du (1),
+.IR ls (1)

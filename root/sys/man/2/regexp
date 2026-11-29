@@ -1,0 +1,69 @@
+.TH REGEXP 2
+.SH NAME
+regcomp, regcomplit, regcompnl, regexec, regsub \- regular expressions
+.SH SYNOPSIS
+.EX
+#include <u.h>
+#include <libc.h>
+#include <regexp.h>
+
+Reprog* regcomp(char *exp)
+Reprog* regcomplit(char *exp)
+Reprog* regcompnl(char *exp)
+int     regexec(Reprog *prog, char *string, Resub *match, int msize)
+void    regsub(char *source, char *dest, int dlen, Resub *match, int msize)
+.EE
+.SH DESCRIPTION
+.I Regcomp
+compiles a regular expression (see
+.IR regexp (6))
+into a program in one block of memory, which the caller frees, or returns nil,
+with the error string saying what's wrong with the expression. In
+.IR regcomplit 's
+every character means itself; in
+.IR regcompnl 's
+.B .
+and
+.B [^...]
+match a newline too.
+.PP
+.I Regexec
+returns 1 if the program matches anywhere in the string, 0 if it doesn't, and -1 if there's no memory to
+find out with. It fills in
+.I msize
+of
+.IR match ,
+if there are any: the first with where the match starts and ends
+.RB ( sp
+and
+.BR ep ),
+the rest with what each ( ) matched, in order of their (, or nil for one that took no part. If
+.B match[0].sp
+isn't nil it's where to start looking, which must be in the string, and
+.B match[0].ep
+where the string ends, zero bytes before it being characters; so set both, or set them to nil, before each call.
+A
+.B ^
+still matches only at the string's beginning, or after a newline.
+.PP
+The time taken grows with the length of the expression times that of the string, whatever they are. A program isn't
+changed by being run, so processes sharing memory may share it.
+.PP
+.I Regsub
+copies
+.I source
+to
+.IR dest ,
+which has room for
+.I dlen
+bytes with the zero at the end, putting the match for
+.BR & ,
+and what its ( ) matched for
+.BR \e1 " to " \e9 ;
+another character after a
+.B \e
+is itself.
+.SH SEE ALSO
+.IR regexp (6)
+.SH BUGS
+There may be 31 ( ) in an expression.

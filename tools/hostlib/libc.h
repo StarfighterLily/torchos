@@ -3,6 +3,8 @@
  * Torch's C library, on the host's (host.c; chartorune and its kind are
  * Torch's own lib/libc/utf.c).
  */
+#pragma once
+
 enum {
 	ERRMAX	= 256,
 

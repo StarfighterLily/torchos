@@ -1,0 +1,61 @@
+.TH GZIP 1
+.SH NAME
+gzip, gunzip \- compress and uncompress files
+.SH SYNOPSIS
+.B gzip
+[
+.B -cv
+] [
+.BR -1 ... -9
+] [
+.I file ...
+]
+.br
+.B gunzip
+[
+.B -cgtv
+] [
+.I file ...
+]
+.SH DESCRIPTION
+.I Gzip
+compresses each file into one of its name with
+.B .gz
+after it, beside it, and leaves it there.
+.I Gunzip
+undoes it, making
+.I file
+from
+.IB file .gz
+and
+.IB file .tar
+from
+.IR file .tgz .
+With no files, or with
+.BR -c ,
+they write on the standard output; with no files, they read the
+standard input. The time written is kept, and the permissions.
+.PP
+.BR -1 " to " -9
+say how hard to look for a smaller way: 6 if not said.
+.B -v
+says the sizes.
+.B -t
+checks that what's compressed is whole, and writes nothing. Several
+compressed files joined are one, which uncompresses to them all joined;
+zeros after the last are passed over, and with
+.B -g
+so is anything else, as when the file is the start of a disk.
+.PP
+The format is RFC 1952's, which other systems' gzip, and
+.I tar
+with
+.BR z ,
+read and write.
+.SH DIAGNOSTICS
+A file that isn't whole is named, with why, and what was made of it
+removed; the status is
+.BR errors .
+.SH SEE ALSO
+.IR flate (2),
+.IR tar (1)

@@ -41,6 +41,11 @@ A case is tests/cases/NAME: a header, a line of ---, then what to type.
                                 with a journal to replay, which hearthck refuses, fails
     fat: 1                      partition 1 (or "disk", the whole disk) holds a FAT file system after the run, which
                                 fatck.py checks; may repeat
+    tar: 1 lib/ lib/motd        partition 1 (or "disk") begins with a tar archive after the run, compressed by
+                                gzip or not, of just these names, in this order; Python's tarfile reads it,
+                                and a file that root.tar has is the same there; may repeat
+    mktar: 1 pax gz             partition 1 begins with an archive made by Python's tarfile (mktar()), with names
+                                too long for ustar written as pax (or gnu) says, compressed if gz is said; may repeat
     hearthck: no                not checked after the run: a case that leaves it damaged on purpose
     boot: disk                  (default img: a torch.img) boot a disk made as disk.img is (mkdisk.py: GPT, ESP, Hearth from
                                 root.tar, UUID mkdisk.UUID) with the case's cmdline, instead of a
@@ -70,12 +75,16 @@ Each run leaves build/ARCH/test/NAME-FW.log (the raw serial log) and .out
 import argparse
 import concurrent.futures
 import difflib
+import gzip
+import io
 import os
 import re
 import shlex
 import subprocess
 import sys
+import tarfile
 import time
+import zlib
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import fatck
@@ -114,6 +123,8 @@ class Case:
         self.hearth = None
         self.hearthck = True
         self.fat = []
+        self.tar = []
+        self.mktar = []
         self.boot = "img"
         self.script = []
         with open(path, encoding="utf-8") as f:
@@ -171,6 +182,10 @@ class Case:
                     self.hearth = shlex.split(value)
                 elif key == "fat":
                     self.fat.append(value)
+                elif key == "tar":
+                    self.tar.append(value.split())
+                elif key == "mktar":
+                    self.mktar.append(value.split())
                 elif key == "hearthck":
                     self.hearthck = value != "no"
                 elif key == "boot":
@@ -371,6 +386,67 @@ def fatfsck(path, start, size):
     return "fatck: " + "\n    ".join(problems) if problems else None
 
 
+def mktar(path, case, where, kind, *how):
+    """An archive made by Python's tarfile at the start of the place where: names, sizes and times as another system's
+    tar writes them, and what Torch's must refuse."""
+    out = io.BytesIO()
+    fmt = {"pax": tarfile.PAX_FORMAT, "gnu": tarfile.GNU_FORMAT}[kind]
+    with tarfile.open(fileobj=out, mode="w", format=fmt) as tar:
+        def add(name, data=b"", type=tarfile.REGTYPE, mode=0o644, link="", mtime=86400):
+            t = tarfile.TarInfo(name)
+            t.size, t.type, t.mode, t.linkname, t.mtime = len(data), type, mode, link, mtime
+            tar.addfile(t, io.BytesIO(data))
+        long = "x" * 40
+        add("d", type=tarfile.DIRTYPE, mode=0o500, mtime=2 * 86400)
+        add("d/plain", b"plain\n")
+        add("d/run", b"#!/bin/rc\necho ran\n", mode=0o755)
+        add("d/big", b"0123456789abcdef" * 3000)
+        add("d/empty")
+        add(f"d/{long}/{long}/{long}/split", b"split\n")
+        add(f"d/{long * 4}", b"long\n")
+        add("d/" + "/".join([long] * 7) + "/deep", b"deep\n", mtime=86400.5 if kind == "pax" else 86400)
+        add("d/é日本", b"utf-8\n")
+        add("d/symlink", type=tarfile.SYMTYPE, link="plain")
+        add("d/hardlink", type=tarfile.LNKTYPE, link="d/plain")
+        add("../outside", b"no\n")
+        add("d/../../outside", b"no\n")
+        add("/d/absolute", b"absolute\n")
+        add("d/..not", b"not dots\n")
+    data = out.getvalue()
+    if "gz" in how:
+        data = gzip.compress(data, mtime=0)
+    start, size = fsplace(case, where)
+    with open(path, "r+b") as f:
+        f.seek(start)
+        f.write(data)
+
+
+def tarck(path, start, size, names, build):
+    """The archive at start in the disk image path, after the run: None, or what's wrong with it."""
+    with open(path, "rb") as f:
+        f.seek(start)
+        data = f.read(size)
+    try:
+        if data[:2] == b"\x1f\x8b":
+            d = zlib.decompressobj(31)
+            data = d.decompress(data)
+            if not d.eof:
+                return "tar: the compressed archive has no end"
+        with tarfile.open(fileobj=io.BytesIO(data)) as tar, tarfile.open(os.path.join(build, "root.tar")) as root:
+            theirs = {t.name: t for t in root.getmembers()}
+            got = []
+            for t in tar.getmembers():
+                got.append(t.name + ("/" if t.isdir() else ""))
+                if t.isfile() and t.name in theirs:
+                    if tar.extractfile(t).read() != root.extractfile(theirs[t.name]).read():
+                        return f"tar: {t.name} isn't as it was"
+            if got != names:
+                return f"tar: has {' '.join(got)}"
+    except (tarfile.TarError, zlib.error, EOFError) as e:
+        return f"tar: {e}"
+    return None
+
+
 def machine(case, image, arch, fw, vm, work, tag, extra, disk):
     """The virtual machine to run case in, and the seconds it is given."""
     if vm == "vbox":
@@ -406,6 +482,8 @@ def run(case, fw, arch, update, vm="qemu"):
         testdisk(disk, case.disk, case.table, case.parts, case.nent)
         if case.hearth:
             mkfs(disk, case, build)
+        for how in case.mktar:
+            mktar(disk, case, *how)
         extra = ["-drive", f"file={disk},if=none,id=disk0,format=raw" + (",readonly=on" if case.diskro else "")]
         if case.diskahci:
             extra += ["-device", "ide-hd,drive=disk0,bus=ide.1"]     # q35's AHCI, port 1
@@ -418,7 +496,7 @@ def run(case, fw, arch, update, vm="qemu"):
         try:
             q.start()
             break
-        except OSError:
+        except (OSError, SystemExit):         # qemu.py exits if QEMU never connects
             q.kill()
             time.sleep(5)
     else:
@@ -455,6 +533,9 @@ def run(case, fw, arch, update, vm="qemu"):
     for where in case.fat:
         if ran and checked is None:
             checked = fatfsck(disk, *fsplace(case, where))
+    for where, *names in case.tar:
+        if ran and checked is None:
+            checked = tarck(disk, *fsplace(case, where), names, build)
     if disk:
         discard(disk)
 

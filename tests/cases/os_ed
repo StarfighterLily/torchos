@@ -1,0 +1,183 @@
+# os_ed: ed on a root that's a Hearth (N5): Flare's os_ed session in native form (its /lib/motd, of two lines, made
+# here; groups are ( ) now, ed's expressions being regexp(6)'s; its prompt ends in % here, so that each command waits
+# for it: the console holds 256 keys typed ahead), then what Flare's hadn't: UTF-8, lines of any length, s splitting
+# a line, g with several commands and with text, l, W, wq, a script, ^C, the end of the input, files that can't be
+# read or written. What ed does is checked against a model on the host (tools/progcheck.py). hearthck checks the file
+# system after the run. VirtualBox runs it too.
+boot: disk
+cmdline: root=hearth:746f7263-6864-6973-6b00-000000000001
+timeout: 120
+---
+cd /home
+echo Welcome to Torch. This is /lib/motd, read from the disk or the > motd
+echo cartridge by /bin/init through open and read, in user mode. >> motd
+ed motd
+\u 123
+\eH
+\e,n
+\u in user mode.
+\ea
+\ea line added after the last
+\eand another
+\e.
+\e2
+\u in user mode.
+\e/motd/
+\es/motd/MOTD/p
+\u /lib/MOTD
+\es/(read) from/\1 off/
+\e.n
+\u read off
+\e1s/o/0/gp
+\u Welc0me
+\e1,2j
+\e1p
+\u thecartridge
+\eu
+\e1p
+\u Welc0me
+\e$-1,$d
+\e=
+\eg/o/s/[aeiou]/_/
+\e,p
+\u c_rtridge
+\eu
+\e,p
+\u cartridge
+\ev/Torch/d
+\e,p
+\u line out of range
+\eq
+\u changes not written
+\ew tmp.txt
+\eQ
+ed -p 'ed% ' tmp.txt
+$a
+\ethree
+\etwo
+\eone
+\e.
+2,3m0
+,n
+3t$
+,n
+1ka
+'a,'a+1p
+x
+h
+/nothing/
+5
+,s/e/E/2
+,p
+r /lib/motd
+w
+!wc -c tmp.txt
+q
+cat tmp.txt
+ed -p 'ed% '
+H
+a
+\ezéro été 日本
+\e	tab\back
+\e.
+,l
+1s/é./<&>/gp
+s/[本日]+$/(&)/p
+s/ /\
+\e/g
+,n
+g/[ <]/s/$/!/\
+\ea\
+\eafter that\
+\e.\
+\e-p
+,n
+1,3g/e/m$
+,n
+?z<?
+//s/x*/-/gp
+?a?
+w
+f u.txt
+w
+1W u.txt
+1,2w! u.txt
+w /lib/nonesuch/x
+w /dev
+1,$d
+1p
+i
+\ex
+\e.
+s/x/xx/p
+s//&&&&&&&&/gp
+s/.+/&&&&&&&&&&&&&&&&/
+s/.+/&&&&&&&&&&&&&&&&/
+s/.+/&&&&&&&&&&&&&&&&/
+s/x/y/60000
+s/y.*//
+s/.*/[&]/
+s/\[xx/&\
+\e/
+1p
+=
+w long.txt
+e nonesuch
+e /lib
+e u.txt
+wq
+wc long.txt
+cat u.txt
+echo typed > t
+ed -p 'ed% ' t
+a
+\ethe text so far
+\u the text so far
+\w300;
+^C
+,n
+^X
+k1
+m
+mx
+s
+//
+s/(/x/
+s/a/b/q
+g/x/g/y/p
+d junk
+3p
+p3
+1;$p
+,+1p
+1,
+-
+.+1p
+q
+q
+echo one > t
+ed -p 'ed% ' t
+a
+\ezwei
+\e.
+\w300;
+^D
+\w300;
+^D
+cat t
+chmod 400 t
+ed -p 'ed% ' t
+1s/one/1/
+w
+h
+q
+Q
+chmod 600 t
+{ echo 1i; echo zero; echo .; echo ',s/e/E/'; echo W; echo q; echo q } | ed - t
+cat t
+echo ,p | ed t
+ed -x
+ed a b
+rm motd tmp.txt u.txt long.txt t
+ls
+exit

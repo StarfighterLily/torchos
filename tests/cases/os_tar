@@ -1,0 +1,102 @@
+# os_tar: tar, gzip and gunzip on a root that's a Hearth (N5): Flare's os_tar session in native form, its tape two
+# partitions of a disk, which Python's tarfile reads after the run (tar:). Then archives made by Python's tarfile
+# (mktar:), pax and GNU and through gzip: names too long for ustar, links, a name with .. and an absolute one, a
+# directory that can't be written; tar's own long names; z; what isn't an archive. gzip and gunzip: in place, through
+# pipes, joined, damaged, cut short. hearthck checks the file system after the run. VirtualBox runs it too.
+boot: disk
+cmdline: root=hearth:746f7263-6864-6973-6b00-000000000001
+timeout: 180
+disk: 8M gpt ahci
+part: data 2048 8191 tape
+part: data 8192 9215 tape2
+part: data 9216 10239 pax
+part: data 10240 11263 gnu
+tar: 1 lib/ lib/motd lib/namespace lib/startup bin/echo
+tar: 2 lib/motd
+mktar: 3 pax
+mktar: 4 gnu gz
+---
+echo writable > /dev/sdC1/ctl
+tar cv /lib /bin/echo > /dev/sdC1/tape
+tar czf /dev/sdC1/tape2 /lib/motd
+tar t < /dev/sdC1/tape
+x=`{tar tvf /dev/sdC1/tape lib/motd}
+echo $x(1 2 5) $#x
+tar tzf /dev/sdC1/tape2
+mkdir /home/new
+cd /home/new
+tar xv < /dev/sdC1/tape
+walk
+cmp /lib/motd lib/motd
+cmp /bin/echo bin/echo
+bin/echo extracted echo runs
+x=`{ls -l /lib/motd}
+y=`{ls -l lib/motd}
+x=$x(1 2 3 4 5); y=$y(1 2 3 4 5)
+~ $"x $"y && echo its time and permissions
+tar t lib/namespace < /dev/sdC1/tape
+tar t < /lib/motd
+tar t < /dev/null
+echo writing over it > lib/motd
+chmod 400 lib/motd
+tar xf /dev/sdC1/tape lib/motd
+cmp /lib/motd lib/motd
+rm -r /home/new/lib /home/new/bin
+tar tvf /dev/sdC1/pax d/plain d/run d/big d/empty
+tar xvf /dev/sdC1/pax; echo $status
+walk -e xsp
+d/run
+wc -c d/big
+cat d/plain d/*x/*/*/split d/*x/*/*/*/*/*/*/deep d/é* d/absolute d/..not
+for(i in d/xxxx*) if(test -f $i) cat $i
+walk -n 1,1 -e mxn
+walk -e mn d/plain d/*x/*/*/*/*/*/*/deep
+ls /home /outside
+mkdir /home/gnu
+cd /home/gnu
+tar xzf /dev/sdC1/gnu
+cd /home
+diff -r new gnu && echo pax and GNU are the same
+chmod 700 new/d gnu/d
+tar cf a.tar new
+tar czf a.tgz new
+gunzip -c a.tgz | cmp - a.tar && echo z is gzip
+mkdir back
+cd back
+tar xzf ../a.tgz
+diff -r ../new new && echo through tar, the same
+cd ..
+tar cf back/b.tar back
+tar t < back/b.tar | wc -l
+tar cf a.tar nonesuch new/d/plain
+echo $status
+tar t < a.tar
+tar c
+tar tc
+cat /bin/rc > rc
+gzip -v rc >[2] /dev/null
+gunzip -t rc.gz && echo whole
+~ `{du -b rc.gz} `{du -b rc} || echo smaller
+mv rc was
+gunzip rc.gz
+cmp rc was && echo rc again
+gzip -9 rc; gzip -1 < rc > rc1.gz
+cp was two; cat was >> two
+gunzip -c rc.gz rc1.gz | cmp - two && echo two files
+cat rc.gz rc1.gz | gunzip | cmp - two && echo two in one
+cat rc.gz was | gunzip > /dev/null
+read -n 20 < rc.gz > cut.gz
+gunzip cut.gz
+ls cut
+echo not > not.gz
+gunzip not.gz
+gunzip -c /dev/null
+gunzip was
+gzip /home nonesuch
+cp /dev/null empty
+gzip empty
+gunzip -c empty.gz | wc -c
+cd /
+chmod 700 /home/new/d /home/gnu/d /home/back/new/d
+rm -r /home/*
+exit

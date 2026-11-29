@@ -11,8 +11,8 @@ What was done, what was found, and what moved, milestone by milestone, newest la
 | N1 Memory and traps | Done: QEMU and VirtualBox, BIOS and UEFI. **Owed**: `lastlog` on a machine that keeps memory over a reset other than QEMU (VirtualBox clears it); the per-CPU page cache (N6); `smalloc` (N3) |
 | N2 Interrupts, time, keyboard, console | Done: QEMU and VirtualBox, BIOS and UEFI. **Owed**: `#c` as files, keymaps loaded through `kbmap`, and `^C` as a note (all N3, with processes and files); the keyboard's lights; the PS/2 mouse and Shift+PageUp on VirtualBox (seen only in QEMU; the keyboard's case, `kbd_keys`, passes there) |
 | N3 Processes, the first programs, rc | Done in QEMU, BIOS and UEFI: processes, the scheduler, files, user mode, exec, rfork, await, pipes, notes, `#p`, `#e`, `limit procs` and `limit fds`, `killtree`; libc and libbio; `init`, `rc`, `echo cat ls wc pwd ps kill sleep date mkdir`, `fault`, `count`, `torture`; Flare's `os_boot`, `os_calls`, `os_faults`, `os_rc`, `os_rc2`, `os_proc`, `os_notes` in native form, and `os_torture`. Every session passes in VirtualBox too (BIOS, EFI; `make test-vbox`). **Owed**: the monitor's cases moved to rc and the monitor gone; rc's functions in `/env`, `<{}` and here documents |
-| N4 Namespaces, 9P, copy-on-write, commit, shared text | Done in QEMU, BIOS and UEFI: namespaces, `bind`/`mount`/`unmount`, unions, `#s`, `devmask`/`nomount`, `/proc/n/ns`; `#M` and 9P, `wstat`, `lib9p`, `ramfs` and `/tmp`, `rofs`, `sandbox`; copy-on-write `rfork` and commit; `RFMEM`, `segattach`, `rendezvous`, semaphores, libc's `Lock`, `libthread`; the image cache (shared text) and `/proc/n/segment`; `#g`; `limit mem`; the ctl grammar and the replay test (`replay`, `os_replay`); Flare's `os_ns`, `os_mount`, `os_srv` and `os_heap` (its `heap` half) in native form; every session also in VirtualBox (BIOS, EFI). **Owed**: `os_heap`'s `ed` half (with `ed`, N5) |
-| N5 Disks and Hearth | Started: PCI enumeration (ECAM and the ports), `#P/pci`, `pci`; MSI and MSI-X (`pciintrenable`); PCI drivers; the virtio core, virtio-blk, `#S` (`ctl`, `data`, write protection); GPT and MBR partitions; AHCI; the block cache; Hearth's format and shared code, `mkhearth` and `hearthck` on the host, `make hosttest` (ASan); the journal; `#H` (attach, detach, trees, the 5-second commit, `fsync`), `chmod` `mv` `touch` `fcalls`, the crash test (`tools/crashtest.py`); root selection; Torch's own `mkhearth` and `hearthck`; `disk.img`, which boots on VirtualBox's AHCI; `libfat`, `fatfs`, `mkfat`, `/n/boot`. **Next**: the file programs, `ed`, Flare's `os_files`, `os_ed`, `os_tar` |
+| N4 Namespaces, 9P, copy-on-write, commit, shared text | Done in QEMU, BIOS and UEFI: namespaces, `bind`/`mount`/`unmount`, unions, `#s`, `devmask`/`nomount`, `/proc/n/ns`; `#M` and 9P, `wstat`, `lib9p`, `ramfs` and `/tmp`, `rofs`, `sandbox`; copy-on-write `rfork` and commit; `RFMEM`, `segattach`, `rendezvous`, semaphores, libc's `Lock`, `libthread`; the image cache (shared text) and `/proc/n/segment`; `#g`; `limit mem`; the ctl grammar and the replay test (`replay`, `os_replay`); Flare's `os_ns`, `os_mount`, `os_srv` and `os_heap` (its `heap` half) in native form; every session also in VirtualBox (BIOS, EFI) |
+| N5 Disks and Hearth | Done: QEMU and VirtualBox, BIOS and UEFI: PCI enumeration (ECAM and the ports), `#P/pci`, `pci`; MSI and MSI-X (`pciintrenable`); PCI drivers; the virtio core, virtio-blk, `#S` (`ctl`, `data`, write protection); GPT and MBR partitions; AHCI; the block cache; Hearth's format and shared code, `mkhearth` and `hearthck` on the host, `make hosttest` (ASan); the journal; `#H` (attach, detach, trees, the 5-second commit, `fsync`), `chmod` `mv` `touch` `fcalls`, the crash test (`tools/crashtest.py`); root selection; Torch's own `mkhearth` and `hearthck`; `disk.img`, which boots on VirtualBox's AHCI; `libfat`, `fatfs`, `mkfat`, `/n/boot`; `libregexp`, `libflate`; `cp cmp diff df du ed gzip gunzip tar test walk`; Flare's `os_files`, `os_ed`, `os_tar` and `os_heap`'s `ed` half in native form; 200 crash runs. **Owed**: a device cache flush at a commit; clustered writes and read-ahead; the hash index of large directories; `hearthck -f` |
 | N6 onwards | Not started |
 
 ## 2026-11-16: N0, and the first part of N1
@@ -2145,3 +2145,71 @@ booting on VirtualBox's AHCI; then `fatfs`, `mkfat`, `/n/boot` and the file prog
 
 The file programs (`cp cmp diff du df tar gzip walk test`), then `ed`; Flare's `os_files`, `os_ed` and `os_tar` sessions
 on Hearth, and the full 200-run crash test, to close N5.
+
+## 2026-11-28: the file programs and ed
+
+### Done
+
+- **`libregexp`** (`lib/libregexp/`, regexp(2), regexp(6)): Plan 9's expressions with UTF-8, every way followed at once,
+  so no pattern is slow; Flare's choice of match. **`libflate`** (`lib/libflate/`, flate(2)): inflate, deflate (nine
+  levels, lazy matching, the smallest of the three kinds of block), the CRC.
+- **The file programs**: `cp` (`-r`, `-x`), `cmp`, `diff` (its usual form, `-e`, `-u`, `-b`, `-w`, `-r`; Myers's method in
+  linear space), `du`, `df` (from `#H`'s control files), `walk` (9front's), `test` (Plan 9's), `gzip` and `gunzip`,
+  `tar` (Flare's, with `z`, POSIX's long names and GNU's read), and **`ed`** (Flare's, on libregexp; lines of any
+  length and bytes, `l`, `W`, `wq`, several commands after `g`, a newline in `s`, `^C`). A manual page each.
+- **Flare's `os_files`, `os_ed` and `os_tar`** in native form on a root that's a Hearth, and `os_heap`'s `ed` half (owed
+  since N4): the same lines typed and the same answers, but for what the native system does differently (below).
+  `os_tar`'s tapes are partitions of a disk, read after the run by Python's `tarfile` (a case's `tar:` line, as Flare's
+  `tapecheck.sh`), and archives made by `tarfile` are read by Torch's (`mktar:`). `os_diff` is new.
+- **Host tests** (`make hosttest`): libregexp against Python's `re` (20,000 random cases a run), libflate against its
+  `zlib` (5,644 requests: whole, damaged, cut short, noise); and `ed` and `diff` themselves, built for the host behind
+  `tools/hostlib/prog.h` with the sanitizers, typed at random against a model of `ed` and with `diff`'s output applied.
+- **Tests**: `test-all` 152 passed; `test-vbox`, every case, 108 passed and 44 skipped (QEMU's own hardware, as before);
+  `hosttest` 22 passed; `crashtest.py`, the full **200 runs, 200 passed**; `budget`: port/ 58% (no kernel change).
+  Re-recorded after reading the diffs, for the new programs and `/sys/man/6`: `hearth_tools`, `os_boot`, `os_ns`,
+  `os_rc`, `os_rc2`. Mutations: 12 of the libraries' 15 caught and 16 of the programs' 18;
+  those that survived change nothing that can be seen (a table entry past the window, a place not put in the
+  chains, a check that only says sooner what the end of the data says, `g`'s place kept where rescanning finds it again,
+  a byte of a tar checksum no reader looks at). One gap they showed is closed: `g` with a command that
+  deletes past the line it's on, which the random sessions seldom made.
+
+### Found
+
+- **The model of `ed` found a bug in `s`**: a newline put in a line's replacement put the second half a line too far
+  down (past the end of the text, on the last line). And `u` after `g/re/d` went back to another line than after any
+  other `g`: it's now always the line that was current before the command undone.
+- **`chmod -w file` was refused**, taken for an option (`ARGBEGIN`); Flare's `os_files` types it. `chmod` no longer uses it.
+- `fcalls` took `/lib/motd` for the boot image's, which on a Hearth root it isn't: it's `#R/lib/motd` now.
+- **The test harness died with a QEMU that never connected**: `qemu.py` ends by `sys.exit`, which `torchrun.py` didn't
+  catch, so a busy host's slow start lost a whole run. It is tried again now, as one that fails to start is.
+- The console holds 256 keys typed ahead and drops the rest (`tty.c`): a case that types a long session at a program
+  without waiting loses the end of it. `os_ed` gives `ed` a prompt ending in `% `, which the harness waits for.
+- Python's `re` is the slow one: random patterns with nested loops hang it, so the generator keeps loops few.
+  `(|a)+`, a loop whose first choice is nothing, is the one shape where libregexp and `re` find different matches
+  (RE2's difference too; 80,000 cases otherwise agree).
+- A disk's partition after a `tar z` archive isn't zeros: `tar` runs `gunzip -g`, which passes over whatever isn't gzip.
+
+### Different from Flare's sessions, on purpose
+
+- A file that's read-only can be removed (Plan 9's and Hearth's rule: the directory's permission decides); Flare's disk
+  refused. `fcalls` is the native one. `ed`'s groups are `( )`. Archives hold permissions with `x`; `tar t` says
+  "ends without its end blocks" of an empty input.
+
+### Accepted for now
+
+- `df` knows only Hearth. `diff -r` and `tar x` go into a directory bound inside itself as deep as a path may be
+  (`cp -r`, `du`, `walk` and `tar c` stop). `gzip` leaves the original, as Plan 9's does.
+- `mtime`, `xd` and the text programs (`grep` and the rest) in userland.md's table are in no milestone's list.
+- The `kernel-reviewer` agent wasn't run: no file under `kernel/` changed.
+
+### N5 is done
+
+Every part of its "Done when" is met: the three sessions on Hearth, 200 crash runs, `disk.img` on VirtualBox's AHCI
+(2026-11-27), Hearth's host tests with ASan. **Owed** from it, in the order they matter: a device cache flush at a
+commit (FLUSH CACHE, `F_FLUSH`), before Hearth is trusted on real hardware; contiguous dirty blocks written together,
+and read-ahead; the hash index for large directories; `hearthck -f`; `mkhearth`'s and `hearthck`'s `-o offset`.
+
+### Next
+
+N6, every CPU: starting the others, per-CPU `Mach`, run queues and page caches, IPIs and TLB shootdown, under the big
+kernel lock (D8). The device cache flush is small and could go first.

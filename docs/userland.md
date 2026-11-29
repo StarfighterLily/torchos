@@ -47,7 +47,7 @@ links.
 |-|-|-|
 | `libc` | System call stubs; `print`, `fprint`, `sprint`, `smprint` with Plan 9's verbs (`%r` the error string, `%q` rc-quoted); strings; `utf`/rune functions; `malloc` and `msize` (first fit on one arena, a free ring in address order, now; size classes per process, an arena per thread later), with `brk` and `sbrk` beside it so the break it knows is the break; `exits`, `sysfatal`, `werrstr`; `dirstat` and friends; `dial`, `announce`, `listen`; `nsec`, `tm` (time and timezones from `/adm/timezone`); `getenv`/`putenv` on `/env`; `fork`, `wait`, `postnote`, `privalloc`, `stackcommit`; `Lock` (`lock`, `unlock`, `canlock`, on semaphores, which `malloc` takes for processes sharing memory) and `ainc`, `adec`, `cas`; `qsort`, `strtol`, `atof`... | Plan 9's libc, rewritten; Flare's `stdio.em`, `malloc.em`, `date.em` behaviour |
 | `libbio` | Buffered I/O: `Bopen`, `Brdline`, `Brdstr`, `Bprint`, `Bgetrune` | Plan 9's bio; Flare's `bio.em` |
-| `libregexp` | `regcomp`, `regexec`, `regsub`: Plan 9's syntax, with UTF-8 | Flare's `regexp.em` semantics, still checked against Python's `re` by `retest` |
+| `libregexp` | `regcomp`, `regexec`, `regsub`: Plan 9's syntax, with UTF-8. Every way through the pattern is followed at once (Pike's method), so no pattern takes more than its length times the string's, where Flare's backtracked and gave up. regcomp returns nil with the error string, rather than calling `regerror` | Flare's `regexp.em` semantics (leftmost, then the first way of each `\|` and as many turns as fit), checked against Python's `re` by `retest` on the host. Python's answers but for loops round what can match nothing: an empty turn isn't taken after another, so a group in one holds the turn before, and `(\|a)+` may take turns Python's wouldn't (RE2's difference too) |
 | `libfat` | FAT12, FAT16 and FAT32 with long names: reading, changing and making them, for `fatfs` and `mkfat` ([storage.md](storage.md), "FAT") | Torch's |
 | `libthread` | CSP: `proccreate`, `threadcreate` (coroutines within a process), `Channel`, `send`, `recv`, `alt` | Plan 9's libthread |
 | `libhearth` | Hearth's own code (`kernel/port/hearth/`) for programs, with a block cache over a file descriptor and `hfill` for `mkhearth -r` ([storage.md](storage.md), "In the kernel: #H") | Torch's: the kernel's, shared |
@@ -55,7 +55,7 @@ links.
 | `libgfx` | Images, drawing, blits, text, fonts, PNG ([graphics.md](graphics.md)) | Torch's |
 | `libip` | Address parsing and formatting, checksums, `ndb` lookups | Plan 9's libip and libndb |
 | `libsec` | Hashes, AEAD, X25519, Argon2 (Monocypher); TLS client (BearSSL); Noise handshakes for `seal` | Ports (D10) |
-| `libflate` | Deflate and inflate, for `gzip`, PNG and `tar.gz` | Torch's or a port of a small inflate |
+| `libflate` | Deflate and inflate, and gzip's CRC, for `gzip`, PNG and `tar z` | Torch's, checked against Python's `zlib` (the same size within 0.1% at `-6`) |
 | `ape` | A POSIX subset over libc for ports: `open`/`read` with `errno`, `stdio`, `fork` on `rfork`, `dirent`, `time.h`; no signals beyond mapping notes, no `mmap` | Plan 9's APE, smaller |
 
 ## rc
@@ -89,7 +89,7 @@ C; then what native Torch adds. Each has a manual page (`man 1 name`).
 |-|-|
 | Files | `ls`, `cat`, `cp`, `mv`, `rm`, `mkdir`, `chmod`, `touch`, `cmp`, `diff`, `du`, `df`, `xd`, `tar`, `gzip`, `gunzip`, `walk` (find), `mtime`, `test` |
 | Text | `echo`, `read`, `wc`, `grep`, `sed`, `sort`, `uniq`, `tail`, `head`, `tee`, `seq`, `tr`, `awk` (port of the one true awk), `fmt`, `cut`, `join` |
-| Editing | `ed` (as on Flare, plus `libregexp`); a mouse-driven editor in the sam/acme tradition, under Lantern (later; name open) |
+| Editing | `ed` (as on Flare, but that its expressions are `libregexp`'s, so a group is `( )`, not `\( \)`; with lines of any length and any bytes, `l`, `W`, `wq`, several commands after `g`, a newline in `s`'s replacement, and `^C`); a mouse-driven editor in the sam/acme tradition, under Lantern (later; name open) |
 | Processes | `ps`, `kill`, `slay` (prints the kill commands, Plan 9's), `sleep`, `time`, `date`, `cal`, `cron`, `sandbox` |
 | Names | `bind`, `unmount`, `mount`, `ns`, `ramfs`, `srv`, `rofs`, `newns` |
 | Storage | `fatfs`, `mkfat`, `mkhearth`, `hearthck`, `ash`, `yesterday`, `inst`, `disk/part` (GPT editing), `disk/sd` (SMART and identify) |
@@ -99,7 +99,7 @@ C; then what native Torch adds. Each has a manual page (`man 1 name`).
 | Devices | `usb/start` and the USB class drivers (`usb/kb`, `usb/mouse`, `usb/disk`, `usb/ether`), `pci`, `cpuinfo`, `power` |
 | Programming | `lisp` (from Flare), `man`, and later `ec` (Ember), `as`, `ld` (N14) |
 | System | `init`, `login`, `rc`, `inst`, `sysinfo` |
-| Tests | `torture` (every limit, every table, a system-call fuzzer: Flare's, extended), `retest`, `tcptest`, `fstest`, `replay` (the ctl replay test), and the per-call checkers (`calls`, `fcalls`, `mcalls`, `heap`, `notes`) as on Flare; `keys` (raw keys, as hex) |
+| Tests | `torture` (every limit, every table, a system-call fuzzer: Flare's, extended), `tcptest`, `fstest`, `replay` (the ctl replay test), and the per-call checkers (`calls`, `fcalls`, `mcalls`, `heap`, `notes`) as on Flare; `keys` (raw keys, as hex) |
 
 ### Writing a program
 

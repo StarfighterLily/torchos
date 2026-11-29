@@ -27,4 +27,67 @@ malloc, realloc and free each tried many times: ok
 all freed: one hole, the arena: ok
 run out under limit mem, and get it all back: ok
 status 
+% ed -p 'ed% ' /lib/namespace
+418
+ed% H
+ed% ,t$
+ed% ,t$
+ed% ,t$
+ed% ,t$
+ed% ,t$
+ed% 1,200t$
+ed% =
+552
+ed% u
+ed% =
+352
+ed% u
+ed% =
+552
+ed% $-1,$n
+551	# /lib/namespace: the namespace every process starts from (docs/files.md, "The default namespace").
+552	# init reads it with newns, from a clean namespace whose / is the root it chose.
+ed% 1,2t1
+ed% 1,2m2
+ed% 2,3m0
+ed% $-2,$m1
+ed% 1,7n
+1	# /lib/namespace: the namespace every process starts from (docs/files.md, "The default namespace").
+2	bind -c '#g' /n/seg
+3	# /lib/namespace: the namespace every process starts from (docs/files.md, "The default namespace").
+4	# init reads it with newns, from a clean namespace whose / is the root it chose.
+5	# init reads it with newns, from a clean namespace whose / is the root it chose.
+6	# /lib/namespace: the namespace every process starts from (docs/files.md, "The default namespace").
+7	# init reads it with newns, from a clean namespace whose / is the root it chose.
+ed% w /dev/null
+21262
+ed% Q
+% rc -c 'echo limit mem 3000000 > /proc/$pid/ctl; ed -p ''ed% '' /lib/namespace'
+418
+ed% H
+ed% ,t$
+ed% ,t$
+ed% ,t$
+ed% ,t$
+ed% ,t$
+ed% ,t$
+ed% ,t$
+ed% ,t$
+ed% ,t$
+ed% ,t$
+ed% ,t$
+ed% ,t$
+?
+out of memory
+ed% ,t$
+?
+out of memory
+ed% ,t$
+?
+out of memory
+ed% $p
+bind -c '#g' /n/seg
+ed% 1p
+# /lib/namespace: the namespace every process starts from (docs/files.md, "The default namespace").
+ed% Q
 % exit

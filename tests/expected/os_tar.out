@@ -1,0 +1,197 @@
+Torch x86_64
+Torch: light it and see.
+% echo writable > /dev/sdC1/ctl
+% tar cv /lib /bin/echo > /dev/sdC1/tape
+a lib/
+a lib/motd
+a lib/namespace
+a lib/startup
+a bin/echo
+% tar czf /dev/sdC1/tape2 /lib/motd
+% tar t < /dev/sdC1/tape
+lib/
+lib/motd
+lib/namespace
+lib/startup
+bin/echo
+% x=`{tar tvf /dev/sdC1/tape lib/motd}
+% echo $x(1 2 5) $#x
+-rw- 25 lib/motd 5
+% tar tzf /dev/sdC1/tape2
+lib/motd
+% mkdir /home/new
+% cd /home/new
+% tar xv < /dev/sdC1/tape
+x lib/
+x lib/motd
+x lib/namespace
+x lib/startup
+x bin/echo
+% walk
+.
+./bin
+./bin/echo
+./lib
+./lib/motd
+./lib/namespace
+./lib/startup
+% cmp /lib/motd lib/motd
+% cmp /bin/echo bin/echo
+% bin/echo extracted echo runs
+extracted echo runs
+% x=`{ls -l /lib/motd}
+% y=`{ls -l lib/motd}
+% x=$x(1 2 3 4 5); y=$y(1 2 3 4 5)
+% ~ $"x $"y && echo its time and permissions
+its time and permissions
+% tar t lib/namespace < /dev/sdC1/tape
+lib/namespace
+% tar t < /lib/motd
+tar: the archive ends inside a block
+% tar t < /dev/null
+tar: the archive ends without its end blocks
+% echo writing over it > lib/motd
+% chmod 400 lib/motd
+% tar xf /dev/sdC1/tape lib/motd
+% cmp /lib/motd lib/motd
+% rm -r /home/new/lib /home/new/bin
+% tar tvf /dev/sdC1/pax d/plain d/run d/big d/empty
+-rw-        6 1970-01-02 00:00 d/plain
+-rwx       19 1970-01-02 00:00 d/run
+-rw-    48000 1970-01-02 00:00 d/big
+-rw-        0 1970-01-02 00:00 d/empty
+% tar xvf /dev/sdC1/pax; echo $status
+x d/
+x d/plain
+x d/run
+x d/big
+x d/empty
+x d/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/split
+x d/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+x d/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/deep
+x d/é日本
+tar: d/symlink: not a file or a directory
+tar: d/hardlink: not a file or a directory
+tar: ../outside: not a name to take out
+tar: d/../../outside: not a name to take out
+x d/absolute
+x d/..not
+errors
+% walk -e xsp
+drwxr-xr-x 0 .
+dr-x------ 0 ./d
+-rw-r--r-- 9 ./d/..not
+-rw-r--r-- 9 ./d/absolute
+-rw-r--r-- 48000 ./d/big
+-rw-r--r-- 0 ./d/empty
+-rw-r--r-- 6 ./d/plain
+-rwxr-xr-x 19 ./d/run
+drwx------ 0 ./d/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+drwx------ 0 ./d/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+drwx------ 0 ./d/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+-rw-r--r-- 6 ./d/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/split
+drwx------ 0 ./d/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+drwx------ 0 ./d/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+drwx------ 0 ./d/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+drwx------ 0 ./d/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+-rw-r--r-- 5 ./d/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/deep
+-rw-r--r-- 5 ./d/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+-rw-r--r-- 6 ./d/é日本
+% d/run
+ran
+% wc -c d/big
+  48000 d/big
+% cat d/plain d/*x/*/*/split d/*x/*/*/*/*/*/*/deep d/é* d/absolute d/..not
+plain
+split
+deep
+utf-8
+absolute
+not dots
+% for(i in d/xxxx*) if(test -f $i) cat $i
+long
+% walk -n 1,1 -e mxn
+172800 dr-x------ d
+% walk -e mn d/plain d/*x/*/*/*/*/*/*/deep
+86400 plain
+86400 deep
+% ls /home /outside
+ls: /outside: file does not exist
+/home:
+new/
+% mkdir /home/gnu
+% cd /home/gnu
+% tar xzf /dev/sdC1/gnu
+tar: d/symlink: not a file or a directory
+tar: d/hardlink: not a file or a directory
+tar: ../outside: not a name to take out
+tar: d/../../outside: not a name to take out
+% cd /home
+% diff -r new gnu && echo pax and GNU are the same
+pax and GNU are the same
+% chmod 700 new/d gnu/d
+% tar cf a.tar new
+% tar czf a.tgz new
+% gunzip -c a.tgz | cmp - a.tar && echo z is gzip
+z is gzip
+% mkdir back
+% cd back
+% tar xzf ../a.tgz
+% diff -r ../new new && echo through tar, the same
+through tar, the same
+% cd ..
+% tar cf back/b.tar back
+tar: back/b.tar: is the archive
+% tar t < back/b.tar | wc -l
+     20
+% tar cf a.tar nonesuch new/d/plain
+tar: nonesuch: file does not exist
+% echo $status
+errors
+% tar t < a.tar
+new/d/plain
+% tar c
+tar: nothing to put in the archive
+% tar tc
+usage: tar c|t|x[vz][f archive] [names...]
+% cat /bin/rc > rc
+% gzip -v rc >[2] /dev/null
+% gunzip -t rc.gz && echo whole
+whole
+% ~ `{du -b rc.gz} `{du -b rc} || echo smaller
+smaller
+% mv rc was
+% gunzip rc.gz
+% cmp rc was && echo rc again
+rc again
+% gzip -9 rc; gzip -1 < rc > rc1.gz
+% cp was two; cat was >> two
+% gunzip -c rc.gz rc1.gz | cmp - two && echo two files
+two files
+% cat rc.gz rc1.gz | gunzip | cmp - two && echo two in one
+two in one
+% cat rc.gz was | gunzip > /dev/null
+gunzip: <stdin>: something not in gzip format after the end
+% read -n 20 < rc.gz > cut.gz
+% gunzip cut.gz
+gunzip: cut.gz: inflate: the data ends early
+% ls cut
+ls: cut: file does not exist
+% echo not > not.gz
+% gunzip not.gz
+gunzip: not.gz: not in gzip format
+% gunzip -c /dev/null
+gunzip: /dev/null: is empty
+% gunzip was
+gunzip: was: not named .gz or .tgz
+% gzip /home nonesuch
+gzip: /home: is a directory
+gzip: nonesuch: file does not exist
+% cp /dev/null empty
+% gzip empty
+% gunzip -c empty.gz | wc -c
+      0
+% cd /
+% chmod 700 /home/new/d /home/gnu/d /home/back/new/d
+% rm -r /home/*
+% exit

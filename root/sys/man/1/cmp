@@ -1,0 +1,38 @@
+.TH CMP 1
+.SH NAME
+cmp \- compare two files
+.SH SYNOPSIS
+.B cmp
+[
+.B -lLs
+]
+.I file1 file2
+[
+.I offset1
+[
+.I offset2
+] ]
+.SH DESCRIPTION
+.I Cmp
+says nothing if the files are the same, and otherwise where the first
+byte that differs is, counting from 1, or which file ended first.
+.B -
+is standard input. The comparison starts after
+.I offset1
+bytes of the first and
+.I offset2
+of the second, if they're given, octal after a 0 and hexadecimal
+after 0x.
+.PP
+.B -l
+says every byte that differs: where, and both, in hexadecimal.
+.B -L
+adds the line the first is in.
+.B -s
+says nothing, leaving only the status.
+.SH DIAGNOSTICS
+The status is null for files that are the same,
+.B differ
+for those that aren't, and something else if one couldn't be read.
+.SH SEE ALSO
+.IR diff (1)

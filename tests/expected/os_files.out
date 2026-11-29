@@ -1,0 +1,296 @@
+Torch x86_64
+Torch: light it and see.
+% cd /home
+% echo hello > t/a
+rc: t/a: file does not exist
+% mkdir t
+% echo hello > t/a
+% echo more >> t/a
+% cat t/a
+hello
+more
+% x=`{ls -l t/a}
+% echo $x(1 2 3)
+-rw- H 11
+% cp t/a t/b
+% mv t/b t/c
+% ls t
+a
+c
+% cat /lib/motd t/a > t/big
+% wc t/big
+      3       7      36 t/big
+% chmod -w t/c
+% echo x > t/c
+rc: t/c: permission denied
+% x=`{ls -l t/c}
+% echo $x(1)
+-r--
+% chmod +w t/c
+% echo x > t/c
+% chmod -w t/c
+% rm t/c
+% rm t
+rm: t: directory not empty
+% rm -r t
+% ls
+% mkdir f
+% fcalls f
+small: read while removing: every name once
+large: read while removing: every name once
+directory read at offset 3: bad offset in directory read
+wstat of name and length on a 0444 file: permission denied
+refused wstat: nothing changed
+wstat making a file a directory: permission denied
+wstat of another owner: permission denied
+fsync on Hearth: ok
+fsync on the boot image: file system read-only
+fstat of a file removed with its directory: f, 6 bytes
+fcalls: 0 bad
+% rm f
+% cp
+usage: cp [-rx] from to, or cp [-rx] from... dir
+% cp t/a
+usage: cp [-rx] from to, or cp [-rx] from... dir
+% mkdir t t/d t/d/e
+% echo one > t/d/one
+% echo two > t/d/e/two
+% chmod 500 t/d/e
+% touch -t 86400 t/d/one
+% cp t/d/one t/d/e/two t/nonesuch
+cp: t/nonesuch: not a directory
+% cp t/d t2
+cp: t/d: is a directory
+% cp -r t/d t2
+% walk -e xnp t2
+drwxr-xr-x t2 t2
+dr-x------ e t2/e
+-rw------- two t2/e/two
+-rw-r--r-- one t2/one
+% cp -r t/d t2
+% walk t2
+t2
+t2/d
+t2/d/e
+t2/d/e/two
+t2/d/one
+t2/e
+t2/e/two
+t2/one
+% cp -rx t/d t3
+% x=`{ls -l t2/one}
+% y=`{ls -l t3/one}
+% ! ~ $x(4) 1970-01-02 && ~ $y(4) 1970-01-02 && echo -x kept the time
+-x kept the time
+% cp t/d/one t/d/one
+cp: t/d/one: is the same file
+% cp t/d/one t/d
+cp: t/d/one: is the same file
+% cp -r t/d t/d/e
+cp: t/d: can't be copied into itself
+% chmod 700 t/d/e
+% cp -r t/d t/d/e/new
+cp: t/d: can't be copied into itself
+% cp -r . t/d
+cp: .: can't be copied into itself
+% cp t/d/nonesuch t
+cp: t/d/nonesuch: file does not exist
+% cp t/d/one t/d/e t
+cp: t/d/e: is a directory
+% chmod 400 t/d/e/two
+% cp -x t/d/e/two t/two
+% x=`{ls -l t/two}
+% echo $x(1)
+-r--
+% cp t/d/one t/two
+cp: t/two: permission denied
+% cat t/two
+two
+% chmod 700 t2/e t3/e t2/d/e
+% rm -r t2 t3
+% cmp t/d/one t/d/one && echo the same
+the same
+% cp t/d/one t/e1
+% echo ona > t/e2
+% cmp t/e1 t/e2
+t/e1 t/e2 differ: byte 3
+% cmp -s t/e1 t/e2; echo $status
+differ
+% cmp -l t/e1 t/e2
+     3 65 61
+% cmp -L t/e1 t/e2
+t/e1 t/e2 differ: byte 3 line 1
+% echo more >> t/e1
+% echo one > t/e2
+% cmp t/e1 t/e2
+cmp: EOF on t/e2
+% cat t/e1 | cmp - t/e1 && echo through a pipe
+through a pipe
+% cmp t/e1 t/e2 4
+t/e1 t/e2 differ: byte 1
+% cmp t/e1 t/e2 0 1
+t/e1 t/e2 differ: byte 1
+% cmp t/e1 t/nonesuch
+cmp: t/nonesuch: file does not exist
+% cmp t/e1
+usage: cmp [-lLs] file1 file2 [offset1 [offset2]]
+% cp /bin/rc t/rc
+% cmp /bin/rc t/rc && t/rc -c 'echo a copy of rc runs'
+a copy of rc runs
+% rm t/rc
+% echo 1234567 > t/e1
+% du t
+1	t/d/e
+2	t/d
+6	t
+% du -a t
+1	t/d/e/two
+1	t/d/e
+1	t/d/one
+2	t/d
+1	t/e1
+1	t/e2
+1	t/one
+1	t/two
+6	t
+% du -b t
+4	t/d/e
+8	t/d
+28	t
+% du -s t t/e1
+6	t
+1	t/e1
+% du -ab t/d t/nonesuch
+4	t/d/e/two
+4	t/d/e
+4	t/d/one
+8	t/d
+du: t/nonesuch: file does not exist
+% walk t
+t
+t/d
+t/d/e
+t/d/e/two
+t/d/one
+t/e1
+t/e2
+t/one
+t/two
+% walk -d t
+t
+t/d
+t/d/e
+% walk -f t/d
+t/d/e/two
+t/d/one
+% walk -n 1 t
+t
+t/d
+t/e1
+t/e2
+t/one
+t/two
+% walk -n 2, t
+t/d/e
+t/d/e/two
+t/d/one
+% walk -n 1,1 t
+t/d
+t/e1
+t/e2
+t/one
+t/two
+% walk -x t/d /lib/startup
+t/d
+t/d/e
+% walk -e sn t/e1 t/d/one
+8 e1
+4 one
+% walk -e xp t
+drwxr-xr-x t
+drwxr-xr-x t/d
+drwx------ t/d/e
+-r-------- t/d/e/two
+-rw-r--r-- t/d/one
+-rw-r--r-- t/e1
+-rw-r--r-- t/e2
+-rw-r--r-- t/one
+-r-------- t/two
+% walk t/nonesuch
+walk: t/nonesuch: file does not exist
+% walk -e z
+usage: walk [-dfx] [-n [min,]max] [-e fmt] [name...]
+% mkdir t/loop
+% bind t t/loop
+% walk t
+t
+t/d
+t/d/e
+t/d/e/two
+t/d/one
+t/e1
+t/e2
+t/one
+t/two
+% du -s t/loop
+6	t/loop
+% unmount t/loop
+% test -d t && echo a directory
+a directory
+% test -f t || echo not a file
+not a file
+% test -e t/nonesuch || echo not there
+not there
+% test -f t/e1 -a -s t/e1 -a -r t/e1 -a -w t/e1 && echo a file with something in it
+a file with something in it
+% test -x t/e1 || echo it does not run
+it does not run
+% test -x /bin/ls && echo ls does
+ls does
+% chmod 600 t/two
+% test -w t/two && echo two can be written
+two can be written
+% chmod 400 t/two
+% test -w t/two || echo two can not be
+two can not be
+% test abc '=' abc -a abc '!=' abd && echo strings
+strings
+% test -z '' -a -n x && echo none, some
+none, some
+% test 10 -gt 9 -a 10 -ge 10 -a -1 -lt 0 -a 3 -eq 3 -a 3 -ne 4 -a 3 -le 3 && echo numbers
+numbers
+% test ! '(' 1 -eq 1 -a 1 -eq 2 ')' && echo brackets
+brackets
+% test 1 -eq 2 -o 2 -eq 2 && echo or
+or
+% test t/e1 -nt t/d/one && test t/d/one -ot t/e1 && echo newer, older
+newer, older
+% test t -same t/d/.. && echo the same
+the same
+% test; echo $status
+false
+% test ''; echo $status
+false
+% test x && echo a word is so
+a word is so
+% test -n '=' -n || echo '-n is a word there'
+% test 1 -eq
+test: something is missing after: -eq
+% test 1 -eq x
+test: not a number: x
+% test '(' x
+test: ( with no )
+% test x y
+test: what is this: y
+% x=`{df main}
+% ~ $x(7) main && ~ $x(8) [0-9]* && ~ $x(11) *% && echo df
+df
+% df | wc -l
+      2
+% df nonesuch
+file system             KB       used       free used
+df: nonesuch: file does not exist
+% cd /
+% rm -r /home/t
+% ls /home
+% exit
