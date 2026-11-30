@@ -130,6 +130,7 @@ pipe's ends: #|/data #|/data1
 100 KB through a pipe: 102400 bytes, the same, then end of file: 0
 write to a pipe with no reader: 'sys: write on closed pipe'
 floating point in two processes at once: the same; the child: ''
+its registers kept through a sleep: ok
 calls: faults
 nil: 'sys: trap: fault read addr=0x0'
 text: 'sys: trap: fault write'

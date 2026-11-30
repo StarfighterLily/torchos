@@ -12,12 +12,18 @@
  * convention leaves a 32-bit argument's upper half undefined.
  *
  * Calls not built yet fail with Enotyet: fauth.
+ *
+ * A call is made with the big lock held, unless it's one of nobig's, which
+ * have locks of their own for all they touch (docs/kernel.md, "Locks");
+ * pread and pwrite take it for a device that hasn't (rw). Whether up has it
+ * at the end is as may be: the architecture's code lets it go.
  */
 
 typedef long Syscall(u64*);
 
 enum {
 	Maxexecargs = 1*MB,
+	Maxstat	= 64*KB + 2,	/* a stat record, whose size is 16 bits */
 };
 
 static long
@@ -276,22 +282,18 @@ sysbrk(u64 *a)
 	top = PGROUND(a[0]);
 	if(top < a[0] || top > USEGTOP)
 		error(Enomem);
-	for(int i = 0; i < Nseg; i++)
-		if((t = up->seg[i]) != nil && t != s && t->base < top && t->top > s->base)
-			error(Enomem);		/* would run into another segment */
-	if(s->ref.ref > 1 && top > s->top && segclash(s, s->base, top))
-		error(Enomem);		/* or into one of a process sharing it (RFMEM) */
 	qlock(&s->lk);		/* shared with RFMEM, another may be faulting in it */
 	if(waserror()){
 		qunlock(&s->lk);
 		nexterror();
 	}
-	if(top < s->top){
-		segresize(s, top);
-		flushmmu();
-		procflushseg(s);
-	}else
-		segresize(s, top);
+	/* with the lock, which may have been waited for: another may have attached a segment meanwhile */
+	for(int i = 0; i < Nseg; i++)
+		if((t = up->seg[i]) != nil && t != s && t->base < top && t->top > s->base)
+			error(Enomem);		/* would run into another segment */
+	if(s->ref.ref > 1 && top > s->top && segclash(s, s->base, top))
+		error(Enomem);		/* or into one of a process sharing it (RFMEM) */
+	segresize(s, top);
 	poperror();
 	qunlock(&s->lk);
 	return 0;
@@ -428,36 +430,57 @@ sysbind(u64 *a)
 	return kbind(new, old, (int)a[2]);
 }
 
+/* wstat's record, copied before it's checked: the program may change its own */
+static long
+wstatcopy(u64 *a, int isfd)
+{
+	uchar *volatile k;
+	int n, r;
+
+	n = (int)a[2];
+	if(n < 0)
+		error(Ebadarg);
+	if(n > Maxstat)
+		error(Ebadstat);
+	validaddr(a[1], n, 0);
+	k = malloc(n);
+	if(k == nil)
+		error(Enomem);
+	if(waserror()){
+		free(k);
+		nexterror();
+	}
+	memmove(k, (uchar*)a[1], n);
+	r = isfd ? kfwstat((int)a[0], k, n) : kwstat(validname(a[0]), k, n);
+	poperror();
+	free(k);
+	return r;
+}
+
 static long
 syswstat(u64 *a)
 {
-	if((int)a[2] < 0)
-		error(Ebadarg);
-	validaddr(a[1], (int)a[2], 0);
-	return kwstat(validname(a[0]), (uchar*)a[1], (int)a[2]);
+	return wstatcopy(a, 0);
 }
 
 static long
 sysfwstat(u64 *a)
 {
-	if((int)a[2] < 0)
-		error(Ebadarg);
-	validaddr(a[1], (int)a[2], 0);
-	return kfwstat((int)a[0], (uchar*)a[1], (int)a[2]);
+	return wstatcopy(a, 1);
 }
 
 static long
 sysmount(u64 *a)
 {
-	char *old, spec[Maxelem+1];
+	char *old, *s, spec[Maxelem+1];
 
 	old = validname(a[2]);
 	spec[0] = 0;
 	if(a[4] != 0){
-		/* copied once: the kernel measures it and sends it, and the program mustn't change it between */
-		if(strlen(validname(a[4])) > Maxelem)
+		s = validname(a[4]);
+		if(strlen(s) > Maxelem)
 			error(Etoolong);
-		kstrcpy(spec, (char*)a[4], sizeof spec);
+		kstrcpy(spec, s, sizeof spec);
 	}
 	return kmount((int)a[0], (int)a[1], old, (int)a[3], spec);
 }
@@ -554,19 +577,37 @@ static Syscall *systab[] = {
 	[38] = syssemrelease,
 };
 
+static uchar nobig[nelem(systab)] = {
+	[4] = 1,	/* pread */
+	[5] = 1,	/* pwrite */
+	[25] = 1,	/* errstr */
+	[28] = 1,	/* sleep */
+	[29] = 1,	/* alarm */
+	[30] = 1,	/* nsec */
+	[35] = 1,	/* rendezvous */
+	[36] = 1,	/* semacquire */
+	[37] = 1,	/* tsemacquire */
+	[38] = 1,	/* semrelease */
+};
+
 long
 dosyscall(u64 n, u64 *a)
 {
 	long r;
 
-	if(waserror())
+	if(waserror()){
+		freenames();
 		return -1;
+	}
+	if(n >= nelem(systab) || !nobig[n])
+		biglock();
 	if(n == 0 || n >= nelem(systab) || systab[n] == nil){
 		postnote(up, "sys: bad sys call");
 		error(Ebadsys);
 	}
 	r = systab[n](a);
 	poperror();
+	freenames();
 	return r;
 }
 
@@ -594,16 +635,24 @@ popnote1(char *note)
  * caught, and isn't queued (postnote). A slice that's over lets the next
  * process run. Tos is brought up to date. First, if the machine has been
  * too busy to idle, it may paint the console's screen (cons.c).
+ *
+ * The big lock is taken, if it isn't held, and let go. Interrupts are off at the end and stay
+ * off: a note posted after the last look at what's due brings an interrupt
+ * from the CPU that posted it, taken as the process gets to user mode.
  */
-void
-uret(Ureg *u)
+static void
+uret1(Ureg *u)
 {
 	char note[NOTEMAX];
 	Tos *t;
 
-	spllo();
-	if(consdue == Cpaintnow)
-		consflush(Cpaint);	/* the console's paint, when the machine is too busy to idle (cons.c); it may let others run */
+	m->uretdue = 0;
+	if(consdue == Cpaintnow){
+		/* not in the kernel's way: a slow screen takes a while, and has a lock of its own */
+		bigunlock();
+		consflush(Cpaint);	/* it may let others run */
+		biglock();
+	}
 	if(up->killed)
 		pexit("kill");
 	if(up->nnote > 0 && !up->notified){
@@ -631,4 +680,25 @@ uret(Ureg *u)
 		t->ucycles = (up->cputicks - up->kticks) * (cyclefreq / HZ);
 		poperror();
 	}
+}
+
+int
+uretdue(void)
+{
+	return m->uretdue || m->needsched || up->killed || (up->nnote > 0 && !up->notified);
+}
+
+void
+uret(Ureg *u)
+{
+	splhi();
+	while(uretdue()){
+		spllo();
+		if(!up->big)
+			biglock();
+		uret1(u);
+		splhi();
+	}
+	if(up->big)
+		bigunlock();
 }

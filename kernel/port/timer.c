@@ -8,14 +8,20 @@
  * calibrated (archns) and an interrupt HZ times a second (tick). The time
  * of day is that counter plus what the real-time clock said once, at boot.
  *
- * Timers (tsleep's timeouts, alarms) are a list sorted by when they're
- * due, which the tick runs. So they're as late as a tick at most: 10 ms.
- * One list for the machine until N6, when each CPU gets its own.
+ * Timers (tsleep's timeouts, alarms) are in a list a CPU, that of the CPU
+ * that set them, sorted by when they're due, which that CPU's tick runs.
+ * So they're as late as a tick at most: 10 ms.
  */
 
 u64 ticks;
-static Timer *timers;
-static Lock timerlock;
+
+typedef struct Timerq Timerq;
+struct Timerq {
+	Lock	l;
+	Timer	*head;
+	Timer	*running;	/* its f is being called */
+} __attribute__((aligned(64)));
+static Timerq timerq[Maxmach];
 
 static vlong boot;	/* nanoseconds from 1970 to archns() == 0 */
 
@@ -47,65 +53,75 @@ settime(vlong sec)
 	boot = sec * 1000000000LL - (vlong)archns();
 }
 
-static void
-timerdel1(Timer *t)
+void
+timerdel(Timer *t)
 {
+	Timerq *q;
 	Timer **l;
+	int running;
 
-	if(!t->queued)
-		return;
-	for(l = &timers; *l != nil; l = &(*l)->next)
-		if(*l == t){
-			*l = t->next;
-			break;
-		}
-	t->queued = 0;
+	q = &timerq[t->cpu];
+	ilock(&q->l);
+	if(t->queued){
+		for(l = &q->head; *l != nil; l = &(*l)->next)
+			if(*l == t){
+				*l = t->next;
+				break;
+			}
+		t->queued = 0;
+	}
+	running = q->running == t;
+	iunlock(&q->l);
+	/* on this CPU it can only be f itself calling */
+	while(running && t->cpu != m->machno && __atomic_load_n(&q->running, __ATOMIC_ACQUIRE) == t){
+		tlbpoll();
+		archpause();
+	}
 }
 
 void
 timeradd(Timer *t)
 {
+	Timerq *q;
 	Timer **l;
 
-	ilock(&timerlock);
-	timerdel1(t);
-	for(l = &timers; *l != nil && (*l)->when <= t->when; l = &(*l)->next)
+	timerdel(t);
+	q = &timerq[m->machno];
+	ilock(&q->l);
+	t->cpu = m->machno;
+	for(l = &q->head; *l != nil && (*l)->when <= t->when; l = &(*l)->next)
 		;
 	t->next = *l;
 	*l = t;
 	t->queued = 1;
-	iunlock(&timerlock);
+	iunlock(&q->l);
 }
 
-void
-timerdel(Timer *t)
-{
-	ilock(&timerlock);
-	timerdel1(t);
-	iunlock(&timerlock);
-}
-
-/* call the timers that are due: each is off the list, and the lock not held, while it runs */
+/* call this CPU's timers that are due: each is off the list, and the lock not held, while it runs */
 static void
 timersrun(void)
 {
+	Timerq *q;
 	Timer *t;
 	u64 now;
 
-	if(timers == nil)
+	q = &timerq[m->machno];
+	if(q->head == nil)
 		return;		/* most ticks: don't read the clock for nothing */
 	now = archns();
 	for(;;){
-		ilock(&timerlock);
-		t = timers;
+		ilock(&q->l);
+		t = q->head;
 		if(t == nil || t->when > now){
-			iunlock(&timerlock);
+			iunlock(&q->l);
 			return;
 		}
-		timers = t->next;
+		q->head = t->next;
 		t->queued = 0;
-		iunlock(&timerlock);
+		q->running = t;
+		iunlock(&q->l);
 		t->f(t->arg);
+		__atomic_store_n(&q->running, nil, __ATOMIC_RELEASE);
 	}
 }
 
@@ -113,16 +129,18 @@ timersrun(void)
 void
 tick(Ureg *u)
 {
-	ticks++;
+	if(m->machno == 0)
+		ticks++;
 	m->ticks++;
 	if(up != nil){
 		up->cputicks++;
 		if(uregkernel(u))
 			up->kticks++;
-		if(!up->kp && anyready())
-			m->needsched = 1;	/* acted on in uret */
+		m->uretdue = 1;
 	}else
 		m->idle++;
+	proftick(u);
+	schedtick();
 	timersrun();
 	if(m->machno == 0)
 		consflush(Ctick);

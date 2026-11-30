@@ -66,6 +66,12 @@ when it was made. Then
 the heap, a child and a shared segment refused at it; a limit within a limit; one set with a child already holding
 memory; a stack recursing into it; a program run in a small one.
 .TP
+.B smp
+on several CPUs at once, where there are several: a counter under a lock; semaphores, rendezvous and pipes
+between processes; a page written by one while another makes children or gives the page back; processes
+spinning killed and noted; a hundred execs; heaps grown, forked and given back; files; processes wired to
+one CPU after another; and on one CPU, a process that only computes run among two that always wait.
+.TP
 .B all
 every section, in that order.
 .PP

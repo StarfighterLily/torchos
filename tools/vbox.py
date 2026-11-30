@@ -148,6 +148,7 @@ class Machine:
         self.lock = threading.Lock()
         self.serial = None
         self.started = False
+        self.nudged = None      # when the serial line was last sent anything
 
     def manage(self, *args, check=True):
         return self.vbox.manage(*args, check=check)
@@ -210,6 +211,18 @@ class Machine:
         for i in range(0, len(data), 8):
             self.serial.sendall(data[i:i + 8])
             time.sleep(0.01)
+        self.nudged = time.time()
+
+    def nudge(self):
+        """VirtualBox's end of the serial line now and then keeps the last bytes sent from the UART (whose Lsr says
+        there are none) until more come, so while something typed is waited for it's sent a byte a second that is
+        never in UTF-8, which Torch's line discipline drops (ttyserial)."""
+        if self.nudged is not None and time.time() - self.nudged > 1:
+            self.nudged = time.time()
+            try:
+                self.serial.sendall(bytes([0xff]))
+            except OSError:
+                pass                                    # the machine has gone
 
     def text(self):
         with self.lock:
@@ -230,6 +243,7 @@ class Machine:
         while not self.ended():
             if time.time() > deadline:
                 return None
+            self.nudge()
             time.sleep(0.05)
         time.sleep(0.2)                                 # the rest of the line, and anything after
         return self.status()
@@ -245,6 +259,7 @@ class Machine:
                 return at + len(needle)
             if self.ended() or time.time() > deadline:
                 return -1
+            self.nudge()
             time.sleep(0.02)
 
     def press(self, chords):

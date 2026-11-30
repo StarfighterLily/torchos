@@ -7,5 +7,5 @@ proc: ctl kill reached the child: ok
 proc: status of a pid that never was: file does not exist
 proc: read of note, which is write-only: permission denied
 proc: its ctl written back: ok
-proc: its ctl reads pri 13;limit procs 1024;limit fds 1024;limit mem none;devmask -
+proc: its ctl reads pri 13;wired none;limit procs 1024;limit fds 1024;limit mem none;devmask -
 proc: a bad control message: unknown control message: frobnicate

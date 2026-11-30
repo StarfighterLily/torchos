@@ -170,6 +170,15 @@ line is a TCP connection VirtualBox makes to the script (`--uartmode1 tcpclient`
 Its settings, the VMs and the converted disks all live under `build/vbox` (`VBOX_USER_HOME`), and each VM is removed
 after its run.
 
+**A spare CPU in VirtualBox**: on this host (VirtualBox on Hyper-V) the machine's timers are run by the thread of its last CPU, and all of them stop
+while that CPU runs a loop that never leaves the guest: no tick, on any CPU. One CPU alone isn't affected. So a case with `cpus:` more than
+1 is given one CPU more than it's to use, and `cpus=N` on its command line, which parks the last; on this host of four CPUs that's
+two at most (the runs on 4 and 8 are skipped), and by hand three: `vbox.py --cpus 4 --cmdline "root=rom cpus=3"`.
+
+**Typing at VirtualBox**: its end of the serial line now and then keeps the last bytes sent until more come (the guest's UART says there
+are none; keys and timers go on as they should). So while something sent is waited for, `vbox.py` sends a byte a second that is
+never in UTF-8, 0xFF, which the line discipline drops.
+
 `make test-vbox` (`torchrun.py --vm vbox --fw all`) runs the transcript cases in VirtualBox, BIOS and EFI, two at a
 time, against the same expected transcripts as QEMU (they are recorded only in QEMU). Typing goes over the serial
 line, and `\k` keys become set-1 scan codes for VirtualBox's PS/2 keyboard. A case VirtualBox can't run is skipped
@@ -252,7 +261,8 @@ the serial line is compared with `tests/expected/os_rc.out`; a difference fails 
 in which the console edited what was typed (it does so with backspaces) is compared as a terminal would show it;
 every other line byte for byte.
 
-The header's keys: `qemu:` (more QEMU options; the default machine is 1 CPU and 512 MB), `cmdline:` (the kernel's
+The header's keys: `qemu:` (more QEMU options; the default machine is 1 CPU and 512 MB), `cpus: 1 2 4 8` (run the case on each of
+these numbers of CPUs, to the same transcript), `cmdline:` (the kernel's
 command line; default `root=rom test=exit`), `exit:` (the status QEMU must end with: 33, the default, is the kernel
 leaving through `isa-debug-exit` content with how things went; 35 is a panic), `fw:` (`bios` or `uefi` only), `vm:` (`qemu` only: a transcript that shows QEMU's hardware), `timeout:` (seconds), and
 `expect:` (a regular expression the raw log must match; may repeat), `clock:` (the kernel's `torch: time N` must be
@@ -306,6 +316,7 @@ make test                  # every case on x86-64 in QEMU (BIOS), in parallel
 make test ONLY=os_rc       # one, or a prefix
 make test UPDATE=1         # re-record expected output for cases that already have it, after looking at the diff
 make test-all              # x86-64 BIOS and UEFI (arm64 from N11): before calling any change done
+make test-smp              # the same cases on 4 CPUs (SMP=n), BIOS: before calling any change to the kernel done
 make test-vbox             # the same cases in VirtualBox, BIOS and EFI: with test-all, the full matrix, before a milestone is done
 ```
 

@@ -10,7 +10,7 @@
  * carries, a child runs. A line starting BAD is a bug. What it prints is
  * the same on every run: no pids, times or addresses.
  *
- *	torture [all | procs | fds | pipes | notes | mem]...
+ *	torture [all | procs | fds | pipes | notes | mem | smp]...
  *
  * Tests that lower a limit do it in a child, since a limit is only ever
  * lowered. A child reports what went wrong by its status, which sub()
@@ -483,7 +483,7 @@ ctlfile(void)
 	readfile(name, buf, sizeof buf);
 	for(s = buf; (s = strchr(s, '\n')) != nil; )
 		*s = s[1] == 0 ? 0 : ';';
-	expect("its ctl", buf, "pri 8;limit procs 1024;limit fds 1024;limit mem none;devmask -");
+	expect("its ctl", buf, "pri 8;wired none;limit procs 1024;limit fds 1024;limit mem none;devmask -");
 	readfile(name, buf, sizeof buf);
 	check("written back as it reads", pctl(me, buf) == 0);
 	pctl(me, "limit procs -1");
@@ -654,10 +654,13 @@ everything(void)
 {
 	int n;
 
+	base = nprocs();
 	n = fill(2048);
 	check("children until the first process's tree is full: more than 1000", n > 1000);
 	expect("and then", err, "limit procs 1024 reached");
-	check("released, and each waited for", release() == n);
+	/* on several CPUs they may end faster than they're waited for, and only 128 ends are kept */
+	n = release();
+	check("released, and waited for, and gone", n >= 128 && settle(base) == base);
 }
 
 static void
@@ -1886,10 +1889,634 @@ mem(void)
 	leak("limit mem 4m", mlimitsub);
 }
 
+/*
+ * smp: processes on several CPUs at once, at what one sharing memory, the
+ * kernel or a frame with another could get wrong: a lock, a semaphore, a
+ * meeting, a pipe's bytes; a mapping another CPU still has when the page
+ * under it is shared with a child or given back; notes and kills to one
+ * that's running; many execs; heaps and files at the same moment. On one
+ * CPU the same tests pass, and say less.
+ */
+enum {
+	Nwork	= 4,		/* processes at once */
+};
+
+typedef struct Smp Smp;
+struct Smp {
+	Lock	l;
+	volatile long n;
+	long	sem[2*Nwork];
+	volatile int stop;
+	volatile u64 page[512] __attribute__((aligned(4096)));
+};
+static Smp *sh;
+
+/* f(i) in each of Nwork children at once: all of them well? */
+static int
+together(void (*f)(int))
+{
+	int pid[Nwork], ok;
+
+	for(int i = 0; i < Nwork; i++){
+		pid[i] = rfork(RFPROC|RFFDG);
+		if(pid[i] == 0){
+			f(i);
+			exits(nil);
+		}
+	}
+	ok = 1;
+	for(int i = 0; i < Nwork; i++){
+		Waitmsg *w;
+
+		if((w = wait()) == nil)
+			return 0;
+		if(w->msg[0] != 0){
+			print("smp: %s\n", w->msg);
+			ok = 0;
+		}
+		free(w);
+	}
+	return ok;
+}
+
+static void
+adder(int i)
+{
+	USED(i);
+	for(int k = 0; k < 5000; k++){
+		lock(&sh->l);
+		sh->n++;
+		unlock(&sh->l);
+	}
+}
+
+/* two pairs hand a semaphore back and forth */
+static void
+pingpong(int i)
+{
+	long *s;
+
+	s = &sh->sem[2*(i/2)];
+	for(int k = 0; k < 1000; k++){
+		while(semacquire(&s[i%2], 1) < 0)
+			;
+		sh->page[i]++;
+		semrelease(&s[!(i%2)], 1);
+	}
+}
+
+static void
+meet(int i)
+{
+	uintptr v;
+
+	for(uintptr k = 0; k < 1000; k++){
+		v = (uintptr)rendezvous((void*)(uintptr)(0x1000 + i/2), (void*)(2*k + i%2));
+		if(v != 2*k + !(i%2))
+			exits("rendezvous: another's value");
+	}
+}
+
+static int ring[Nwork+1][2];
+
+/* a number goes round a ring of pipes, one more at each */
+static void
+passer(int i)
+{
+	long v;
+
+	for(int k = 0; k < 500; k++){
+		if(read(ring[i][1], &v, sizeof v) != sizeof v)
+			exits("ring: a short read");
+		if(v != k*Nwork + i)
+			exits("ring: the wrong number");
+		v++;
+		if(write(ring[(i+1) % Nwork][0], &v, sizeof v) != sizeof v)
+			exits("ring: a short write");
+	}
+}
+
+static volatile u64 cowpage[512] __attribute__((aligned(4096)));
+static volatile int cowstop;
+
+static volatile int cowlost;
+
+static void
+cowwriter(int half)
+{
+	volatile u64 *p;
+
+	p = cowpage + half*256;
+	for(u64 k = 1; !cowstop; k++){
+		for(int i = 0; i < 256; i++)
+			p[i] = k;
+		for(int i = 0; i < 256; i++)
+			if(p[i] != k)
+				cowlost++;
+	}
+	exits(nil);
+}
+
+/*
+ * Two processes sharing our memory write a page, half each, all the time
+ * while we make children, each of which gets that page copy-on-write: the
+ * writers must lose their mappings, wherever they run, or a child sees its
+ * page change, or what one writes goes to a copy the other no longer has.
+ */
+static void
+cow(void)
+{
+	u64 was[8];
+	int pid, bad1;
+
+	cowstop = cowlost = 0;
+	for(int half = 0; half < 2; half++)
+		if(rfork(RFPROC|RFMEM|RFFDG) == 0)
+			cowwriter(half);
+	bad1 = 0;
+	for(int n = 0; n < 100; n++){
+		pid = rfork(RFPROC|RFFDG);
+		if(pid == 0){
+			for(int i = 0; i < 8; i++)
+				was[i] = cowpage[i*60];
+			for(int k = 0; k < 20000; k++)
+				if(cowpage[k%8 * 60] != was[k%8])
+					exits("changed");
+			exits(nil);
+		}
+		if(pid < 0 || strcmp(waitfor(pid), "") != 0)
+			bad1++;
+	}
+	cowstop = 1;
+	waitall();
+	expectn("a page written while children are made, seen to change by", bad1, 0);
+	expectn("and of what its writers wrote, lost", cowlost, 0);
+}
+
+static char sharedbuf[2][8192] __attribute__((aligned(4096)));
+
+/*
+ * Two processes sharing memory, each giving its part back and having a
+ * call read into it or write from it: the fault that finds it again may
+ * have to wait for the other's, in the middle of the call.
+ */
+static void
+contender(int i)
+{
+	char name[16], want[16], *b;
+	int fd;
+
+	b = sharedbuf[i];
+	snprint(name, sizeof name, "/env/smp%d", i);
+	for(int k = 0; k < 200; k++){
+		snprint(want, sizeof want, "%d", i*1000 + k);
+		segfree(b, 8192);
+		strcpy(b + 4090, want);		/* across the edge of its pages */
+		if((fd = create(name, OWRITE, 0664)) < 0 || write(fd, b + 4090, strlen(want)) != (long)strlen(want))
+			exits("contended: a write failed");
+		close(fd);
+		segfree(b, 8192);
+		if((fd = open(name, OREAD)) < 0 || read(fd, b + 4090, 16) != (long)strlen(want))
+			exits("contended: a read failed");
+		close(fd);
+		if(strncmp(b + 4090, want, strlen(want)) != 0)
+			exits("contended: another's value");
+		segfree(b, 8192);
+		if((fd = open("/proc", OREAD)) < 0 || read(fd, b + 100, 8000) <= 0)
+			exits("contended: /proc failed");
+		close(fd);
+		segfree(b, 8192);
+		if((fd = open("/proc/1/ctl", OREAD)) < 0 || read(fd, b + 4090, 512) <= 0 || strncmp(b + 4090, "pri ", 4) != 0)
+			exits("contended: ctl failed");
+		close(fd);
+	}
+	remove(name);
+	exits(nil);
+}
+
+static void
+contended(void)
+{
+	Waitmsg *w;
+	int ok;
+
+	for(int i = 0; i < 2; i++)
+		if(rfork(RFPROC|RFMEM|RFFDG) == 0)
+			contender(i);
+	ok = 1;
+	while((w = wait()) != nil){
+		if(w->msg[0] != 0){
+			print("smp: %s\n", w->msg);
+			ok = 0;
+		}
+		free(w);
+	}
+	check("calls into memory another is giving back", ok);
+}
+
+/*
+ * A child writes a shared page all the time while we give it back
+ * (segfree) and at once take memory, which may be that frame: the child's
+ * mapping must be gone by then, or what it writes turns up in ours.
+ */
+static void
+freed(void)
+{
+	volatile u64 *p;
+	char *top;
+	int pid, bad1;
+
+	sh->stop = 0;
+	pid = rfork(RFPROC|RFFDG);
+	if(pid == 0){
+		while(!sh->stop)
+			for(int i = 0; i < 512; i++)
+				sh->page[i] = 0x5a5a5a5a5a5a5a5aULL;
+		exits(nil);
+	}
+	bad1 = 0;
+	for(int n = 0; n < 200; n++){
+		while(sh->page[511] == 0 && n > 0)
+			sleep(0);	/* until it's written there again */
+		segfree((void*)sh->page, sizeof sh->page);
+		top = sbrk(8*4096);
+		if(top == (char*)-1){
+			bad("sbrk", lasterr());
+			break;
+		}
+		p = (u64*)top;
+		for(int k = 0; k < 3; k++)
+			for(int i = 0; i < 8*512; i += 7)
+				if(p[i] != 0)
+					bad1++;
+		brk(top);
+	}
+	sh->stop = 1;
+	waitfor(pid);
+	expectn("a page given back while another writes it, found in new memory", bad1, 0);
+}
+
+/* what may be running on another CPU is killed, and noted, all the same */
+static void
+shot(void)
+{
+	int pid[Nwork], ok;
+
+	ok = 1;
+	for(int n = 0; n < 10; n++){
+		for(int i = 0; i < Nwork; i++)
+			if((pid[i] = rfork(RFPROC|RFFDG)) == 0)
+				spin();
+		sleep(n%3 * 10);
+		for(int i = 0; i < Nwork; i++)
+			postnote(PNPROC, pid[i], i%2 ? "kill" : "shot");
+		for(int i = 0; i < Nwork; i++){
+			Waitmsg *w;
+
+			if((w = wait()) == nil){
+				ok = 0;
+				break;
+			}
+			if(strcmp(w->msg, "kill") != 0 && strcmp(w->msg, "shot") != 0)
+				ok = 0;
+			free(w);
+		}
+	}
+	check("processes spinning on other CPUs, killed and noted", ok);
+}
+
+static void
+execer(int i)
+{
+	char *args[] = {"hello", nil};
+	int pid, fd;
+
+	USED(i);
+	for(int k = 0; k < 25; k++){
+		pid = rfork(RFPROC|RFFDG);
+		if(pid == 0){
+			fd = open("/dev/null", OWRITE);
+			dup(fd, 1);
+			exec("/bin/hello", args);
+			exits("exec failed");
+		}
+		if(pid < 0 || strcmp(waitfor(pid), "") != 0)
+			exits("an exec failed");
+	}
+}
+
+static void
+heaper(int i)
+{
+	enum { N = 64 };
+	u64 *p;
+	int pid;
+
+	for(int k = 0; k < 10; k++){
+		p = (u64*)sbrk(N*4096);
+		if(p == (u64*)-1)
+			exits("sbrk failed");
+		for(int j = 0; j < N*512; j += 64){
+			if(p[j] != 0)
+				exits("new memory isn't zero");
+			p[j] = (u64)i << 32 | (u64)j;
+		}
+		pid = rfork(RFPROC|RFFDG);
+		if(pid == 0){
+			for(int j = 0; j < N*512; j += 64){
+				if(p[j] != ((u64)i << 32 | (u64)j))
+					exits("a child's memory isn't its parent's");
+				p[j] = ~0ULL;
+			}
+			exits(nil);
+		}
+		for(int j = 0; j < N*512; j += 64)
+			if(p[j] != ((u64)i << 32 | (u64)j))
+				exits("memory changed");
+		if(pid < 0 || strcmp(waitfor(pid), "") != 0)
+			exits("a child's memory was wrong");
+		brk(p);
+	}
+}
+
+static void
+filer(int i)
+{
+	char name[32];
+	uchar b[512];
+	int fd;
+
+	snprint(name, sizeof name, "/tmp/smp.%d", i);
+	for(int k = 0; k < 20; k++){
+		if((fd = create(name, ORDWR, 0664)) < 0)
+			exits("create failed");
+		memset(b, i*32 + k, sizeof b);
+		for(int j = 0; j < 8; j++)
+			if(write(fd, b, sizeof b) != sizeof b)
+				exits("a short write");
+		for(int j = 0; j < 8; j++){
+			memset(b, 0xff, sizeof b);
+			if(pread(fd, b, sizeof b, j * sizeof b) != sizeof b || b[0] != i*32 + k || b[511] != i*32 + k)
+				exits("another file's bytes");
+		}
+		close(fd);
+		if(remove(name) < 0)
+			exits("remove failed");
+	}
+}
+
+static void
+wirer(int i)
+{
+	char msg[16];
+
+	for(int k = 0; k < 20; k++){
+		snprint(msg, sizeof msg, "wired %d", (i + k) % Nwork);
+		if(pctl(getpid(), msg) < 0)
+			pctl(getpid(), "wired 0");	/* there are fewer */
+		if(k%3 == 0)
+			sleep(0);
+		if(rfork(RFPROC|RFFDG) == 0)
+			exits(nil);	/* wired as we are */
+		waitall();
+	}
+	if(pctl(getpid(), "wired none") < 0)
+		exits("wired none failed");
+}
+
+static void
+ignore(void *u, char *n)
+{
+	USED(u);
+	USED(n);
+	noted(NCONT);
+}
+
+/*
+ * Two pass a number back and forth through a pipe while the others note
+ * them all the time: each read and write is cut short before it has moved
+ * anything, or does it whole.
+ */
+static void
+notedpair(int i)
+{
+	long v, want;
+	int n;
+
+	if(i >= 2){
+		while(sh->sem[i - 2] == 0)
+			sleep(0);
+		for(int k = 0; !sh->stop; k++)
+			postnote(PNPROC, sh->sem[k%2], "poke");
+		return;
+	}
+	notify(ignore);
+	sh->sem[i] = getpid();
+	for(want = i; want < 1000; want += 2){
+		while((n = read(ring[i][1], &v, sizeof v)) < 0)
+			;
+		if(n != sizeof v || v != want){
+			sh->stop = 1;
+			exits("notes: a number lost");
+		}
+		v++;
+		while((n = write(ring[!i][0], &v, sizeof v)) < 0)
+			;
+		if(n != sizeof v){
+			sh->stop = 1;
+			exits("notes: a short write");
+		}
+	}
+	sh->stop = 1;
+}
+
+/* names, in a namespace and an environment all four share, looked up and changed at once */
+static void
+namer(int i)
+{
+	char name[16], val[16], *s;
+	Dir *d;
+	int fd;
+
+	snprint(name, sizeof name, "smp%d", i);
+	for(int k = 0; k < 25; k++){
+		snprint(val, sizeof val, "%d", i*1000 + k);
+		if(putenv(name, val) < 0)
+			exits("names: putenv failed");
+		if(i%2)
+			bind("/lib", "/n", MBEFORE);
+		s = getenv(name);
+		if(s == nil || strcmp(s, val) != 0)
+			exits("names: another's value");
+		free(s);
+		if((fd = open("/proc", OREAD)) < 0)
+			exits("names: no /proc");
+		while(dirread(fd, &d) > 0)
+			free(d);
+		close(fd);
+		if((fd = open("/lib/motd", OREAD)) < 0)
+			exits("names: no /lib/motd");
+		close(fd);
+		if(i%2)
+			unmount("/lib", "/n");
+		else
+			chdir(k%2 ? "/lib" : "/");
+		snprint(val, sizeof val, "/env/smp%d", i);
+		remove(val);
+	}
+}
+
+/*
+ * On one CPU, two processes that always wait before their turns are over,
+ * and between them leave it no time, keep their priority; one that only
+ * computes sinks below them. It must still be run.
+ */
+static void
+starved(void)
+{
+	long n0, n1;
+	int pid[3];
+	char c;
+
+	pctl(getpid(), "wired 0");
+	sh->n = 0;
+	sh->stop = 0;
+	for(int i = 0; i < 2; i++)
+		pipe(ring[i]);
+	pid[2] = rfork(RFPROC|RFFDG);
+	if(pid[2] == 0)
+		for(;;)
+			sh->n++;
+	sleep(200);		/* it has sunk */
+	for(int i = 0; i < 2; i++)
+		if((pid[i] = rfork(RFPROC|RFFDG)) == 0){
+			for(;;){
+				read(ring[i][1], &c, 1);
+				for(volatile int k = 0; k < 2000; k++)
+					;
+				write(ring[!i][0], &c, 1);
+			}
+		}
+	for(int i = 0; i < 2; i++)
+		write(ring[i][0], "x", 1);	/* two going round, so that one of the pair is always ready */
+	sleep(500);
+	n0 = sh->n;
+	sleep(2500);
+	n1 = sh->n;
+	for(int i = 0; i < 3; i++)
+		pctl(pid[i], "kill");
+	waitall();
+	for(int i = 0; i < 2; i++){
+		close(ring[i][0]);
+		close(ring[i][1]);
+	}
+	pctl(getpid(), "wired none");
+	check("one that only computes is run among those that always wait", n1 > n0);
+}
+
+/* the calls a CPU has counted, or -1 if it isn't there */
+static long
+cpucalls(int cpu)
+{
+	char b[8192], key[16], *p;
+
+	snprint(key, sizeof key, "cpu %d ", cpu);
+	if(readfile("/dev/sysstat", b, sizeof b) < 0 || (p = strstr(b, key)) == nil || (p = strstr(p, "syscalls ")) == nil)
+		return -1;
+	return strtol(p + 9, nil, 10);
+}
+
+/* on each CPU there is, five thousand calls made wired to it are counted there */
+static void
+wiredto(void)
+{
+	char msg[16];
+	long before;
+	int ok;
+
+	ok = 1;
+	for(int i = 0; (before = cpucalls(i)) >= 0; i++){
+		snprint(msg, sizeof msg, "wired %d", i);
+		if(pctl(getpid(), msg) < 0)
+			ok = 0;
+		for(int k = 0; k < 5000; k++)
+			seek(-1, 0, 0);
+		if(cpucalls(i) - before < 5000)
+			ok = 0;
+	}
+	pctl(getpid(), "wired none");
+	check("calls made wired to each CPU are made there", ok);
+}
+
+static void
+smpleak(void)
+{
+	together(execer);
+	together(heaper);
+}
+
+static void
+smp(void)
+{
+	long v;
+	int ok;
+
+	sect = "smp";
+	if((sh = segattach(0, "shared", nil, sizeof *sh)) == nil){
+		bad("segattach", lasterr());
+		return;
+	}
+	ok = together(adder);
+	check("a counter under a lock, four at once", ok && sh->n == Nwork*5000);
+	sh->sem[0] = sh->sem[2] = 1;
+	ok = together(pingpong);
+	check("semaphores handed back and forth", ok && sh->page[0] == 1000 && sh->page[3] == 1000);
+	check("rendezvous, a thousand each", together(meet));
+	for(int i = 0; i < Nwork; i++)
+		pipe(ring[i]);
+	v = 0;
+	write(ring[0][0], &v, sizeof v);
+	check("a number round a ring of pipes", together(passer));
+	check("and as far as it should", read(ring[0][1], &v, sizeof v) == sizeof v && v == 500*Nwork);
+	for(int i = 0; i < Nwork; i++){
+		close(ring[i][0]);
+		close(ring[i][1]);
+	}
+	for(int i = 0; i < Nwork; i++)
+		pipe(ring[i]);
+	v = 0;
+	write(ring[0][0], &v, sizeof v);
+	sh->sem[0] = sh->sem[1] = 0;
+	sh->stop = 0;
+	check("a pipe's reader and writer noted all the while", together(notedpair));
+	for(int i = 0; i < Nwork; i++){
+		close(ring[i][0]);
+		close(ring[i][1]);
+	}
+	check("names looked up, bound and changed by four", together(namer));
+	cow();
+	freed();
+	contended();
+	shot();
+	check("a hundred execs, four at once", together(execer));
+	check("heaps grown, forked, written and given back", together(heaper));
+	check("files made, read and removed", together(filer));
+	check("wired to one CPU after another", together(wirer));
+	wiredto();
+	starved();
+	pctl(getpid(), "wired 64");
+	expect("wired 64", lasterr(), "bad cpu: 64");
+	pctl(getpid(), "wired no");
+	expect("wired no", lasterr(), "bad cpu: no");
+	segdetach(sh);
+	alive();
+	leak("execs and heaps", smpleak);
+}
+
 static void
 usage(void)
 {
-	fprint(2, "usage: torture [all | procs | fds | pipes | notes | mem]...\n");
+	fprint(2, "usage: torture [all | procs | fds | pipes | notes | mem | smp]...\n");
 	exits("usage");
 }
 
@@ -1905,6 +2532,7 @@ main(int argc, char **argv)
 		{"pipes", pipes},
 		{"notes", notes},
 		{"mem", mem},
+		{"smp", smp},
 	};
 	int i, k;
 

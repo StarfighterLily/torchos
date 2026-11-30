@@ -132,18 +132,46 @@ modules(void)
 }
 
 /*
- * Where the other CPUs wait until N6 gives them work. The loader leaves
- * them spinning in a loop of its own, which keeps a core of a laptop (or of
- * a virtual machine's host) busy doing nothing, and under VirtualBox on
- * Hyper-V stops the first CPU's timer from waking it out of a halt. Halted,
- * with interrupts off, they cost nothing. They are on the loader's stacks
- * and page tables, which stay (Mloader is never reused).
+ * The other CPUs: the loader has them spinning in a loop of its own until
+ * each is given somewhere to go, in its limine_mp_info. They come here, on
+ * the loader's stacks and page tables, which stay (Mloader is never
+ * reused). One that isn't to be used must be sent somewhere too (archcpus
+ * halts it): spinning keeps a core of a laptop, or of a virtual machine's
+ * host, busy doing nothing, and under VirtualBox on Hyper-V stops the first
+ * CPU's timer from waking it out of a halt.
  */
+static struct {
+	void	(*fn)(void*);
+	void	*arg;
+} start[Maxcpu];
+
+static void
+started(struct limine_mp_info *info)
+{
+	u64 i;
+
+	i = info->extra_argument;
+	start[i].fn(start[i].arg);
+	archhalt();
+}
+
 static void
 park(struct limine_mp_info *info)
 {
 	USED(info);
 	archhalt();
+}
+
+void
+bootcpustart(Cpuinfo *c, void (*fn)(void*), void *arg)
+{
+	struct limine_mp_info *info;
+
+	start[c - cpus].fn = fn;
+	start[c - cpus].arg = arg;
+	info = c->how;
+	info->extra_argument = c - cpus;
+	__atomic_store_n(&info->goto_address, started, __ATOMIC_SEQ_CST);
 }
 
 static void
@@ -158,15 +186,14 @@ processors(void)
 		bi.cpus = cpus;
 		return;
 	}
-	for(u64 i = 0; i < r->cpu_count && bi.ncpus < Maxcpu; i++){
-		cpus[bi.ncpus].id = r->cpus[i]->lapic_id;
-		cpus[bi.ncpus].how = r->cpus[i];
-		bi.ncpus++;
-	}
-	/* every one of them, the ones past Maxcpu too */
-	for(u64 i = 0; i < r->cpu_count; i++)
-		if(r->cpus[i]->lapic_id != r->bsp_lapic_id)
+	for(u64 i = 0; i < r->cpu_count; i++){
+		if(bi.ncpus < Maxcpu){
+			cpus[bi.ncpus].id = r->cpus[i]->lapic_id;
+			cpus[bi.ncpus].how = r->cpus[i];
+			bi.ncpus++;
+		}else if(r->cpus[i]->lapic_id != r->bsp_lapic_id)
 			__atomic_store_n(&r->cpus[i]->goto_address, park, __ATOMIC_SEQ_CST);
+	}
 	bi.cpus = cpus;
 }
 

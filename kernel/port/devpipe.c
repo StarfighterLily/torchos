@@ -21,7 +21,8 @@
  *
  * One reader and one writer at a time each way (QLocks), so the buffer's
  * indexes need the spin lock only to be read and moved: the copying in
- * and out of user memory, which may fault, is done without it.
+ * and out of user memory, which may fault, is done without it. Reading
+ * and writing don't need the big lock.
  */
 
 enum {
@@ -316,6 +317,7 @@ pipewrite(Chan *c, void *va, long n, vlong off)
 Dev pipedevtab = {
 	.dc = '|',
 	.name = "pipe",
+	.nobig = 1,
 	.attach = pipeattach,
 	.walk = pipewalk,
 	.stat = pipestat,

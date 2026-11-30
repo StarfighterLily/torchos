@@ -1,0 +1,60 @@
+.TH CONS 3
+.SH NAME
+cons \- the console, and facts about the machine
+.SH SYNOPSIS
+.nf
+.B bind #c /dev
+.fi
+.SH DESCRIPTION
+.TP
+.B cons
+the console: what's written appears on it, and a read gives a line typed, edited, or with
+.B rawon
+each key.
+.TP
+.B consctl
+.BR rawon ,
+.BR rawoff ,
+.B echo
+.BR on | off ,
+.B history
+.BR on | off .
+.TP
+.B kbd
+each key as it goes down and up.
+.TP
+.BR null ,\  zero ,\  random
+nothing; zeros; and random bytes, made by ChaCha20 from the CPU's own random numbers, where it has them, and from the
+moments interrupts came. On a machine without the first, what's read soon after it starts can be guessed: make no
+keys then.
+.TP
+.BR time ,\  nsec
+the time: seconds and nanoseconds since 1970, ticks since the machine started, and ticks a second; and the
+nanoseconds alone.
+.B time
+takes the seconds.
+.TP
+.BR sysname ,\  owner ,\  bootargs ,\  drivers ,\  pid ,\  ppid
+the machine's name; its owner's; the kernel's command line; the devices' letters and names; the reader's pid, and
+its parent's.
+.TP
+.BR kmesg ,\  kmesg.last
+what the kernel has printed; and what it printed before it was last restarted, if the memory was kept.
+.TP
+.B sysstat
+a line for each CPU: the times it has switched processes, the interrupts, system calls and faults it has taken, its
+ticks, those of them that found it idle, the times it has had other CPUs flush their TLBs, and the times the
+kernel's big lock was held by another when it wanted it, with the milliseconds it has waited. Then memory, in pages;
+what's committed; the programs cached; and the disk blocks. Writing anything sets a CPU's counts, but its ticks, to
+zero.
+.IP
+.EX
+cpu 0 switches 348 interrupts 283 syscalls 899 faults 3637 ticks 173 idle 88 tlbflushes 0 biglock waits 381 ms 34
+memory pages 256965 free 256178
+commit limit 224845 committed 387
+images 6 pages 39
+blocks 0 dirty 0
+.EE
+.SH SEE ALSO
+.IR kernel (3),
+.IR proc (3)

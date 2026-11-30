@@ -104,6 +104,7 @@ bind -c '#e' /env
 mount -c '#s/tmp' /tmp
 bind -c '#p' /proc
 pri 8
+wired none
 limit procs 1024
 limit fds 1024
 limit mem none

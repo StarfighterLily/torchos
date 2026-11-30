@@ -202,7 +202,11 @@ segunshare(Segment *s, uintptr va)
 	putpage(p);
 }
 
-/* brk: the top moves up (the map grows) or down (pages past it go); the caller holds s->lk */
+/*
+ * brk: the top moves up (the map grows) or down (pages past it go); the
+ * caller holds s->lk. Whoever has the pages mapped forgets them before
+ * they're given back.
+ */
 void
 segresize(Segment *s, uintptr top)
 {
@@ -214,6 +218,8 @@ segresize(Segment *s, uintptr top)
 		panic("segresize");
 	nmap = (top - s->base + Ptesize*PGSIZE - 1) / (Ptesize*PGSIZE);
 	if(top < s->top){
+		flushmmu();
+		procflushseg(s);
 		freerange(s, top, s->top);
 		seguncommit(s, (s->top - top) >> PGSHIFT);
 		s->top = top;
@@ -281,7 +287,7 @@ static int
 fault1(Segment *s, uintptr va, int write)
 {
 	Page **slot, *p, *np;
-	int prot, r;
+	int prot, r, big;
 
 	if(va >= s->top)
 		return Fbad;		/* brk moved the top while we waited for the lock */
@@ -290,8 +296,17 @@ fault1(Segment *s, uintptr va, int write)
 	slot = segslot(s, va, 1);
 	poperror();
 	if((p = *slot) == nil){
-		if(s->type == Sstack && (r = stackgrow(s, va)) != 0)
-			return r < 0 ? Fstack : Fstacklimit;
+		if(s->type == Sstack){
+			/* commit may empty the caches, which is the big lock's business */
+			big = up->big;
+			if(!big)
+				biglock();
+			r = stackgrow(s, va);
+			if(!big)
+				bigunlock();
+			if(r != 0)
+				return r < 0 ? Fstack : Fstacklimit;
+		}
 		p = pagealloc(0, Ouser);
 		if(p == nil)
 			return Fnomem;
@@ -308,16 +323,26 @@ fault1(Segment *s, uintptr va, int write)
 		np = pagealloc(0, Ouser);
 		if(np == nil)
 			return Fnomem;	/* not for want of commit: the kernel has used its floor */
+		/*
+		 * Any sharing s whole may have the old page mapped, and until
+		 * rfork's flush reaches it, writable: before it's copied, so
+		 * that nothing more is written there, or read once it's gone.
+		 */
+		procflushseg(s);
 		memmove(pageva(np), pageva(p), PGSIZE);
 		*slot = np;
 		putpage(p);
 		p = np;
 		prot = Mapwrite;
-		procflushseg(s);	/* any sharing s whole may have the old page mapped */
 	}
 	return putmmu(va, pagepa(p), prot) < 0 ? Fnomem : 0;
 }
 
+/*
+ * A fault doesn't need the big lock: up's own list of segments only up
+ * changes, a segment's map and pages have its QLock, and the page tables
+ * are up's.
+ */
 int
 fault(uintptr va, int write, int exec)
 {
@@ -354,13 +379,25 @@ validaddr(uintptr va, usize len, int write)
 	}
 }
 
-/* a string in user memory, checked a page at a time up to its end */
+/*
+ * A copy of a string in user memory, checked a page at a time up to its
+ * end. It's read once, here: another process sharing the memory may
+ * change it at any moment. The copy lasts as long as the system call.
+ */
 char*
 validname(uintptr va)
 {
-	char *p;
+	char *k, *p;
 	uintptr pg;
+	int i;
 
+	i = up->sysname[0] != nil;
+	if(up->sysname[i] != nil)
+		panic("validname: a third name");
+	k = malloc(Maxpath + 1);
+	if(k == nil)
+		error(Enomem);
+	up->sysname[i] = k;
 	pg = PGTRUNC(va);
 	validaddr(va, 1, 0);
 	for(p = (char*)va;; p++){
@@ -368,12 +405,21 @@ validname(uintptr va)
 			pg = PGTRUNC(p);
 			validaddr(pg, 1, 0);
 		}
-		if(*p == 0)
+		if((*k++ = *p) == 0)
 			break;
 		if((uintptr)p - va >= Maxpath)
 			error(Etoolong);
 	}
-	return (char*)va;
+	return up->sysname[i];
+}
+
+void
+freenames(void)
+{
+	for(int i = 0; i < (int)nelem(up->sysname); i++){
+		free(up->sysname[i]);
+		up->sysname[i] = nil;
+	}
 }
 
 /* p's memory in KB: the pages in each of its segments (shared text counts once, a page shared copy-on-write in each) */
@@ -526,8 +572,8 @@ ksegfree(uintptr va, usize len)
 	if(from >= to)
 		return;
 	qlock(&s->lk);
-	freerange(s, from, to);
-	qunlock(&s->lk);
 	flushmmu();
 	procflushseg(s);
+	freerange(s, from, to);
+	qunlock(&s->lk);
 }

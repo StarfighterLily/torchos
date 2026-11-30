@@ -5,5 +5,5 @@ expect: torch: memory \d+ MB in \d+ ranges
 expect: torch:   [0-9a-f]{12} [0-9a-f]{12} usable
 expect: torch: fb \d+x\d+ \d+bpp
 expect: torch: module .*root\.tar \d+ bytes
-expect: torch: cpus 1
+expect: torch: cpus [1-9]
 ---

@@ -17,8 +17,10 @@
  * the mark and the count are all that's checked, so a damaged log shows as
  * damaged text, and a cold boot as no log.
  *
- * Output is made with interrupts off, so a handler that prints can't land
- * in the middle of the framebuffer console's own work.
+ * Output is made holding the console's lock, with interrupts off, so that
+ * neither a handler that prints nor another CPU can land in the middle of
+ * the framebuffer console's own work. The CPU that has the lock may take
+ * it again: what it calls may print (a UBSan report).
  */
 
 enum {
@@ -49,6 +51,45 @@ static usize nlast;
 static int col;			/* where on its line the next character goes: the line discipline asks */
 void (*consscrollfn)(int);
 void (*consflushfn)(int);
+
+static u32 conskey;
+static int consowner = -1;	/* the CPU that has it */
+static int consdepth;
+
+int
+conslock(void)
+{
+	int s, me;
+
+	s = splhi();
+	me = machs[0] != nil ? m->machno : 0;
+	if(__atomic_load_n(&consowner, __ATOMIC_RELAXED) != me){
+		while(__atomic_exchange_n(&conskey, 1, __ATOMIC_ACQUIRE))
+			archpause();
+		__atomic_store_n(&consowner, me, __ATOMIC_RELAXED);
+	}
+	consdepth++;
+	return s;
+}
+
+void
+consunlock(int s)
+{
+	if(--consdepth == 0){
+		__atomic_store_n(&consowner, -1, __ATOMIC_RELAXED);
+		__atomic_store_n(&conskey, 0, __ATOMIC_RELEASE);
+	}
+	splx(s);
+}
+
+/* the other CPUs are stopped (a panic, the end): whoever had the console's lock won't be letting it go */
+void
+consseize(void)
+{
+	consdepth = 0;
+	consowner = -1;
+	conskey = 0;
+}
 
 void
 consadd(void (*puts)(char*, int))
@@ -87,11 +128,11 @@ consputs(char *s, int n)
 {
 	int x;
 
-	x = splhi();
+	x = conslock();
 	for(int i = 0; i < n; i++)
 		kmesg->buf[kmesg->w++ % Kmesgsize] = s[i];
 	output(s, n);
-	splx(x);
+	consunlock(x);
 }
 
 void
@@ -99,9 +140,9 @@ conswrite(char *s, int n)
 {
 	int x;
 
-	x = splhi();
+	x = conslock();
 	output(s, n);
-	splx(x);
+	consunlock(x);
 }
 
 int
@@ -115,10 +156,10 @@ consscroll(int dir)
 {
 	int x;
 
-	x = splhi();
+	x = conslock();
 	if(consscrollfn != nil)
 		consscrollfn(dir);
-	splx(x);
+	consunlock(x);
 }
 
 /*
@@ -131,6 +172,7 @@ consscroll(int dir)
  * write (Csync), since no tick or process may come to do it.
  */
 int consdue;
+int conspainting;
 
 void
 consflush(int how)
@@ -139,7 +181,7 @@ consflush(int how)
 		consflushfn(how);
 }
 
-/* kmesg as a file: up to n bytes from off, where 0 is the oldest byte still kept */
+/* kmesg as a file: up to n bytes from off, where 0 is the oldest byte still kept; into the kernel's memory */
 long
 kmesgread(char *buf, long n, u64 off)
 {
@@ -147,11 +189,11 @@ kmesgread(char *buf, long n, u64 off)
 	long i;
 	int x;
 
-	x = splhi();
+	x = conslock();
 	start = kmesg->w > Kmesgsize ? kmesg->w - Kmesgsize : 0;
 	for(i = 0; i < n && start + off + i < kmesg->w; i++)
 		buf[i] = kmesg->buf[(start + off + i) % Kmesgsize];
-	splx(x);
+	consunlock(x);
 	return i;
 }
 

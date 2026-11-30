@@ -53,7 +53,9 @@ newproc(char *name)
 	}
 	kstrcpy(p->name, name, KNAMELEN);
 	fpuinit(p);
-	p->pri = Prinorm;
+	p->pri = p->basepri = Prinorm;
+	p->lastcpu = p->wired = -1;
+	p->big = 1;		/* it starts in the kernel */
 	p->starttime = nsec();
 	p->parentpid = 0;
 	p->noteid = 0;
@@ -92,6 +94,8 @@ procfree(Proc *p)
 	stackfree(p->kstack);
 	uncommit(Kstack >> PGSHIFT);
 	free(p->note);
+	free(p->sysname[0]);
+	free(p->sysname[1]);
 	free(p);
 }
 
@@ -490,7 +494,7 @@ kproc(char *name, void (*fn)(void*), void *arg)
 	p->kp = 1;
 	p->kpfn = fn;
 	p->kparg = arg;
-	p->pri = Prikproc;
+	p->pri = p->basepri = Prikproc;
 	labelinit(&p->sched, p->kstack, kprocstart);
 	ready(p);
 	return p;
@@ -604,6 +608,8 @@ pexit(char *msg)
 		if(conscol() != 0)
 			print("\n");
 		print("torch: init ended: %s\n", buf[0] ? buf : "ok");
+		archstop();		/* what's running on the other CPUs goes no further */
+		consseize();		/* one of them may have been painting */
 		consflush(Csync);
 		archexit(0);
 		print("torch: halted\n");
@@ -635,13 +641,15 @@ haswait(void *v)
 int
 kawait(char *buf, int n)
 {
-	Waitq *wq;
+	Waitq *volatile wq;
 	int k;
 
 	for(;;){
 		ilock(&famlock);
 		wq = up->waitq;
 		if(wq != nil){
+			up->waitq = wq->next;
+			up->nwait--;
 			iunlock(&famlock);
 			break;
 		}
@@ -661,11 +669,17 @@ kawait(char *buf, int n)
 	k = strlen(wq->msg);
 	if(k > n)
 		k = n;
-	memmove(buf, wq->msg, k);	/* may fault, and fail: the status stays for the next await */
-	ilock(&famlock);
-	up->waitq = wq->next;		/* still first: only this process takes from its queue */
-	up->nwait--;
-	iunlock(&famlock);
+	if(waserror()){
+		/* the copy faulted: the status is put back for the next await */
+		ilock(&famlock);
+		wq->next = up->waitq;
+		up->waitq = wq;
+		up->nwait++;
+		iunlock(&famlock);
+		nexterror();
+	}
+	memmove(buf, wq->msg, k);	/* it may wait, and another child end meanwhile */
+	poperror();
 	free(wq);
 	return k;
 }
@@ -815,7 +829,8 @@ krfork(int flags)
 	incref(&up->dot->ref);
 	p->dot = up->dot;
 	p->tos = up->tos;
-	p->pri = up->pri;
+	p->pri = p->basepri = up->basepri;
+	p->wired = up->wired;
 	p->noteid = flags & RFNOTEG ? p->pid : up->noteid;
 	p->notify = up->notify;
 	p->parentpid = up->pid;
@@ -849,44 +864,56 @@ int
 postnote(Proc *p, char *n)
 {
 	Rendez *r;
-	int s;
+	Mach *mp;
+	int s, posted;
 
 	if(p == initproc && strncmp(n, "sys:", 4) != 0)
 		return 0;		/* process 1 hears only its own faults */
+	/*
+	 * A process asleep is woken to see it (its sleep fails with Eintr).
+	 * sleep and wakeup take the Rendez's lock and then rlock: here it's
+	 * the other way, so the Rendez's is only taken if it's free, and
+	 * otherwise both are let go for whoever has it to finish.
+	 */
 	s = splhi();
-	ilock(&p->rlock);
+	for(;;){
+		ilock(&p->rlock);
+		r = p->r;
+		if(r == nil || canilock(&r->l))
+			break;
+		iunlock(&p->rlock);
+		archpause();
+	}
+	posted = 0;
 	if(strcmp(n, "kill") == 0)
 		p->killed = 1;		/* not queued: a full queue can't stop it */
 	else{
 		if(p->note == nil)
 			p->note = malloc(Nnote * sizeof p->note[0]);
-		if(p->note == nil || p->nnote >= Nnote){
-			iunlock(&p->rlock);
-			splx(s);
-			return -1;
+		if(p->note == nil || p->nnote >= Nnote)
+			posted = -1;
+		else{
+			kstrcpy(p->note[p->nnote], n, NOTEMAX);
+			p->nnote++;
 		}
-		kstrcpy(p->note[p->nnote++], n, NOTEMAX);
 	}
-	p->notepending = 1;
-	/*
-	 * A process asleep is woken to see it (its sleep fails with Eintr).
-	 * The lock order here is rlock then the Rendez's, sleep's the other
-	 * way: with one CPU and interrupts off neither can be waiting for
-	 * the other. N6 has to do better.
-	 */
-	r = p->r;
-	if(r != nil && p->state == Wakeme){
-		ilock(&r->l);
-		if(r->p == p){
+	if(posted == 0){
+		p->notepending = 1;
+		if(r != nil && p->state == Wakeme && r->p == p){
 			r->p = nil;
 			p->r = nil;
 			ready(p);
 		}
-		iunlock(&r->l);
 	}
+	if(r != nil)
+		iunlock(&r->l);
+	__atomic_thread_fence(__ATOMIC_SEQ_CST);	/* the note, then where it is: uret looks the other way round */
+	mp = __atomic_load_n(&p->mach, __ATOMIC_ACQUIRE);
+	if(posted == 0 && mp != nil && mp != m)
+		archresched(mp->machno);	/* in user mode there: uret will see to it */
 	iunlock(&p->rlock);
 	splx(s);
-	return 0;
+	return posted;
 }
 
 void
@@ -936,28 +963,38 @@ procstate(Proc *p)
 
 /*
  * s has changed in a way other processes holding it may have mapped: a
- * page copied or given back. Each forgets its mappings when it next runs
- * (mmuswitch). Only one CPU runs processes until N6, so none is running
- * now; then this becomes a TLB shootdown to the CPUs running them.
+ * page copied, or about to be given back. Each forgets its mappings when
+ * it next runs (mmuswitch), or now if it's running: the CPUs that run them
+ * are asked, and waited for. The caller holds s->lk, so none can have
+ * them again until the change is made.
  */
 void
 procflushseg(Segment *s)
 {
 	Proc *p;
+	Mach *mp;
+	u64 cpus;
 
 	if(s->ref.ref <= 1)
 		return;
+	cpus = 0;
 	ilock(&proclock);
 	for(p = procs; p != nil; p = p->next){
 		if(p == up || p->kp)
 			continue;
 		for(int i = 0; i < Nseg; i++)
 			if(p->seg[i] == s){
-				p->newtlb = 1;
+				/* newtlb, then where it is: mmuswitch looks the other way round */
+				__atomic_store_n(&p->newtlb, 1, __ATOMIC_SEQ_CST);
+				mp = __atomic_load_n(&p->mach, __ATOMIC_SEQ_CST);
+				if(mp != nil && mp != m)
+					cpus |= 1ULL << mp->machno;
 				break;
 			}
 	}
 	iunlock(&proclock);
+	if(cpus != 0)
+		tlbshoot(cpus);
 }
 
 /*

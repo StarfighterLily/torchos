@@ -62,6 +62,7 @@ rofs
 sandbox
 script
 sleep
+spin
 tar
 test
 threads

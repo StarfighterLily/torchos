@@ -8,7 +8,7 @@
  * #p, the processes (docs/files.md, "Devices"): a directory per live
  * process, named by its pid, and within each the files status, ctl, note,
  * notepg, noteid and ns. status reads "name state parent memory-in-KB";
- * ctl reads the priority, the limits, the device mask and nomount, as
+ * ctl reads the priority, the CPU it's wired to, the limits, the device mask and nomount, as
  * lines that written back change nothing, and takes kill, killgrp,
  * killtree, pri N, limit (docs/kernel.md, "Limits"), devmask and nomount
  * (docs/files.md, "Confining a program"); note and notepg post a note to
@@ -223,7 +223,7 @@ procclose(Chan *c)
 static void
 procctlread(Proc *p, char *buf, int n)
 {
-	char mask[130], memstr[24], *q;
+	char mask[130], memstr[24], wired[12], *q;
 	u64 mem;
 
 	q = mask;
@@ -235,8 +235,12 @@ procctlread(Proc *p, char *buf, int n)
 		snprint(memstr, sizeof memstr, "none");
 	else
 		snprint(memstr, sizeof memstr, "%llu", mem);
-	snprint(buf, n, "pri %d\nlimit procs %d\nlimit fds %d\nlimit mem %s\ndevmask -%s\n%s",
-		p->pri, proclimit(p), p->fdlimit, memstr, mask, p->nomount ? "nomount\n" : "");
+	if(p->wired < 0)
+		kstrcpy(wired, "none", sizeof wired);
+	else
+		snprint(wired, sizeof wired, "%d", p->wired);
+	snprint(buf, n, "pri %d\nwired %s\nlimit procs %d\nlimit fds %d\nlimit mem %s\ndevmask -%s\n%s",
+		p->basepri, wired, proclimit(p), p->fdlimit, memstr, mask, p->nomount ? "nomount\n" : "");
 }
 
 /*
@@ -311,7 +315,7 @@ procread(Chan *c, void *buf, long n, vlong off)
 			error(Enoproc);
 		procctlread(p, tmp, sizeof tmp);
 		return ctlread(c, buf, n, off, tmp,
-			"kill\nkillgrp\nkilltree\npri n\nlimit procs n\nlimit fds n\nlimit mem n|none\ndevmask -letters\nnomount\n");
+			"kill\nkillgrp\nkilltree\npri n\nwired n|none\nlimit procs n\nlimit fds n\nlimit mem n|none\ndevmask -letters\nnomount\n");
 	case Qns:
 		p = pidproc(pid);
 		if(p == nil)
@@ -341,7 +345,9 @@ ctl(void *arg, int nf, char **f, char *line)
 	int v;
 	u64 mem;
 
-	p = arg;
+	p = pidproc((int)(uintptr)arg);
+	if(p == nil)
+		error(Enoproc);
 	if(nf == 1 && strcmp(f[0], "kill") == 0)
 		postnote(p, "kill");
 	else if(nf == 1 && strcmp(f[0], "killgrp") == 0)
@@ -350,11 +356,17 @@ ctl(void *arg, int nf, char **f, char *line)
 		killtree(p);
 	else if(nf == 2 && strcmp(f[0], "pri") == 0){
 		v = pidof(f[1]);
-		if(v == p->pri)
+		if(v == p->basepri)
 			return;		/* as ctl reads it, a kernel process's too */
 		if(p->kp || v < 0 || v > Primax)
 			errorf("bad priority: %s", f[1]);
-		p->pri = v;		/* one on the run queue keeps its place there until it next runs */
+		p->pri = p->basepri = v;	/* one on a run queue keeps its place there until it next runs */
+	}else if(nf == 2 && strcmp(f[0], "wired") == 0){
+		v = strcmp(f[1], "none") == 0 ? -1 : pidof(f[1]);
+		if((v < 0 && strcmp(f[1], "none") != 0) || v >= ncpu)
+			errorf("bad cpu: %s", f[1]);
+		if(v != p->wired)
+			schedwire(p, v);
 	}else if(nf == 3 && strcmp(f[0], "limit") == 0){
 		v = pidof(f[2]);
 		if(strcmp(f[1], "procs") == 0 && v >= 0)
@@ -387,17 +399,19 @@ procwrite(Chan *c, void *buf, long n, vlong off)
 	USED(off);
 	pid = c->qid.path >> PQSHIFT;
 	idx = c->qid.path & PQIDX;
-	p = pidproc(pid);
-	if(p == nil)
-		error(Enoproc);
 	if(idx == Qctl){
-		ctlwrite(c, buf, n, ctl, p);
+		if(pidproc(pid) == nil)
+			error(Enoproc);
+		ctlwrite(c, buf, n, ctl, (void*)(uintptr)pid);
 		return n;
 	}
 	if(n >= Ctlmax)
 		error(Etoobig);
-	memmove(tmp, buf, n);
+	memmove(tmp, buf, n);	/* it may fault, and wait: only then is the process looked for */
 	tmp[n] = 0;
+	p = pidproc(pid);
+	if(p == nil)
+		error(Enoproc);
 
 	switch(idx){
 	case Qnote:

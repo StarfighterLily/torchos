@@ -3,7 +3,8 @@
 #	make                kernel, libc, the programs in cmd/, root.tar, torch.img, disk.img
 #	make iso            torch.iso, the same as a hybrid ISO (builds xorriso first: needs Cygwin on Windows)
 #	make test           the transcript tests in QEMU (BIOS)    ONLY=name  UPDATE=1
-#	make test-all       the same on BIOS and UEFI
+#	make test-all test-smp       the same on BIOS and UEFI
+#	make test-smp       the same on 4 CPUs (SMP=n), BIOS    ONLY=name
 #	make test-vbox      the same cases in VirtualBox, BIOS and EFI    ONLY=name
 #	make run            QEMU with a window; run-uefi for OVMF; run-iso for the ISO; run-disk for disk.img;
 #	                    debug to wait for a debugger
@@ -97,7 +98,7 @@ FLATESRC := $(wildcard lib/libflate/*.c) $(HOSTLIB)
 # The output directories are made here, once, so no recipe needs mkdir.
 $(shell $(PYTHON) -c "import os,sys;[os.makedirs(d,exist_ok=True) for d in sys.argv[1:]]" $(sort $(dir $(KOBJ) $(UOBJ))) $(B)/test $(B)/root/bin $(HB))
 
-.PHONY: all kernel iso run run-uefi run-iso run-disk debug test test-all test-vbox vbox budget hosttest clean
+.PHONY: all kernel iso run run-uefi run-iso run-disk debug test test-all test-smp test-vbox vbox budget hosttest clean
 
 all: $(B)/torch.img $(B)/disk.img
 
@@ -218,6 +219,10 @@ test: all $(HB)/mkhearth$(EXE) $(HB)/hearthck$(EXE) $(HB)/hearthls$(EXE)
 
 test-all: all $(HB)/mkhearth$(EXE) $(HB)/hearthck$(EXE) $(HB)/hearthls$(EXE)
 	$(PYTHON) tools/torchrun.py --arch $(ARCH) --fw all $(if $(ONLY),--only $(ONLY))
+
+SMP	?= 4
+test-smp: all $(HB)/mkhearth$(EXE) $(HB)/hearthck$(EXE) $(HB)/hearthls$(EXE)
+	$(PYTHON) tools/torchrun.py --arch $(ARCH) --smp $(SMP) -j 2 $(if $(ONLY),--only $(ONLY))
 
 test-vbox: all $(HB)/mkhearth$(EXE) $(HB)/hearthck$(EXE) $(HB)/hearthls$(EXE)
 	$(PYTHON) tools/torchrun.py --arch $(ARCH) --vm vbox --fw all $(if $(ONLY),--only $(ONLY))

@@ -62,7 +62,7 @@ names the file system
 .RB ( torch
 if not), and
 .B -u
-gives its UUID as 32 hex digits, dashes anywhere (one made from the clock if not).
+gives its UUID as 32 hex digits, dashes anywhere (a random one if not).
 .B -r
 fills it from a directory, or from a ustar archive, keeping each file's mode, time and owner.
 .PP

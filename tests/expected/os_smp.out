@@ -1,0 +1,50 @@
+Torch x86_64
+Torch: light it and see.
+% spin 1 20
+b9d0c69aa3e3841b
+% spin -c 0 4 20
+b9d0c69aa3e3841b
+% spin 2 20
+b9d0c69aa3e3841b
+% spin 4 20
+b9d0c69aa3e3841b
+% spin -f 4 20
+b9d0c69aa3e3841b
+% spin -f -c 0 2 20
+b9d0c69aa3e3841b
+% spin -c 64; echo $status
+spin: wired 64: bad cpu: 64
+wired
+% count > /dev/null &
+% a=$apid
+% spin 2 100000 > /dev/null &
+% b=$apid
+% fault write
+% spin 4 100000
+% 
+% echo 'after ^C:' $status
+after ^C: interrupt
+% kill $a; wait $a; echo $status
+kill
+% echo killtree >/proc/$b/ctl; wait $b; echo $status
+kill
+% for(i in 1 2 3 4) { count > /dev/null & }
+% for(i in 1 2 3 4) echo still here $i
+still here 1
+still here 2
+still here 3
+still here 4
+% sleep 1; kill count; wait; ps | wc -l
+      6
+% cat /dev/random > /dev/null &
+% ls /lib
+motd
+namespace
+startup
+% spin 4 20
+b9d0c69aa3e3841b
+% date | wc -w
+      6
+% kill cat; wait; echo $status
+kill
+% exit

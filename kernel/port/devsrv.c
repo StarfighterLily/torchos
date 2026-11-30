@@ -38,7 +38,7 @@ static struct {
 	u32	nextpath;
 } srvs = {.nextpath = 1};
 
-static char srvname[Maxelem+1];		/* a Dir's name, which must outlast srvgen (one CPU runs the kernel) */
+static char srvname[Maxelem+1];		/* a Dir's name, which must outlast srvgen (nothing waits between: the big lock, and dirout) */
 
 static Srv*
 srvbypath(u64 path)

@@ -7,6 +7,7 @@ extern uintptr archlowmem;		/* physical memory below this is never allocated */
 
 void		archinit(void);		/* this CPU's traps and tables; called once the console works */
 void		archidle(void);		/* turn interrupts on and wait for one, with no gap between; returns with them on */
+void		archpause(void);	/* in a loop waiting for another CPU */
 int		splhi(void);		/* interrupts off; returns what splx needs to put things back */
 void		spllo(void);		/* interrupts on */
 void		splx(int);
@@ -27,16 +28,29 @@ noreturn void	gotolabel(Label*);
 void		labelinit(Label*, void *top, void (*fn)(void));
 
 /*
+ * The other CPUs (docs/kernel.md, "Many CPUs"). A CPU waiting for another
+ * with interrupts off calls tlbpoll as it spins, since the other may be
+ * waiting for it to flush its TLB.
+ */
+void		archcpus(int max);	/* start them, up to max with this one; each gets a Mach and runs schedinit */
+void		archresched(int cpu);	/* interrupt it: there's something for it to run, or for its process to see */
+void		archstop(void);		/* the other CPUs halt, whatever they're doing, for good */
+void		archstopped(void);	/* print where each was, as "torch: " lines */
+void		tlbshoot(u64 cpus);	/* each forgets its user mappings if its process's newtlb is set, and all it cached of the kernel's; no ilock held */
+void		tlbpoll(void);		/* if another CPU has asked that of this one, do it now */
+int		archrandom(u64*);	/* the CPU's own random numbers: 0 if it has none */
+
+/*
  * User mode. A process's user registers are a Ureg at the top of its
  * kernel stack while it's in the kernel (up->ureg). The user's half of the
  * page tables is a cache of its segments: putmmu fills in one page as a
  * fault finds it, flushmmu forgets them all, mmurelease frees the tables.
  */
-void		mmuswitch(Proc*);	/* run p's address space and kernel stack on this CPU */
+void		mmuswitch(Proc*);	/* run p's address space and kernel stack on this CPU; nil: the kernel's alone */
 int		putmmu(uintptr va, uintptr pa, int prot);	/* for up: Mapwrite, Mapexec; -1 if there's no memory for tables */
 void		flushmmu(void);		/* up's user mappings, all gone */
 void		mmurelease(Proc*);
-noreturn void	touser(Ureg*);		/* to user mode with these registers */
+noreturn void	touser(Ureg*);		/* to user mode with these registers, by way of uret */
 Ureg*		kstackureg(void *top);	/* where a trap from user mode puts the Ureg, on the stack ending at top */
 void		uregexec(Ureg*, uintptr entry, uintptr sp, uintptr argc, uintptr argv, uintptr tos);	/* registers for a new program */
 void		uregret(Ureg*, long);	/* what a system call returns */

@@ -219,6 +219,9 @@ rw(int fd, void *buf, long n, vlong off, int write)
 		cclose(c);
 		nexterror();
 	}
+	/* a directory, or a union of them, isn't read by its device alone */
+	if(!up->big && (!devtab[c->type]->nobig || c->umh != nil || (c->qid.type & QTDIR)))
+		biglock();
 	o = off == -1 ? c->offset : off;
 	if(c->qid.type & QTDIR){
 		if(write)

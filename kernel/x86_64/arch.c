@@ -8,7 +8,7 @@
 
 char archname[] = "x86_64";
 
-/* the first megabyte is the firmware's and, at N6, where the other CPUs start in real mode */
+/* the first megabyte is the firmware's, and where CPUs the loader didn't start would begin, in real mode */
 uintptr archlowmem = 1*MB;
 
 enum {
@@ -44,7 +44,6 @@ enum {
 
 _Static_assert(offsetof(Mach, kstack) == 8 && offsetof(Mach, usp) == 16, "entry.S knows where these are");
 
-void trapinit(void);
 void syscallentry(void);
 static void fpuarchinit(void);
 
@@ -52,18 +51,27 @@ int archelfmachine = 62;	/* EM_X86_64 */
 Mach *machs[Maxmach];
 static Mach mach0;
 
-/*
- * GS's base is this CPU's Mach while in the kernel (machp reads through
- * it), and is set after trapinit, which loads GS and so may clear it.
- */
 void
 archinit(void)
 {
-	trapinit();
 	mach0.self = &mach0;
 	mach0.machno = 0;
+	cpuinit(&mach0);
 	machs[0] = &mach0;
-	wrmsr(Gsbase, (uintptr)&mach0);
+	onlinecpus = 1;
+	ncpu = 1;
+}
+
+/*
+ * This CPU's own tables and registers, mp being its Mach from here on.
+ * GS's base is the Mach while in the kernel (machp reads through it), and
+ * is set after trapinit, which loads GS and so may clear it.
+ */
+void
+cpuinit(Mach *mp)
+{
+	trapinit(mp);
+	wrmsr(Gsbase, (uintptr)mp);
 	wrmsr(Kgsbase, 0);
 
 	/*
@@ -162,6 +170,7 @@ platforminit(void)
 	apicinit();
 	ioapicinit();
 	clockinit();
+	smpinit();
 }
 
 /* the PCI drivers this kernel is built with (mk/x86_64.mk's DRIVERS), offered each function pciinit finds */
@@ -182,6 +191,38 @@ archdevices(void)
 		print("torch: i8042: the firmware says there is none (i8042=force to look anyway)\n");
 	else
 		i8042init();
+}
+
+void
+archpause(void)
+{
+	pause();
+}
+
+enum {
+	Rdrand	= 1<<30,	/* cpuid 1, ecx (SDM vol. 1, 7.3.17) */
+};
+
+/* RDRAND, which may have none for a moment: Intel says ten tries are enough unless it's broken */
+int
+archrandom(u64 *v)
+{
+	static int has;		/* 1 no, 2 yes: cpuid is slow in a virtual machine */
+	u32 ax, bx, cx, dx;
+	u8 ok;
+
+	if(has == 0){
+		cpuid(1, 0, &ax, &bx, &cx, &dx);
+		has = cx & Rdrand ? 2 : 1;
+	}
+	if(has == 1)
+		return 0;
+	for(int i = 0; i < 10; i++){
+		__asm__ volatile("rdrand %0; setc %1" : "=r"(*v), "=qm"(ok) : : "cc");
+		if(ok)
+			return 1;
+	}
+	return 0;
 }
 
 int
@@ -236,12 +277,17 @@ archhalt(void)
 void
 archexit(int code)
 {
+	u64 start;
+
 	outl(Debugexit, Exitbase + code);
 	/*
 	 * QEMU ends a moment after the write, not at it: without the wait
-	 * the caller's next print sometimes gets its first bytes out.
+	 * the caller's next print sometimes gets its first bytes out. Half a
+	 * second, since the host may be busy (cycles alone when the clock
+	 * hasn't been calibrated).
 	 */
-	for(int i = 0; i < 1000000; i++)
+	start = rdtsc();
+	while(rdtsc() - start < (cyclefreq != 0 ? cyclefreq / 2 : 1000000000))
 		pause();
 }
 

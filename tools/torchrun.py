@@ -12,6 +12,7 @@ A case is tests/cases/NAME: a header, a line of ---, then what to type.
 
     # comment
     qemu: -smp 2 -m 256M        more QEMU options (default: 1 CPU, 512M)
+    cpus: 1 2 4 8               run it on each of these numbers of CPUs, to the same transcript
     cmdline: root=rom test=exit the kernel's command line (this is the default)
     fw: bios                    only this firmware (default: whichever is asked for)
     vm: qemu                    only this virtual machine: for a transcript that shows its hardware
@@ -74,6 +75,7 @@ Each run leaves build/ARCH/test/NAME-FW.log (the raw serial log) and .out
 """
 import argparse
 import concurrent.futures
+import copy
 import difflib
 import gzip
 import io
@@ -99,12 +101,15 @@ PROMPT = "% "
 BANNER = "Torch "
 NOSTART = "QEMU didn't start"
 SKIP = "skip"
+SMP = 1                         # --smp
 VBOX = None             # vbox.Vbox, with --vm vbox
 
 
 class Case:
     def __init__(self, path):
         self.name = os.path.basename(path)
+        self.tag = self.name        # of this run of it: NAME-Ncpu on N CPUs
+        self.cpus = []
         self.qemu = []
         self.cmdline = "root=rom test=exit"
         self.fw = None
@@ -145,6 +150,8 @@ class Case:
                     sys.exit(f"{path}: not a header line: {line}")
                 if key == "qemu":
                     self.qemu += shlex.split(value)
+                elif key == "cpus":
+                    self.cpus = [int(n) for n in value.split()]
                 elif key == "cmdline":
                     self.cmdline = value
                 elif key == "fw":
@@ -247,6 +254,8 @@ def unrunnable(case, vm):
         return "a disk (QEMU's drive, on a controller VirtualBox hasn't got)"
     if any(line.startswith("\\m ") for line in case.script):
         return "the mouse (VBoxManage can't move it)"
+    if case.cpus and case.cpus[0] > 1 and case.cpus[0] + 1 > (os.cpu_count() or 1):
+        return f"{case.cpus[0]} CPUs and one to spare, more than the host has"
     opts = list(case.qemu)
     while opts:
         o = opts.pop(0)
@@ -259,7 +268,7 @@ def unrunnable(case, vm):
 
 def vmsize(case):
     """The case's CPUs and memory (MB), from its qemu: line."""
-    cpus, mem = 1, 512
+    cpus, mem = case.cpus[0] if case.cpus else SMP, 512
     opts = list(case.qemu)
     for o, v in zip(opts, opts[1:]):
         if o == "-smp":
@@ -451,29 +460,38 @@ def machine(case, image, arch, fw, vm, work, tag, extra, disk):
     """The virtual machine to run case in, and the seconds it is given."""
     if vm == "vbox":
         cpus, mem = vmsize(case)
+        if cpus > 1 and case.cpus:
+            # VirtualBox on Hyper-V runs the machine's timers on its last CPU's thread, and stops them all while
+            # that CPU is busy: so there's one more than Torch is told to use (its cmdline has cpus=N)
+            cpus += 1
         # VirtualBox here runs on Hyper-V: slower to start and steadily slower to run than QEMU
         return vbox.Machine(VBOX, image, tag, fw, cpus, mem, disk, keep=case.boot == "disk"), case.timeout * 2
-    return qemu.Qemu(image, arch, fw, smp=1, mem="512M", extra=case.qemu + extra, workdir=work,
-                     reboot=case.reboot), case.timeout
+    # QEMU's CPUs are host threads, which several cases at once must share
+    cpus = case.cpus[0] if case.cpus else SMP
+    return qemu.Qemu(image, arch, fw, smp=cpus, mem="512M", extra=case.qemu + extra, workdir=work,
+                     reboot=case.reboot), case.timeout * (2 if cpus > 1 else 1)
 
 
 def run(case, fw, arch, update, vm="qemu"):
     """Run one case; returns (label, problem or None, detail)."""
-    label = f"{case.name} ({fw})" if vm == "qemu" else f"{case.name} ({vm} {fw})"
+    label = f"{case.tag} ({fw})" if vm == "qemu" else f"{case.tag} ({vm} {fw})"
     build = os.path.join(ROOT, "build", arch)
     work = os.path.join(build, "test")
     os.makedirs(work, exist_ok=True)
-    tag = f"{case.name}-{fw}" if vm == "qemu" else f"{case.name}-{vm}-{fw}"
+    tag = f"{case.tag}-{fw}" if vm == "qemu" else f"{case.tag}-{vm}-{fw}"
     why = unrunnable(case, vm)
     if why:
         return label, SKIP, why
+    cmdline = case.cmdline
+    if vm == "vbox" and case.cpus and case.cpus[0] > 1:
+        cmdline += f" cpus={case.cpus[0]}"      # machine() gives it one more
     image = os.path.join(work, tag + ".img")
     limine = os.path.join(ROOT, "third_party", "limine")
     if case.boot == "disk":
         mkdisk.build(image, os.path.join(build, "torch"), [os.path.join(build, "root.tar")], hearthtool("mkhearth"),
-                     cmdline=case.cmdline, limine_dir=limine)
+                     cmdline=cmdline, limine_dir=limine)
     else:
-        mkimage.build(image, os.path.join(build, "torch"), [os.path.join(build, "root.tar")], case.cmdline,
+        mkimage.build(image, os.path.join(build, "torch"), [os.path.join(build, "root.tar")], cmdline,
                       limine_dir=limine)
     extra = []
     disk = None
@@ -511,6 +529,9 @@ def run(case, fw, arch, update, vm="qemu"):
     try:
         problem = type_script(q, case, deadline)
         status = q.wait(max(deadline - time.time(), 0.1))
+        if status is None:
+            # what it shows, beside what it sent
+            q.screenshot(os.path.join(work, tag + ".png"))
     finally:
         q.kill()
     ended = time.time()
@@ -576,6 +597,20 @@ def run(case, fw, arch, update, vm="qemu"):
     return label, None, ""
 
 
+def runs(case):
+    """The case, once for each number of CPUs it's to be run on."""
+    if not case.cpus:
+        return [case]
+    out = []
+    for n in case.cpus:
+        c = copy.copy(case)
+        c.allcpus = case.cpus
+        c.cpus = [n]
+        c.tag = f"{case.name}-{n}cpu"
+        out.append(c)
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser(description="run Torch's transcript tests in QEMU or VirtualBox")
     ap.add_argument("--arch", default="x86_64")
@@ -583,8 +618,11 @@ def main():
     ap.add_argument("--only", default="", help="a case's name, or a prefix of several")
     ap.add_argument("--update", action="store_true", help="record the expected transcripts")
     ap.add_argument("--vm", choices=["qemu", "vbox"], default="qemu", help="the virtual machine")
+    ap.add_argument("--smp", type=int, default=1, help="CPUs for a case that doesn't say how many")
     ap.add_argument("-j", type=int, default=None, help="cases at once (default 4 in QEMU, 2 in VirtualBox)")
     a = ap.parse_args()
+    global SMP
+    SMP = a.smp
     if a.j is None:
         a.j = min(4 if a.vm == "qemu" else 2, os.cpu_count() or 1)
     if a.update and a.vm != "qemu":
@@ -599,11 +637,12 @@ def main():
     cases = [Case(os.path.join(casedir, n)) for n in sorted(os.listdir(casedir)) if n.startswith(a.only)]
     if not cases:
         sys.exit(f"torchrun.py: no case named {a.only}*")
+    cases = [r for c in cases for r in runs(c)]
     fws = ["bios", "uefi"] if a.fw == "all" else [a.fw]
     jobs = [(c, fw) for c in cases for fw in fws if c.fw in (None, fw)]
     if a.update:
         # one recording per case: the transcript is the same on every firmware, or it's a bug
-        jobs = [(c, fw) for c, fw in jobs if fw == fws[0]]
+        jobs = [(c, fw) for c, fw in jobs if fw == fws[0] and (not c.cpus or c.tag == f"{c.name}-{max(c.allcpus)}cpu")]
 
     failed = 0
     with concurrent.futures.ThreadPoolExecutor(a.j) as pool:

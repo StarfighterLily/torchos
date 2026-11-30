@@ -8,12 +8,13 @@ What was done, what was found, and what moved, milestone by milestone, newest la
 | Milestone | State |
 |-|-|
 | N0 Toolchain and "hello" | Done: QEMU and VirtualBox, BIOS and UEFI. The ISO is built (`make iso`) and boots in QEMU. **Owed**: the ISO in VirtualBox and on a real stick (`vbox.py` still boots `torch.img`) |
-| N1 Memory and traps | Done: QEMU and VirtualBox, BIOS and UEFI. **Owed**: `lastlog` on a machine that keeps memory over a reset other than QEMU (VirtualBox clears it); the per-CPU page cache (N6); `smalloc` (N3) |
+| N1 Memory and traps | Done: QEMU and VirtualBox, BIOS and UEFI. **Owed**: `lastlog` on a machine that keeps memory over a reset other than QEMU (VirtualBox clears it); `smalloc` (N3) |
 | N2 Interrupts, time, keyboard, console | Done: QEMU and VirtualBox, BIOS and UEFI. **Owed**: `#c` as files, keymaps loaded through `kbmap`, and `^C` as a note (all N3, with processes and files); the keyboard's lights; the PS/2 mouse and Shift+PageUp on VirtualBox (seen only in QEMU; the keyboard's case, `kbd_keys`, passes there) |
 | N3 Processes, the first programs, rc | Done in QEMU, BIOS and UEFI: processes, the scheduler, files, user mode, exec, rfork, await, pipes, notes, `#p`, `#e`, `limit procs` and `limit fds`, `killtree`; libc and libbio; `init`, `rc`, `echo cat ls wc pwd ps kill sleep date mkdir`, `fault`, `count`, `torture`; Flare's `os_boot`, `os_calls`, `os_faults`, `os_rc`, `os_rc2`, `os_proc`, `os_notes` in native form, and `os_torture`. Every session passes in VirtualBox too (BIOS, EFI; `make test-vbox`). **Owed**: the monitor's cases moved to rc and the monitor gone; rc's functions in `/env`, `<{}` and here documents |
 | N4 Namespaces, 9P, copy-on-write, commit, shared text | Done in QEMU, BIOS and UEFI: namespaces, `bind`/`mount`/`unmount`, unions, `#s`, `devmask`/`nomount`, `/proc/n/ns`; `#M` and 9P, `wstat`, `lib9p`, `ramfs` and `/tmp`, `rofs`, `sandbox`; copy-on-write `rfork` and commit; `RFMEM`, `segattach`, `rendezvous`, semaphores, libc's `Lock`, `libthread`; the image cache (shared text) and `/proc/n/segment`; `#g`; `limit mem`; the ctl grammar and the replay test (`replay`, `os_replay`); Flare's `os_ns`, `os_mount`, `os_srv` and `os_heap` (its `heap` half) in native form; every session also in VirtualBox (BIOS, EFI) |
 | N5 Disks and Hearth | Done: QEMU and VirtualBox, BIOS and UEFI: PCI enumeration (ECAM and the ports), `#P/pci`, `pci`; MSI and MSI-X (`pciintrenable`); PCI drivers; the virtio core, virtio-blk, `#S` (`ctl`, `data`, write protection); GPT and MBR partitions; AHCI; the block cache; Hearth's format and shared code, `mkhearth` and `hearthck` on the host, `make hosttest` (ASan); the journal; `#H` (attach, detach, trees, the 5-second commit, `fsync`), `chmod` `mv` `touch` `fcalls`, the crash test (`tools/crashtest.py`); root selection; Torch's own `mkhearth` and `hearthck`; `disk.img`, which boots on VirtualBox's AHCI; `libfat`, `fatfs`, `mkfat`, `/n/boot`; `libregexp`, `libflate`; `cp cmp diff df du ed gzip gunzip tar test walk`; Flare's `os_files`, `os_ed`, `os_tar` and `os_heap`'s `ed` half in native form; 200 crash runs; the disks' write caches flushed (and 20 runs of the power cut, what wasn't flushed lost); clustered writes and read-ahead; the index of large directories; files removed while open freed after a crash; the superblock's copy; `hearthck -f` |
-| N6 onwards | Not started |
+| N6 Every CPU | Done: QEMU (1, 2, 4 and 8 CPUs) and VirtualBox (1 and 2; this host hasn't the CPUs for more), BIOS and UEFI: the other CPUs, the big lock, run queues a CPU, stealing, ageing, `wired`; IPIs and TLB shootdown; page caches a CPU; faults, pipes, semaphores and `rendezvous` out of the big lock; `#k/prof`, `/dev/random`, `/dev/sysstat` a CPU; `spin`, `torture smp`, Flare's `os_smp`. **Owed**: ranks for the locks, checked; more of the kernel out of the big lock, as measurement says |
+| N7 onwards | Not started |
 
 ## 2026-11-16: N0, and the first part of N1
 
@@ -2281,3 +2282,76 @@ kernel lock (D8). The device cache flush is small and could go first.
 ### Next
 
 N6, every CPU.
+
+## 2026-11-29: N6, every CPU
+
+### Done
+
+- **The other CPUs** (`x86_64/smp.c`): Limine's, each sent into the kernel in turn (`boot-limine.c`), onto the kernel's tables, its own GDT, TSS,
+  NMI and double-fault stacks (`Cpu`), scheduler's stack, local APIC and tick. `cpus=N` on the command line limits them; the rest are halted. IPIs:
+  reschedule, TLB flush, and an NMI that stops a CPU for a panic (which then says where each was) and at the machine's end.
+- **The big lock** (D8; `lock.c`): a process holds it in the kernel, the scheduler lets it go and takes it with the process.
+- **The scheduler** (`sched.c`): a run queue a CPU; a process goes where it was last, or to an idle CPU; an idle CPU steals; the millisecond
+  before a wakeup preempts; priorities that sink with whole slices used and rise on waiting, and ageing (a second ready, and back to base), which
+  N3 had put off; `wired N` in `/proc/n/ctl` (Plan 9's). Timers are a list a CPU, and `timerdel` waits for one being run.
+- **TLB shootdown** (`procflushseg`, `tlbshoot`); kernel addresses reused only once every CPU has flushed (`vmap.c`); pages given
+  back only after the flush. A cache of single pages a CPU (`page.c`).
+- **Finer locks**, by measurement: page faults, pipe reads and writes, semaphores, `rendezvous`, `sleep`, `alarm`, `nsec` and `errstr` do without the big
+  lock. `spin -f 4 300` (forks and copy-on-write faults, 4 CPUs in QEMU): 3.8 s before, with each CPU waiting 60% of its time, 1.7 s after. `spin 4
+  2000`: 0.73 s on four CPUs, 3.2 s on one.
+- **`#k/prof`** (kernel(3)), **`/dev/random`** (ChaCha20; cons(3), which is new; Torch's `mkhearth` takes its UUIDs from it), `/dev/sysstat`'s TLB flushes and big lock waits a CPU, **`spin`**.
+- **Tests**: `torture smp` (21 checks: locks, semaphores, meetings, pipes under a hail of notes, shared names, copy-on-write and `segfree` against writers on other
+  CPUs, calls into contended memory, kills, execs, heaps, files, wiring, starvation); Flare's `os_smp`, at 1, 2, 4 and 8 CPUs; `os_kernel`, `cons_random`; `calls`' registers
+  kept through a sleep. The harness: `cpus: 1 2 4 8` in a case (its runs are `NAME-Ncpu`), `make test-smp` (the whole suite on 4 CPUs), `qemu.py --type`, and the
+  screen saved (`TAG.png`) when a case times out. Re-recorded after reading the
+  diffs: `files_kernel os_boot os_calls os_ns os_rc os_replay os_sandbox os_torture procfiles` (`random`, `spin`, `wired`, and the new checks); `os_proc`, whose
+  case no longer shows rc's own state (it depended on how far rc had got).
+- **Results**: `test-all` 170 passed; `test-smp` 85; `test-vbox` 120, 50 skipped (QEMU's hardware, or more CPUs than the host has), and `os_smp` there 25 times over, 100 runs;
+  `torture all` on 4 CPUs 50 times in a row; `hosttest` 22. Before the last small changes (the scheduler's ticks, `archexit`, `mkhearth`): the crash test 200 of 200, `--power` 10 of 10.
+
+### Found
+
+- **`sleep` didn't save the FP registers** (only `sched` did): a process that waited came back with them as they were when it was last preempted, or at its `exec`.
+  Since N3, on one CPU. Saved in the scheduler now, for every way off a CPU.
+- **What one CPU had made safe by accident**, found while reading for it: names measured and then copied from user memory (`validname`
+  copies now); `wstat`'s record checked and then used; the console written from user memory with interrupts off; `postnote` taking two locks in the other
+  order from `sleep`; pages freed before the other sharers' mappings were flushed.
+- **`p->mach` read twice in `ready`**: nil the second time. UBSan caught it in the first 4-CPU run.
+- **The machine's end hung**: the CPU that had the console's lock, painting, had just been stopped. Whoever stops the others takes the lock by force.
+- **`^C` queued its key and then posted its note**: a reader on another CPU acted on the key and had returned before the note came, and `ed` printed its
+  prompt first. One step now.
+- **The kernel review** found, among others: a block just taken from the page allocator still marked free once its lock was let go (a neighbour freed on another CPU then joins it: with `torture smp`
+  that panics at once); a copy-on-write fault that copied before flushing, so a sharer's write between went to the old page; user memory touched with
+  a bare pointer held (`#p`'s writes, `#e`, `await`, directory reads with names in statics), where the fault may now wait and let the big lock go;
+  a `Rendez` on a stack gone before its waker had let its lock go; a program able to hold the big lock for half a minute (a
+  long write to the serial line); a union's root whose first member is a pipe read without the lock; the stop NMI arriving between `swapgs` and
+  the way out, with `m` the user's; `wired` read twice. All fixed, with the smaller ones.
+- **VirtualBox on Hyper-V stops all its timers while its last CPU is busy** ([build.md](build.md), "A spare CPU in VirtualBox"): found as a shell that died when two
+  `count`s ran on two CPUs. `spin -c` on each CPU in turn showed which. One CPU more than Torch uses, parked, and everything
+  passes. (The old note in `boot-limine.c`, that a spinning CPU kept the first one's timer from waking it, was this.)
+- **VirtualBox keeps typed bytes to itself**, now and then: `os_smp` timed out one run in seventeen on 2 CPUs (and once on one), at a prompt, its last line (`exit`)
+  never seen. Taken at first for bytes left in the FIFO with no interrupt, and the driver given a poll ten times a second,
+  which changed nothing. With the poll counting in `/dev/sysstat`, read by way of the PS/2 keyboard while it was stuck: it ran, and `Lsr` was 0x60, nothing there. The bytes hadn't
+  reached the UART. The poll is gone and the harness sends a byte that's dropped ([build.md](build.md), "Typing at VirtualBox"): 1,956 rounds of what had stuck within 23. It
+  only showed at a session's end, and only because `^C`'s two prompts put the harness a line ahead: any later line frees the earlier one.
+- Priorities sank by time held, so on a busy host a fresh process that had lost its CPU to the host sank as if it had computed: by ticks it was seen running at
+  (two) now. `os_files` failed once with the `t` of `torch: halted`, printed while QEMU was still ending: `archexit` waits half a second by the TSC, not a count of loops.
+- Tests that assumed one CPU: a thousand children waited for one by one (they end faster than that, and only 128 ends are kept), a
+  QLock's turns, `kill count` before the last `count` had been `exec`ed.
+- A `--update` of everything recorded a `BAD` line, since only its `--stat` was read. Read the diff.
+- **Mutations**: caught: no shootdown; `newtlb` not set; a CPU left on a dead process's tables; a fault without its segment's lock; the page caches unlocked; FP not saved; `wired` ignored; no
+  ageing; the note's trylock made a lock (it deadlocks, and says so); no big lock at all; the block left marked free; `await`'s status taken late. Lived:
+  pages freed before the flush in `segfree` (nothing can take the frame while the big lock's held), a copy-on-write copy before its flush and the semaphore's
+  store and load unordered (windows too small to hit), a process's `mach` cleared early, timers not waited for, priorities that don't sink.
+
+### Accepted for now
+
+- All devices' interrupts go to the CPU that asked for them (the first, for the PC's own). No PCID. The idle CPUs tick.
+- The order of locks is written down (`port.h`, `Lock`) but not checked by rank; what is checked is in kernel.md, "Locks".
+- An NMI in the two instructions around `swapgs` is survived only if it's the stop.
+- A process woken waits for the next tick if the one running has had less than its millisecond.
+- `#k/trace`, `#P/cpus` are to come. `/dev/random` before the first interrupts on a machine without RDRAND is as good as the clock.
+
+### Next
+
+N7, the network: `#l` with virtio-net and e1000. D9 (Torch's own TCP or lwIP) is still the owner's to answer; the default is Torch's own.

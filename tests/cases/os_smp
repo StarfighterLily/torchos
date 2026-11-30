@@ -1,0 +1,35 @@
+# os_smp: every CPU (N6; Flare's): spin's sums agree on one CPU, on two and on all, with children and without; a fault,
+# ^C and kill reach processes that may be on any of them while others are busy; four at once behind the shell; and
+# cat /dev/random behind it, which once froze Flare's, with the shell still answering.
+cmdline: root=rom
+cpus: 1 2 4 8
+timeout: 120
+expect: torch: cpus \d+ running of \d+
+---
+spin 1 20
+spin -c 0 4 20
+spin 2 20
+spin 4 20
+spin -f 4 20
+spin -f -c 0 2 20
+spin -c 64; echo $status
+count > /dev/null &
+a=$apid
+spin 2 100000 > /dev/null &
+b=$apid
+fault write
+spin 4 100000
+\w500;
+^C
+echo 'after ^C:' $status
+kill $a; wait $a; echo $status
+echo killtree >/proc/$b/ctl; wait $b; echo $status
+for(i in 1 2 3 4) { count > /dev/null & }
+for(i in 1 2 3 4) echo still here $i
+sleep 1; kill count; wait; ps | wc -l
+cat /dev/random > /dev/null &
+ls /lib
+spin 4 20
+date | wc -w
+kill cat; wait; echo $status
+exit

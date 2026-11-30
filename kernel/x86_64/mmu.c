@@ -67,6 +67,7 @@ static u64 *pml4;
 static u64 nx;		/* PTENX if this CPU has it */
 static int gbpages;
 static int frozen;	/* processes share the kernel's top level: it may not grow */
+static Lock kmaplock;	/* the kernel's tables below that, as kmap and kunmap change them */
 
 /*
  * The entry for va at a level (0: a 4 KB page) in the tables under root,
@@ -124,8 +125,8 @@ pteflags(int prot)
 	return f;
 }
 
-void
-kunmap(uintptr va, usize size)
+static void
+unmap(uintptr va, usize size)
 {
 	u64 *e;
 
@@ -138,21 +139,33 @@ kunmap(uintptr va, usize size)
 	}
 }
 
+/* from the tables, and this CPU's TLB: vmap.c sees to the others' */
+void
+kunmap(uintptr va, usize size)
+{
+	ilock(&kmaplock);
+	unmap(va, size);
+	iunlock(&kmaplock);
+}
+
 int
 kmap(uintptr va, uintptr pa, usize size, int prot)
 {
 	u64 *e, f;
 
 	f = pteflags(prot);
+	ilock(&kmaplock);
 	for(usize off = 0; off < size; off += PGSIZE){
 		e = walk(va + off, 0, 1);
 		if(e == nil){
-			kunmap(va, off);
+			unmap(va, off);
+			iunlock(&kmaplock);
 			return -1;
 		}
 		*e = (pa + off) | f;
 		invlpg(va + off);
 	}
+	iunlock(&kmaplock);
 	return 0;
 }
 
@@ -216,10 +229,8 @@ mmuinit(void)
 		panic("mmuinit: the loader didn't say where the kernel is");
 
 	cpuid(Cpuidext, 0, &ax, &bx, &cx, &dx);
-	if(dx & Extnx){
-		wrmsr(Efer, rdmsr(Efer) | Efernxe);
+	if(dx & Extnx)
 		nx = PTENX;
-	}
 	gbpages = (dx & Ext1gb) != 0;
 
 	p = pagealloc(0, Okernel);
@@ -257,7 +268,18 @@ mmuinit(void)
 	if(walk(VMAP, 2, 1) == nil)
 		panic("mmuinit: no memory for the vmap region's tables");
 	frozen = 1;
+	mmucpuinit();
+	print("torch: mmu %s pages in the direct map%s\n", gbpages ? "1 GB" : "2 MB", nx ? "" : ", no NX");
+}
 
+/* this CPU on the kernel's tables, with the rules it's to apply to them; no print: it may be on the loader's stack */
+void
+mmucpuinit(void)
+{
+	u32 ax, bx, cx, dx;
+
+	if(nx)
+		wrmsr(Efer, rdmsr(Efer) | Efernxe);
 	putcr0(getcr0() | Cr0wp);
 	putcr4(getcr4() & ~Cr4smap);
 	cpuid(0, 0, &ax, &bx, &cx, &dx);
@@ -267,7 +289,6 @@ mmuinit(void)
 			putcr4(getcr4() | Cr4smep);
 	}
 	putcr3(PADDR(pml4));
-	print("torch: mmu %s pages in the direct map%s\n", gbpages ? "1 GB" : "2 MB", nx ? "" : ", no NX");
 }
 
 /*
@@ -292,9 +313,20 @@ mkroot(Proc *p)
 
 static void freetables(Proc*);
 
+/*
+ * p->mach is set by now, and newtlb looked at after: procflushseg sets
+ * newtlb and then looks at p->mach, so either it's seen here or this CPU
+ * is asked to flush (tlbshoot).
+ */
 void
 mmuswitch(Proc *p)
 {
+	if(p == nil){
+		if(getcr3() != PADDR(pml4))
+			putcr3(PADDR(pml4));
+		return;
+	}
+	__atomic_thread_fence(__ATOMIC_SEQ_CST);
 	if(p->newtlb){
 		/* a segment it shares changed while it was off the CPU (procflushseg) */
 		p->newtlb = 0;
@@ -303,7 +335,10 @@ mmuswitch(Proc *p)
 			freetables(p);
 		}
 	}
-	putcr3(p->mmuroot != nil ? pagepa(p->mmuroot) : PADDR(pml4));
+	if(p->mmuroot != nil)
+		putcr3(pagepa(p->mmuroot));
+	else if(getcr3() != PADDR(pml4))
+		putcr3(PADDR(pml4));
 	tssrsp0((uintptr)p->kstack);
 	m->kstack = (uintptr)p->kstack;
 }
@@ -344,9 +379,24 @@ freetables(Proc *p)
 	}
 }
 
+/*
+ * Another CPU has changed something this one may have mapped (tlbshoot):
+ * at interrupt level, or spinning for a lock. The process's newtlb says if
+ * it's a segment it shares: the tables are cut off here and freed when it
+ * next runs, since it may be in putmmu.
+ */
+void
+mmushot(void)
+{
+	if(up != nil && up->newtlb && up->mmuroot != nil)
+		memset(pageva(up->mmuroot), 0, PGSIZE/2);
+	putcr3(getcr3());
+}
+
 void
 flushmmu(void)
 {
+	up->newtlb = 0;
 	if(up->mmuroot == nil)
 		return;
 	memset(pageva(up->mmuroot), 0, PGSIZE/2);
@@ -357,11 +407,12 @@ flushmmu(void)
 void
 mmurelease(Proc *p)
 {
+	Page *r;
+
 	if(p == up)
 		putcr3(PADDR(pml4));
 	freetables(p);
-	if(p->mmuroot != nil){
-		pagefree(p->mmuroot);
-		p->mmuroot = nil;
-	}
+	r = p->mmuroot;
+	p->mmuroot = nil;	/* first: mmushot may come in between */
+	pagefree(r);
 }

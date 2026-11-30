@@ -19,7 +19,8 @@ enum {
 	Maxframes = 32,
 };
 
-static int panicking;
+static int panicking;		/* a CPU has */
+static int paniccpu, panicdepth;
 
 /* the kernel's symbols, appended by tools/mksyms.py (gen/syms.c) */
 extern const u32 nsym;
@@ -27,14 +28,13 @@ extern const u64 symaddr[];
 extern const u32 symname[];
 extern const char symnames[];
 
-/* the function holding pc, and how far in; nil if pc isn't in the kernel's text */
-const char*
-symlookup(uintptr pc, uintptr *off)
+int
+symindex(uintptr pc)
 {
 	int lo, hi, mid;
 
 	if(nsym == 0 || pc < symaddr[0] || pc >= (uintptr)etext)
-		return nil;
+		return -1;
 	lo = 0;
 	hi = nsym - 1;
 	while(lo < hi){
@@ -44,8 +44,32 @@ symlookup(uintptr pc, uintptr *off)
 		else
 			hi = mid - 1;
 	}
-	*off = pc - symaddr[lo];
-	return symnames + symname[lo];
+	return lo;
+}
+
+const char*
+symbol(u32 i)
+{
+	return symnames + symname[i];
+}
+
+u32
+nsymbols(void)
+{
+	return nsym;
+}
+
+/* the function holding pc, and how far in; nil if pc isn't in the kernel's text */
+const char*
+symlookup(uintptr pc, uintptr *off)
+{
+	int i;
+
+	i = symindex(pc);
+	if(i < 0)
+		return nil;
+	*off = pc - symaddr[i];
+	return symbol(i);
 }
 
 static void
@@ -87,12 +111,18 @@ dopanic(Ureg *u, uintptr pc, uintptr fp, const char *fmt, va_list ap)
 {
 	char buf[256];
 
-	if(panicking++ > 0){
+	splhi();
+	if(__atomic_exchange_n(&panicking, 1, __ATOMIC_ACQ_REL) != 0){
+		if(paniccpu != (machs[0] != nil ? m->machno : 0))
+			archhalt();	/* another CPU is telling of its own */
 		/* a fault while printing a panic: don't make it worse */
-		if(panicking == 2)
+		if(panicdepth++ == 0)
 			print("panic: panic in panic\n");
 		archhalt();
 	}
+	paniccpu = machs[0] != nil ? m->machno : 0;
+	archstop();
+	consseize();
 	vsnprint(buf, sizeof buf, fmt, ap);
 	print("panic: %s\n", buf);
 	if(u != nil){
@@ -101,6 +131,7 @@ dopanic(Ureg *u, uintptr pc, uintptr fp, const char *fmt, va_list ap)
 		fp = uregfp(u);
 	}
 	backtrace(pc, fp);
+	archstopped();
 	/*
 	 * No tick or process may come to paint it: the screen is painted
 	 * now. Last, so that a panic in the painting itself has reached the

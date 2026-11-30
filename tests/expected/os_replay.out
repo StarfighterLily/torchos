@@ -30,6 +30,7 @@ kill
 killgrp
 killtree
 pri n
+wired n|none
 limit procs n
 limit fds n
 limit mem n|none

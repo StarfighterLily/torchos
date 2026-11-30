@@ -56,7 +56,6 @@ static struct {
 	Rune	*shown;		/* what each cell of the screen shows */
 	int	dirty;		/* the text has changed since the last paint */
 	int	age;		/* ticks the text has been changed and not painted */
-	int	painting;	/* a process is painting (and may have let others run) */
 	int	sync;		/* paint at each write: after a panic, and at the end */
 } c;
 
@@ -297,8 +296,9 @@ changed(void)
 
 /*
  * Cpaint: called with interrupts on, by a process or the idle loop. Each
- * row is painted with them off, since an interrupt handler may print; one
- * that does sets dirty again, and the next tick has it painted. Between
+ * row is painted holding the console's lock, since an interrupt handler or
+ * another CPU may print; one that does sets dirty again, and the next tick
+ * has it painted. Between
  * rows, a process lets any other that's ready run first, and the idle
  * loop stops: a slow screen slows the one painting, not everything.
  */
@@ -319,16 +319,15 @@ fbflush(int how)
 			consdue = Cpaintidle;
 		break;
 	case Cpaint:
-		if(c.painting)
-			break;
-		c.painting = 1;
+		if(__atomic_exchange_n(&conspainting, 1, __ATOMIC_ACQUIRE))
+			break;		/* another CPU is */
 		consdue = 0;
 		c.dirty = 0;
 		c.age = 0;
 		for(int r = 0; r < c.rows; r++){
-			s = splhi();
+			s = conslock();
 			paintrow(r);
-			splx(s);
+			consunlock(s);
 			if(!anyready())
 				continue;
 			if(up == nil){
@@ -339,13 +338,13 @@ fbflush(int how)
 			}
 			yield();
 		}
-		c.painting = 0;
+		__atomic_store_n(&conspainting, 0, __ATOMIC_RELEASE);
 		break;
 	case Csync:
 		c.sync = 1;
-		s = splhi();
+		s = conslock();
 		paint();
-		splx(s);
+		consunlock(s);
 		break;
 	}
 }

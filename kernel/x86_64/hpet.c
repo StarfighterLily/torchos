@@ -30,6 +30,7 @@ static u64 mult;	/* nanoseconds per count, times 2^32 */
 static int wide;
 static u64 high;	/* a 32-bit counter's wraps, counted here */
 static u32 lastlow;
+static Lock widelock;	/* high and lastlow */
 
 /*
  * The counter, read 32 bits at a time: the specification allows a 64-bit
@@ -42,7 +43,6 @@ count(void)
 {
 	u32 low, hi, hi2;
 	u64 v;
-	int s;
 
 	if(wide){
 		hi = mmio32(hpet, Counter + 4);
@@ -55,13 +55,13 @@ count(void)
 		}
 	}
 	/* 32 bits wrap in about seven minutes at 10 MHz; the tick reads this far more often than that */
-	s = splhi();
+	ilock(&widelock);
 	low = mmio32(hpet, Counter);
 	if(low < lastlow)
 		high += 1ULL << 32;
 	lastlow = low;
 	v = high | low;
-	splx(s);
+	iunlock(&widelock);
 	return v;
 }
 

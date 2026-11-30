@@ -1,0 +1,21 @@
+# os_kernel: #k (N6): the profiler started and stopped, its counts naming a program that ran and a kernel function,
+# and what profctl refuses; /dev/sysstat a line a CPU and its counts cleared.
+cmdline: root=rom
+cpus: 1 2 4
+---
+ls '#k'
+cat '#k/prof' '#k/profctl'
+echo prof start >'#k/profctl'
+cat '#k/profctl'
+spin 2 400
+echo prof stop >'#k/profctl'
+cat '#k/profctl'
+x=`{cat '#k/prof'}
+~ spin $x && echo spin was seen
+for(i in archidle spllo splx sched) if(~ $i $x) k=seen; echo the kernel $k
+echo prof sideways >'#k/profctl'
+echo sideways >'#k/profctl'
+echo help >'#k/profctl'; cat '#k/profctl'
+echo x >'#k/prof'
+echo 0 >/dev/sysstat
+exit

@@ -1,0 +1,30 @@
+Torch x86_64
+Torch: light it and see.
+% ls '#k'
+prof
+profctl
+% cat '#k/prof' '#k/profctl'
+prof stop
+% echo prof start >'#k/profctl'
+% cat '#k/profctl'
+prof start
+% spin 2 400
+a7ad8af406232a3d
+% echo prof stop >'#k/profctl'
+% cat '#k/profctl'
+prof stop
+% x=`{cat '#k/prof'}
+% ~ spin $x && echo spin was seen
+spin was seen
+% for(i in archidle spllo splx sched) if(~ $i $x) k=seen; echo the kernel $k
+the kernel seen
+% echo prof sideways >'#k/profctl'
+echo: write error: unknown control message: prof sideways
+% echo sideways >'#k/profctl'
+echo: write error: unknown control message: sideways
+% echo help >'#k/profctl'; cat '#k/profctl'
+prof start|stop
+% echo x >'#k/prof'
+rc: #k/prof: permission denied
+% echo 0 >/dev/sysstat
+% exit

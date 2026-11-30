@@ -15,6 +15,7 @@ mingw32-make test                   # every case in tests/cases, QEMU, BIOS, 4 a
 mingw32-make test ONLY=trap_        # one case, or every case with that prefix
 mingw32-make test-all               # BIOS and UEFI: required before a change is called done
 mingw32-make budget                 # line budget (docs/design.md §6)
+mingw32-make test-smp               # on 4 CPUs (SMP=n), BIOS, 2 at a time: after any change to the kernel
 mingw32-make test-vbox              # the same cases in VirtualBox, BIOS and EFI, 2 at a time: before a milestone is done
 mingw32-make vbox                   # boot in VirtualBox, BIOS and EFI (tools/vbox.py)
 mingw32-make hosttest               # Hearth's shared code, libfat, libregexp, libflate, ed and diff on the host, ASan+UBSan (SEEDS=n, 8 by default; minutes)

@@ -1,0 +1,4 @@
+Torch x86_64
+random: chacha20's block is the RFC's: ok
+random: two reads differ: ok
+random: as many ones as zeros, about: ok

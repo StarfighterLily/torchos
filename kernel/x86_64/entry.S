@@ -85,12 +85,12 @@ trapret:
 	iretq
 
 /*
- * noreturn void touser(Ureg *u)
+ * noreturn void gouser(Ureg *u)
  * Leave for user mode with the registers in u, which is at the top of the
  * kernel stack (where a trap from user mode would have put it).
  */
-.globl touser
-touser:
+.globl gouser
+gouser:
 	cli
 	movq	%rdi, %rsp
 	jmp	trapret
@@ -99,7 +99,7 @@ touser:
  * The syscall instruction arrives here (LSTAR), with interrupts off
  * (SFMASK), the user's pc in rcx and flags in r11, and the user's stack.
  * Build a Ureg on the kernel stack as a trap from user mode would, so
- * that everything after (notes, fork, exec, touser) sees one kind of
+ * that everything after (notes, fork, exec, gouser) sees one kind of
  * frame, and leave the same way, by iretq.
  */
 .globl syscallentry

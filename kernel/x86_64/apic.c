@@ -16,7 +16,8 @@
  * MSRs 0x800 + offset/16 (11.12.1.2) and the memory is gone. Both are
  * handled; Torch doesn't make the switch itself yet.
  *
- * One CPU so far: the others' APICs are set up as they start, at N6.
+ * apicinit is the machine's and the first CPU's; the others each set up
+ * their own (lapicinit) as they start.
  */
 
 enum {
@@ -30,6 +31,8 @@ enum {
 	Tpr	= 0x080,	/* task priority: 0 lets every interrupt in */
 	Eoi	= 0x0b0,
 	Svr	= 0x0f0,	/* spurious vector, and bit 8: the APIC is on */
+	Icrlo	= 0x300,	/* interrupt command: what to send; writing it sends (11.6.1) */
+	Icrhi	= 0x310,	/* to whom */
 	Lvttimer = 0x320,
 	Lvtlint0 = 0x350,
 	Lvtlint1 = 0x360,
@@ -39,6 +42,9 @@ enum {
 	Timerdiv = 0x3e0,
 
 	Svron	= 1<<8,
+	Icrassert = 1<<14,
+	Icrbusy	= 1<<12,	/* the last hasn't been sent yet */
+	X2icr	= 0x830,	/* x2APIC: both halves in one MSR */
 	Lvtmask	= 1<<16,
 	Lvtnmi	= 4<<8,		/* deliver as an NMI */
 	Periodic = 1<<17,
@@ -135,8 +141,6 @@ apicinit(void)
 	outb(0xa1, 0xff);
 
 	base = rdmsr(Apicbase);
-	if(!(base & Baseen))
-		wrmsr(Apicbase, base | Baseen);
 	x2 = (base & Basex2) != 0;
 	if(!x2){
 		/* the MSR has the last word on where it is; the MADT's answer is the same unless something moved it */
@@ -144,11 +148,51 @@ apicinit(void)
 		if(lapic == nil)
 			panic("no memory to map the local APIC");
 	}
+	lapicinit();
+	print("torch: apic %u%s version %#x\n", lapicid(), x2 ? " x2" : "", apicr(Ver) & 0xff);
+}
+
+/*
+ * This CPU's own. Firmware switches every CPU's to x2APIC mode or none: one
+ * that isn't in it when the first is, is put there; but out of it there's
+ * no direct way (11.12.5), and a CPU found like that isn't used.
+ */
+int
+lapicinit(void)
+{
+	u64 base;
+
+	base = rdmsr(Apicbase);
+	if(!x2 && (base & Basex2))
+		return -1;
+	wrmsr(Apicbase, base | Baseen);
+	if(x2)
+		wrmsr(Apicbase, base | Baseen | Basex2);
 	apicw(Tpr, 0);
 	apicw(Lvtlint0, Lvtmask);	/* the 8259s' way in */
 	apicw(Lvtlint1, Lvtnmi);	/* where PCs wire the NMI */
 	apicw(Lvterror, Lvtmask);
 	apicw(Lvttimer, Lvtmask);
 	apicw(Svr, Svron | Vspurious);
-	print("torch: apic %u%s version %#x\n", lapicid(), x2 ? " x2" : "", apicr(Ver) & 0xff);
+	return 0;
+}
+
+/* an interrupt to the CPU whose APIC id that is (11.6.1; x2APIC, 11.12.9) */
+void
+lapicipi(u32 id, u32 what)
+{
+	int s;
+
+	/* what this CPU has written must be seen by one that takes it: an xAPIC's write orders itself, an MSR's doesn't */
+	__atomic_thread_fence(__ATOMIC_SEQ_CST);
+	s = splhi();
+	if(x2)
+		wrmsr(X2icr, (u64)id << 32 | Icrassert | what);
+	else{
+		for(int i = 0; i < 1000000 && (apicr(Icrlo) & Icrbusy); i++)
+			pause();
+		apicw(Icrhi, id << 24);
+		apicw(Icrlo, Icrassert | what);
+	}
+	splx(s);
 }

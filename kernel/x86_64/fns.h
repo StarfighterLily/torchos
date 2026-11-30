@@ -55,6 +55,11 @@ enum {
 	Virq	= 48,		/* the sixteen ISA lines, through the IOAPIC */
 	Vmsi	= 64,		/* up to Vtimer: message-signalled interrupts, one vector each */
 	Vtimer	= 0xf0,		/* the local APIC's timer */
+	Vresched = 0xf1,	/* from another CPU (smp.c): there's something to run */
+	Vtlb	= 0xf2,		/* and: flush the TLB */
+
+	Ipifixed = 0<<8,	/* lapicipi: these and a vector */
+	Ipinmi	= 4<<8,
 	Vspurious = 0xff,	/* the local APIC's spurious interrupt: its low four bits must be ones on old CPUs */
 };
 
@@ -64,6 +69,8 @@ void	acpireset(void);
 
 /* apic.c */
 void	apicinit(void);
+int	lapicinit(void);		/* this CPU's; -1 if it can't be used */
+void	lapicipi(u32 id, u32 what);	/* Ipi..., to the CPU with that APIC id */
 u32	lapicid(void);
 void	lapiceoi(void);
 void	lapictimerstart(void);		/* count down from the top, for calibration */
@@ -80,9 +87,28 @@ u64	hpetns(void);
 
 /* tsc.c */
 void	clockinit(void);
+void	clockcpuinit(void);		/* the tick, on another CPU */
+void	tscwarp(int);			/* 0 the first CPU, 1 the new one: do their counters agree? */
+
+/* mmu.c */
+void	mmucpuinit(void);
+void	mmushot(void);
+
+/* arch.c */
+void	cpuinit(Mach*);
+
+/* smp.c */
+void	smpinit(void);
+Mach*	machbyapic(u32 id);
+
+/* boot-limine.c */
+void	bootcpustart(Cpuinfo*, void (*)(void*), void*);	/* that CPU calls the function, on the loader's stack and tables */
 
 /* trap.c */
+void	trapinit(Mach*);		/* this CPU's tables; m->arch is its Cpu */
 void	tssrsp0(uintptr);
+extern usize cpusize;			/* bytes in a Cpu */
+void	trapstopped(int cpu);		/* print where a CPU was when archstop stopped it */
 int	vectorenable(int v, void (*f)(Ureg*, void*), void *arg, char *name);
 
 /* drivers the PC always has, started by archdevices */

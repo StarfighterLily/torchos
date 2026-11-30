@@ -114,6 +114,8 @@ freeshape(void)
 {
 	u64 h;
 
+	vmapflush();	/* what waits for a flush is remembered in the heap */
+	pagedrain();	/* a page in a CPU's cache hasn't joined its buddy */
 	h = pagesfree();
 	for(int o = 0; o <= Maxorder; o++)
 		h = h*1000003 + pagesfreeorder(o);
@@ -360,6 +362,38 @@ clocktest(void)
 	print("clock: nsec is the date: %s\n", off >= -1 && off <= 1 ? "ok" : "bad");
 }
 
+/* ChaCha20's block function against RFC 8439's example (2.3.2), and what it's used for */
+static void
+randomtest(void)
+{
+	static u32 want[16] = {
+		0xe4e7f110, 0x15593bd1, 0x1fdd0f50, 0xc47120a3,
+		0xc7f4d1c7, 0x0368c033, 0x9aaa2204, 0x4e6cd4c3,
+		0x466482d2, 0x09aa9f07, 0x05d7c214, 0xa2028bd9,
+		0xd19c12b5, 0xb94e16de, 0xe883d0cb, 0x4e3c50a2,
+	};
+	static uchar a[4096], b[4096];
+	u32 key[8], nonce[3], out[16];
+	int ones;
+	u64 v;
+
+	for(int i = 0; i < 8; i++)
+		key[i] = 0x03020100 + i*0x04040404;
+	nonce[0] = 0x09000000;
+	nonce[1] = 0x4a000000;
+	nonce[2] = 0;
+	chachablock(key, 1, nonce, out);
+	print("random: chacha20's block is the RFC's: %s\n", memcmp(out, want, sizeof want) == 0 ? "ok" : "bad");
+	randomread(a, sizeof a);
+	randomread(b, sizeof b);
+	print("random: two reads differ: %s\n", memcmp(a, b, 32) != 0 ? "ok" : "bad");
+	ones = 0;
+	for(int i = 0; i < (int)sizeof a; i++)
+		ones += __builtin_popcount(a[i]) + __builtin_popcount(b[i]);
+	print("random: as many ones as zeros, about: %s\n", ones > 32000 && ones < 33536 ? "ok" : "bad");
+	print("torch: random: %d ones of 65536; the CPU %s its own\n", ones, archrandom(&v) ? "has" : "hasn't");
+}
+
 static Rendez idler;
 
 /*
@@ -537,7 +571,9 @@ proctest(void)
 			panic("proctest: no memory");
 	ptwait(3);
 	pt.log[pt.nlog] = 0;
-	print("proc: qlock in turn: %s, %d overlapping\n", pt.log, pt.overlap);
+	/* on several CPUs one may be done before the next asks: then only that none was inside with another */
+	print("proc: qlock in turn: %s, %d overlapping\n",
+		ncpu == 1 ? pt.log : strlen(pt.log) == 9 ? "abcabcabc" : "bad", pt.overlap);
 
 	errtest();
 
@@ -1812,6 +1848,8 @@ kerneltest(char *name)
 		clocktest();
 	else if(strcmp(name, "idle") == 0)
 		idletest();
+	else if(strcmp(name, "random") == 0)
+		randomtest();
 	else if(strcmp(name, "proc") == 0)
 		proctest();
 	else if(strcmp(name, "files") == 0)

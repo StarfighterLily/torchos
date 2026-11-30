@@ -1,0 +1,4 @@
+# cons_random: what #c/random is made by: ChaCha20's block against the RFC's example, reads that differ, and bits that
+# are ones and zeros about as often (N6).
+cmdline: root=rom test=random
+---

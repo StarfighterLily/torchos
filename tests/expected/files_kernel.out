@@ -5,8 +5,8 @@ files: seek to the end: 25, read there: 0
 files: 5 bytes at 7: light
 files: dup gives 1; dup to 9 gives 9
 files: /: adm/ bin/ dev/ env/ home/ lib/ n/ net/ proc/ srv/ sys/ tmp/
-files: /dev: cons consctl kbd null zero time nsec sysname owner bootargs sysstat kmesg kmesg.last drivers pid ppid
-files: #c/..: cons consctl kbd null zero time nsec sysname owner bootargs sysstat kmesg kmesg.last drivers pid ppid
+files: /dev: cons consctl kbd null zero random time nsec sysname owner bootargs sysstat kmesg kmesg.last drivers pid ppid
+files: #c/..: cons consctl kbd null zero random time nsec sysname owner bootargs sysstat kmesg kmesg.last drivers pid ppid
 files: stat /: 65 bytes, name /, mode 020000000555, uid torch
 files: stat /dev: 67 bytes, name dev, mode 020000000555, uid torch
 files: stat /dev/..: 65 bytes, name /, mode 020000000555, uid torch

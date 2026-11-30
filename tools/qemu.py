@@ -7,6 +7,8 @@
                                                  no window: print the serial log, save the screen as a PNG
     python tools/qemu.py --headless --cmdline "root=rom test=exit"
                                                  with another kernel command line (makes build/ARCH/run.img)
+    python tools/qemu.py --headless --type "echo hi" --type exit
+                                                 type at rc, each line at a prompt
     python tools/qemu.py --debug                 wait for a debugger on port 1234 (gdb or lldb)
     python tools/qemu.py --log-int               log every interrupt and reset to build/qemu.log
     python tools/qemu.py -- -device qemu-xhci    anything after -- goes to QEMU as it is
@@ -292,6 +294,8 @@ def main():
     ap.add_argument("--mem", default="1G")
     ap.add_argument("--headless", action="store_true", help="no window; print the serial log when it ends")
     ap.add_argument("--timeout", type=float, default=30, help="headless: seconds before giving up")
+    ap.add_argument("--type", action="append", default=[], metavar="LINE",
+                    help="headless: type this line at the next prompt (again for more)")
     ap.add_argument("--shot", metavar="PNG", help="headless: save the screen at the end (or at the timeout)")
     ap.add_argument("--debug", action="store_true", help="stop at reset and wait for a debugger on port 1234")
     ap.add_argument("--log-int", action="store_true", help="log interrupts and resets to build/qemu.log")
@@ -316,7 +320,14 @@ def main():
         sys.exit(subprocess.call(args))
 
     q.start()
-    status = q.wait(a.timeout)
+    deadline = time.time() + a.timeout
+    seen = 0
+    for line in a.type:
+        seen = q.wait_for("% ", seen, deadline)
+        if seen < 0:
+            break
+        q.send(line.encode() + bytes([13]))
+    status = q.wait(max(0, deadline - time.time()))
     if a.shot and q.running():
         os.makedirs(os.path.dirname(os.path.abspath(a.shot)), exist_ok=True)
         if not q.screenshot(a.shot):

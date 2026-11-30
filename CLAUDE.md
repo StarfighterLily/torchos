@@ -14,6 +14,7 @@ mingw32-make iso                build/x86_64/torch.iso (builds xorriso with Cygw
 mingw32-make run-disk           boot disk.img in QEMU (it keeps what's written: delete it and make for a fresh one)
 mingw32-make test               transcript tests in QEMU, BIOS        ONLY=name-or-prefix   UPDATE=1 to record
 mingw32-make test-all           the same on BIOS and UEFI: run before calling anything done
+mingw32-make test-smp           the same cases on 4 CPUs (SMP=n): after any change to the kernel
 mingw32-make budget             line counts against docs/design.md §6
 mingw32-make test-vbox          the same cases in VirtualBox, BIOS and EFI (ONLY= too): before a milestone is done
 mingw32-make vbox               boot in VirtualBox (BIOS, EFI): serial logs and screens in build/vbox
@@ -21,6 +22,7 @@ mingw32-make hosttest           Hearth's shared code, libfat, libregexp, libflat
 python tools/crashtest.py       Hearth in Torch, QEMU killed mid-write and booted again: 200 runs (--runs, --seed, --keep)
 python tools/crashtest.py --power     the same, the power cut instead: what the disk wasn't told to flush is lost (10 runs)
 python tools/qemu.py --headless --timeout 20 --shot build/shot.png      boot, print the serial log, save the screen
+python tools/qemu.py --headless --type "echo hi" --type exit             type at rc (4 CPUs unless --smp says)
 python tools/qemu.py --headless --smp 1 --cmdline "root=rom test=null"  boot with another kernel command line
 python tools/vbox.py --cmdline root=rom --type "echo hi" --type exit     type at rc in VirtualBox
 python tools/vbox.py --image build/x86_64/disk.img --type exit          boot disk.img in VirtualBox (BIOS, EFI)
@@ -101,7 +103,8 @@ build/           everything generated
 - At most about 6 GB of host memory is free, sometimes 3: four QEMUs with large `-m` at once don't all start
   (`torchrun.py` runs such a case again alone).
 - VirtualBox here runs on Hyper-V (no VT-x of its own): time in it is unsteady, and it is the machine that finds
-  what QEMU forgives. `build/vbox/FW-vbox.log` is VirtualBox's own log of a run.
+  what QEMU forgives. With several CPUs all its timers stop while its **last** CPU is busy: give it one more than
+  Torch uses (`--cpus 4 --cmdline "root=rom cpus=3"`; `torchrun.py` does it for `cpus:` cases). `build/vbox/FW-vbox.log` is VirtualBox's own log of a run.
 - Don't run binaries from `third_party/` on the host (`limine.exe` is unused: `mkimage.py` and `mkiso.py` do its
   job).
 - **Never `git stash` here**: `core.autocrlf` is true, and the files stash puts back come back with CRLF endings.

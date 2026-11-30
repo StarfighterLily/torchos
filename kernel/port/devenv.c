@@ -85,8 +85,8 @@ dupegrp(Egrp *old)
 		nexterror();
 	}
 	/*
-	 * One CPU runs the kernel: no other process can change old while we
-	 * copy it. The copies keep their ids and their order, so a file open
+	 * The big lock is held, and nothing here waits: no other process can
+	 * change old while we copy it. The copies keep their ids and their order, so a file open
 	 * on a variable before rfork(RFENVG) is the same variable after.
 	 */
 	l = &eg->ent;
@@ -309,6 +309,7 @@ envclose(Chan *c)
 static long
 envread(Chan *c, void *buf, long n, vlong off)
 {
+	char *k;
 	Env *e;
 
 	if(c->qid.type & QTDIR)
@@ -318,21 +319,45 @@ envread(Chan *c, void *buf, long n, vlong off)
 		return 0;
 	if(n > e->len - off)
 		n = e->len - off;
-	memmove(buf, e->val + off, n);
+	/* by way of a copy: the user's memory may fault, and wait, and the variable go meanwhile */
+	k = malloc(n);
+	if(k == nil)
+		error(Enomem);
+	memmove(k, e->val + off, n);
+	if(waserror()){
+		free(k);
+		nexterror();
+	}
+	memmove(buf, k, n);
+	poperror();
+	free(k);
 	return n;
 }
 
 static long
 envwrite(Chan *c, void *buf, long n, vlong off)
 {
+	char *k;
 	Env *e;
 
 	if(c->qid.type & QTDIR)
 		error(Eisdir);
+	if(off < 0 || off > Envmax || n > Envmax - off)
+		error(Efbig);
+	k = malloc(n);
+	if(k == nil)
+		error(Enomem);
+	if(waserror()){
+		free(k);
+		nexterror();
+	}
+	memmove(k, buf, n);	/* before the variable is looked for, as in envread */
 	e = envbyid(up->egrp, c->qid.path);
 	if(e == nil)
 		error(Enonexist);
-	envput(e, buf, n, off);
+	envput(e, k, n, off);
+	poperror();
+	free(k);
 	return n;
 }
 

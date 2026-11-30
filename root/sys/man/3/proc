@@ -26,12 +26,13 @@ reads the process's name, its state (why it waits, when it does:
 its parent's pid and its memory in kilobytes.
 .TP
 .B ctl
-reads its priority, its limits, its device mask, and
+reads its priority, the CPU it's wired to, its limits, its device mask, and
 .B nomount
 if it is set, a line each:
 .IP
 .EX
 pri 8
+wired none
 limit procs 1024
 limit fds 1024
 limit mem none
@@ -52,7 +53,14 @@ kill every process in its note group.
 kill it and every process descended from it, orphans included.
 .TP
 .BI pri " n
-its priority, 0 to 11; its children start with it.
+its priority, 0 to 11; its children start with it. While it runs, one that uses its whole turns sinks a little
+below it, until it waits for something.
+.TP
+.BI wired " n
+it and the children it makes from now on run only on CPU
+.IR n ;
+.B wired none
+on any.
 .TP
 .BI "limit procs" " n
 at most

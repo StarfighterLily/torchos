@@ -133,6 +133,9 @@ noreturn void	panic(const char*, ...) __attribute__((format(printf, 1, 2)));
 noreturn void	panicureg(Ureg*, const char*, ...) __attribute__((format(printf, 2, 3)));
 void	backtrace(uintptr pc, uintptr fp);
 const char*	symlookup(uintptr pc, uintptr *off);
+int	symindex(uintptr pc);	/* which of the kernel's symbols holds pc, or -1 */
+const char*	symbol(u32 i);
+u32	nsymbols(void);
 
 /*
  * page.c: physical memory. Every frame the memory map calls RAM has a Page,
@@ -146,6 +149,7 @@ enum {
 	Ouser,
 	Oimage,		/* the image cache */
 	Oblock,		/* the block cache */
+	Ocached,	/* free, in a CPU's cache of single pages */
 
 	Maxorder = 10,	/* the largest block is 4 KB << 10: 4 MB */
 	Nohead	= 0xff,	/* Page.order of a page that isn't the first of its block */
@@ -170,6 +174,7 @@ void	putpage(Page*);		/* one reference fewer: freed with the last */
 usize	pagesfree(void);
 usize	pagestotal(void);
 usize	pagesfreeorder(int order);		/* free blocks of exactly that order */
+void	pagedrain(void);	/* every CPU's cached pages back to the free lists */
 #define pagepa(p)	((uintptr)((p) - pages) << PGSHIFT)
 #define pageva(p)	KADDR(pagepa(p))
 #define papage(pa)	(&pages[(uintptr)(pa) >> PGSHIFT])
@@ -199,6 +204,7 @@ enum {
 };
 void*	vmap(uintptr pa, usize size);	/* map device memory, uncached; nil if it can't be done */
 void	vunmap(void*, usize size);
+void	vmapflush(void);	/* addresses given back that other CPUs may have cached: flushed, to be used again */
 void*	stackalloc(void);		/* a kernel stack; returns its top, or nil */
 void	stackfree(void *top);
 
@@ -206,7 +212,28 @@ void	stackfree(void *top);
 
 /*
  * lock.c. A Lock is a spin lock for data an interrupt handler touches too:
- * ilock turns interrupts off until iunlock. Never held across a wait.
+ * ilock turns interrupts off until iunlock. Never held across a wait, or
+ * while user memory is touched (which may fault, and wait), or while
+ * other CPUs are asked to flush their TLBs (which they can't while they
+ * spin for it).
+ *
+ * The big lock (docs/kernel.md, "Locks") is held by whatever process is
+ * running in the kernel, and let go while it sleeps (sched.c); interrupt
+ * handlers don't take it.
+ *
+ * Lock order, outermost first: the big lock; QLocks (one waited for lets the
+ * big lock go, so it may also be taken holding one); a rendezvous group's
+ * lock, a segment's semalock, a mount's, the console's keys', famlock; proclock; a Rendez's lock
+ * (postnote takes it after the process's rlock, but only if it's free); a
+ * process's rlock; limitlock; a run queue's; a file table's, the vmap
+ * region's; the heap's; the kernel's page tables'; a CPU's page cache; the
+ * page allocator's; the console's. Those not here (a timer list's, the
+ * commit's, the caches') hold nothing else while they're held, but that
+ * commit's are taken holding limitlock's callers' none.
+ *
+ * Touching user memory may fault, and the fault wait for another process
+ * sharing the memory, so it may let the big lock go: no pointer the big
+ * lock keeps good (a Proc from pidproc, an Env) is kept across it.
  */
 struct Lock {
 	u32	key;
@@ -214,6 +241,12 @@ struct Lock {
 };
 void	ilock(Lock*);
 void	iunlock(Lock*);
+int	canilock(Lock*);	/* take it if it's free: 1 if taken */
+void	biglock(void);		/* up takes the big lock, which it doesn't hold */
+void	bigunlock(void);
+void	bigbreathe(void);	/* if others are waiting for it, let them have it a moment */
+void	bigacquire(void);	/* this CPU takes it: the scheduler's, for the process it's about to run */
+void	bigrelease(void);
 
 /* a count of references, changed atomically (chan.c) */
 struct Ref {
@@ -236,6 +269,7 @@ struct Timer {
 	void	(*f)(void*);
 	void	*arg;
 	int	queued;
+	int	cpu;		/* whose list it is, or was last, on */
 };
 extern u64 ticks;		/* since boot */
 void	timeinit(void);
@@ -243,7 +277,7 @@ void	tick(Ureg*);
 vlong	nsec(void);
 void	settime(vlong sec);	/* the time of day is now sec seconds since 1970 */
 void	timeradd(Timer*);	/* (again, if it is already waiting: it moves) */
-void	timerdel(Timer*);
+void	timerdel(Timer*);	/* and wait for f, if another CPU is calling it: hold no lock f takes */
 
 /*
  * Processes (docs/kernel.md, "Processes", "Scheduling"). m is this CPU's
@@ -271,6 +305,7 @@ enum {
 
 	Npri	= 16,		/* priorities: 0 to 15, higher runs first */
 	Prinorm	= 8,		/* a user process's */
+	Primin	= 4,		/* what one that uses its whole slices sinks to */
 	Prikproc = 13,		/* a kernel process's */
 	Nerrlab	= 32,		/* waserror()s outstanding in one process */
 	Nnote	= 32,		/* notes waiting for a process */
@@ -383,6 +418,12 @@ struct Waitq {
 	char	msg[ERRMAX + 64];	/* pid utime stime realtime 'msg' */
 };
 
+/*
+ * A CPU. What's in it is that CPU's own, changed with interrupts off if a
+ * handler changes it too. Others only read it, but for the page cache,
+ * which has a lock, needsched, which they may set (schedwire), and the
+ * counts, which a write to sysstat sets to 0 as they're counted.
+ */
 struct Mach {
 	Mach	*self;		/* first: the architecture finds the rest of Mach through it */
 	uintptr	kstack;		/* second: the top of up's kernel stack, where a system call's Ureg goes */
@@ -396,13 +437,27 @@ struct Mach {
 	u64	ticks;
 	u64	syscalls;
 	u64	faults;
+	u64	tlbs;		/* TLB flushes it asked other CPUs for */
+	u64	bigwaits;	/* times the big lock was held by another */
+	u64	bigspin;	/* cycles spent waiting for it */
 	int	needsched;	/* the slice is over: switch on the way back to user mode */
+	int	uretdue;	/* a tick came in user mode: Tos is to be brought up to date */
+	int	intrlevel;	/* in an interrupt handler */
+	int	nilock;		/* ilocks held */
+	u64	runstart;	/* cycles() when up was switched in, or began a new slice */
+	Lock	pcl;
+	Page	*pcache;	/* page.c: free single pages */
+	int	npcache;
+	void	*stack;		/* the scheduler's */
+	void	*arch;		/* the architecture's */
 };
 
 #define m	(machp())
 #define up	(m->proc)
 
 extern Mach *machs[Maxmach];
+extern u64 onlinecpus;		/* a bit a CPU that's running */
+extern int ncpu;		/* how many */
 
 enum {
 	Fpsize	= 528,		/* the floating point and SIMD registers: x86's fxsave area (512), AArch64's (520) */
@@ -414,12 +469,18 @@ struct Proc {
 	Label	sched;		/* where it carries on when switched back in */
 	void	*kstack;	/* the top of its kernel stack */
 	Mach	*mach;		/* the CPU it's on; nil once it's off every one */
+	int	lastcpu;	/* the one it was on last, or -1 */
+	int	wired;		/* the only one it may be on, or -1 */
+	int	big;		/* it holds the big lock when it runs */
 	Proc	*rnext;		/* on a run queue, or a QLock's queue */
 	Proc	*next, *prev;	/* every process: procs */
 	int	pid;
 	int	parentpid;
 	int	state;
-	int	pri;
+	int	pri;		/* now: */
+	int	basepri;	/* falls from this as it uses whole slices, and rises back when it waits */
+	int	ranticks;	/* ticks that found it running since it last waited, or sank */
+	u64	readyat;	/* ticks, when it was put on a run queue */
 	char	*psstate;	/* why it's waiting, for ps: "Sleep", "Qlock"... */
 	char	name[KNAMELEN];
 
@@ -439,6 +500,7 @@ struct Proc {
 	Rendez	*trend;
 	int	(*tfn)(void*);
 
+	char	*sysname[2];	/* the system call's copies of the names it was given (validname) */
 	Label	errlab[Nerrlab];	/* waserror */
 	int	nerrlab;
 	char	errstr[ERRMAX];
@@ -544,7 +606,8 @@ int	stackgrow(Segment*, uintptr va);	/* commit the stack down to va: as trysegco
 Segment*	seg(Proc*, uintptr va);	/* the segment holding va, or nil */
 int	fault(uintptr va, int write, int exec);	/* make va present for up: 0, or Fbad... */
 void	validaddr(uintptr va, usize len, int write);	/* error unless up may use it all */
-char*	validname(uintptr va);		/* a user's string, checked; error if it runs off its memory or Maxpath */
+char*	validname(uintptr va);		/* a copy of a user's string, until the call ends; error if it runs off its memory or Maxpath */
+void	freenames(void);	/* the call has ended */
 void	freesegs(Proc*);	/* every segment, and the page tables */
 usize	segmemsize(Proc*);	/* its pages present in KB, for #p's status */
 uintptr	ksegattach(int attr, char *class, uintptr va, usize len);	/* the address; error if it can't */
@@ -568,14 +631,18 @@ void	kexec(char *path, char **argv, int argc);	/* replace up's program; argv in 
 
 /* syscall.c */
 long	dosyscall(u64 n, u64 *arg);	/* call n with its six arguments: the result, or -1 and up->errstr */
-void	uret(Ureg*);		/* on the way back to user mode: switch if asked, end if killed */
+void	uret(Ureg*);		/* on the way back to user mode: switch if asked, end if killed; lets the big lock go */
+int	uretdue(void);		/* is there anything for uret to do? */
 
 /* sched.c */
 noreturn void	schedinit(void);	/* this CPU's scheduler: run processes from now on */
 void	sched(void);		/* give up the CPU; ready again first if it's to come back without a wakeup */
 void	ready(Proc*);
 void	yield(void);		/* let anything else ready run first */
-int	anyready(void);
+int	anyready(void);		/* is a process waiting for this CPU? */
+void	preempt(void);		/* interrupts off: should up give way to one that's ready? */
+void	schedwire(Proc*, int cpu);	/* it may run only there; -1, anywhere */
+void	schedtick(void);	/* the clock's */
 
 /* rendez.c */
 void	sleep(Rendez*, int (*cond)(void*), void *arg);	/* until cond(arg); error(Eintr) on a note */
@@ -694,6 +761,7 @@ enum {
 	Maxelem	= 255,		/* in one element of it */
 	Maxfd	= 1024,		/* open files a process may have (limit fds) */
 	STATFIXLEN = 49,	/* a stat record with every string empty, its size included (9P2000) */
+	Maxdirrec = STATFIXLEN + Maxelem + 3*64,	/* the largest a device of the kernel makes (dirout) */
 	DEVDOTDOT = -1,		/* Devgen's index for the parent directory */
 };
 
@@ -746,6 +814,7 @@ struct Chan {
 struct Dev {
 	Rune	dc;
 	char	*name;
+	int	nobig;			/* read and write have locks of their own: they don't need the big lock */
 	void	(*reset)(void);		/* at boot, before processes */
 	void	(*init)(void);		/* at boot, in process context */
 	Chan*	(*attach)(char *spec);
@@ -798,6 +867,7 @@ long	ctlread(Chan*, void *buf, long n, vlong off, char *state, char *help);	/* t
 long	readnum(vlong off, char *buf, long n, vlong val, int width);
 uint	convD2M(Dir*, uchar*, uint);	/* a stat record; 0 if it won't fit (BIT16SZ if not even its size) */
 uint	sizeD2M(Dir*);
+uint	dirout(Dir*, uchar*, uint);	/* convD2M into the user's memory, by way of the kernel's */
 int	statcheck(uchar*, uint);	/* 0 if a well-made stat record of exactly that many bytes */
 void	nullstat(uchar*);	/* the record, STATFIXLEN bytes, that leaves everything as it is: fsync's */
 int	isnullstat(uchar*, uint);
@@ -957,6 +1027,9 @@ char*	lastlog(usize *n);		/* the boot before this one's kmesg, or nil */
 void	consadd(void (*puts)(char*, int));
 void	consputs(char*, int);		/* the kernel's own words: to kmesg and the console */
 void	conswrite(char*, int);		/* #c/cons: to the console only, not kmesg */
+int	conslock(void);			/* the console's lock; what consunlock gets back */
+void	consunlock(int);
+void	consseize(void);
 int	conscol(void);			/* the column the next character goes in, counting from 0 */
 long	kmesgread(char *buf, long n, u64 off);
 extern void (*consscrollfn)(int);	/* set by a console that keeps scrollback */
@@ -973,6 +1046,7 @@ enum {
 	Cpaintnow,	/* one that has waited long enough: by a process too, on its way to user mode */
 };
 extern int consdue;
+extern int conspainting;	/* a CPU is painting it */
 extern void (*consflushfn)(int);	/* set by a console that paints later than it's written */
 void	consflush(int how);
 
@@ -1164,6 +1238,14 @@ void	bdiscard(Buf*);
 void	bsync(Bdev*);		/* its dirty blocks on the disk itself; error if a write since the last bsync failed */
 usize	bcachereclaim(usize n);	/* give back up to n pages, least recently used first: how many */
 usize	bcachestat(usize *nbuf, usize *ndirty);	/* how many could be given back */
+
+/* random.c */
+void	randominput(u64);	/* something nobody outside can know all of: at each interrupt */
+void	randomread(uchar *buf, usize n);	/* into the kernel's memory */
+void	chachablock(u32 *key, u32 counter, u32 *nonce, u32 *out);
+
+/* devkern.c */
+void	proftick(Ureg*);	/* the clock's */
 
 /* mouse.c: the pointer, which #m serves */
 void	mousetrack(int dx, int dy, int buttons);

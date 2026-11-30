@@ -52,7 +52,7 @@ static struct {
 	u64	nextid;
 } gsegs = {.nextid = 1};
 
-static char gname[Maxelem+1];	/* a Dir's name, which must outlast gseggen (one CPU runs the kernel) */
+static char gname[Maxelem+1];	/* a Dir's name, which must outlast gseggen (nothing waits between: the big lock, and dirout) */
 
 static Gseg*
 gsegbyid(u64 id)
@@ -181,7 +181,7 @@ segstat(Chan *c, uchar *db, int n)
 	}
 	gsegdir(c, g, Qdir, &d);	/* its name in gname, as gseggen's */
 	qunlock(&gsegs.l);
-	k = convD2M(&d, db, n);
+	k = dirout(&d, db, n);
 	if(k == 0)
 		error(Eshortstat);
 	return k;

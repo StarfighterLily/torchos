@@ -18,7 +18,10 @@
  * free buddy.
  *
  * One lock around it all, taken with interrupts off so a handler may
- * allocate. The per-CPU cache of single pages comes with the CPUs (N6).
+ * allocate. In front of it each CPU has a cache of single pages (m->pcache,
+ * with a lock only so that another CPU may empty it when memory is short),
+ * filled and emptied half a cache at a time, so that most pages are had
+ * and given back without the CPUs meeting.
  */
 
 Page *pages;
@@ -174,22 +177,18 @@ pageinit(void)
 	print("torch: pages %lu free of %lu, page array %lu KB, commit limit %lu\n", nfree, npage, size >> 10, commitlimit);
 }
 
-Page*
-pagealloc(int order, int owner)
+/* a block from the free lists; pagelock is held */
+static Page*
+getblock(int order)
 {
 	Page *p, *b;
 	int o;
 
-	if(order < 0 || order > Maxorder)
-		return nil;
-	ilock(&pagelock);
 	for(o = order; o <= Maxorder; o++)
 		if(freelist[o].next != &freelist[o])
 			break;
-	if(o > Maxorder){
-		iunlock(&pagelock);
+	if(o > Maxorder)
 		return nil;
-	}
 	p = freelist[o].next;
 	listdel(p);
 	/* split: keep the lower half each time, free the upper */
@@ -199,27 +198,19 @@ pagealloc(int order, int owner)
 		listadd(o, b);
 	}
 	p->order = order;
-	p->owner = owner;
-	p->ref = 1;
-	p->free = nil;
-	p->class = 0;
+	p->owner = Ocached;	/* before the lock's let go: a free one could be joined to its buddy by another CPU */
 	nfree -= 1UL<<order;
-	iunlock(&pagelock);
 	return p;
 }
 
-void
-pagefree(Page *p)
+/* and back; pagelock is held */
+static void
+putblock(Page *p)
 {
 	Page *b;
 	usize pfn, bpfn;
 	int order;
 
-	if(p == nil)
-		return;
-	if(p < pages || p >= pages + npage || p->owner == Ofree || p->owner == Onone || p->order > Maxorder)
-		panic("pagefree: not an allocated page: frame %ld owner %d order %d", (long)(p - pages), p->owner, p->order);
-	ilock(&pagelock);
 	order = p->order;
 	pfn = p - pages;
 	nfree += 1UL<<order;
@@ -244,6 +235,127 @@ pagefree(Page *p)
 		order++;
 	}
 	listadd(order, &pages[pfn]);
+}
+
+enum {
+	Npcache	= 64,		/* pages in a CPU's cache */
+};
+
+/* a page from this CPU's cache, half filled first if it's empty */
+static Page*
+cachealloc(void)
+{
+	Mach *mp;
+	Page *p;
+
+	mp = m;
+	ilock(&mp->pcl);
+	if(mp->npcache == 0){
+		ilock(&pagelock);
+		while(mp->npcache < Npcache/2 && (p = getblock(0)) != nil){
+			p->next = mp->pcache;
+			mp->pcache = p;
+			mp->npcache++;
+		}
+		iunlock(&pagelock);
+	}
+	p = mp->pcache;
+	if(p != nil){
+		mp->pcache = p->next;
+		p->next = nil;
+		mp->npcache--;
+	}
+	iunlock(&mp->pcl);
+	return p;
+}
+
+/* all but n of a CPU's cached pages to the free lists; its pcl is held */
+static void
+cacheempty(Mach *mp, int n)
+{
+	Page *p;
+
+	ilock(&pagelock);
+	while(mp->npcache > n){
+		p = mp->pcache;
+		mp->pcache = p->next;
+		mp->npcache--;
+		putblock(p);
+	}
+	iunlock(&pagelock);
+}
+
+static void
+cachefree(Page *p)
+{
+	Mach *mp;
+
+	mp = m;
+	ilock(&mp->pcl);
+	if(mp->npcache >= Npcache)
+		cacheempty(mp, Npcache/2);
+	p->owner = Ocached;
+	p->next = mp->pcache;
+	mp->pcache = p;
+	mp->npcache++;
+	iunlock(&mp->pcl);
+}
+
+void
+pagedrain(void)
+{
+	for(int i = 0; i < ncpu; i++){
+		ilock(&machs[i]->pcl);
+		cacheempty(machs[i], 0);
+		iunlock(&machs[i]->pcl);
+	}
+}
+
+Page*
+pagealloc(int order, int owner)
+{
+	Page *p;
+
+	if(order < 0 || order > Maxorder)
+		return nil;
+	p = nil;
+	if(order == 0)
+		p = cachealloc();
+	if(p == nil){
+		ilock(&pagelock);
+		p = getblock(order);
+		iunlock(&pagelock);
+	}
+	if(p == nil){
+		/* the other CPUs' caches may have it, or the halves of it */
+		pagedrain();
+		ilock(&pagelock);
+		p = getblock(order);
+		iunlock(&pagelock);
+	}
+	if(p == nil)
+		return nil;
+	p->owner = owner;
+	p->ref = 1;
+	p->free = nil;
+	p->class = 0;
+	return p;
+}
+
+void
+pagefree(Page *p)
+{
+	if(p == nil)
+		return;
+	if(p < pages || p >= pages + npage || p->owner == Ofree || p->owner == Ocached || p->owner == Onone || p->order > Maxorder)
+		panic("pagefree: not an allocated page: frame %ld owner %d order %d", (long)(p - pages), p->owner, p->order);
+	if(p->order == 0){
+		p->ref = 0;
+		cachefree(p);
+		return;
+	}
+	ilock(&pagelock);
+	putblock(p);
 	iunlock(&pagelock);
 }
 
@@ -321,7 +433,12 @@ committed(usize *limit)
 usize
 pagesfree(void)
 {
-	return nfree;
+	usize n;
+
+	n = nfree;
+	for(int i = 0; i < ncpu; i++)
+		n += machs[i]->npcache;
+	return n;
 }
 
 usize

@@ -40,7 +40,7 @@ enum {
 
 static SDunit *units[Nunit];
 static int nunit;		/* units are added at boot, before any process reads this */
-static char partname[KNAMELEN];	/* what partgen gives devdir, which keeps the pointer (one CPU runs the kernel, D8) */
+static char partname[KNAMELEN];	/* what partgen gives devdir, which keeps the pointer (nothing waits between: the big lock, and dirout) */
 
 int
 sdadd(SDunit *u)

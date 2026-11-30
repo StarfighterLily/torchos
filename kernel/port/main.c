@@ -116,6 +116,8 @@ testproc(void *name)
 {
 	firstproc();
 	kerneltest(name);
+	archstop();
+	consseize();
 	consflush(Csync);
 	archexit(0);
 	print("torch: halted\n");
@@ -168,6 +170,25 @@ userinit(void)
 	return p;
 }
 
+/* the other CPUs, as many as cpus=N on the command line says; from here they look for processes to run */
+static void
+cpusinit(void)
+{
+	char buf[8];
+	int max;
+
+	max = Maxmach;
+	if(bootarg("cpus", buf, sizeof buf) != nil){
+		max = 0;
+		for(char *p = buf; *p >= '0' && *p <= '9' && max < Maxmach; p++)
+			max = max*10 + (*p - '0');
+		if(max < 1 || max > Maxmach)
+			max = max < 1 ? 1 : Maxmach;
+	}
+	archcpus(max);
+	print("torch: cpus %d running of %d\n", ncpu, bootinfo->ncpus);
+}
+
 /* the rest of main, on a stack of the kernel's own, which becomes this CPU's scheduler's */
 static void
 main2(void)
@@ -183,6 +204,7 @@ main2(void)
 	archdevices();
 	devreset();
 	pciinit();
+	cpusinit();
 
 	/* 8. process 1; or a self-test in a kernel process */
 	if(bootarg("test", test, sizeof test) != nil)

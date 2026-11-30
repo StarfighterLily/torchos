@@ -7,6 +7,8 @@
 #include "fns.h"
 #include "error.h"
 
+extern int stopping;		/* smp.c */
+
 /*
  * Segments, the task state, and traps.
  *
@@ -20,7 +22,8 @@
  * (vectorenable; for a device's line, intrenable), called with interrupts
  * off, after which the local APIC is told the interrupt is over.
  *
- * One CPU so far: the GDT and TSS become per-CPU (in Mach) at N6.
+ * The GDT, the TSS and the spare stacks are each CPU's own, in its Cpu
+ * (m->arch); the IDT is one for all of them.
  */
 
 typedef struct Tss Tss;
@@ -69,15 +72,25 @@ struct Vctl {
 };
 
 static Vctl *vctl[256];
-static int intrlevel;		/* in an interrupt handler: per CPU at N6 */
 
 extern uchar trapstubs[];
 void gdtload(Tabptr*, u64 cs, u64 ds);
+noreturn void gouser(Ureg*);
 
-static u64 gdt[7];
-static Tss tss;
+typedef struct Cpu Cpu;
+struct Cpu {
+	uchar	iststack[2][Iststack];	/* first: malloc's blocks this size are pages */
+	u64	gdt[7];
+	Tss	tss;
+	uintptr	stoppc;		/* where archstop found it */
+	char	*stopname;	/* and running what */
+};
+#define CPU(mp)	((Cpu*)(mp)->arch)
+
+static Cpu cpu0 __attribute__((aligned(16)));
+usize cpusize = sizeof(Cpu);
+
 static Gate idt[256];
-static uchar iststack[2][Iststack] __attribute__((aligned(16)));
 
 static char *excname[Nexception] = {
 	[0] = "divide error",
@@ -101,28 +114,10 @@ static char *excname[Nexception] = {
 	[21] = "control protection",
 };
 
-void
-trapinit(void)
+static void
+idtinit(void)
 {
-	Tabptr p;
 	u64 base;
-
-	gdt[Kcs>>3] = 0x00af9a000000ffffULL;	/* code, 64-bit, ring 0 */
-	gdt[Kds>>3] = 0x00cf92000000ffffULL;	/* data, ring 0 */
-	gdt[Uds>>3] = 0x00cff2000000ffffULL;	/* data, ring 3 */
-	gdt[Ucs>>3] = 0x00affa000000ffffULL;	/* code, 64-bit, ring 3 */
-
-	tss.ist[Istdouble-1] = (uintptr)iststack[0] + Iststack;
-	tss.ist[Istnmi-1] = (uintptr)iststack[1] + Iststack;
-	tss.iomap = sizeof tss;			/* no I/O permission map */
-	base = (uintptr)&tss;
-	gdt[Tsssel>>3] = (sizeof tss - 1) | (base & 0xffffff) << 16 | 0x89ULL << 40 | (base >> 24 & 0xff) << 56;
-	gdt[(Tsssel>>3) + 1] = base >> 32;
-
-	p.limit = sizeof gdt - 1;
-	p.base = (uintptr)gdt;
-	gdtload(&p, Kcs, Kds);
-	__asm__ volatile("ltr %w0" : : "r"((u16)Tsssel));
 
 	for(int i = 0; i < 256; i++){
 		base = (uintptr)trapstubs + 16*i;
@@ -135,6 +130,39 @@ trapinit(void)
 	idt[Vdouble].ist = Istdouble;
 	idt[Vnmi].ist = Istnmi;
 	idt[Vbreak].type = Intgate | 0x60;	/* int3 may be used from user mode (DPL 3) */
+}
+
+/* on the CPU whose Mach mp is; the first's has no Cpu of its own yet, and it makes the IDT */
+void
+trapinit(Mach *mp)
+{
+	Tabptr p;
+	u64 base, *gdt;
+	Tss *tss;
+
+	if(mp->arch == nil){
+		mp->arch = &cpu0;
+		idtinit();
+	}
+	gdt = CPU(mp)->gdt;
+	tss = &CPU(mp)->tss;
+	gdt[Kcs>>3] = 0x00af9a000000ffffULL;	/* code, 64-bit, ring 0 */
+	gdt[Kds>>3] = 0x00cf92000000ffffULL;	/* data, ring 0 */
+	gdt[Uds>>3] = 0x00cff2000000ffffULL;	/* data, ring 3 */
+	gdt[Ucs>>3] = 0x00affa000000ffffULL;	/* code, 64-bit, ring 3 */
+
+	tss->ist[Istdouble-1] = (uintptr)CPU(mp)->iststack[0] + Iststack;
+	tss->ist[Istnmi-1] = (uintptr)CPU(mp)->iststack[1] + Iststack;
+	tss->iomap = sizeof *tss;			/* no I/O permission map */
+	base = (uintptr)tss;
+	gdt[Tsssel>>3] = (sizeof *tss - 1) | (base & 0xffffff) << 16 | 0x89ULL << 40 | (base >> 24 & 0xff) << 56;
+	gdt[(Tsssel>>3) + 1] = base >> 32;
+
+	p.limit = sizeof CPU(mp)->gdt - 1;
+	p.base = (uintptr)gdt;
+	gdtload(&p, Kcs, Kds);
+	__asm__ volatile("ltr %w0" : : "r"((u16)Tsssel));
+
 	p.limit = sizeof idt - 1;
 	p.base = (uintptr)idt;
 	__asm__ volatile("lidt %0" : : "m"(p));
@@ -143,8 +171,8 @@ trapinit(void)
 int
 vectorenable(int v, void (*f)(Ureg*, void*), void *arg, char *name)
 {
+	static Lock lk;
 	Vctl *c;
-	int s;
 
 	c = malloc(sizeof *c);
 	if(c == nil)
@@ -152,10 +180,10 @@ vectorenable(int v, void (*f)(Ureg*, void*), void *arg, char *name)
 	c->f = f;
 	c->arg = arg;
 	c->name = name;
-	s = splhi();
+	ilock(&lk);
 	c->next = vctl[v];
-	vctl[v] = c;
-	splx(s);
+	__atomic_store_n(&vctl[v], c, __ATOMIC_RELEASE);	/* whole, for a CPU that's in intr */
+	iunlock(&lk);
 	return 0;
 }
 
@@ -180,7 +208,7 @@ intrenable(int irq, void (*f)(Ureg*, void*), void *arg, char *name)
 int
 intrmsi(void (*f)(Ureg*, void*), void *arg, char *name, u64 *addr, u32 *data)
 {
-	static Lock lk;		/* next, for drivers starting on several CPUs (N6) */
+	static Lock lk;		/* next, for drivers starting on several CPUs */
 	static int next = Vmsi;
 	u32 id;
 	int v;
@@ -211,6 +239,7 @@ intr(Ureg *u)
 
 	v = u->type;
 	m->intr++;
+	randominput(cycles());
 	/*
 	 * Spurious interrupts: a controller raised its line to the CPU and
 	 * the cause went away first. The 8259s (all masked) deliver theirs
@@ -219,10 +248,10 @@ intr(Ureg *u)
 	 */
 	if((v >= Vpic && v < Vpic + 16) || v == Vspurious)
 		return;
-	intrlevel++;
+	m->intrlevel++;
 	for(c = vctl[v]; c != nil; c = c->next)
 		c->f(u, c->arg);
-	intrlevel--;
+	m->intrlevel--;
 	if(vctl[v] == nil && complained++ < 8)
 		print("torch: interrupt on vector %d, which nothing asked for\n", v);
 	lapiceoi();
@@ -231,7 +260,41 @@ intr(Ureg *u)
 void
 tssrsp0(uintptr sp)
 {
-	tss.rsp[0] = sp;
+	CPU(m)->tss.rsp[0] = sp;
+}
+
+/*
+ * archstop's NMI: this CPU goes no further. It may have come between
+ * swapgs and the way in or out, so m isn't to be trusted: which CPU this
+ * is, its APIC says.
+ */
+static noreturn void
+stopped(Ureg *u)
+{
+	Mach *mp;
+
+	mp = machbyapic(lapicid());
+	if(mp != nil){
+		CPU(mp)->stoppc = u->pc;
+		CPU(mp)->stopname = mp->proc != nil ? mp->proc->name : "nothing";
+	}
+	archhalt();
+}
+
+void
+trapstopped(int cpu)
+{
+	Cpu *c;
+	const char *name;
+	uintptr off;
+
+	c = CPU(machs[cpu]);
+	if(c->stopname == nil){
+		print("torch: cpu %d: didn't stop\n", cpu);
+		return;
+	}
+	name = symlookup(c->stoppc, &off);
+	print("torch: cpu %d: running %s, at %016lx %s\n", cpu, c->stopname, c->stoppc, name != nil ? name : "in user mode");
 }
 
 /*
@@ -250,7 +313,8 @@ userfault(Ureg *u, u64 addr)
 		spllo();		/* fault may sleep for memory */
 	m->faults++;
 	r = fault(addr, (u->error & 2) != 0, (u->error & 0x10) != 0);
-	splhi();
+	if((u->cs & 3) == 0)
+		splhi();
 	return r;
 }
 
@@ -259,17 +323,17 @@ userfault(Ureg *u, u64 addr)
  * process is told with a note (docs/abi.md, "Notes").
  */
 static void
-usertrap(Ureg *u)
+usertrap(Ureg *u, u64 addr)
 {
 	char note[ERRMAX];
-	u64 addr;
+	int r;
 
 	switch(u->type){
 	case Vpage:
-		addr = getcr2();
-		switch(userfault(u, addr)){
-		case 0:
+		r = userfault(u, addr);		/* without the big lock: most need nothing it guards */
+		if(r == 0)
 			return;
+		switch(r){
 		case Fstack:
 			snprint(note, sizeof note, "sys: out of memory: stack");
 			break;
@@ -290,7 +354,7 @@ usertrap(Ureg *u)
 		else
 			snprint(note, sizeof note, "sys: trap: vector %llu", u->type);
 	}
-	spllo();
+	biglock();
 	if(up->notified)
 		pexit(note);		/* a fault in the handler: no second chance */
 	postnote(up, note);
@@ -308,21 +372,26 @@ trap(Ureg *u)
 	u64 addr;
 	int user, r;
 
+	if(u->type == Vnmi && stopping)
+		stopped(u);
 	user = (u->cs & 3) != 0;
 	if(user)
 		up->ureg = u;
+	/*
+	 * Back to user mode, interrupts stay off from the end of uret to
+	 * iretq: the GS swap must not be interrupted.
+	 */
 	if(u->type >= Nexception){
 		intr(u);
-		if(user){
+		if(user)
 			uret(u);
-			splhi();	/* from here to iretq the GS swap must not be interrupted */
-		}
 		return;
 	}
 	if(user){
-		usertrap(u);
+		addr = u->type == Vpage ? getcr2() : 0;
+		spllo();
+		usertrap(u, addr);
 		uret(u);
-		splhi();
 		return;
 	}
 	switch(u->type){
@@ -350,8 +419,8 @@ trap(Ureg *u)
 		 * else is the kernel's own mistake.
 		 */
 		addr = getcr2();
-		if(addr < USTKTOP && up != nil && !up->kp && !(u->error & 0x10) && intrlevel == 0
-		&& up->nerrlab > 0){
+		if(addr < USTKTOP && up != nil && !up->kp && !(u->error & 0x10) && m->intrlevel == 0
+		&& up->nerrlab > 0 && m->nilock == 0){
 			r = seg(up, addr) != nil ? userfault(u, addr) : Fbad;
 			if(r == 0)
 				return;
@@ -387,7 +456,14 @@ syscall(Ureg *u)
 	a[5] = u->r9;
 	u->ax = dosyscall(u->ax, a);	/* the whole of rax: 0x100000001 is not open */
 	uret(u);
-	splhi();
+}
+
+/* a process's first way out to user mode, or exec's of process 1: as any other's, by way of uret */
+void
+touser(Ureg *u)
+{
+	uret(u);
+	gouser(u);
 }
 
 void

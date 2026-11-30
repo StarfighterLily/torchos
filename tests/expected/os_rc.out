@@ -6,7 +6,7 @@ namespace
 startup
 done
 % ls /bin | wc -l
-     54
+     55
 % wc < /lib/motd
       1       5      25
 % echo -n no newline; echo
@@ -16,7 +16,7 @@ hi there's
 % echo '#c' # a device name, quoted
 #c
 % ls '#c' | wc -l
-     16
+     17
 % ls /nothing; echo $status
 ls: /nothing: file does not exist
 errors

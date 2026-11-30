@@ -53,7 +53,7 @@ manage many units (disks, network interfaces, serial ports) list them as directo
 | `#u` USB | `/dev/usb` | Host controllers, devices and endpoints, for the USB drivers in user mode ([platforms.md](platforms.md)) |
 | `#P` platform | `/dev` | `cputype`, `cpus`, `pci`, `irqs`, `power`, `acpi/` (raw tables), `platformctl` |
 | `#g` segments | `/n/seg` | Named shared memory: `mkdir` makes `name/` with `ctl` and `data`; `size N` written to `ctl` gives it its memory, at an address of its own, the same in every process; `segattach` with the name attaches it there (seg(3)) |
-| `#k` kernel | `/dev/k` | `prof`, `profctl`, `trace`, `tracectl` |
+| `#k` kernel | (opened as `#k/prof`) | `prof`, `profctl`; `trace`, `tracectl` to come |
 
 `#c/drivers` lists every device letter and name, and the drivers attached under each.
 
@@ -157,7 +157,6 @@ bind -a '#t' /dev
 bind -a '#S' /dev
 bind -a '#P' /dev
 bind '#u' /dev/usb
-bind '#k' /dev/k
 bind '#p' /proc
 bind -c '#s' /srv
 bind -c '#e' /env

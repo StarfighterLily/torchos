@@ -946,6 +946,35 @@ fpu(void)
 		waitfor(pid));
 }
 
+/*
+ * The same across a sleep: while this process waits, the child runs on its
+ * CPU (or may, if there are several) with registers of its own.
+ */
+static void
+fpusleep(void)
+{
+	u64 v;
+	u32 csr;
+	int pid;
+
+	pid = rfork(RFPROC|RFFDG);
+	if(pid == 0){
+		__asm__ volatile("movq %0, %%xmm9" : : "r"(1UL) : "xmm9");
+		for(int i = 0; i < 10; i++){
+			harmonic(1000000, 3.0);
+			sleep(0);
+		}
+		exits(nil);
+	}
+	setmxcsr(0x3f80);		/* round down */
+	__asm__ volatile("movq %0, %%xmm9" : : "r"(0x123456789abcdefUL) : "xmm9");
+	sleep(50);
+	__asm__ volatile("movq %%xmm9, %0; stmxcsr %1" : "=r"(v), "=m"(csr));
+	setmxcsr(0x1f80);
+	print("its registers kept through a sleep: %s\n", v == 0x123456789abcdefUL && (csr & 0x7f80) == 0x3f80 ? "ok" : "lost");
+	waitfor(pid);
+}
+
 /* a child that does something fatal; its end is reported */
 static void
 fatal(char *what)
@@ -1604,6 +1633,7 @@ main(int argc, char **argv)
 	print("calls: pipes\n");
 	pipes();
 	fpu();
+	fpusleep();
 	print("calls: faults\n");
 	faults();
 	print("calls: proc\n");

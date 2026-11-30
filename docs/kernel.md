@@ -17,7 +17,7 @@ kernel/
                bcache.c (the block cache) devhearth.c (#H: Hearth's trees, over the shared code)
                hearth/*.c (fmt.c the format, fs.c alloc.c inode.c dir.c, journal.c, check.c hearthck: shared with the host tools and libhearth)
                ip/*.c
-               lock.c cons.c tty.c (the line discipline) kbd.c mouse.c
+               lock.c cons.c tty.c (the line discipline) kbd.c mouse.c random.c devkern.c (#k)
   x86_64/      entry.S trap.c mmu.c apic.c ioapic.c acpi.c pci.c (configuration space) hpet.c tsc.c rtc.c smp.c fpu.c
                boot-limine.c
   arm64/       entry.S trap.c mmu.c gic.c timer.c dtb.c smp.c fpu.c boot-limine.c boot-linux.c
@@ -56,9 +56,10 @@ program can be process 1 for a test; `init` may close and reopen them. When proc
 its files and namespace are closed, each `Dev`'s `shutdown()` runs (`#H` puts the file systems still attached on the
 disk, [storage.md](storage.md), "Choosing the root at boot"), then QEMU's exit device, or a halt.
 
-Until step 7 exists (N6), the other CPUs are **parked**: the Limine boot path sends each to a halt with interrupts
-off, instead of leaving it spinning in the loader's loop. A spinning CPU wastes a core, and under VirtualBox on
-Hyper-V it kept the first CPU's timer from waking it out of `hlt`.
+`cpus=N` on the command line starts no more than N, and those past it (or past 64) are **parked**: sent to a halt with
+interrupts off, instead of being left spinning in the loader's loop. A spinning CPU wastes a core, and under VirtualBox on
+Hyper-V it kept the first CPU's timer from waking it out of `hlt`. One that doesn't say within a second that it has
+started is left, with its memory, and no more are started.
 
 One part of step 3 runs early: the trap vectors are installed straight after the early console, before memory, so
 a fault in any later step is a panic with a backtrace rather than a reset.
@@ -83,8 +84,9 @@ replaces Torch on Flare's window page and its `kmap` translations: DMA addresses
 kernel pointer converts with `PADDR(p)` and back with `KADDR(pa)`.
 
 **The page allocator** is a buddy allocator over the usable ranges, orders 0 (4 KB) to 10 (4 MB), with a per-CPU
-cache of single pages so most allocations take no lock (the cache arrives with the other CPUs, at N6; until then
-one lock, taken with interrupts off, guards the allocator, and another the heap). Memory below 1 MB on a PC is never handed out. Each frame has a `Page` structure (an array indexed by frame
+cache of up to 64 single pages, filled and emptied 32 at a time, so that most allocations meet no other CPU (the cache has a
+lock of its own, only so that another CPU may empty it when memory is short); one lock, taken with interrupts off,
+guards the allocator, and another the heap. Memory below 1 MB on a PC is never handed out. Each frame has a `Page` structure (an array indexed by frame
 number, in the direct map) with its reference count, its owner (free, kernel, user, image cache, block cache) and
 links for the image cache.
 
@@ -157,7 +159,7 @@ reference on every page, then flushes the parent's mappings, which fault back in
 `Segment` held by several processes, and a page in it is the same memory for all of them. Each process still has
 page tables of its own, so a change to such a segment's pages (a page copied for copy-on-write, given back by
 `segfree` or `brk`) is a change to what the others may have mapped: the one making it marks each of them to forget
-its mappings when it next runs (`procflushseg`; with more CPUs, a TLB shootdown to those running them). The case
+its mappings when it next runs (`procflushseg`), and the CPUs running them to do it at once (a TLB shootdown, below). The case
 that needs it: an `RFMEM` child forks a copy, which shares the data's pages copy-on-write; the parent, which had them
 mapped writable, must fault before its next write, or the write reaches the copy. Faults and changes in one segment
 take its lock.
@@ -225,9 +227,20 @@ out of memory for want of.
 
 ### TLB maintenance
 
-Changing a mapping that other CPUs may cache (a page made copy-on-write, a segment detached, a process's pages freed)
-sends a TLB shootdown to the CPUs running that address space, batched per call. Each address space has an ID (x86 PCID
-where present, ARM ASID) so switching processes needn't flush the TLB; without PCID, x86 flushes on switch.
+A process's page tables are its own even if it shares segments, and x86 flushes on a switch (PCID, and ARM's ASIDs,
+are a later saving), so a user mapping is only ever cached by the CPU its process is running on. What changes for
+others is a segment held by several processes (a page made copy-on-write by `rfork`, copied by a fault, given back by
+`brk` or `segfree`): `procflushseg` marks each other holder (`newtlb`) and **shoots down** (`tlbshoot`) the CPUs running them: an
+interrupt, at which each cuts its process's tables off at the root and reloads them, and says so; the sender waits.
+Pages are given back only after that, with the segment's lock held throughout, so nobody has them again meanwhile. A CPU leaving a process goes to the kernel's own tables at
+once, since the process may end elsewhere and its tables with it.
+
+The kernel's own mappings change only in the vmap region, where what's unmapped is not used again until every CPU has
+flushed: addresses given back wait on a list, and when there are 4 MB of them one shootdown of everybody makes them all good.
+
+A CPU asked to flush may have its interrupts off, spinning for a lock. So nobody sends a shootdown holding an `ilock` (it
+panics), a CPU waiting for the big lock or for another's shootdown looks for requests to itself as it spins
+(`tlbpoll`), and one spinning for an `ilock` gets it soon, its holder waiting for nobody.
 
 ## Processes
 
@@ -313,20 +326,25 @@ would pass it, with an error naming the limit (`limit procs 16 reached`); a writ
 
 ## Scheduling
 
-- **Per-CPU run queues** with 16 priorities. User processes start at 8. A process that uses its whole slice drops a
-  level (to 4 at most); one that sleeps for I/O before its slice is out rises back to its base. Kernel processes
-  (`kproc`s, below) run at 12 to 14. `/proc/n/ctl` takes `pri N`, from 0 to 11 (12 to 15 are the kernel's).
-- **So far (N3)**: one queue for the machine, priorities fixed (user processes 8, kernel processes 13, a user
-  process's changed only by `pri N`, which its children inherit); a user process is switched out at the end of its
-  slice on its way back to user mode, if another is ready; a kernel process runs until it waits.
+- **Per-CPU run queues** with 16 priorities. User processes start at 8. A process that uses its whole slice (two ticks found it running and it has not waited) drops a
+  level (to 4 at most); one that waits (for I/O, a lock, a child) rises back to its base. Kernel processes
+  (`kproc`s, below) run at 13. `/proc/n/ctl` takes `pri N`, from 0 to 11 (12 to 15 are the kernel's), the base; children
+  inherit it.
+- **Starvation**: processes that always wait before their slice is out (two passing a pipe's bytes back and forth) would keep one
+  that has sunk below them from ever running. So one that has been ready for a second goes to the end of its base priority's queue.
+- **A user process is switched out** only on its way back to user mode: at a tick, if another of its
+  priority is ready and it has had at least half a slice (the tick may come soon after it began), or for a better one (below); a kernel process runs until it waits.
 - **The slice** is 10 ms. The tick is 100 Hz on every CPU at first (as Flare's timer 0); a tickless idle
   (programming the timer for the next event only) is a later saving, mostly for the laptop's battery.
 - **Wakeup preemption**: a process woken at a higher priority than the one running preempts it only if that one has
   run at least 1 ms since it was switched in. Torch on Flare learned this when a process that rang the other CPU as fast
   as it could starved everything else (`cat /dev/random > /dev/null &`, M12). Any path that wakes and preempts must
   respect the minimum.
-- **Balancing**: a CPU with nothing to run takes the oldest ready process from the CPU with the longest queue. A
-  process stays on its CPU otherwise, for its caches.
+- **Where a process runs**: on the CPU it was last on, for its caches, unless that one is busy and another is idle.
+- **Balancing**: a CPU with nothing to run takes the oldest ready process of the best priority from the CPU with the longest queue,
+  and looks again at each tick. A process stays on its CPU otherwise.
+- **Wired**: `wired N` written to `/proc/n/ctl` keeps a process, and the children it makes after, on CPU N; `wired none`
+  undoes it. It's Plan 9's, for tests and measurement.
 - **Idle** is `hlt` (x86) or `wfi` (ARM) with interrupts enabled atomically (`sti; hlt` on x86; on ARM, `wfi` with
   interrupts masked wakes on a pending one), which closes the lost-wakeup window Torch on Flare patched by moving
   the pc past `wait`.
@@ -337,8 +355,8 @@ would pass it, with an error naming the limit (`limit procs 16 reached`); a writ
 idle stack, its counters for `/dev/sysstat`, its page cache, its TLB state. x86 reaches it through `GS` (swapped on
 entry from user mode), ARM through `TPIDR_EL1`. Up to 64 CPUs (`MAXMACH`), so a CPU set fits a 64-bit mask.
 
-**Inter-processor interrupts**: reschedule, TLB shootdown, stop (for panic), and call (run a function on another
-CPU, for rare cases like `/dev/sysstat`'s reset).
+**Inter-processor interrupts**: reschedule (there's a process for that CPU to run, or a note for the one it's running),
+TLB shootdown, and stop, an NMI, for a panic and the machine's end: each CPU halts where it is, and a panic says where that was.
 
 ### Locks
 
@@ -350,23 +368,41 @@ CPU, for rare cases like `/dev/sysstat`'s reset).
 | `Ref` | An atomic reference count |
 | `Rendez` | `sleep(r, cond, arg)` sleeps until `cond(arg)` is true and `wakeup(r)` wakes the sleeper; `tsleep` adds a timeout. Checking the condition under the rendez's lock is what makes a lost wakeup impossible |
 
-**Stage 1 (D8): one big lock.** Every entry into the kernel from user mode takes `biglock`; `sleep` releases it and
-reacquires it on waking; interrupt handlers don't take it (they use `ilock`s and `wakeup`). That gives a correct SMP
+**Stage 1 (D8): one big lock.** A process in the kernel holds `biglock` (`up->big`); the scheduler lets it go as the process
+leaves its CPU and takes it again before the process carries on; interrupt handlers don't take it (they use `ilock`s and
+`wakeup`). That gives a correct SMP
 kernel immediately: processes run in user mode on all CPUs, the kernel runs on one at a time. It's the general form of
-Torch on Flare's second-CPU design, where CPU 2 ran user mode only.
+Torch on Flare's second-CPU design, where CPU 2 ran user mode only. What the big lock does not cover is user memory: another process
+sharing it, on another CPU, may change it between two looks. So a name is copied as it's checked (`validname`), a stat record before
+it's checked, and nothing of the user's is touched with an `ilock` held (a fault then panics). And touching user memory may wait: the fault
+wants its segment's lock, which a process sharing the segment may have, and the big lock goes while it waits. So nothing the big lock alone
+keeps good (a `Proc` from `pidproc`, a variable in `#e`, a directory entry's name in a device's buffer) is held across it: what comes from the
+user is copied in before the thing is looked for, and what goes out is made in the kernel's memory first (`dirout`).
 
-**Stage 2: finer locks**, in the order measurement says: the scheduler's queues and the page allocator first
-(per-CPU, so they already scale), then pipes, then the system calls that only read (`read` on Hearth through the block
-cache, `stat`), then the IP stack. `biglock` stays around what hasn't been converted. Lock order is documented at
-the top of `port/port.h` and checked in debug builds (each lock has a rank; taking a lower rank while holding a higher
-one panics).
+A `Rendez` may go as soon as its sleeper returns (it may be on the sleeper's stack), so `sleep`, woken, takes and lets go its lock once more: by then whoever
+woke it has let it go. Work in the kernel that lasts as long as a program asks (a long write to the console, a long read of
+`random`) lets others have the big lock as it goes (`bigbreathe`).
+
+A CPU whose process makes one call after another would take the lock again before another saw it free, so letting it go
+with others waiting it stands aside for a moment until one has it.
+
+**Stage 2: finer locks**, in the order measurement says (`biglock`'s waits in `/dev/sysstat`, and `#k/prof`). Out of the big lock
+so far (N6): the scheduler's queues, the page allocator and the heap, timers and the console, which have their own locks; **page faults** (a process's
+list of segments only it changes; a segment's pages have its lock); **reading and writing pipes** (`Dev.nobig`: `pread` and
+`pwrite` take the big lock for any other device); `semacquire`, `tsemacquire`, `semrelease`, `rendezvous`, `sleep`, `alarm`, `nsec` and
+`errstr`. What such a path comes to need of the rest, it takes the big lock for: a stack's commit (which may empty the caches), and the close
+of a file whose last reference it finds it has. Next, as measurement says: the
+system calls that only read (`read` on Hearth through the block cache, `stat`), then the IP stack. `biglock` stays around what hasn't been converted. Lock order is documented in
+`port.h`, at `Lock`; checks of it in debug builds (a rank for each lock) are to come. Checked now: a process leaving its CPU with an `ilock`
+held, a shootdown sent or user memory touched with one, and a lock waited for half a minute, each a panic.
 
 ## Traps, system calls and interrupts
 
 **Entry.** Every way into the kernel from user mode saves the full register set as a `Ureg` at the top of the
 process's kernel stack (as Torch on Flare's trapframe), switches to the kernel's stack, and (stage 1) takes
-`biglock`. The return path, `uret`, is the one way back to user mode: it delivers notes, enacts a kill, reschedules
-if asked, and restores the `Ureg`.
+`biglock`, unless it's an interrupt, a page fault or a call that does without. The return path, `uret`, is the one way back to user mode: it delivers notes, enacts a kill, reschedules
+if asked, lets `biglock` go, and restores the `Ureg`. It looks for anything due until there's nothing, with interrupts off, and they stay off until the process is in user
+mode: a note posted after the last look is followed by an interrupt from the CPU that posted it.
 
 | | x86-64 | AArch64 |
 |-|-|-|
@@ -428,8 +464,10 @@ constants in `error.h` (`Enonexist "file does not exist"`, `Eperm "permission de
   `clock=tsc` and `clock=hpet` on the command line choose, for testing. `nsec()` is nanoseconds since 1970, from the counter plus the boot time read from the real-time clock
   (CMOS on PCs, the device tree's RTC or the network on phones) and adjusted by writes to `#c/time`. The real-time
   clock counts whole seconds and is read once, so the time of day starts up to a second behind it.
-- **Timers**: each CPU keeps a sorted list of `Timer`s (sleep timeouts, alarms, driver timeouts); the tick runs the
-  ones due. `alarm(ms)` posts the note `alarm`.
+- **More than one CPU**: the first looks after the clock. If the TSC is to be it, each CPU's is compared with the first's as it starts, and
+  if either is ever seen to be behind what the other has read, the HPET is the clock.
+- **Timers**: each CPU keeps a sorted list of `Timer`s (sleep timeouts, alarms, driver timeouts) set on it; its tick runs the
+  ones due. Taking one out waits for it, if another CPU is running it. `alarm(ms)` posts the note `alarm`.
 - **The tick** (100 Hz) also does accounting and the slice.
 
 ## kprocs
@@ -444,11 +482,11 @@ names in `ps` start with `k`), can sleep, and are killed only at shutdown.
 |-|-|
 | `kmesg` | A ring of 64 KB of everything printed; `/dev/kmesg` reads it |
 | `lastlog` | The previous boot's `kmesg`, from a reserved range of RAM that survives a warm reset (pstore's idea); `/dev/kmesg.last`. `kmesg` itself lives in that range: the lowest usable memory above 1 MB, which is the same address on every boot of a machine whatever the kernel's size. A mark and a count say whether what's found there at boot is a log; firmware may have written on it, and a machine that clears memory on reset (VirtualBox) has none. On real hardware without a serial port this is how a panic is read after rebooting ([bringup.md](bringup.md)) |
-| `panic` | Stops the other CPUs, prints the registers, a backtrace with function names (the kernel carries its own symbol table, made by `tools/mksyms.py` and linked in as its last section, as Flare's `.flr` carried its `FSY1` trailer), and the last lines of `kmesg`, on the screen and the serial line; then waits, or reboots if `panic=reboot` is on the command line |
+| `panic` | Stops the other CPUs (and says where each was), prints the registers, a backtrace with function names (the kernel carries its own symbol table, made by `tools/mksyms.py` and linked in as its last section, as Flare's `.flr` carried its `FSY1` trailer), and the last lines of `kmesg`, on the screen and the serial line; then waits, or reboots if `panic=reboot` is on the command line |
 | UBSan | The kernel is built with `-fsanitize=undefined` in debug builds (`DEBUG=1`, the default); each report is two `kmesg` lines, `ubsan: what` and `torch:   file:line:column`, and the kernel carries on. After 32 reports it says so and stops reporting |
-| `#k/prof` | Sampling profiler: the pc on each tick on every CPU, kernel and user, read as `function count` lines; `prof start`, `prof stop` written to `#k/profctl` (Flare's `--profile`, inside the machine) |
+| `#k/prof` | Sampling profiler: the pc on each tick on every CPU, by function in the kernel and by program outside it, read as `count function` lines, most first; `prof start`, `prof stop` written to `#k/profctl` (Flare's `--profile`, inside the machine; kernel(3)) |
 | `#k/trace` | Tracepoints in the scheduler, system calls and drivers, streamed as text lines while open |
-| `/dev/sysstat` | Per CPU: context switches, interrupts, system calls, faults, TLB shootdowns, ticks busy and idle, `biglock` waits; plus memory, commit, image-cache and block-cache lines. Writing zeroes the counts |
+| `/dev/sysstat` | Per CPU: context switches, interrupts, system calls, faults, TLB shootdowns, ticks and idle ticks, `biglock` waits and the milliseconds they took; plus memory, commit, image-cache and block-cache lines. Writing zeroes the counts |
 | `/proc/n/` | `status`, `ns`, `segment`, `regs` (the user registers of a stopped process), `mem`, `text`, `ctl` (`stop`, `start`, `kill`...), `note`, `noteid`, `fd` |
 | QEMU's GDB stub | Source-level debugging of the kernel in QEMU ([build.md](build.md)) |
 

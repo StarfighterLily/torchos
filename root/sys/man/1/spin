@@ -1,0 +1,42 @@
+.TH SPIN 1
+.SH NAME
+spin \- busy work, to keep the CPUs busy and see that nothing is lost
+.SH SYNOPSIS
+.B spin
+[
+.B -ft
+] [
+.B -c
+.I cpu
+] [
+.I n
+[
+.I rounds
+] ]
+.SH DESCRIPTION
+.I Spin
+runs
+.I n
+processes at once (one, if it isn't given), each doing
+.I rounds
+rounds (100) of the same sums over 64 KB of its own, and letting others run after each round. It prints the
+sum they come to, which is the same for a number of rounds on any number of CPUs; if any two differ it says so,
+and ends with a status.
+.TP
+.B -f
+each round is also done by a child, on its copy of the memory, and compared.
+.TP
+.B -c
+every process is wired to that CPU
+.RI ( proc (3)).
+.TP
+.B -t
+print how long it took.
+.PP
+Four processes on four CPUs should take no longer than one.
+.SH SEE ALSO
+.IR count (1),
+.IR torture (1),
+.IR cons (3)
+.RB ( sysstat ),
+.IR kernel (3)

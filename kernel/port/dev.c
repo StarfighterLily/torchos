@@ -221,7 +221,7 @@ devstat(Chan *c, uchar *db, int n, Dirtab *tab, int ntab, Devgen *gen)
 	}
 Found:
 	/* too small for it: the size alone, and 2 returned, so the caller can ask again with room (Plan 9's) */
-	k = convD2M(&dir, db, n);
+	k = dirout(&dir, db, n);
 	if(k == 0)
 		error(Eshortstat);
 	return k;
@@ -244,7 +244,7 @@ devdirread(Chan *c, char *d, long n, Dirtab *tab, int ntab, Devgen *gen)
 			c->dri++;
 			continue;
 		}
-		dsz = convD2M(&dir, (uchar*)d + k, n - k);
+		dsz = dirout(&dir, (uchar*)d + k, n - k);
 		if(dsz <= BIT16SZ){
 			if(k == 0)
 				error(Eshortstat);
@@ -430,5 +430,23 @@ convD2M(Dir *d, uchar *buf, uint nbuf)
 	p = putstr(p, d->uid);
 	p = putstr(p, d->gid);
 	putstr(p, d->muid);
+	return n;
+}
+
+/*
+ * The record goes into memory of the kernel's and then out whole: the user's may
+ * fault, and the fault wait, and a name that's in a device's buffer
+ * (procgen's) be another's by the time it was copied.
+ */
+uint
+dirout(Dir *d, uchar *buf, uint nbuf)
+{
+	uchar k[Maxdirrec];
+	uint n;
+
+	if(sizeD2M(d) > sizeof k)
+		error(Egreg);
+	n = convD2M(d, k, nbuf < sizeof k ? nbuf : sizeof k);
+	memmove(buf, k, n);
 	return n;
 }

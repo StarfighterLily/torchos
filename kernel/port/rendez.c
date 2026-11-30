@@ -16,7 +16,7 @@
  * interrupt handler. One process sleeps on a Rendez at a time.
  *
  * Lock order: a rendezvous group's lock or a segment's semalock, then a
- * Rendez's lock, then the process's rlock, then the run queue's.
+ * Rendez's lock, then the process's rlock, then the run queue's (port.h).
  */
 
 int
@@ -49,6 +49,12 @@ sleep(Rendez *r, int (*cond)(void*), void *arg)
 			iunlock(&r->l);
 			gotolabel(&m->sched);
 		}
+		/*
+		 * Whoever woke us held r's lock, and may not have let it go
+		 * yet: wait until it has, since r may go when we return.
+		 */
+		ilock(&r->l);
+		iunlock(&r->l);
 	}
 	if(up->notepending || up->killed){
 		up->notepending = 0;
@@ -288,6 +294,9 @@ krendezvous(uintptr tag, uintptr val)
 	sleep(&up->sleepr, rendok, up);
 	poperror();
 	up->psstate = nil;
+	/* the partner may be waking us still, if we saw it come without sleeping: not when we next sleep */
+	ilock(&g->l);
+	iunlock(&g->l);
 	return up->rendval;
 }
 
@@ -303,7 +312,7 @@ canacquire(long *addr)
 {
 	long v;
 
-	while((v = __atomic_load_n(addr, __ATOMIC_ACQUIRE)) > 0)
+	while((v = __atomic_load_n(addr, __ATOMIC_SEQ_CST)) > 0)
 		if(__atomic_compare_exchange_n(addr, &v, v - 1, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE))
 			return 1;
 	return 0;
@@ -385,7 +394,8 @@ ksemacquire(long *addr, int block, long ms)
 		nexterror();
 	}
 	for(;;){
-		__atomic_store_n(&phore.waiting, 1, __ATOMIC_RELEASE);
+		/* waiting, then the count: whoever gives to it adds to the count, then looks who's waiting */
+		__atomic_store_n(&phore.waiting, 1, __ATOMIC_SEQ_CST);
 		if(canacquire(addr)){
 			acquired = 1;
 			break;
@@ -416,7 +426,7 @@ ksemrelease(long *addr, long count)
 	s = seg(up, (uintptr)addr);
 	if(s == nil)
 		error(Ebadaddr);
-	v = __atomic_add_fetch(addr, count, __ATOMIC_ACQ_REL);
+	v = __atomic_add_fetch(addr, count, __ATOMIC_SEQ_CST);
 	semwakeup(s, addr, count);
 	return v;
 }

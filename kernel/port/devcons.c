@@ -9,7 +9,7 @@
  * and its settings, the raw keyboard, and the small facts about the
  * machine that programs read as files.
  *
- * Owed: kbdin, kbmap and random (with the programs that need them).
+ * Owed: kbdin and kbmap (with the programs that need them).
  */
 
 enum {
@@ -19,6 +19,7 @@ enum {
 	Qkbd,
 	Qnull,
 	Qzero,
+	Qrandom,
 	Qtime,
 	Qnsec,
 	Qsysname,
@@ -42,6 +43,7 @@ static Dirtab consdir[] = {
 	{"kbd",		{Qkbd, 0, QTFILE},	0,	0440},
 	{"null",	{Qnull, 0, QTFILE},	0,	0666},
 	{"zero",	{Qzero, 0, QTFILE},	0,	0444},
+	{"random",	{Qrandom, 0, QTFILE},	0,	0444},
 	{"time",	{Qtime, 0, QTFILE},	0,	0664},
 	{"nsec",	{Qnsec, 0, QTFILE},	0,	0444},
 	{"sysname",	{Qsysname, 0, QTFILE},	0,	0664},
@@ -122,7 +124,7 @@ consclose(Chan *c)
 static long
 sysstatread(char *buf, long n, vlong off)
 {
-	enum { Linesize = 128 };	/* a cpu line is under 100 bytes */
+	enum { Linesize = 256 };	/* a cpu line's ten numbers could be 20 digits each */
 	char *tmp;
 	usize c, limit, size, nip, unused, nbuf, ndirty;
 	long r;
@@ -136,8 +138,9 @@ sysstatread(char *buf, long n, vlong off)
 	for(int i = 0; i < Maxmach; i++){
 		if(machs[i] == nil)
 			continue;
-		k += snprint(tmp + k, size - k, "cpu %d switches %llu interrupts %llu syscalls %llu faults %llu ticks %llu idle %llu\n",
-			i, machs[i]->cs, machs[i]->intr, machs[i]->syscalls, machs[i]->faults, machs[i]->ticks, machs[i]->idle);
+		k += snprint(tmp + k, size - k, "cpu %d switches %llu interrupts %llu syscalls %llu faults %llu ticks %llu idle %llu tlbflushes %llu biglock waits %llu ms %llu\n",
+			i, machs[i]->cs, machs[i]->intr, machs[i]->syscalls, machs[i]->faults, machs[i]->ticks, machs[i]->idle,
+			machs[i]->tlbs, machs[i]->bigwaits, machs[i]->bigspin / (cyclefreq/1000));
 	}
 	k += snprint(tmp + k, size - k, "memory pages %lu free %lu\n", pagestotal(), pagesfree());
 	/* what the caches would give back isn't counted as committed: a commit can have it */
@@ -203,6 +206,15 @@ consread(Chan *c, void *buf, long n, vlong off)
 	case Qzero:
 		memset(buf, 0, n);
 		return n;
+	case Qrandom:
+		for(r = 0; r < n; r += k){
+			k = n - r < (long)sizeof tmp ? n - r : (long)sizeof tmp;
+			randomread((uchar*)tmp, k);
+			memmove((char*)buf + r, tmp, k);
+			bigbreathe();
+		}
+		memset(tmp, 0, sizeof tmp);
+		return n;
 	case Qtime:
 		ns = nsec();
 		snprint(tmp, sizeof tmp, "%lld %lld %llu %d\n", ns / 1000000000, ns, ticks, HZ);
@@ -218,7 +230,12 @@ consread(Chan *c, void *buf, long n, vlong off)
 	case Qsysstat:
 		return sysstatread(buf, n, off);
 	case Qkmesg:
-		return kmesgread(buf, n, off);
+		r = 0;
+		while(r < n && (k = kmesgread(tmp, n - r < (long)sizeof tmp ? n - r : (long)sizeof tmp, off + r)) > 0){
+			memmove((char*)buf + r, tmp, k);	/* the user's memory, touched with no lock held */
+			r += k;
+		}
+		return r;
 	case Qkmesglast:
 		s = lastlog(&len);
 		if(s == nil || off < 0 || (usize)off >= len)
@@ -269,8 +286,13 @@ conswrite1(Chan *c, void *buf, long n, vlong off)
 	USED(off);
 	switch((int)c->qid.path){
 	case Qcons:
-		for(long k = 0; k < n; k += 64*1024)
-			conswrite((char*)buf + k, n - k < 64*1024 ? n - k : 64*1024);
+		/* by way of tmp: the user's memory mustn't be touched with the console's lock held */
+		for(long k = 0, w; k < n; k += w){
+			w = n - k < (long)sizeof tmp ? n - k : (long)sizeof tmp;
+			memmove(tmp, (char*)buf + k, w);
+			conswrite(tmp, w);
+			bigbreathe();		/* a serial line is slow */
+		}
 		return n;
 	case Qconsctl:
 		ctlwrite(c, buf, n, consctl, nil);
@@ -303,8 +325,12 @@ conswrite1(Chan *c, void *buf, long n, vlong off)
 			if(machs[i] != nil){
 				machs[i]->cs = 0;
 				machs[i]->intr = 0;
-				machs[i]->ticks = 0;
+				machs[i]->syscalls = 0;
+				machs[i]->faults = 0;
 				machs[i]->idle = 0;
+				machs[i]->tlbs = 0;
+				machs[i]->bigwaits = 0;
+				machs[i]->bigspin = 0;
 			}
 		return n;
 	}

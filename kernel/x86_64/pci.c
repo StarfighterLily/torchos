@@ -91,7 +91,7 @@ ecamfn(u32 bdf)
 	bus = bdf >> 8;
 	if(bus < acpi.busfirst || bus > acpi.buslast)
 		return nil;
-	if(ecambus[bus] == nil)		/* at N6: two CPUs may map one bus at once; one mapping is then wasted */
+	if(ecambus[bus] == nil)		/* two CPUs may map one bus at once; one mapping is then wasted */
 		ecambus[bus] = vmap(acpi.ecam + (u64)bus * Busbytes, Busbytes);
 	if(ecambus[bus] == nil)
 		return nil;

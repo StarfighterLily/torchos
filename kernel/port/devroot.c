@@ -265,7 +265,7 @@ rootstat(Chan *c, uchar *db, int n)
 	r = nodes[c->qid.path];
 	devdir(c, c->qid, r->name, r->len, eve, r->mode, &d);
 	d.atime = d.mtime = r->mtime;
-	k = convD2M(&d, db, n);
+	k = dirout(&d, db, n);
 	if(k == 0)
 		error(Eshortstat);
 	return k;

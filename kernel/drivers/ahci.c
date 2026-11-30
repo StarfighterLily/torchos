@@ -124,6 +124,7 @@ struct Port {
 	int	flushcmd;
 	int	failed;		/* a reset didn't bring the disk back */
 	u32	is;		/* PxIS bits since the command was issued */
+	Lock	isl;
 	Rendez	rz;
 };
 
@@ -295,10 +296,13 @@ portis(Port *p)
 {
 	u32 is;
 
+	ilock(&p->isl);		/* the interrupt may be on one CPU and the command on another */
 	is = r32(p->r, Pis);
 	if(is)
 		w32(p->r, Pis, is);
-	return __atomic_or_fetch(&p->is, is, __ATOMIC_SEQ_CST);
+	is = p->is |= is;
+	iunlock(&p->isl);
+	return is;
 }
 
 static int
@@ -383,7 +387,9 @@ command(Port *p, int cmd, uvlong lba, u32 nsec, uintptr pa, u32 len, int write, 
 	prd[1] = (u64)pa >> 32;
 	prd[2] = 0;
 	prd[3] = (len > 0 ? len - 1 : 0) | Prdi;	/* an even count, less one */
+	ilock(&p->isl);		/* what the interrupt found of the last command, it has put in by now */
 	p->is = 0;
+	iunlock(&p->isl);
 	__atomic_thread_fence(__ATOMIC_SEQ_CST);	/* the table before the port is told */
 	w32(p->r, Pci, 1);
 

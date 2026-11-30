@@ -154,7 +154,7 @@ loader left running, or what a mainline Linux device tree documents completely (
 | Tick and timers | The local APIC timer, calibrated against the HPET or PIT | The generic timer (`CNTV`) |
 | Clock | TSC (invariant, on real hardware, and watched against the HPET) or HPET ([kernel.md](kernel.md), "Time") | `CNTVCT_EL0` |
 | Wall time at boot | CMOS RTC | Device tree RTC (PL031 on QEMU); otherwise `timesync` |
-| Starting CPUs | Limine starts them (until N6 they are parked, halted); Torch's own INIT-SIPI later only if needed | Limine, or PSCI `CPU_ON` |
+| Starting CPUs | Limine starts them, and each spins until it's sent into the kernel (`cpus=N` limits how many; the rest are halted); Torch's own INIT-SIPI later only if needed | Limine, or PSCI `CPU_ON` |
 
 ## Drivers
 

@@ -11,7 +11,11 @@
  *
  * Addresses are handed out from the bottom of the region upward. What is
  * given back goes on a list, sorted by address and joined with its
- * neighbours, and is used again first.
+ * neighbours, and is used again first. But with several CPUs, not before
+ * every CPU has flushed its TLB, which may still hold what was mapped
+ * there: until then nothing uses the addresses, so it does no harm. They
+ * wait in a second list, and are all made good at once when there are
+ * enough of them.
  */
 
 typedef struct Vfree Vfree;
@@ -21,11 +25,40 @@ struct Vfree {
 	Vfree	*next;
 };
 
-static Vfree *vfree;
-static uintptr vnext = VMAP;
-static Lock vlock;	/* vfree and vnext. The page tables need none while the kernel runs on one CPU at a time (D8) */
+enum {
+	Maxstale = 4*MB,	/* that many bytes of addresses wait for a flush; or any, when there's nothing else */
+};
 
-static void vafree1(uintptr, usize);
+static Vfree *vfree;
+static Vfree *vstale;		/* unmapped, but perhaps still in another CPU's TLB */
+static usize nstale;
+static uintptr vnext = VMAP;
+static Lock vlock;	/* vfree, vstale and vnext; the page tables have their own */
+
+static void vafree1(Vfree**, uintptr, usize);
+
+/* the stale addresses made good: flushed from every CPU's TLB */
+void
+vmapflush(void)
+{
+	Vfree *f, *next;
+
+	ilock(&vlock);
+	f = vstale;
+	vstale = nil;
+	nstale = 0;
+	iunlock(&vlock);
+	if(f == nil)
+		return;
+	tlbshoot(onlinecpus);
+	ilock(&vlock);
+	for(; f != nil; f = next){
+		next = f->next;
+		vafree1(&vfree, f->va, f->size);
+		free(f);
+	}
+	iunlock(&vlock);
+}
 
 static uintptr
 vaalloc(usize size)
@@ -33,6 +66,8 @@ vaalloc(usize size)
 	Vfree *f, **l;
 	uintptr va;
 
+	if(nstale > Maxstale || (nstale > 0 && size > VMAP + VMAPSIZE - vnext))
+		vmapflush();
 	ilock(&vlock);
 	for(l = &vfree; (f = *l) != nil; l = &f->next){
 		if(f->size < size)
@@ -60,16 +95,22 @@ static void
 vafree(uintptr va, usize size)
 {
 	ilock(&vlock);
-	vafree1(va, size);
+	if(ncpu <= 1)
+		vafree1(&vfree, va, size);
+	else{
+		vafree1(&vstale, va, size);
+		nstale += size;
+	}
 	iunlock(&vlock);
 }
 
+/* into a list, sorted and joined */
 static void
-vafree1(uintptr va, usize size)
+vafree1(Vfree **list, uintptr va, usize size)
 {
 	Vfree *f, *n, **l;
 
-	for(l = &vfree; (f = *l) != nil && f->va + f->size < va; l = &f->next)
+	for(l = list; (f = *l) != nil && f->va + f->size < va; l = &f->next)
 		;
 	if(f != nil && f->va + f->size == va){
 		f->size += size;

@@ -47,6 +47,7 @@ static u64 tschz;
 static u64 tscmult;	/* nanoseconds per cycle, times 2^32 */
 static u64 tsc0;
 static u64 hpet0;
+static u32 tickcount;	/* the APIC timer's, between ticks */
 static int watched;	/* the TSC is checked against the HPET as it runs */
 
 u64
@@ -102,7 +103,7 @@ watchdog(void)
 		return;
 	if(t > h)
 		hpet0 -= t - h;
-	usetsc = 0;
+	__atomic_store_n(&usetsc, 0, __ATOMIC_RELEASE);	/* with hpet0 as it should be, for the other CPUs */
 	print("torch: clock: the tsc is %llu ms %s the hpet after %llu s: the hpet is the clock now\n",
 		d / 1000000, t > h ? "ahead of" : "behind", h / 1000000000);
 }
@@ -111,7 +112,9 @@ static void
 clockintr(Ureg *u, void *arg)
 {
 	USED(arg);
-	if(!usetsc)
+	if(m->machno != 0)
+		;		/* the first CPU looks after the clock */
+	else if(!usetsc)
 		hpetns();	/* a 32-bit HPET must be read more often than it wraps */
 	else if(watched && ticks % HZ == 0)
 		watchdog();
@@ -218,5 +221,63 @@ clockinit(void)
 
 	if(vectorenable(Vtimer, clockintr, nil, "clock") < 0)
 		panic("no memory for the clock interrupt");
-	lapictimerhz(apichz / HZ);
+	tickcount = apichz / HZ;
+	lapictimerhz(tickcount);
+}
+
+/* every CPU's timer counts the same clock */
+void
+clockcpuinit(void)
+{
+	lapictimerhz(tickcount);
+}
+
+/*
+ * While the TSC is the clock, CPUs must agree what it says: a process that
+ * moves mustn't see time go back. Both read theirs in turn, as fast as
+ * they can, each looking for one that's behind what the other saw before
+ * it. If there is, the HPET is the clock; on a machine without one the
+ * difference is lived with.
+ */
+void
+tscwarp(int which)
+{
+	static u32 here[2], key, warped;
+	static u64 last;
+	u64 t, start;
+
+	if(!usetsc)
+		return;
+	if(which == 0){
+		last = 0;
+		warped = 0;
+	}
+	start = rdtsc();
+	__atomic_store_n(&here[which], 1, __ATOMIC_SEQ_CST);
+	while(!__atomic_load_n(&here[!which], __ATOMIC_SEQ_CST)){
+		pause();
+		if(rdtsc() - start > tschz)
+			break;		/* a second: it isn't coming */
+	}
+	for(int i = 0; i < 2000; i++){
+		while(__atomic_exchange_n(&key, 1, __ATOMIC_ACQUIRE))
+			pause();
+		t = rdtsc();
+		if(t < last)
+			warped++;
+		else
+			last = t;
+		__atomic_store_n(&key, 0, __ATOMIC_RELEASE);
+	}
+	/* out together, so that neither finds the other's last word as its first */
+	__atomic_store_n(&here[which], 0, __ATOMIC_SEQ_CST);
+	while(__atomic_load_n(&here[!which], __ATOMIC_SEQ_CST) && rdtsc() - start < 2*tschz)
+		pause();
+	if(which != 0 || warped == 0)
+		return;
+	print("torch: clock: the CPUs' tscs differ%s\n", watched ? ": the hpet is the clock now" : "");
+	if(watched){
+		hpet0 = hpetns() - archns();
+		__atomic_store_n(&usetsc, 0, __ATOMIC_RELEASE);
+	}
 }

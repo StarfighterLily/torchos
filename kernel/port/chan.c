@@ -86,8 +86,13 @@ chanfree(Chan *c)
 void
 cclose(Chan *c)
 {
+	int big;
+
 	if(c == nil || decref(&c->ref) > 0)
 		return;
+	big = up->big;
+	if(!big)
+		biglock();	/* a pipe's read or write had the last reference: the file was closed meanwhile */
 	if(!waserror()){
 		if(c->flag & CRCLOSE)
 			devtab[c->type]->remove(c);
@@ -96,6 +101,8 @@ cclose(Chan *c)
 		poperror();
 	}
 	chanfree(c);
+	if(!big)
+		bigunlock();
 }
 
 /* a copy of c, not open, that can be walked or opened without changing c */

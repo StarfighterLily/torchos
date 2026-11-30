@@ -1,7 +1,7 @@
 Torch x86_64
 Torch: light it and see.
 % torture all; echo status $status
-procs: its ctl: pri 8;limit procs 1024;limit fds 1024;limit mem none;devmask -
+procs: its ctl: pri 8;wired none;limit procs 1024;limit fds 1024;limit mem none;devmask -
 procs: written back as it reads: ok
 procs: limit procs -1: bad limit: limit procs -1
 procs: limit procs many: bad limit: limit procs many
@@ -33,7 +33,7 @@ procs: killtree: kill
 procs: all of it gone: ok
 procs: children until the first process's tree is full: more than 1000: ok
 procs: and then: limit procs 1024 reached
-procs: released, and each waited for: ok
+procs: released, and waited for, and gone: ok
 procs: after it, a file opens, a pipe carries and a child runs: ok
 procs: limit procs 16 twice: the same memory free after each: ok
 fds: opened until the table is full: 1021, then limit fds 1024 reached
@@ -145,6 +145,28 @@ mem: a stack recursing in limit mem 1m: sys: limit mem reached: stack
 mem: a program runs in limit mem 1m: ok
 mem: after it, a file opens, a pipe carries and a child runs: ok
 mem: limit mem 4m twice: the same memory free after each: ok
+smp: a counter under a lock, four at once: ok
+smp: semaphores handed back and forth: ok
+smp: rendezvous, a thousand each: ok
+smp: a number round a ring of pipes: ok
+smp: and as far as it should: ok
+smp: a pipe's reader and writer noted all the while: ok
+smp: names looked up, bound and changed by four: ok
+smp: a page written while children are made, seen to change by: 0
+smp: and of what its writers wrote, lost: 0
+smp: a page given back while another writes it, found in new memory: 0
+smp: calls into memory another is giving back: ok
+smp: processes spinning on other CPUs, killed and noted: ok
+smp: a hundred execs, four at once: ok
+smp: heaps grown, forked, written and given back: ok
+smp: files made, read and removed: ok
+smp: wired to one CPU after another: ok
+smp: calls made wired to each CPU are made there: ok
+smp: one that only computes is run among those that always wait: ok
+smp: wired 64: bad cpu: 64
+smp: wired no: bad cpu: no
+smp: after it, a file opens, a pipe carries and a child runs: ok
+smp: execs and heaps twice: the same memory free after each: ok
 status 
 % ps | wc -l
       6

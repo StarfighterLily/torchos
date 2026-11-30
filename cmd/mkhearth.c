@@ -87,24 +87,15 @@ parseuuid(char *s, uchar *u)
 		usage();
 }
 
-/*
- * A random UUID, version 4, from the clock's nanoseconds and the cycle
- * counter's (Torch has no random device yet): two file systems made by
- * one machine differ.
- */
+/* a random UUID, version 4 */
 static void
 randuuid(uchar *u)
 {
-	u64 x;
-	int i;
+	int fd;
 
-	x = (u64)nsec() * 6364136223846793005ULL ^ _tos->ucycles ^ _tos->kcycles ^ (u64)getpid() << 32;
-	for(i = 0; i < 16; i++){
-		x ^= x << 13;
-		x ^= x >> 7;
-		x ^= x << 17;
-		u[i] = x >> 24;
-	}
+	if((fd = open("/dev/random", OREAD)) < 0 || read(fd, u, 16) != 16)
+		sysfail("/dev/random");
+	close(fd);
 	u[6] = (u[6] & 0x0F) | 0x40;
 	u[8] = (u[8] & 0x3F) | 0x80;
 }

@@ -1,9 +1,10 @@
 # os_proc: processes (N3): ps, /proc's files, kill by pid and by name, notes posted through /proc/n/note and notepg,
-# & jobs in a note group of their own, ^C stopping what's in front and not what's behind.
+# & jobs in a note group of their own, ^C stopping what's in front and not what's behind. rc's own state isn't shown:
+# it waits for the cat that reads it, or hasn't got that far.
 cmdline: root=rom
 ---
 ps | wc -l
-for(f in /proc/*/status) { s=`{cat $f}; echo $s(1) $s(2) $s(3) }
+for(f in /proc/*/status) { s=`{cat $f}; if(~ $s(1) rc) echo $s(1) $s(3); if(! ~ $s(1) rc) echo $s(1) $s(2) $s(3) }
 sleep 100 &
 for(f in /proc/*/status) { s=`{cat $f}; if(~ $s(1) sleep) echo $s(1) $s(2) }
 kill sleep

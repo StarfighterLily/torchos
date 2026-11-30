@@ -78,6 +78,8 @@ static struct {
  * acts on them there, in order (dropping the line, ending the read), so a
  * session's transcript is the same however fast it was typed. One typed
  * while nobody reads is still there for the next read, which it ends.
+ * The key and the note come together, under the queue's lock: a reader on
+ * another CPU mustn't see the key and be off before the note is posted.
  */
 void
 ttyinput(Rune r)
@@ -85,10 +87,10 @@ ttyinput(Rune r)
 	ilock(&t.qlock);
 	if(t.qw - t.qr < Nq)
 		t.q[t.qw++ % Nq] = r;
-	iunlock(&t.qlock);
-	wakeup(&t.r);
 	if(!t.raw && (r == 0x03 || r == Kdel))
 		consinterrupt();
+	iunlock(&t.qlock);
+	wakeup(&t.r);
 }
 
 /* the key an ANSI terminal means by ESC [ arg final (or ESC O final); 0 for the ones we don't know */
