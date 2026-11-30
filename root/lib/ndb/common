@@ -1,0 +1,24 @@
+# /lib/ndb/common: services, by name (ndb(6)). cs reads it as it's asked.
+tcp=echo port=7
+tcp=discard port=9
+tcp=ftp port=21
+tcp=ssh port=22
+tcp=telnet port=23
+tcp=smtp port=25
+tcp=time port=37
+tcp=domain port=53
+tcp=dns port=53
+tcp=gopher port=70
+tcp=finger port=79
+tcp=http port=80
+tcp=https port=443
+tcp=9fs port=564
+tcp=torch port=17019
+udp=echo port=7
+udp=dns port=53
+udp=bootps port=67
+udp=bootpc port=68
+udp=tftp port=69
+udp=ntp port=123
+udp=torch port=17019
+icmp=echo port=0

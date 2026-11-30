@@ -1,0 +1,35 @@
+Torch x86_64
+Torch: light it and see.
+% while(! test -e /n/host/hello) sleep 0.1
+% cat /n/host/hello
+from the host
+% ls -l /n/host | wc -l
+      1
+% echo from torch >/n/host/there; cat /n/host/there; echo more >>/n/host/there; cat /n/host/there
+from torch
+from torch
+more
+% mkdir /n/host/d /n/host/d/e; cp /bin/echo /n/host/d/e/echo; cmp /bin/echo /n/host/d/e/echo; /n/host/d/e/echo run from the host
+run from the host
+% mv /n/host/there /n/host/here; cat /n/host/here; cat /n/host/there
+from torch
+more
+cat: /n/host/there: file does not exist
+% cat /n/host/HELLO
+cat: /n/host/HELLO: file does not exist
+% cat /n/host/../../lib/motd
+Torch: light it and see.
+% cp -r /lib/ndb /n/host/ndb; diff -r /lib/ndb /n/host/ndb && echo the same
+the same
+% rm /n/host/d
+rm: /n/host/d: directory not empty
+% rm -r /n/host/d /n/host/ndb /n/host/here; ls /n/host
+hello
+% mkdir /n/host/hello
+mkdir: /n/host/hello: file already exists
+% import -u 10.0.2.2!{9p} /nonesuch /tmp
+import: mount /tmp: file does not exist
+% unmount /n/host; ls /n/host
+% ipconfig -w; echo $status
+
+% exit

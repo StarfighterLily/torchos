@@ -1,0 +1,24 @@
+# net_host: the host's directory at /n/host (N7), as devhost= has /lib/startup mount it: files and directories made there,
+# read back, renamed, removed, run; names that go outside it refused.
+cmdline: root=rom devhost=10.0.2.2!{9p} notime
+vm: qemu
+net: virtio
+peer: 9p
+timeout: 90
+---
+while(! test -e /n/host/hello) sleep 0.1
+cat /n/host/hello
+ls -l /n/host | wc -l
+echo from torch >/n/host/there; cat /n/host/there; echo more >>/n/host/there; cat /n/host/there
+mkdir /n/host/d /n/host/d/e; cp /bin/echo /n/host/d/e/echo; cmp /bin/echo /n/host/d/e/echo; /n/host/d/e/echo run from the host
+mv /n/host/there /n/host/here; cat /n/host/here; cat /n/host/there
+cat /n/host/HELLO
+cat /n/host/../../lib/motd
+cp -r /lib/ndb /n/host/ndb; diff -r /lib/ndb /n/host/ndb && echo the same
+rm /n/host/d
+rm -r /n/host/d /n/host/ndb /n/host/here; ls /n/host
+mkdir /n/host/hello
+import -u 10.0.2.2!{9p} /nonesuch /tmp
+unmount /n/host; ls /n/host
+ipconfig -w; echo $status
+exit

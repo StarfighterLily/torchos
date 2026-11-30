@@ -124,7 +124,7 @@ with the shell still answering) passes at 1, 2, 4 and 8 CPUs; `torture all` pass
 ## N7: The network
 
 - `#l` with virtio-net and e1000; `#I`: ARP, IPv4, ICMP, UDP, TCP, loopback ([network.md](network.md)).
-- `ipconfig` (DHCP), `cs`, `dns`, `timesync`, `listen`, `dial`, `con`, `ping`, `netstat`, `hget` (HTTP only), `snoopy`.
+- `ipconfig` (DHCP), `cs`, `dns`, `timesync`, `listen`, `dial`, `call`, `ping`, `netstat`, `hget` (HTTP only), `snoopy`.
 - `import` and `export` unsealed for the host only (`devhost`, `u9srv.py`).
 - `netlog`.
 

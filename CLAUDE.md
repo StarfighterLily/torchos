@@ -18,12 +18,14 @@ mingw32-make test-smp           the same cases on 4 CPUs (SMP=n): after any chan
 mingw32-make budget             line counts against docs/design.md §6
 mingw32-make test-vbox          the same cases in VirtualBox, BIOS and EFI (ONLY= too): before a milestone is done
 mingw32-make vbox               boot in VirtualBox (BIOS, EFI): serial logs and screens in build/vbox
-mingw32-make hosttest           Hearth's shared code, libfat, libregexp, libflate, ed and diff on the host, ASan+UBSan (minutes)
+mingw32-make hosttest           TCP's engine, Hearth's shared code, libfat, libregexp, libflate, libip, ed and diff on the host, ASan+UBSan (minutes)
 python tools/crashtest.py       Hearth in Torch, QEMU killed mid-write and booted again: 200 runs (--runs, --seed, --keep)
 python tools/crashtest.py --power     the same, the power cut instead: what the disk wasn't told to flush is lost (10 runs)
 python tools/qemu.py --headless --timeout 20 --shot build/shot.png      boot, print the serial log, save the screen
 python tools/qemu.py --headless --type "echo hi" --type exit             type at rc (4 CPUs unless --smp says)
 python tools/qemu.py --headless --smp 1 --cmdline "root=rom test=null"  boot with another kernel command line
+python tools/qemu.py --devhost           with build/share of the host's at /n/host (qemu.py has a network card; tests only if the case says net:)
+python tools/netpeer.py                 the host's end of the network tests, by hand: Torch reaches it at 10.0.2.2!PORT
 python tools/vbox.py --cmdline root=rom --type "echo hi" --type exit     type at rc in VirtualBox
 python tools/vbox.py --image build/x86_64/disk.img --type exit          boot disk.img in VirtualBox (BIOS, EFI)
 ```
@@ -35,8 +37,8 @@ console (a `% ` prompt on the screen and the serial line); `exit` or Ctrl+D at r
 
 The userland: `lib/libc` (with `fcall.h`, 9P messages), `lib/libbio`, `lib/lib9p` (file servers), `lib/libthread`
 (procs, threads, channels: a program using it defines `threadmain`), `lib/libhearth` (Hearth's shared code built for
-programs: `mkhearth`, `hearthck`), `lib/libfat` (FAT: `fatfs`, `mkfat`), `lib/libregexp` (`ed`), `lib/libflate` (`gzip`); a program is `cmd/NAME.c`, or every `.c` in `cmd/NAME/` (rc). `/tmp` is a `ramfs`
-that `/lib/startup` mounts.
+programs: `mkhearth`, `hearthck`), `lib/libfat` (FAT: `fatfs`, `mkfat`), `lib/libregexp` (`ed`), `lib/libflate` (`gzip`), `lib/libip` (addresses, ndb, DNS's and DHCP's messages); a program is `cmd/NAME.c`, or every `.c` in `cmd/NAME/` (rc). `/tmp` is a `ramfs`
+that `/lib/startup` mounts; with a network card it starts `dns`, `cs`, `ipconfig` and `timesync` too (the word `nonet` on the command line stops it).
 
 Skills in `.claude/skills/` have the detail: `torch-build` (build, test, writing cases), `torch-run` (booting and
 looking), `torch-debug` (faults, hangs, lldb), `torch-milestone` (how a milestone is done). Use the `kernel-reviewer`
@@ -46,14 +48,15 @@ agent to review kernel changes against the design.
 
 ```
 docs/            the specification. design.md first (decisions D1–D16), then kernel.md, files.md, abi.md...
-kernel/port/     portable kernel. Never includes an architecture's headers
+kernel/port/     portable kernel. Never includes an architecture's headers. ip/ is the network (#I): tcb.c, TCP's engine, knows no
+                 kernel and is built for the host's test too
 kernel/x86_64/   one architecture (arm64/ comes at N11): boot path, traps, MMU
 kernel/drivers/  one file per driver; listed per architecture in mk/ARCH.mk
 kernel/include/  u.h (types) lib.h (print, mem*, str*) port.h (portable data and functions) archfns.h (what an
                  architecture must provide)
 lib/libc/        the C library for programs; cmd/ a program per file, built into root.tar's /bin
 tools/           host tools in Python: mkimage (torch.img) mkdisk (disk.img) mkpart (GPT, MBR) mkiso mkxorriso mkroot mkar mkfont mksyms qemu torchrun budget
-                 hosttest (fatck regexpgen flatecheck progcheck); in C tools/hearth/ (mkhearth, hearthck, the host's hearthsys.h: Hearth's code is shared) and
+                 hosttest (fatck regexpgen flatecheck progcheck) netpeer u9srv netlog; in C tools/hearth/ (mkhearth, hearthck, the host's hearthsys.h: Hearth's code is shared) and
                  tools/hostlib/ (u.h, libc.h: Torch's libraries built for the host's tests; prog.h: its programs)
 tests/cases/     transcript tests; tests/expected/ their recorded output; tests/host/ tests built for the host
 root/            files that go into root.tar as they are
@@ -105,6 +108,9 @@ build/           everything generated
 - VirtualBox here runs on Hyper-V (no VT-x of its own): time in it is unsteady, and it is the machine that finds
   what QEMU forgives. With several CPUs all its timers stop while its **last** CPU is busy: give it one more than
   Torch uses (`--cpus 4 --cmdline "root=rom cpus=3"`; `torchrun.py` does it for `cpus:` cases). `build/vbox/FW-vbox.log` is VirtualBox's own log of a run.
+- **No file may be called `con`, `aux`, `nul`, `prn`, `com1`...**: Windows opens the device instead, and a build that reads `cmd/con.c` hangs
+  on the console. So `call` is Torch's `con`.
+- QEMU's user networking on Windows doesn't refuse a call to a host port nothing listens on: it times out after a minute.
 - Don't run binaries from `third_party/` on the host (`limine.exe` is unused: `mkimage.py` and `mkiso.py` do its
   job).
 - **Never `git stash` here**: `core.autocrlf` is true, and the files stash puts back come back with CRLF endings.

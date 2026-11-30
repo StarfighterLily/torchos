@@ -1,0 +1,2 @@
+# /lib/ndb/local: machines the owner wants named (ndb(6)), such as
+#	sys=laptop ip=192.168.1.40

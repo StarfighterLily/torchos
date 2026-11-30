@@ -1,0 +1,47 @@
+Torch x86_64
+Torch: light it and see.
+% ls /net
+arp
+icmp/
+ipifc/
+iproute
+ipselftab
+ndb
+tcp/
+udp/
+% cat /net/ipifc/0/ctl /net/iproute /net/ipselftab
+bind loopback
+add 127.0.0.1 255.0.0.0
+mtu 16384
+add 127.0.0.0 255.0.0.0 127.0.0.1
+127.0.0.1 0
+% nettest
+files: ok
+ifc: ok
+icmp: ok
+udp: ok
+tcp: ok
+many: ok
+limit: ok
+% ping -q -n 3 -i 10 127.0.0.1
+sent 3 received 3
+% ping -q -n 2 -i 10 -s 8000 127.0.0.1
+sent 2 received 2
+% tcptest -s tcp!*!5001
+% tcptest -n 3m 127.0.0.1!5001
+ok
+% tcptest -k -c 8 -n 200k 127.0.0.1!5001
+ok
+% tcptest -p -n 0 127.0.0.1!5001
+ok
+% kill tcptest; sleep 0.2
+% tcptest 127.0.0.1!5001
+tcptest: 127.0.0.1!5001: connection refused
+% dial 127.0.0.1
+dial: 127.0.0.1: bad number: 127.0.0.1
+% replay /net
+/net/ipifc/N/ctl
+/net/tcp/N/ctl
+% netstat -i | wc -l
+      1
+% exit

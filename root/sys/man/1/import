@@ -1,0 +1,45 @@
+.TH IMPORT 1
+.SH NAME
+import \- another machine's files
+.SH SYNOPSIS
+.B import
+[
+.B -abc
+]
+.B -u
+.I address remote local
+.PP
+.B import -d
+.SH DESCRIPTION
+.I Import
+calls the 9P server at
+.I address
+and mounts its tree
+.I remote
+at
+.IR local .
+.BR -a ,
+.B -b
+and
+.B -c
+are
+.IR mount (1)'s.
+.B -u
+says the link isn't sealed: anybody on the way can read it, and change it. Sealed links, by the names of machines that have been paired, come
+with N13; until then import without
+.B -u
+refuses.
+.PP
+.B -d
+is for developing Torch. If the kernel's command line has
+.BI devhost= address ! port
+(a
+.I tools/u9srv.py
+on the machine Torch is built on), what it serves is mounted at
+.BR /n/host ,
+once the network is up; if not, nothing is done.
+.I /lib/startup
+runs it.
+.SH SEE ALSO
+.IR mount (1),
+.IR export (8)

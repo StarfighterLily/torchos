@@ -9,6 +9,7 @@
                                                  with another kernel command line (makes build/ARCH/run.img)
     python tools/qemu.py --headless --type "echo hi" --type exit
                                                  type at rc, each line at a prompt
+    python tools/qemu.py --devhost               with build/share of this host's at /n/host
     python tools/qemu.py --debug                 wait for a debugger on port 1234 (gdb or lldb)
     python tools/qemu.py --log-int               log every interrupt and reset to build/qemu.log
     python tools/qemu.py -- -device qemu-xhci    anything after -- goes to QEMU as it is
@@ -298,6 +299,8 @@ def main():
                     help="headless: type this line at the next prompt (again for more)")
     ap.add_argument("--shot", metavar="PNG", help="headless: save the screen at the end (or at the timeout)")
     ap.add_argument("--debug", action="store_true", help="stop at reset and wait for a debugger on port 1234")
+    ap.add_argument("--nic", choices=["virtio-net-pci", "e1000", "none"], default="virtio-net-pci", help="the network card")
+    ap.add_argument("--devhost", action="store_true", help="serve build/share to it (u9srv.py), for /n/host")
     ap.add_argument("--log-int", action="store_true", help="log interrupts and resets to build/qemu.log")
     a = ap.parse_args(argv)
 
@@ -305,8 +308,16 @@ def main():
     image = a.image or os.path.join(build, "torch.img")
     if a.cmdline is not None and a.image:
         sys.exit("qemu.py: --cmdline makes its own image (run.img): not with --image, whose command line is its own")
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    if a.nic != "none":
+        extra = ["-netdev", "user,id=net0", "-device", f"{a.nic},netdev=net0"] + extra
+    if a.devhost:
+        if a.image:
+            sys.exit("qemu.py: --devhost goes on the command line of an image made for the run: not with --image")
+        import netpeer
+        host = netpeer.Peer(["9p"])
+        a.cmdline = f"{a.cmdline or 'root=rom'} devhost=10.0.2.2!{host.ports['9p']}"
     if a.cmdline is not None:
-        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
         import mkimage
         image = os.path.join(build, "run.img")
         mkimage.build(image, os.path.join(build, "torch"), [os.path.join(build, "root.tar")], a.cmdline,

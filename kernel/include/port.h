@@ -1032,6 +1032,7 @@ void	consunlock(int);
 void	consseize(void);
 int	conscol(void);			/* the column the next character goes in, counting from 0 */
 long	kmesgread(char *buf, long n, u64 off);
+long	kmesgfrom(char *buf, long n, u64 *at);
 extern void (*consscrollfn)(int);	/* set by a console that keeps scrollback */
 void	consscroll(int dir);		/* back (-1) or forward (1) half a screen; 0: to the newest */
 enum {

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""hosttest.py: the host tests of Hearth, libfat, libregexp, libflate, ed and diff (docs/build.md, "Host unit tests").
+"""hosttest.py: the host tests of TCP's engine, Hearth, libfat, libregexp, libflate, libip, ed and diff (docs/build.md, "Host unit tests").
 
     python tools/hosttest.py --dir build/hearth --root build/x86_64/root.tar [--seeds 8] [--steps 4000] [--only regexp]
 
@@ -12,7 +12,9 @@ by fatck.py, against what its model holds, and what it left part way
 through its writes, as a machine stopped there would (fatck.py --crash).
 Then libregexp against Python's re (regexpgen.py makes the cases) and
 libflate against its zlib (flatecheck.py), and ed and diff against what
-they should do (progcheck.py).
+they should do (progcheck.py). TCP's engine talks to itself over a wire that
+loses, repeats and reorders (tcptest), and libip's DNS and DHCP parsers are
+given damaged messages (netmsgtest), for the seeds.
 On Windows the sanitizers' runtime is a DLL beside clang's MinGW
 libraries, which is put on the PATH here.
 """
@@ -216,7 +218,7 @@ def main():
     ap.add_argument("--root", required=True)
     ap.add_argument("--seeds", type=int, default=8)
     ap.add_argument("--steps", type=int, default=4000)
-    ap.add_argument("--only", choices=["hearth", "fat", "regexp", "flate", "prog"])
+    ap.add_argument("--only", choices=["hearth", "fat", "net", "regexp", "flate", "prog"])
     a = ap.parse_args()
 
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -236,6 +238,20 @@ def main():
                 else:
                     passed += 1
                     print(f"ok    fattest {n}: {last}")
+
+    if a.only in (None, "net"):
+        workers = max(1, (os.cpu_count() or 2) - 1)
+        jobs = [(t, n, rounds) for t, rounds in (("netmsgtest", a.steps), ("tcptest", a.steps // 8)) for n in range(1, a.seeds + 1)]
+        with concurrent.futures.ThreadPoolExecutor(workers) as pool:
+            for (t, n, _), (rc, out) in zip(jobs, pool.map(lambda j: run([exe(a.dir, j[0]), str(j[1]), str(j[2])], env), jobs)):
+                last = out.strip().splitlines()[-1] if out.strip() else "(no output)"
+                if rc == 0:
+                    passed += 1
+                    print(f"ok    {t} {n}: {last}")
+                else:
+                    failed += 1
+                    print(f"FAIL  {t} {n} (exit {rc}):")
+                    print("\n".join(out.strip().splitlines()[-30:]))
 
     for name, test in (("regexp", lambda: retest(a, env)),
                        ("flate", lambda: flatecheck.check(exe(a.dir, "flatetest"), a.root, env)),

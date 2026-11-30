@@ -1,0 +1,35 @@
+.TH EXPORT 8
+.SH NAME
+export \- serve this machine's files to another
+.SH SYNOPSIS
+.B export -u
+[
+.B -r
+.I root
+]
+.SH DESCRIPTION
+.I Export
+serves the namespace it's started in, as it is then, over 9P on its standard input and output:
+.I listen
+runs it for a machine that
+.IR import s.
+What's served is
+.I root
+.RB ( / )
+and what's under it, devices and other servers' trees among them; a name given when it's attached says which directory under that.
+A read that waits, of another machine's keyboard say, holds up nothing else, and is given up when its reader is interrupted.
+.PP
+.B -u
+is for a link that isn't sealed, which anybody who can reach it may use, and is refused unless the kernel's command line has
+.BR devhost= .
+Sealed links are N13's.
+.SH EXAMPLES
+.EX
+% listen -b tcp!127.0.0.1!9fs export -u
+% import -u tcp!127.0.0.1!9fs / /n/seg
+.EE
+.SH SEE ALSO
+.IR import (1),
+.IR listen (8)
+.SH BUGS
+An interrupt that comes between the server's looking for one and its beginning to wait isn't noticed until the wait ends by itself.

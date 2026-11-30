@@ -1,0 +1,32 @@
+# net_dhcp: a card, an address for it by DHCP from QEMU's server, and what follows (N7): the interface, the routes, ARP,
+# pings, the card's own files; all of it taken away, and an address given by hand.
+cmdline: root=rom nonet
+vm: qemu
+net: virtio
+expect: torch: ether0: virtio-net, 525400123456
+---
+ls /net/ether0
+cat /net/ether0/addr; echo; cat /net/ether0/ctl
+ping -q -n 1 10.0.2.2
+ipconfig -d
+cat /net/ndb /net/ipifc/1/ctl /net/iproute /net/ipselftab
+ping -q -n 3 -i 10 10.0.2.2
+ping -q -n 2 -i 10 -s 6000 10.0.2.2
+cat /net/arp
+echo flush >/net/arp; cat /net/arp; ping -q -n 1 10.0.2.2
+echo drop 101% >/net/ether0/ctl
+echo drop x >/net/ether0/ctl
+echo frob >/net/ether0/ctl
+echo drop 0.5% >/net/ether0/ctl; echo dup 2% >/net/ether0/ctl; cat /net/ether0/ctl
+echo help >/net/ether0/ctl; cat /net/ether0/ctl
+replay /net
+echo drop 100% >/net/ether0/ctl; ping -q -n 2 -i 10 10.0.2.2; echo drop 0% >/net/ether0/ctl
+echo bind ether /net/ether0 >/net/ipifc/0/ctl
+ipconfig
+ipconfig -u; cat /net/ndb /net/iproute; ls /net/ipifc
+ping -q -n 1 10.0.2.2
+ipconfig -s 10.0.2.77/24 -g 10.0.2.2; cat /net/ipifc/1/ctl /net/iproute
+ping -q -n 2 -i 10 10.0.2.2
+ipconfig -s 10.0.2.300
+ipconfig /net/ether1
+exit

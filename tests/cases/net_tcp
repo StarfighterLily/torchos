@@ -1,0 +1,20 @@
+# net_tcp: TCP with the host, by way of QEMU's own (N7): bytes both ways with their CRCs, many connections at once, and the
+# same with a hundredth of the frames each way dropped, a hundredth sent twice and a hundredth overtaken.
+cmdline: root=rom nonet
+vm: qemu
+net: virtio
+peer: test
+cpus: 1 4
+timeout: 300
+---
+ipconfig
+tcptest -n 1 10.0.2.2!{test}
+tcptest -n 5m 10.0.2.2!{test}
+tcptest -k -c 8 -n 300k 10.0.2.2!{test}
+echo drop 1% >/net/ether0/ctl; echo dup 1% >/net/ether0/ctl; echo reorder 1% >/net/ether0/ctl
+tcptest -p -n 8m 10.0.2.2!{test}
+tcptest -g -n 2m 10.0.2.2!{test}
+tcptest -k -c 4 -n 200k 10.0.2.2!{test}
+echo drop 10% >/net/ether0/ctl
+tcptest -p -n 300k 10.0.2.2!{test}
+exit

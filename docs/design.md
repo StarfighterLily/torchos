@@ -189,11 +189,11 @@ while a process sleeps: correct from day one, as Torch on Flare's single-kernel-
 memory, and the busiest paths (pipes, Hearth reads, the network) get their own locks, measured with
 `/dev/sysstat` and `#k/prof` ([kernel.md](kernel.md), "Locks").
 
-**D9. TCP/IP in the kernel, written for Torch.** *Proposed, open.* The `/net` interface is Plan 9's, and ARP, IPv4,
-ICMP and UDP are small. TCP is the large part (about 4,000 lines done properly). The alternative is lwIP's TCP behind
-Torch's `/net` interface, which is mature and BSD-licensed but brings its own threading model. Recommendation: write
-Torch's own, since TCP is well specified, test it against QEMU's and VirtualBox's NAT and a Linux host, and fall back
-to lwIP if it stalls the roadmap ([network.md](network.md)).
+**D9. TCP/IP in the kernel, written for Torch.** The `/net` interface is Plan 9's, and ARP, IPv4, ICMP and UDP are
+small. TCP is the large part. The alternative was lwIP's TCP behind Torch's `/net` interface, which is mature and
+BSD-licensed but brings its own threading model. The owner chose Torch's own (2026-11-30), since TCP is well specified. It's
+an engine that knows nothing of IP, processes or locks, so that the host can run two of them against each other over
+a wire that loses, repeats and reorders ([network.md](network.md)); as built it's a thousand lines.
 
 **D10. Crypto from small audited libraries.** Monocypher (X25519, ChaCha20-Poly1305, BLAKE2b, Argon2) for pairing,
 sealed links, Ash's hashes and the key store; BearSSL for TLS to the outside world. Both are small, C, permissively
@@ -265,6 +265,5 @@ These need the owner's answer; the docs carry a default for each meanwhile.
 | Which laptop exactly? 64-bit CPU? BIOS or UEFI? Its disk controller, network chip, touchpad? | Assume a 64-bit Intel laptop of about 2010 with AHCI, PS/2 keyboard and touchpad, Intel or Realtek Ethernet ([bringup.md](bringup.md)) |
 | Which phone? Does its boot loader unlock? Is it supported by mainline Linux (postmarketOS)? | Assume a Qualcomm phone with fastboot and a mainline device tree |
 | C (D2) or another language? | C17 |
-| Torch's own TCP or lwIP (D9)? | Torch's own |
 | Licence for Torch's code | MIT or ISC, compatible with every library listed |
 | How early does self-hosting (D14) matter? | Last (N14) |

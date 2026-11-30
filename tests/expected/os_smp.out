@@ -40,6 +40,7 @@ still here 4
 % ls /lib
 motd
 namespace
+ndb/
 startup
 % spin 4 20
 b9d0c69aa3e3841b

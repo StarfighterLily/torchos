@@ -6,7 +6,7 @@ ARM phones and boards. It started life on Flare, a 16-bit fantasy computer, as a
 same shape and the same ideas, freed from 64 KB address spaces and 52 KB of kernel, and turned into something
 with an identity of its own.
 
-**Status (2026-11-16): design.** Nothing of native Torch is built yet. These documents say what will be built,
+**Status: being built**, milestone by milestone: [log.md](log.md)'s table says what there is. These documents say what will be built,
 why, and in what order. They follow the Flare docs' habits: each one says what's decided, gives the reasons, and is
 corrected as the work proves it wrong.
 

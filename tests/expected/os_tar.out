@@ -5,6 +5,9 @@ Torch: light it and see.
 a lib/
 a lib/motd
 a lib/namespace
+a lib/ndb/
+a lib/ndb/common
+a lib/ndb/local
 a lib/startup
 a bin/echo
 % tar czf /dev/sdC1/tape2 /lib/motd
@@ -12,6 +15,9 @@ a bin/echo
 lib/
 lib/motd
 lib/namespace
+lib/ndb/
+lib/ndb/common
+lib/ndb/local
 lib/startup
 bin/echo
 % x=`{tar tvf /dev/sdC1/tape lib/motd}
@@ -25,6 +31,9 @@ lib/motd
 x lib/
 x lib/motd
 x lib/namespace
+x lib/ndb/
+x lib/ndb/common
+x lib/ndb/local
 x lib/startup
 x bin/echo
 % walk
@@ -34,6 +43,9 @@ x bin/echo
 ./lib
 ./lib/motd
 ./lib/namespace
+./lib/ndb
+./lib/ndb/common
+./lib/ndb/local
 ./lib/startup
 % cmp /lib/motd lib/motd
 % cmp /bin/echo bin/echo

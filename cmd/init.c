@@ -18,7 +18,8 @@
  * boot image after it, at / and /bin. Then the namespace is made from
  * /lib/namespace, the root's, in a clean namespace, and $rootdisk set to
  * the disk the root is on (sdC0), for /lib/startup; the live system has
- * none.
+ * none. The words nonet and notime on the command line set $nonet and $notime, for
+ * the same.
  */
 
 enum {
@@ -62,6 +63,27 @@ bootarg(char *name, char *buf, int n)
 			snprint(buf, n, "%s", f[i] + len + 1);
 			return 1;
 		}
+	return 0;
+}
+
+/* is the word alone on it? */
+static int
+bootword(char *word)
+{
+	char cmd[Ncmd], *f[64];
+	int fd, k, i, nf;
+
+	if((fd = open("#c/bootargs", OREAD)) < 0)
+		return 0;
+	k = read(fd, cmd, sizeof cmd - 1);
+	close(fd);
+	if(k <= 0)
+		return 0;
+	cmd[k] = 0;
+	nf = getfields(cmd, f, nelem(f), 1, " \t\n");
+	for(i = 0; i < nf; i++)
+		if(strcmp(f[i], word) == 0)
+			return 1;
 	return 0;
 }
 
@@ -367,6 +389,10 @@ main(int argc, char *argv[])
 		newns(nil, "/lib/namespace");
 	if(rootdisk[0] != 0)
 		putenv("rootdisk", rootdisk);
+	if(bootword("nonet"))
+		putenv("nonet", "1");
+	if(bootword("notime"))
+		putenv("notime", "1");
 	if(dirstat("/lib/startup", &d) == 0)
 		run(startup, 0, msg, sizeof msg);
 	for(;;){

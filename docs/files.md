@@ -48,7 +48,7 @@ manage many units (disks, network interfaces, serial ports) list them as directo
 | `#m` pointer | `/dev` | `mouse`, `touch`, `cursor`, `pointerctl` (only `mouse` until N8) |
 | `#A` audio | `/dev` | `audio`, `audioctl`, `audiostat` |
 | `#t` serial | `/dev` | `eia0`, `eia0ctl`, `eia0status`... |
-| `#l` Ethernet | `/net` | `ether0/`: `clone`, `addr`, `stats`, `ifstats`, `N/data`, `N/ctl` |
+| `#l` Ethernet | `/net` | `ether0/`: `clone`, `addr`, `ctl`, `stats`, `ifstats`, `N/data`, `N/ctl`, `N/type` |
 | `#I` IP | `/net` | `ipifc/`, `iproute`, `arp`, `tcp/`, `udp/`, `icmp/`, `ndb`, `ipselftab` ([network.md](network.md)) |
 | `#u` USB | `/dev/usb` | Host controllers, devices and endpoints, for the USB drivers in user mode ([platforms.md](platforms.md)) |
 | `#P` platform | `/dev` | `cputype`, `cpus`, `pci`, `irqs`, `power`, `acpi/` (raw tables), `platformctl` |
@@ -171,7 +171,7 @@ shares `init`'s namespace, so every shell has them:
 
 ```
 ramfs -s tmp; mount -c /srv/tmp /tmp      # N4
-ndb/cs; mount -a /srv/cs /net             # N7
+dns; cs                                   # N7: each mounts itself, after what's at /net
 ```
 
 A namespace built later from this file (`newns`) mounts them from their posts with lines of its own, as `ns`

@@ -32,6 +32,12 @@ struct Vdesc {
  * waits with vqwait for the device to give it back. One chain at a time
  * on a queue, for now: the driver keeps others off it until vqwait
  * returns (virtio-blk by #S's lock on the disk).
+ *
+ * Or (virtio-net) it gives the device many buffers, a descriptor each: the
+ * slot, which the driver chooses among those the device hasn't got
+ * (vqadd), and is told of as the device finishes with it (vqget). None of
+ * it waits, and the driver's own lock keeps a queue to one process at a
+ * time. The two ways aren't mixed on one queue.
  */
 struct Vq {
 	Vdev	*dev;
@@ -62,9 +68,15 @@ struct Vdev {
 
 Vdev*	vdevopen(Pcidev*, int type);		/* nil if it isn't a modern virtio device of that type */
 uvlong	vdevfeatures(Vdev*);			/* what the device offers */
-u32	vdevcfg32(Vdev*, int off);		/* its own configuration; 0 outside it */
+u8	vdevcfg8(Vdev*, int off);		/* its own configuration; 0 outside it */
+u32	vdevcfg32(Vdev*, int off);
 u64	vdevcfg64(Vdev*, int off);
 int	vdevstart(Vdev*, uvlong features, int nvq, int size, char *name);	/* agree, set up queues; -1 if refused */
 void	vdevfail(Vdev*);			/* give up on the device: no more DMA, reset it, tell it */
 void	vqput(Vq*, Vdesc *chain, int n);	/* give the device a chain of n descriptors; error if it failed */
 u32	vqwait(Vq*);				/* wait for the device to give it back; the bytes it wrote */
+void	vqadd(Vq*, int slot, u64 pa, u32 len, int flags);	/* give the device the buffer at pa; told of it by vqkick */
+void	vqkick(Vq*);				/* there are buffers it hasn't been told of */
+int	vqget(Vq*, u32 *len);			/* a slot the device has finished with, and the bytes it wrote; -1 if there's none */
+void	vqintr(Vq*, int on);			/* ask for an interrupt as buffers are finished with, or not to be */
+int	vqready(void*);				/* has the device (the Vq) finished with any? For sleep */

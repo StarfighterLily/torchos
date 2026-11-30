@@ -1,0 +1,48 @@
+.TH TCPTEST 1
+.SH NAME
+tcptest \- TCP, checked
+.SH SYNOPSIS
+.B tcptest
+[
+.B -gkpv
+] [
+.B -n
+.I bytes
+] [
+.B -c
+.I conns
+]
+.I address
+.PP
+.B tcptest -s
+.I address
+.SH DESCRIPTION
+.I Tcptest
+gets a million bytes
+.RB ( -n ;
+a
+.B k
+or
+.B m
+after the number multiplies) from
+.I address
+and puts as many there, each with a CRC, and says
+.B ok
+if they were what was sent.
+.B -g
+only gets and
+.B -p
+only puts;
+.B -k
+does both over one connection;
+.B -c
+has so many going at once;
+.B -v
+says how long each took.
+.PP
+.B -s
+answers, in the background;
+.I tools/netpeer.py
+does on another system.
+.SH SEE ALSO
+.IR ether (3)

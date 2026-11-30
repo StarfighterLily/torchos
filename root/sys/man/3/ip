@@ -1,0 +1,129 @@
+.TH IP 3
+.SH NAME
+ip, tcp, udp, icmp, ipifc \- the Internet protocols
+.SH SYNOPSIS
+.nf
+.B bind #I /net
+.B /net/arp
+.B /net/iproute
+.B /net/ipselftab
+.B /net/ndb
+.BI /net/ proto /clone
+.BI /net/ proto /stats
+.BI /net/ proto / n /ctl
+.BI /net/ proto / n /data
+.BI /net/tcp/ n /listen
+.BI /net/ proto / n /local
+.BI /net/ proto / n /remote
+.BI /net/ proto / n /status
+.fi
+.SH DESCRIPTION
+.B #I
+has a directory for each protocol:
+.BR tcp ,
+.BR udp ,
+.B icmp
+and
+.BR ipifc ,
+the interfaces. In each is a directory for each conversation.
+.PP
+Opening
+.B clone
+makes a conversation; the open file is its
+.BR ctl ,
+which reads as its number. A
+.B ctl
+opened by its name reads as the commands that make the conversation what it is. A conversation goes when nobody has any of its files open, though TCP keeps one
+until the other end has what was written, and a minute more if it closed first (Time_wait; when there are 1,024 conversations, the most there may be, the oldest of those gives way).
+.PP
+All but
+.BR ipifc 's
+take
+.TP
+.BI connect " address" ! "port " [ localport ]
+call it. For TCP, this returns when the call is answered, or refused.
+.TP
+.BI announce " " [ address !] port
+take what comes to a port, on any address of this machine's or on one. Port 0 is one of the kernel's choosing (icmp hasn't announce).
+.TP
+.BI ttl " n"
+how many machines a packet may go through.
+.PP
+.B local
+and
+.B remote
+are the two ends, as
+.IB address ! port\fR,
+and
+.B status
+the conversation's state and counts. A read that finds nothing waits.
+.SS TCP
+.B data
+is a stream of bytes; a read at its end gives 0, and after an error the error
+.RB ( "connection reset" ,
+.BR "connection timed out" ).
+Opening an announced conversation's
+.B listen
+waits for a call, and the open file is then the
+.B ctl
+of the call's own conversation; 64 calls may wait. Other commands are
+.BR "nagle on" | off
+(small writes wait to be sent together while something is unacknowledged),
+.BI keepalive " ms" \fR| off
+(the other end is asked whether it's there after so long a silence), and
+.BR hangup ,
+which ends the conversation with a reset. Closing a conversation with something unread resets it too.
+.SS UDP
+Each write of
+.B data
+is a datagram and each read one, as much of it as fits. An announced conversation must have had
+.B headers
+written to its ctl to be written to: each datagram then has 52 bytes before it, the other end's address, this end's, the interface's, 16 bytes
+each as IPv6 would have them, then the two ports.
+.SS ICMP
+A write of
+.B data
+is an echo request, whose identifier and checksum are filled in; a read gives the answers to it, and errors about it.
+.SS Interfaces
+Interface 0 is the loopback. Another, made through
+.BR clone ,
+takes
+.BI "bind ether " path
+(an interface of
+.IR ether (3)),
+.BI add " address mask\fR,"
+.BI remove " address\fR,"
+.BI mtu " n"
+and
+.BR unbind ,
+and stays, once it's bound, until it's unbound. A mask may be written as
+.BR /24 .
+.SS The rest
+.B iproute
+reads as the routes, and takes
+.BI add " network mask gateway\fR,"
+.BI remove " network mask " [ gateway ]
+and
+.BR flush .
+A network's own route comes and goes with the address on it. Packets go by the longest mask, and nothing is forwarded.
+.B arp
+is what's known of the Ethernets' machines; it takes
+.BR flush ,
+.BI add " address ether"
+and
+.BI del " address\fR."
+.B ipselftab
+lists this machine's addresses, and the interface each is on.
+.B ndb
+is text anybody may write, for
+.IR cs (4)
+and
+.IR dns (4)
+to read:
+.IR ipconfig (8)
+puts there what DHCP said.
+.SH SEE ALSO
+.IR dial (2),
+.IR ether (3),
+.IR ipconfig (8),
+.IR netstat (1)

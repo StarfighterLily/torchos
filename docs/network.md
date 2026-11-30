@@ -11,12 +11,12 @@ D9 (Torch's own TCP) and D10 (crypto libraries) are in [design.md](design.md).
 |-|-|-|
 | Ethernet drivers | Kernel, `drivers/` | virtio-net, Intel e1000/e1000e, Realtek RTL8139/8169, USB CDC-ECM/NCM (through `#u` and a user-mode driver) |
 | `#l` | Kernel | Each interface as `/net/etherN/`: frames in and out by EtherType, statistics |
-| `#I` | Kernel | ARP, IPv4, ICMP, UDP, TCP; interfaces, routes, connections as files. IPv6 later |
+| `#I` | Kernel (`port/ip/`) | ARP, IPv4, ICMP, UDP, TCP; interfaces, routes, connections as files. IPv6 later |
 | `cs`, `dns` | User mode | Names to addresses: the connection server and the DNS resolver, both file servers |
 | `ipconfig` | User mode | DHCP, or static configuration, writing `/net/ipifc` |
 | `listen` | User mode | Accepts calls on announced ports and runs a program for each |
 | `tinderbox`, `seal` | User mode | Keys, pairing, and encrypted 9P between your machines |
-| `hget`, `ping`, `con`, `netstat`, `timesync`, `import`, `export`, `carry`... | User mode | The programs |
+| `hget`, `ping`, `dial`, `call`, `netstat`, `snoopy`, `timesync`, `ndbq`, `import`, `export`, `carry`... | User mode | The programs. (`call` is Plan 9's `con`, a name no file can have on Windows, where Torch is built) |
 
 ## `/net`
 
@@ -26,16 +26,20 @@ D9 (Torch's own TCP) and D10 (crypto libraries) are in [design.md](design.md).
 
 ```
 % ls /net/ether0
-addr  clone  ifstats  stats
+addr  clone  ctl  ifstats  stats
 % cat /net/ether0/addr
 525400123456
 ```
+
+`#l` reads and writes don't need the big lock. A driver gives it an `Ether` (`include/net.h`): its kernel process
+hands each frame received to `etheriq`, and its `transmit`, called by whoever has put a frame on the queue, takes as
+many as the card has room for. A packet is a `Block`, one allocation with room in front for every layer's header.
 
 `#I` configures IP on top. An interface is made by `clone` and set up through its `ctl`, which reads back as the
 commands that set it up (principle 4):
 
 ```
-% cat /net/ipifc/0/ctl
+% cat /net/ipifc/1/ctl
 bind ether /net/ether0
 add 10.0.2.15 255.255.255.0
 mtu 1500
@@ -48,7 +52,7 @@ add 10.0.2.0 255.255.255.0 10.0.2.15
 
 ### Connections
 
-Each protocol is a directory of connections. To call out (Plan 9's protocol exactly):
+Each protocol is a directory of connections ("conversations"). To call out (Plan 9's protocol exactly):
 
 1. Open `/net/tcp/clone`. Reading it gives the connection's number, N; the open file is `/net/tcp/N/ctl`.
 2. Write `connect 93.184.215.14!80` to it.
@@ -59,8 +63,22 @@ until a call comes and returns the `ctl` of a new connection for it. Each connec
 files say where it goes and what state it's in. The library's `dial`, `announce`, `listen` and `accept` do these
 steps.
 
+A `ctl` opened through `clone` or `listen` reads as the number; opened by its name it reads, by principle 4, as the
+commands that make the conversation what it is (`connect 93.184.215.14!80 50123`, `ttl 64`, `nagle on`...). Written
+back, `connect` and `announce` of what's already so do nothing. A conversation goes when nobody has any of its files
+open and its protocol has done with it: TCP keeps one until what was written has been acknowledged and then, if it
+closed first, for a minute (Time_wait), its buffers given back. Each protocol has at most 1,024; one more takes the place of
+the oldest in Time_wait, and if there's none fails. 64 calls wait to be taken by `listen`; a SYN past them drops
+the oldest that hasn't been answered, or itself.
+
+A conversation its program has closed with something still to send has two minutes to send some of it before it's
+given up, and goes, like one in Time_wait, when the slot is wanted.
+
+There's no half-close, as in Plan 9: closing the last file ends both directions, and if something received was never read, or comes
+after, the other end gets a reset, as RFC 9293 has it.
+
 UDP connections are the same, with `headers` written to the `ctl` for a server that wants each datagram's source.
-`/net/icmp` does pings.
+`/net/icmp` does pings: what's written to its `data` is an echo request, what's read the answers and errors about it.
 
 ### Names: `cs` and `dns`
 
@@ -68,7 +86,9 @@ UDP connections are the same, with `headers` written to the `ctl` for a server t
 `/net/tcp/clone 93.184.215.14!443` (one line per address to try). `cs` knows service names from `/lib/ndb/common`
 (`http 80`, `https 443`, `9fs 564`, `torch 17019`...), machines from `/lib/ndb/local` and the network's DHCP answer,
 and asks `dns` for the rest. `dns` is a caching resolver mounted at `/net/dns`: write `example.com ip`, read the
-answers. Both are file servers started by `/lib/startup`.
+answers. It asks the servers DHCP named, which do the looking; it doesn't walk from the root. Both are file servers
+started by `/lib/startup`, `dns` first, so that `cs`'s namespace has it. `ndbq` asks either by hand. A query is worked
+on by a process of its own (lib9p's `srvwork`), so that one name nobody answers for holds up no other.
 
 `/lib/ndb/local` holds what the owner wants named:
 
@@ -79,33 +99,53 @@ sys=phone   ether=a4c1389e0011
 
 ## Configuring
 
-`ipconfig` (run by `/lib/startup` for each Ethernet interface with a cable) does DHCP: discovers, requests, writes the
-address, route and DNS servers, and renews in the background. `ipconfig -s 192.168.1.40/24 192.168.1.1` sets a
-static address. Since the interface and route files read back as commands, a working configuration can be saved
-(`cat /net/ipifc/0/ctl /net/iproute > /adm/net`) and replayed.
+`ipconfig` (run by `/lib/startup` for each Ethernet interface, in the background) does DHCP: discovers, requests, writes the
+address, route and DNS servers (these to `/net/ndb`), and renews in the background. It speaks DHCP in frames, through `#l`: the IP stack
+needn't be able to send from an address it hasn't got, and one interface's has nothing to do with another's. `ipconfig -s 192.168.1.40/24 -g 192.168.1.1` sets a
+static address, `-u` takes whatever there is away, and `-w` waits until there's one. Since the interface and route files read back as commands, a working configuration can be saved
+(`cat /net/ipifc/1/ctl` and `/net/iproute`, each to a file of its own) and replayed: the first to a new interface's `ctl`.
 
-`timesync` sets the clock by SNTP once the network is up, writing `/dev/time`; machines without a battery-backed clock
+`timesync` sets the clock by SNTP once the network is up, writing `/dev/time` as a second begins; machines without a battery-backed clock
 (phones under Torch, sometimes) depend on it.
 
 ## The IP stack
 
-`#I` is written for Torch (D9, open) in `kernel/port/ip/`:
+`#I` is written for Torch (D9) in `kernel/port/ip/`: `devip.c` (the files), `ipifc.c` (interfaces and routes), `arp.c`,
+`ip.c`, `icmp.c`, `udp.c`, `tcp.c` (TCP's conversations) over `tcb.c` (its engine), `netlog.c`.
+
+**One lock**, `iplock`, is held by whoever is in the stack: the card's process bringing a frame in, a process that
+reads or writes, the timers' process. It's a `QLock`, so there's no interrupt off for a checksum, but nothing waits while it's held, and user memory is never
+touched with it: what's written is copied into the kernel first, and what's read is copied out after, into or out of TCP's own buffers by the
+one reader and one writer a conversation lets in at a time. None of it needs the big lock. Finer ones when measurement asks.
+A packet to ourselves is queued for the loopback's process, so the stack is never entered from inside itself. The two processes (`kiploop`,
+`kiptimer`) are made when a conversation is first opened.
+
+**The engine** is one end of one connection: segments and the program's reads and writes go in, segments come out
+through a function its caller provides, and time is a number it's given. `make hosttest` runs two of them against
+each other over a simulated wire (`tests/host/tcptest.c`), thousands of rounds: loss, repeats, reordering, a slow or stopped reader, a
+shared rate with a queue, the other end vanishing, memory refused, forged segments that must do no harm, and any segments at all.
+
 
 | | |
 |-|-|
-| ARP | A cache per interface, with retries and timeouts; gratuitous ARP on address change |
-| IPv4 | Forwarding off by default; fragment reassembly (a timeout and a memory cap); checksums in software, or offloaded where the driver offers |
-| ICMP | Echo, unreachable, time exceeded; answers are rate limited |
+| ARP | 256 entries, the longest silent giving way; four tries a second apart, up to 8 packets waiting; asked again after five minutes; a gratuitous one when an address is added |
+| IPv4 | Never forwards (Torch isn't a router). Fragments put together, 32 packets and 256 KB at most, for 30 seconds; ones that overlap drop the packet. Checksums in software |
+| ICMP | Echo, unreachable, time exceeded; answers are rate limited. An unreachable about a TCP segment is believed only if the segment's number is one that's out (RFC 5927), and ends only a call being made; "fragmentation needed" makes segments smaller |
 | UDP | Ports, checksums, `headers` mode |
-| TCP | RFC 9293: the state machine, retransmission with RTT estimation (RFC 6298), slow start and congestion avoidance (NewReno), fast retransmit and recovery, window scaling, timestamps, SACK later; keepalives off unless asked. Connections' memory (send and receive buffers, 64 KB each by default, growing to 1 MB) counts against the process's commit |
+| TCP | RFC 9293: the state machine, retransmission with RTT estimation (RFC 6298), slow start and congestion avoidance (NewReno), fast retransmit and recovery, limited transmit, window scaling, timestamps and PAWS (RFC 7323), challenge ACKs (RFC 5961), numbers that can't be guessed (RFC 6528); SACK later; keepalives off unless asked. Each way has a ring buffer, 64 KB, doubled up to 1 MB when it's what holds the transfer back; what comes out of order goes straight to its place in the ring (32 pieces), so an end that sends a byte at a time costs no more. The buffers count against the machine's commit |
 | Loopback | `/net/ipifc` has a loopback interface for 127.0.0.1 |
 | IPv6 | Later: the files and dial strings already allow it, as Plan 9's did |
 
+A card's process that has had 64 frames and finds more lets the programs that compute have their turn (`etherturn`): a flood slows the machine, but doesn't
+stop it. What waits to be read is bounded and committed: 256 KB a UDP or ICMP conversation and a conversation of `#l`'s, 1 MB of packets to ourselves.
+
+One thing is done otherwise than RFC 9293: the window is taken from a segment that acknowledges more, whatever its sequence number (a retransmission's
+is old), where the RFC looks at the sequence number first. By its rule an old window stays with a newer `SND.UNA`, and its end is past what was ever offered.
+
 Testing: QEMU's user networking and VirtualBox's NAT are the first peers; then a Linux host on a bridged or host-only
 network, with `iperf3`-style transfers (a Torch `tcptest`), packet captures (`snoopy` on Torch, Wireshark on the host)
-and fault injection in `#l` (`ctl` takes `drop 1%`, `reorder 1%`, `dup 1%`, for tests only).
-
-If writing TCP stalls the roadmap, the fallback (D9) is lwIP's TCP behind the same `/net` files.
+and fault injection in `#l` (an interface's `ctl` takes `drop 1%`, `reorder 1%`, `dup 1%`, each way, for tests only). `nettest` checks
+the files themselves through the loopback.
 
 ## TLS
 
@@ -196,7 +236,9 @@ A profile can bind less (`/lib/export/backup`: only what Ash needs) and set `dev
 ## Developing against the host
 
 For development, an unsealed 9P link to the PC hosting the VM is allowed when the kernel's command line says
-`devhost=10.0.2.2!5640`: `/lib/startup` then mounts that server at `/n/host` with `import -u`. The repository has
+`devhost=10.0.2.2!5640`: `/lib/startup` then mounts that server at `/n/host` (`import -d`). Until sealed links come (N13), `import` and
+`export` are only this: `-u`, unsealed, which `export` refuses without `devhost=`. `export` serves the namespace it's started in as it is
+then, each request that may wait in a process of its own. The repository has
 `tools/u9srv.py`, a small 9P2000 server that exports a directory of the host's (default: `build/share/`). It works
 the same in QEMU (user networking reaches the host at `10.0.2.2`), VirtualBox's NAT, and on a real laptop on the same
 LAN (with the host's address), so a program built on the PC can be run on Torch without rebuilding an image

@@ -1,0 +1,25 @@
+# net_http: hget (N7): a page with its length, in chunks, and to the connection's end; none; one that's moved, and one that
+# always has; one that stops short; what isn't there, isn't HTTP, isn't a url.
+cmdline: root=rom nonet
+vm: qemu
+net: virtio
+peer: http
+---
+ipconfig
+hget http://10.0.2.2:{http}/
+hget -v http://10.0.2.2:{http}/motd
+hget 10.0.2.2:{http}/big | wc
+hget -o /tmp/big http://10.0.2.2:{http}/big; hget 10.0.2.2:{http}/big | cmp /tmp/big -; wc /tmp/big
+hget 10.0.2.2:{http}/empty | wc -c
+hget 10.0.2.2:{http}/chunked
+hget 10.0.2.2:{http}/nolength
+hget 10.0.2.2:{http}/moved
+hget 10.0.2.2:{http}/round
+hget 10.0.2.2:{http}/short
+hget 10.0.2.2:{http}/nosuch
+hget '10.0.2.2:{http}/no such'
+hget 10.0.2.2:{http}/junk
+hget https://10.0.2.2/
+hget ftp://10.0.2.2/
+hget http:///x
+exit

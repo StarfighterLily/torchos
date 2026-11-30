@@ -1,0 +1,79 @@
+Torch x86_64
+Torch: light it and see.
+% ipconfig
+% dns -x 10.0.2.2!{dns}
+% cs
+% ls /net /srv
+/net:
+arp
+cs
+dns
+ether0/
+icmp/
+ipifc/
+iproute
+ipselftab
+ndb
+tcp/
+udp/
+/srv:
+cs
+dns
+tmp
+% ndbq tcp!10.0.2.2!http
+/net/tcp/clone 10.0.2.2!80
+% ndbq tcp!torch.test!http
+/net/tcp/clone 192.0.2.1!80
+% ndbq net!two.torch.test!9fs
+/net/tcp/clone 192.0.2.2!564
+/net/tcp/clone 192.0.2.3!564
+% ndbq udp!alias.torch.test!dns
+/net/udp/clone 192.0.2.1!53
+% ndbq tcp!big.torch.test!1 | wc -l
+     16
+% ndbq tcp!loop.torch.test!1
+ndbq: loop.torch.test has no address
+% ndbq tcp!nosuch.torch.test!1
+ndbq: no such name: nosuch.torch.test
+% ndbq tcp!torch.test!nosuch
+ndbq: unknown service: nosuch
+% ndbq tcp!torch.test!70000
+ndbq: unknown service: 70000
+% ndbq frob!torch.test!1
+ndbq: unknown network: frob
+% ndbq tcp!torch.test
+ndbq: no service named
+% ndbq tcp!!http
+ndbq: no machine named
+% ndbq icmp!10.0.2.2
+/net/icmp/clone 10.0.2.2!0
+% ndbq tcp!*!torch
+/net/tcp/clone *!17019
+% ndbq 'tcp!$dns!dns'
+/net/tcp/clone 10.0.2.3!53
+% ndbq 'tcp!$nosuch!dns'
+ndbq: no nosuch is known
+% echo 'sys=desk ip=192.0.2.9 ip=192.0.2.10' >>/net/ndb; ndbq tcp!desk!http
+/net/tcp/clone 192.0.2.9!80
+/net/tcp/clone 192.0.2.10!80
+% ndbq -d torch.test
+torch.test ip 192.0.2.1
+% ndbq -d torch.test ip
+torch.test ip 192.0.2.1
+% ndbq -d 192.0.2.1 ptr
+192.0.2.1 ptr torch.test
+% ndbq -d alias.torch.test cname
+alias.torch.test cname torch.test
+% ndbq -d big.torch.test | wc -l
+     32
+% ndbq -d nosuch.torch.test
+ndbq: no such name: nosuch.torch.test
+% ndbq -d torch.test frob
+ndbq: name [ip|ptr|cname]
+% hget http://host.torch.test:{http}/motd
+Light it and see.
+% hget http://nosuch.torch.test/
+hget: nosuch.torch.test: no such name: nosuch.torch.test
+% ndbq -d silent.torch.test & sleep 1; ndbq -d torch.test
+torch.test ip 192.0.2.1
+% exit

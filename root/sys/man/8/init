@@ -86,6 +86,17 @@ and with it the machine.
 .I Init
 ignores notes.
 .PP
+The words
+.B nonet
+and
+.B notime
+on the kernel's command line set
+.B $nonet
+and
+.B $notime
+to 1, for
+.BR /lib/startup .
+.PP
 .B init=
 .I path
 on the kernel's command line runs another program as process 1, in the namespace the kernel makes:

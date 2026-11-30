@@ -1,0 +1,35 @@
+.TH LISTEN 8
+.SH NAME
+listen \- run a command for each call
+.SH SYNOPSIS
+.B listen
+[
+.B -b
+] [
+.B -n
+.I calls
+]
+.I address command
+[
+.I arg ...
+]
+.SH DESCRIPTION
+.I Listen
+announces
+.I address
+(as
+.BR tcp!*!7000 ;
+see
+.IR dial (2))
+and runs the command for each call that comes, with the connection as its standard input and output.
+.B -b
+has it go into the background once it's announced, and
+.B -n
+end after so many calls.
+.SH EXAMPLES
+.EX
+% listen -b tcp!*!echo cat
+.EE
+.SH SEE ALSO
+.IR dial (1),
+.IR export (8)

@@ -14,7 +14,8 @@ What was done, what was found, and what moved, milestone by milestone, newest la
 | N4 Namespaces, 9P, copy-on-write, commit, shared text | Done in QEMU, BIOS and UEFI: namespaces, `bind`/`mount`/`unmount`, unions, `#s`, `devmask`/`nomount`, `/proc/n/ns`; `#M` and 9P, `wstat`, `lib9p`, `ramfs` and `/tmp`, `rofs`, `sandbox`; copy-on-write `rfork` and commit; `RFMEM`, `segattach`, `rendezvous`, semaphores, libc's `Lock`, `libthread`; the image cache (shared text) and `/proc/n/segment`; `#g`; `limit mem`; the ctl grammar and the replay test (`replay`, `os_replay`); Flare's `os_ns`, `os_mount`, `os_srv` and `os_heap` (its `heap` half) in native form; every session also in VirtualBox (BIOS, EFI) |
 | N5 Disks and Hearth | Done: QEMU and VirtualBox, BIOS and UEFI: PCI enumeration (ECAM and the ports), `#P/pci`, `pci`; MSI and MSI-X (`pciintrenable`); PCI drivers; the virtio core, virtio-blk, `#S` (`ctl`, `data`, write protection); GPT and MBR partitions; AHCI; the block cache; Hearth's format and shared code, `mkhearth` and `hearthck` on the host, `make hosttest` (ASan); the journal; `#H` (attach, detach, trees, the 5-second commit, `fsync`), `chmod` `mv` `touch` `fcalls`, the crash test (`tools/crashtest.py`); root selection; Torch's own `mkhearth` and `hearthck`; `disk.img`, which boots on VirtualBox's AHCI; `libfat`, `fatfs`, `mkfat`, `/n/boot`; `libregexp`, `libflate`; `cp cmp diff df du ed gzip gunzip tar test walk`; Flare's `os_files`, `os_ed`, `os_tar` and `os_heap`'s `ed` half in native form; 200 crash runs; the disks' write caches flushed (and 20 runs of the power cut, what wasn't flushed lost); clustered writes and read-ahead; the index of large directories; files removed while open freed after a crash; the superblock's copy; `hearthck -f` |
 | N6 Every CPU | Done: QEMU (1, 2, 4 and 8 CPUs) and VirtualBox (1 and 2; this host hasn't the CPUs for more), BIOS and UEFI: the other CPUs, the big lock, run queues a CPU, stealing, ageing, `wired`; IPIs and TLB shootdown; page caches a CPU; faults, pipes, semaphores and `rendezvous` out of the big lock; `#k/prof`, `/dev/random`, `/dev/sysstat` a CPU; `spin`, `torture smp`, Flare's `os_smp`. **Owed**: ranks for the locks, checked; more of the kernel out of the big lock, as measurement says |
-| N7 onwards | Not started |
+| N7 The network | Done: QEMU (virtio-net, e1000) and VirtualBox (its 82540EM), BIOS and UEFI: `#l`; `#I` (ARP, IPv4, ICMP, UDP, TCP, loopback), TCP's engine fuzzed on the host; `ipconfig`, `cs`, `dns`, `ndbq`, `timesync`, `listen`, `dial`, `call`, `ping`, `netstat`, `hget`, `snoopy`; `import` and `export` unsealed, `devhost=`, `u9srv.py`; `netlog`; `nettest`, `tcptest`. **Owed**: SACK; IPv6; interrupts for the e1000 (N10's `_PRT`); a Linux peer on a bridged network |
+| N8 onwards | Not started |
 
 ## 2026-11-16: N0, and the first part of N1
 
@@ -2354,4 +2355,56 @@ N6, every CPU.
 
 ### Next
 
-N7, the network: `#l` with virtio-net and e1000. D9 (Torch's own TCP or lwIP) is still the owner's to answer; the default is Torch's own. Answer: Torch's own TCP
+N7, the network: `#l` with virtio-net and e1000. D9 (Torch's own TCP or lwIP) is the owner's to answer. (Answered: Torch's own.)
+
+## 2026-11-30: N7, the network
+
+### Done
+
+- **`#l`** (`devether.c`, `block.c`, `include/net.h`): conversations, counts, and a `ctl` that makes it a bad network (`drop`, `dup`, `reorder`). **virtio-net**
+  (the virtio core gives a device many buffers now: `vqadd`, `vqget`, `vqintr`) and Intel's **e1000**, which is polled on the tick.
+- **`#I`** (`port/ip/`): interfaces, routes, ARP, IPv4 with fragments, ICMP, UDP, TCP, the loopback, all under one QLock, `iplock`, and none of it under the
+  big lock ([network.md](network.md), "The IP stack"). A `ctl` opened by name reads as commands; a conversation goes when it's done with.
+- **TCP's engine** (`tcb.c`) knows no kernel: `tests/host/tcptest.c` runs two of them over a simulated wire, with ASan and UBSan.
+- **Programs**: `ipconfig` (DHCP through `#l`), `cs`, `dns`, `ndbq`, `ping`, `hget`, `dial`, `call`, `listen`, `netstat`, `snoopy`, `timesync`, `import`, `export`, `tcptest`, `nettest`. libc's
+  `dial` and its kind; `libip`. lib9p's `srvwork`: a request worked on by a process of its own, flushed by a note, and fids that stay while a request has them.
+- **The host**: `netpeer.py` (the tests' other end), `u9srv.py`, `netlog.py`; `net:` and `peer:` in a case; `qemu.py` has a card, and `--devhost` (`make run DEVHOST=1`) serves `build/share`.
+- **Tests**: nine cases, `net_*`; `hosttest`'s `tcptest` and `netmsgtest` (damaged DNS and DHCP); a page for each program, device and library. Re-recorded after reading the diffs:
+  those that list `/bin`, `/lib`, `/n` or a namespace (`fat_files os_boot os_calls os_heap os_mount os_ns os_rc os_rc2 os_replay os_sandbox os_smp os_srv os_tar pci_pc root_hearth root_rom`).
+- **Results**: 100 MB each way with the host, a hundredth of the frames dropped, a hundredth repeated and a hundredth overtaken each way, CRCs right: put in 23 s, get in 126 s (QEMU's
+  own TCP does the recovering there); without faults 6 MB/s each way. `test-all` 192, but for one or two of the old timing failures below in a run; `test-smp` 96; `test-vbox` 126, 66 skipped (QEMU's hardware, or more CPUs than the host has); `hosttest` 38.
+
+### Found
+
+- **RFC 9293's window rule moves the window's end past what was told**: after a retransmission (an old sequence number, a new acknowledgement) `SND.UNA` moves and the window doesn't.
+  The simulated wire saw it in its first minute. A window is taken from a segment that acknowledges more, whatever its sequence number.
+- **Others the host test found** in the engine: a keepalive from an end whose probe of the window had been taken wasn't answered, and it hung up; a timeout on a long steady path before the other
+  end's delayed acknowledgement (the floor is under the variation now); acknowledgements numbered at the window's edge looked like keepalives, and their answers like a loss; the window's end crept back
+  by up to 31 bytes a segment, rounded down to the scale; a forged segment older than the window but not than the buffer could raise the window.
+- **The kernel review** found, among others: `listen` setting the count of a call's open files to 1 when somebody else had one open (its memory freed under the listener); `netstat` looking at a call nobody had taken, and so ending it;
+  a refused call that could succeed, the error being set after the waiter was woken; a flood that kept a CPU; caches emptied by `commit` without the big lock; a connection its program had closed, kept for ever by an end
+  that shuts its window; queues nobody had committed; a full transmit ring with no interrupt asked for in time; acknowledgements numbered from `snxt`, which a timeout moves back; echoes answered to broadcast addresses. All fixed.
+- **`cmd/con.c` can't be opened on Windows**: `con` is the console, and the build waited for someone to type the source. The program is `call`.
+- `wakeup` can't be skipped because `Rendez.p` is nil when looked at without its lock: the sleeper may be between its test and its sleep.
+- 1,024 conversations last seventeen seconds of a busy server, each a minute in Time_wait: the oldest gives way.
+- QEMU's user networking on Windows never refuses a call to a port nobody listens on.
+- VirtualBox's card says its link is down for a moment after it's reset.
+- `nettest` sleeping on `&` to start a server raced with it: `listen -b` and `tcptest -s` go into the background once they're announced.
+- **Three old timing failures**, seen while the suite runs four machines at once, and no oftener than at the last commit, built beside this and run in turn (6 in six runs of `os_*` there, 3 here; with the host kept busy, `os_torture` 2
+  in 6 on each): `os_proc` found its `sleep` still `Ready`, not having waited for it to start (it does now); `os_torture`'s "one that only computes is run"; and `os_smp` on one CPU counts a process
+  too many after `kill count; wait`. The last isn't explained.
+- **Mutations** of the engine, 37: 17 lived at first, and the host test grew checks for the windows told, acknowledgements' numbers, small segments, what a loss does, Time_wait, closing early and an end that never reads. What lives now makes it only
+  slower (no resending on a partial acknowledgement, no limited transmit, no restart after a silence, fast retransmit but for the speed test) or changes nothing seen in the rounds run (an acknowledgement from before the window, which the window's own rule ignores; the answer to a keepalive, and answering every old acknowledgement, which other seeds catch).
+
+### Accepted for now
+
+- `kernel/port/` is at 82% of its budget, 5,500 lines of it this. N8's `#v`, and Ash and Lantern being user mode, fit; Hearth's and the network's later wants need watching.
+- What `os_smp` on one CPU counts now and then (above) is to be found out.
+- No half-close. A conversation closed with something unread is reset, which loses what it wrote and the other end hadn't had: a server that answers before it has read all that was sent.
+- A flush that comes between a worker's looking for one and its beginning to wait is missed until the wait ends (lib9p). One reader waits for another unkillably, as in pipes.
+- The stack is one lock: two CPUs in it take turns. No checksum offload, no SACK; a copy into the kernel and one out.
+- `dns` trusts the servers DHCP named. `timesync` sets whole seconds, as `/dev/time` takes.
+
+### Next
+
+N8, Lantern: `#v`, `#m`'s tablet and the cursor, `libgfx`.

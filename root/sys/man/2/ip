@@ -1,0 +1,75 @@
+.TH IP 2
+.SH NAME
+ipfmt, parseip, ipcksum, ndbopen, dnsparse, dhcpparse \- network addresses, databases and messages
+.SH SYNOPSIS
+.nf
+.B #include <ip.h>
+.PP
+.B char* ipfmt(u32 addr, char *buf)
+.B char* parseip(char *s, u32 *addr)
+.B int parseaddr(char *s, u32 *addr)
+.B int maskbits(u32 mask)
+.B u16 ipcksum(uchar *p, long n, u32 sum)
+.B int myetheraddr(uchar *ea, char *dir)
+.B u32 udpgetip(uchar*)
+.B void udpputip(uchar*, u32)
+.PP
+.B Ndb* ndbopen(char **files)
+.B Ndbtuple* ndbsearch(Ndb*, int *at, char *attr, char *val)
+.B char* ndbget(Ndbtuple*, char *attr)
+.B void ndbclose(Ndb*)
+.PP
+.B int dnsquestion(uchar *m, int id, char *name, int type)
+.B int dnsparse(uchar *m, int n, int id, Dnsans*)
+.B void dhcpbuild(uchar *m, uchar *ea, int type, u32 xid, u32 ci, u32 addr, u32 server)
+.B int dhcpparse(uchar *m, int n, uchar *ea, u32 xid, Dhcp*)
+.fi
+.SH DESCRIPTION
+Addresses are IPv4's, as numbers: 10.0.2.15 is 0x0a00020f.
+.I Ipfmt
+makes one text, in
+.B Ipaddrlen
+bytes.
+.I Parseip
+takes one from the front of a string and returns what's after it, or nil;
+.I parseaddr
+the whole of a string, 0 or -1.
+.I Maskbits
+is a mask's length, or -1 if it isn't a mask.
+.I Ipcksum
+is the Internet checksum of bytes and a sum so far.
+.I Myetheraddr
+reads the address of the Ethernet whose directory is
+.IR dir .
+.I Udpgetip
+and
+.I udpputip
+are for the addresses in UDP's headers
+.RI ( ip (3)).
+.PP
+.I Ndbopen
+reads
+.IR ndb (6)
+files, as many of those named as there are.
+.I Ndbsearch
+gives the next entry, from
+.I *at
+on (0 at first), with that attribute and value (any value, if
+.I val
+is nil);
+.I ndbget
+an entry's value for an attribute.
+.PP
+.I Dnsquestion
+makes a DNS question in 512 bytes and returns its length.
+.I Dnsparse
+takes the answers to the name and type in the Dnsans from a message that may be anything: 0, 1 if it was cut short, -1 if it isn't the answer.
+.I Dhcpbuild
+and
+.I dhcpparse
+are the same for DHCP.
+.SH SOURCE
+.B /sys/src/lib/libip
+.SH SEE ALSO
+.IR dial (2),
+.IR ndb (6)

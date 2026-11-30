@@ -9,8 +9,8 @@
  * The virtio core: a virtio device on PCI (Virtual I/O Device Version 1.2,
  * OASIS, 4.1), found through the vendor capabilities that say where in its
  * BARs each part of it is, brought up in the order 3.1.1 gives, and its
- * split virtqueues (2.7). A queue's interrupt only wakes its waiter; with
- * no MSI-X the waiter polls instead.
+ * split virtqueues (2.7). An interrupt only wakes whoever waits on each queue;
+ * with no MSI-X the waiter polls instead.
  *
  * Every number the device sees is little-endian, as the CPUs Torch runs on
  * are. The rings are in ordinary memory, which the device reads and writes
@@ -64,6 +64,7 @@ enum {
 	Pcicapptr = 0x34,
 
 	Anointr	= 1,		/* the available ring's flags: don't interrupt (2.7.7) */
+	Unonotify = 1,		/* the used ring's: don't notify (2.7.10) */
 };
 
 static char Evirtio[] = "virtio device failed";
@@ -242,10 +243,18 @@ vdevfeatures(Vdev *d)
 }
 
 /*
- * The device's own configuration: 32 bits at off, or 64 read again until
+ * The device's own configuration: 8 or 32 bits at off, or 64 read again until
  * its generation says no change came between the halves (4.1.4.3.1). 0
  * outside it.
  */
+u8
+vdevcfg8(Vdev *d, int off)
+{
+	if(d->dev == nil || off < 0 || (u32)off >= d->devlen)
+		return 0;
+	return r8(d->dev, off);
+}
+
 u32
 vdevcfg32(Vdev *d, int off)
 {
@@ -437,4 +446,57 @@ vqwait(Vq *q)
 	len = elem[2*(q->lastused % q->size) + 1];
 	q->lastused++;
 	return len;
+}
+
+void
+vqadd(Vq *q, int slot, u64 pa, u32 len, int flags)
+{
+	u16 idx;
+
+	q->desc[slot].addr = pa;
+	q->desc[slot].len = len;
+	q->desc[slot].flags = flags;
+	q->desc[slot].next = 0;
+	idx = q->avail[1];
+	q->avail[2 + idx % q->size] = slot;
+	__atomic_thread_fence(__ATOMIC_SEQ_CST);	/* the buffer and its place before the count (2.7.13.3.1) */
+	q->avail[1] = idx + 1;
+}
+
+void
+vqkick(Vq *q)
+{
+	__atomic_thread_fence(__ATOMIC_SEQ_CST);
+	if((q->used[0] & Unonotify) == 0)
+		*q->notify = q->idx;
+}
+
+int
+vqready(void *a)
+{
+	return vqdone(a);
+}
+
+int
+vqget(Vq *q, u32 *len)
+{
+	volatile u32 *elem;
+	u32 id;
+
+	if(!vqdone(q))
+		return -1;
+	__atomic_thread_fence(__ATOMIC_SEQ_CST);	/* its idx before the element it counts */
+	elem = (volatile u32*)(q->used + 2);
+	id = elem[2*(q->lastused % q->size)];
+	*len = elem[2*(q->lastused % q->size) + 1];
+	q->lastused++;
+	return id < q->size ? (int)id : -1;	/* a device that makes no sense is one with no more */
+}
+
+/* only a hint either way (2.7.7): the device may already be on its way to one */
+void
+vqintr(Vq *q, int on)
+{
+	q->avail[0] = on && q->dev->intr ? 0 : Anointr;
+	__atomic_thread_fence(__ATOMIC_SEQ_CST);	/* before the caller's last look at the used ring */
 }

@@ -1,0 +1,44 @@
+.TH NDB 6
+.SH NAME
+ndb \- the network database
+.SH SYNOPSIS
+.nf
+.B /lib/ndb/common
+.B /lib/ndb/local
+.B /net/ndb
+.fi
+.SH DESCRIPTION
+An ndb file is entries, each a line of pairs
+.IB attr = value
+with blanks between them, and the indented lines that follow it. A value with blanks in it is in double quotes.
+.B #
+begins a comment.
+.PP
+.B /lib/ndb/common
+has the services by name, an entry for each:
+.BI tcp= name " port=" number\fR.
+.B /lib/ndb/local
+is the owner's, for machines:
+.BI sys= name
+or
+.BI dom= name
+and an
+.B ip=
+or several.
+.B /net/ndb
+is what the network said of itself
+.RI ( ipconfig (8)):
+.BR ip ,
+.BR ipmask ,
+.BR ipgw ,
+.BR dns ,
+.BR dnsdomain ,
+.BR ntp .
+.SH EXAMPLES
+.EX
+tcp=http port=80
+sys=laptop ip=192.168.1.40
+.EE
+.SH SEE ALSO
+.IR ip (2),
+.IR cs (4)

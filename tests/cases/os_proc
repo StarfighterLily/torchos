@@ -6,6 +6,7 @@ cmdline: root=rom
 ps | wc -l
 for(f in /proc/*/status) { s=`{cat $f}; if(~ $s(1) rc) echo $s(1) $s(3); if(! ~ $s(1) rc) echo $s(1) $s(2) $s(3) }
 sleep 100 &
+\w500;
 for(f in /proc/*/status) { s=`{cat $f}; if(~ $s(1) sleep) echo $s(1) $s(2) }
 kill sleep
 wait; echo $status

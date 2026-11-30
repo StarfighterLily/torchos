@@ -1,0 +1,58 @@
+.TH CS 4
+.SH NAME
+cs \- the connection server
+.SH SYNOPSIS
+.B cs
+[
+.B -s
+.I name
+] [
+.B -m
+.I mtpt
+]
+.SH DESCRIPTION
+.I Cs
+serves a file,
+.BR cs ,
+to which an address is written
+.RI ( dial (2)
+says what they look like) and from which the ways to dial it are then read, one to a read: a clone file, and what to write to the ctl it gives.
+It's posted as
+.B /srv/cs
+and mounted after what's at
+.BR /net ;
+.B -m
+mounts it elsewhere, and
+.B -s
+only posts it, as
+.IR name .
+.PP
+A machine's name is looked for as a
+.B sys
+or
+.B dom
+in
+.B /lib/ndb/local
+and
+.BR /net/ndb ,
+then in
+.BR /net/dns ,
+if
+.IR dns (4)
+was there when cs started. A service's is in
+.BR /lib/ndb/common .
+Files that change are read again.
+.BI $ attr
+is the first value of
+.I attr
+there. A query that takes time holds up no other.
+.SH EXAMPLES
+.EX
+% ndbq net!example.com!http
+/net/tcp/clone 93.184.215.14!80
+.EE
+.SH SEE ALSO
+.IR ndbq (1),
+.IR dial (2),
+.IR dns (4),
+.IR ndb (6)

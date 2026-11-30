@@ -16,12 +16,12 @@ kernel/
                pci.c (enumeration, BARs, MSI: the same wherever there is PCI) sdpart.c (GPT and MBR, for #S)
                bcache.c (the block cache) devhearth.c (#H: Hearth's trees, over the shared code)
                hearth/*.c (fmt.c the format, fs.c alloc.c inode.c dir.c, journal.c, check.c hearthck: shared with the host tools and libhearth)
-               ip/*.c
+               block.c (packets) devether.c (#l) ip/*.c (#I: devip.c ipifc.c arp.c ip.c icmp.c udp.c tcp.c, tcb.c TCP's engine, netlog.c)
                lock.c cons.c tty.c (the line discipline) kbd.c mouse.c random.c devkern.c (#k)
   x86_64/      entry.S trap.c mmu.c apic.c ioapic.c acpi.c pci.c (configuration space) hpet.c tsc.c rtc.c smp.c fpu.c
                boot-limine.c
   arm64/       entry.S trap.c mmu.c gic.c timer.c dtb.c smp.c fpu.c boot-limine.c boot-linux.c
-  drivers/     virtio.c (the PCI transport, virtqueues) virtio-blk.c ahci.c nvme.c ide.c e1000.c rtl8169.c xhci.c ehci.c i8042.c uart16550.c pl011.c
+  drivers/     virtio.c (the PCI transport, virtqueues) virtio-blk.c virtio-net.c ahci.c nvme.c ide.c e1000.c rtl8169.c xhci.c ehci.c i8042.c uart16550.c pl011.c
                hda.c ac97.c fb.c simplefb.c ...
   include/     u.h (types), lib.h, port.h (Proc, Mach, Chan...), archfns.h, error.h, hearthsys.h (what Hearth's
                shared code is given); dat.h and fns.h per arch
@@ -176,7 +176,7 @@ process to write on a shared page died, whoever had used the memory. Torch keeps
   per process that could write it, and shared segments (`segattach`'s and `#g`'s), once each.
 - Every operation that adds to it checks first and fails with `out of memory` if it would pass the limit: `rfork`
   (counting the parent's writable pages), `exec` (before the old image is released, so the failure is reported to a
-  program that still exists), `brk`, `segattach`, `size` written to a `#g` segment's `ctl`, a pipe's buffer, a kernel
+  program that still exists), `brk`, `segattach`, `size` written to a `#g` segment's `ctl`, a pipe's buffer, a network conversation's buffers, a kernel
   stack. What a segment commits is counted in its process tree's `limit mem` too ("Limits", below), which can
   refuse it first.
 - **Stacks** commit 256 KB when made (more if `exec`'s arguments need it). Growing past what's committed commits
@@ -389,10 +389,10 @@ with others waiting it stands aside for a moment until one has it.
 **Stage 2: finer locks**, in the order measurement says (`biglock`'s waits in `/dev/sysstat`, and `#k/prof`). Out of the big lock
 so far (N6): the scheduler's queues, the page allocator and the heap, timers and the console, which have their own locks; **page faults** (a process's
 list of segments only it changes; a segment's pages have its lock); **reading and writing pipes** (`Dev.nobig`: `pread` and
-`pwrite` take the big lock for any other device); `semacquire`, `tsemacquire`, `semrelease`, `rendezvous`, `sleep`, `alarm`, `nsec` and
+`pwrite` take the big lock for any other device); the network, `#l` and `#I`, whose stack has one lock of its own ([network.md](network.md)); `semacquire`, `tsemacquire`, `semrelease`, `rendezvous`, `sleep`, `alarm`, `nsec` and
 `errstr`. What such a path comes to need of the rest, it takes the big lock for: a stack's commit (which may empty the caches), and the close
 of a file whose last reference it finds it has. Next, as measurement says: the
-system calls that only read (`read` on Hearth through the block cache, `stat`), then the IP stack. `biglock` stays around what hasn't been converted. Lock order is documented in
+system calls that only read (`read` on Hearth through the block cache, `stat`). `biglock` stays around what hasn't been converted. Lock order is documented in
 `port.h`, at `Lock`; checks of it in debug builds (a rank for each lock) are to come. Checked now: a process leaving its CPU with an `ilock`
 held, a shootdown sent or user memory touched with one, and a lock waited for half a minute, each a panic.
 
@@ -508,6 +508,8 @@ program could exhaust has a limit that fails cleanly:
 | Union members | Unlimited (each is a mount entry) |
 | Posts in `#s` | 1,024, for the machine |
 | Segments in `#g` | 64, for the machine; each is committed whole |
+| Network conversations | 1,024 a protocol, for the machine (TCP's in Time_wait give way); 16 an Ethernet interface in `#l` |
+| Network interfaces, routes | 1,024, 256 |
 | Requests outstanding on one 9P connection | 1,024, abandoned ones (a client killed while it waited) included |
 | Mounts nested (a connection that is a file in a mounted tree) | 4 deep |
 | CPUs | 64 |

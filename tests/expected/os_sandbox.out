@@ -35,6 +35,8 @@ more
 bind '#c' /dev
 bind -a '#m' /dev
 bind -c '#e' /env
+bind '#I' /net
+bind -a '#l' /net
 mount -c '#s/tmp' /tmp
 bind -c '#p' /proc
 % sandbox ls /proc /srv
@@ -71,6 +73,8 @@ mount -c '#|/data' /
 bind '#c' /dev
 bind -a '#m' /dev
 bind -c '#e' /env
+bind '#I' /net
+bind -a '#l' /net
 bind -c /tmp/v /tmp
 bind -c '#p' /proc
 % sandbox -ro / -bind /dev /n rc -c 'ls /n/cons /n/mouse /dev/mouse'
@@ -96,6 +100,8 @@ rc: /dev/cons: file system read-only
 mount -c '#|/data' /
 mount -c '#|/data' /dev
 bind -c '#e' /env
+bind '#I' /net
+bind -a '#l' /net
 bind -c '#p' /proc
 % sandbox -nonet -bind '#p' /proc rc -c 'ns; cat /proc/$pid/ctl'
 bind '#c' /dev

@@ -1,0 +1,55 @@
+Torch x86_64
+Torch: light it and see.
+% ipconfig -w; echo $status
+
+% dial nosuch!1
+dial: nosuch!1: unknown network: nosuch
+% listen -b tcp!*!7000 cat
+% listen -b tcp!*!7001 rc -c 'l=`{read}; echo heard $"l; echo twice $"l'
+% listen tcp!*!7000 cat
+listen: announce tcp!*!7000: the port is in use
+% netstat
+tcp  0    Listen        0.0.0.0!7000           0.0.0.0!0
+tcp  1    Listen        0.0.0.0!7001           0.0.0.0!0
+% echo one or two | dial 127.0.0.1!7001
+heard one or two
+twice one or two
+% dial 127.0.0.1!7001 rc -c 'echo from a command; cat >[1=2]'
+heard from a command
+twice from a command
+% { echo hi there; echo bye } | dial 10.0.2.2!{chat}
+hello
+HI THERE
+so long
+% call -l 10.0.2.2!{chat}
+hello
+a line edit
+A LINE EDIT
+bye
+so long
+% call 10.0.2.2!{chat}
+hello
+KEYS
+% 
+% echo back
+back
+% call 127.0.0.1!9
+call: 127.0.0.1!9: connection refused
+% snoopy -q -n 4 -f icmp & sleep 0.5; ping -q -n 2 -i 200 10.0.2.2; wait
+icmp 10.0.2.15 > 10.0.2.2 echo request seq 0 len 64
+icmp 10.0.2.2 > 10.0.2.15 echo reply seq 0 len 64
+icmp 10.0.2.15 > 10.0.2.2 echo request seq 1 len 64
+icmp 10.0.2.2 > 10.0.2.15 echo reply seq 1 len 64
+sent 2 received 2
+% snoopy -q -n 2 -f arp & sleep 0.5; echo flush >/net/arp; ping -q -n 1 10.0.2.2; wait
+arp who is 10.0.2.2? tell 10.0.2.15
+arp 10.0.2.2 is 52550a000202
+sent 1 received 1
+% timesync -no 10.0.2.2!{sntp} >/tmp/off; wc -l /tmp/off
+      1 /tmp/off
+% timesync -do 10.0.2.2!{sntp} >[2]/dev/null; timesync -n 127.0.0.1!1
+timesync: no answer
+% kill listen; kill cat; ipconfig -u; ping -q -n 1 10.0.2.2
+kill: cat: no such process
+ping: 10.0.2.2: no route
+% exit

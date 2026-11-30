@@ -1,0 +1,85 @@
+Torch x86_64
+Torch: light it and see.
+% ls /net/ether0
+addr
+clone
+ctl
+ifstats
+stats
+% cat /net/ether0/addr; echo; cat /net/ether0/ctl
+525400123456
+# virtio-net
+# link up
+drop 0%
+reorder 0%
+dup 0%
+% ping -q -n 1 10.0.2.2
+ping: 10.0.2.2: no route
+% ipconfig -d
+offered 10.0.2.15
+/net/ipifc/1/ctl: add 10.0.2.15 255.255.255.0
+/net/iproute: add 0.0.0.0 0.0.0.0 10.0.2.2
+% cat /net/ndb /net/ipifc/1/ctl /net/iproute /net/ipselftab
+ip=10.0.2.15 ipmask=255.255.255.0 ipgw=10.0.2.2
+	dns=10.0.2.3
+bind ether /net/ether0
+add 10.0.2.15 255.255.255.0
+mtu 1500
+add 127.0.0.0 255.0.0.0 127.0.0.1
+add 10.0.2.0 255.255.255.0 10.0.2.15
+add 0.0.0.0 0.0.0.0 10.0.2.2
+127.0.0.1 0
+10.0.2.15 1
+% ping -q -n 3 -i 10 10.0.2.2
+sent 3 received 3
+% ping -q -n 2 -i 10 -s 6000 10.0.2.2
+sent 2 received 2
+% cat /net/arp
+# 10.0.2.2 52550a000202 ether0 ok
+% echo flush >/net/arp; cat /net/arp; ping -q -n 1 10.0.2.2
+sent 1 received 1
+% echo drop 101% >/net/ether0/ctl
+echo: write error: bad percentage: 101%
+% echo drop x >/net/ether0/ctl
+echo: write error: bad percentage: x
+% echo frob >/net/ether0/ctl
+echo: write error: unknown control message: frob
+% echo drop 0.5% >/net/ether0/ctl; echo dup 2% >/net/ether0/ctl; cat /net/ether0/ctl
+# virtio-net
+# link up
+drop 0.50%
+reorder 0%
+dup 2%
+% echo help >/net/ether0/ctl; cat /net/ether0/ctl
+drop N%
+reorder N%
+dup N%
+% replay /net
+/net/ether0/ctl
+/net/ipifc/N/ctl
+% echo drop 100% >/net/ether0/ctl; ping -q -n 2 -i 10 10.0.2.2; echo drop 0% >/net/ether0/ctl
+sent 2 received 0
+% echo bind ether /net/ether0 >/net/ipifc/0/ctl
+echo: write error: already bound
+% ipconfig
+% ipconfig -u; cat /net/ndb /net/iproute; ls /net/ipifc
+add 127.0.0.0 255.0.0.0 127.0.0.1
+0/
+clone
+stats
+% ping -q -n 1 10.0.2.2
+ping: 10.0.2.2: no route
+% ipconfig -s 10.0.2.77/24 -g 10.0.2.2; cat /net/ipifc/1/ctl /net/iproute
+bind ether /net/ether0
+add 10.0.2.77 255.255.255.0
+mtu 1500
+add 127.0.0.0 255.0.0.0 127.0.0.1
+add 10.0.2.0 255.255.255.0 10.0.2.77
+add 0.0.0.0 0.0.0.0 10.0.2.2
+% ping -q -n 2 -i 10 10.0.2.2
+sent 2 received 2
+% ipconfig -s 10.0.2.300
+ipconfig: bad address: 10.0.2.300
+% ipconfig /net/ether1
+ipconfig: /net/ether1: file does not exist
+% exit

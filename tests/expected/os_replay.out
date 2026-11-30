@@ -51,6 +51,7 @@ history on
 /dev/consctl
 /dev/sdC0/ctl
 /n/seg/r/ctl
+/net/ipifc/N/ctl
 /proc/N/ctl
 % replay /n/seg
 /n/seg/r/ctl

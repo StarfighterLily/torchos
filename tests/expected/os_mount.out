@@ -46,7 +46,7 @@ ns: mount -c '#|/data' /n
 mcalls: ends
 unmount /n: 0
 the server: ''
-ls /n: boot seg
+ls /n: boot host seg
 mount: 0
 cat /n/hello: hello, world
 the server killed: kill
@@ -54,7 +54,7 @@ read: -1 i/o on hungup channel
 ls /n: i/o on hungup channel
 unmount: 0
 mount -a: 0
-ls /n: bad badstat big err hello late log motd namespace slow startup sub w
+ls /n: bad badstat big err hello late log motd namespace ndb slow startup sub w
 cat /n/hello: hello, world
 create in the union: -1 mounted directory forbids creation
 ns: mount -c '#s/tmp' /tmp
@@ -88,6 +88,8 @@ bind '#p' /proc
 bind -c '#e' /env
 bind -c '#s' /srv
 bind -c '#g' /n/seg
+bind '#I' /net
+bind -a '#l' /net
 mount -c '#s/tmp' /tmp
 % ls /tmp
 % echo hello >/tmp/x
@@ -144,10 +146,12 @@ bind '#p' /proc
 bind -c '#e' /env
 bind -c '#s' /srv
 bind -c '#g' /n/seg
+bind '#I' /net
+bind -a '#l' /net
 mount -c '#s/tmp' /tmp
 mount -c '#|/data' /n
 % cat /proc/$pid/ns | wc -l
-     10
+     12
 % ramfs -s two
 % ls /srv
 tmp
@@ -178,12 +182,15 @@ bind '#p' /proc
 bind -c '#e' /env
 bind -c '#s' /srv
 bind -c '#g' /n/seg
+bind '#I' /net
+bind -a '#l' /net
 mount -c '#s/tmp' /tmp
 mount -c '#s/two' /n
 mount -a '#s/tmp' /n
 % unmount /n
 % ls /n
 boot/
+host/
 seg/
 % ps | wc -l
       7

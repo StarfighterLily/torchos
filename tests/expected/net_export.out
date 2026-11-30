@@ -1,0 +1,88 @@
+Torch x86_64
+Torch: light it and see.
+% import tcp!127.0.0.1!564 / /n/seg
+import: sealed links aren't here yet: -u for one that isn't
+% import -u tcp!127.0.0.1!564 / /n/seg
+import: tcp!127.0.0.1!564: connection refused
+% echo | export
+export: sealed links aren't here yet: -u for one that isn't
+% n=`{ps | wc -l}
+% listen -b tcp!*!564 export -u
+% import -u tcp!127.0.0.1!564 / /n/seg
+% ls /n/seg
+adm/
+bin/
+dev/
+env/
+home/
+lib/
+n/
+net/
+proc/
+srv/
+sys/
+tmp/
+% cat /n/seg/dev/sysname; echo
+torch
+% cat /n/seg/proc/1/status | wc -l
+      1
+% ls /n/seg/net
+arp
+icmp/
+ipifc/
+iproute
+ipselftab
+ndb
+tcp/
+udp/
+% cmp /n/seg/bin/rc /bin/rc; /n/seg/bin/echo run from there
+run from there
+% echo in tmp >/n/seg/tmp/x; cat /tmp/x; mv /n/seg/tmp/x /n/seg/tmp/y; cat /n/seg/tmp/y; chmod -w /tmp/y; echo no >/n/seg/tmp/y
+in tmp
+in tmp
+rc: /n/seg/tmp/y: permission denied
+% mkdir /n/seg/tmp/d; echo f >/n/seg/tmp/d/f; ls -l /n/seg/tmp/d | wc -l; rm /n/seg/tmp/d; rm -r /n/seg/tmp/d; ls /tmp; rm -f /tmp/y
+      1
+rm: /n/seg/tmp/d: directory not empty
+y
+% cat /n/seg/nonesuch
+cat: /n/seg/nonesuch: file does not exist
+% ls /n/seg/tmp/../../../..
+adm/
+bin/
+dev/
+env/
+home/
+lib/
+n/
+net/
+proc/
+srv/
+sys/
+tmp/
+% sleep 1000 & echo kill >/n/seg/proc/$apid/ctl; wait $apid; echo $status
+kill
+% ping -q -n 2 -i 10 127.0.0.1
+sent 2 received 2
+% @{ bind /n/seg/net /net; ping -q -n 2 -i 10 127.0.0.1 }
+sent 2 received 2
+% import -u tcp!127.0.0.1!564 /lib/ndb /tmp; ls /tmp; unmount /tmp
+common
+local
+% import -u tcp!127.0.0.1!564 /../.. /tmp
+import: mount /tmp: no such tree
+% import -u tcp!127.0.0.1!564 /nonesuch /tmp
+import: mount /tmp: file does not exist
+% cat /n/seg/dev/kbd
+% 
+% echo $status
+interrupt
+% tcptest -s tcp!127.0.0.1!5001
+% @{ bind /n/seg/net /net; tcptest -n 100k 127.0.0.1!5001 }
+ok
+% unmount /n/seg
+% kill listen; kill tcptest
+% while(! ~ `{ps | wc -l} $n) sleep 0.1
+% echo all gone
+all gone
+% exit

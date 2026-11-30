@@ -172,7 +172,7 @@ The order is the order of need: first what QEMU and VirtualBox present, then wha
 | IDE (legacy) | ✓ | ✓ (PIIX) | ✓ if set to IDE mode | | N10 | 600 |
 | NVMe | ✓ | ✓ | newer ones | | N10 | 900 |
 | virtio-net | ✓ | ✓ (optional) | | | N7 | 400 |
-| Intel e1000 (8254x) | ✓ | ✓ (default) | | | N7 | 800 |
+| Intel e1000 (8254x): polled on the tick, having no MSI, until `_PRT` (N10) | ✓ | ✓ (default) | | | N7 | 800 |
 | Intel e1000e (8257x and later) | ✓ | | ✓ often | | N10 | +400 |
 | Realtek RTL8169/8111 | | | ✓ often | | N10 | 800 |
 | xHCI (USB 3) | ✓ | ✓ | newer ones | (gadget is different) | N9 | 2,500 |

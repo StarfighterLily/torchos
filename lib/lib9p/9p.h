@@ -12,12 +12,22 @@
  * A flushed request is answered as usual, or by the server's flush
  * operation; Rflush follows its answer, as 9P requires.
  *
+ * What may take a while (a read of something that waits) goes to another
+ * process: srvwork(r, f) has f(r, err) called in one, sharing this one's
+ * memory, and its result (nil, or an error, which may be put in err) responded
+ * with; the server goes on meanwhile. Operations are called holding the
+ * server's lock, f without it: what f shares with them it holds
+ * srvlock(s) to touch. A fid stays while a request for it is unanswered.
+ * A flush of a request being worked on posts its process the note
+ * "flush", which interrupts what it waits in.
+ *
  * Needs <u.h>, <libc.h> and <fcall.h> first.
  */
 
 typedef struct Srv Srv;
 typedef struct Req Req;
 typedef struct Fid Fid;
+typedef struct Work Work;
 
 struct Fid {
 	u32	fid;
@@ -27,6 +37,7 @@ struct Fid {
 
 	/* the library's */
 	Fid	*next;
+	int	ref;		/* the table's, and each request's for it */
 	vlong	diroffset;	/* where the next directory read must start */
 	long	dirindex;	/* and the entry it starts at */
 };
@@ -50,6 +61,7 @@ struct Req {
 	char	*rbuf;		/* a read's answer goes here: ofcall.data */
 	char	*strs;		/* wstat's strings */
 	int	responded;
+	Work	*work;		/* who's at it, if srvwork was called */
 };
 
 /* an entry of a directory, for dirread9p: 0 and *d filled in, or -1 past the end */
@@ -80,11 +92,18 @@ struct Srv {
 	Fid	*fids;
 	Req	*reqs;		/* answered not yet */
 	int	nfid;
+	Lock	lk;
+	Work	*works;		/* processes srvwork has made */
+	Work	*idle;		/* those with nothing to do */
+	int	nwork;		/* processes */
 };
 
 void	srv(Srv*);		/* until the connection ends */
 void	postmountsrv(Srv*, char *name, char *mtpt, int flag);	/* srv in a new process: posted as /srv/name, mounted at mtpt (either may be nil) */
 void	respond(Req*, char *err);
+void	srvwork(Req*, char *(*f)(Req*, char *err));
+void	srvlock(Srv*);
+void	srvunlock(Srv*);
 void	readstr(Req*, char*);	/* the answer to a read of a file holding the string */
 void	readbuf(Req*, void*, long);
 void	dirread9p(Req*, Dirgen*, void*);	/* the answer to a read of a directory: entries from gen */

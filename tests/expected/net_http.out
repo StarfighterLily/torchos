@@ -1,0 +1,41 @@
+Torch x86_64
+Torch: light it and see.
+% ipconfig
+% hget http://10.0.2.2:{http}/
+<html>Torch's test page</html>
+% hget -v http://10.0.2.2:{http}/motd
+HTTP/1.1 200 OK
+Content-Type: text/plain
+Content-Length: 18
+
+Light it and see.
+% hget 10.0.2.2:{http}/big | wc
+   2000   22000  104890
+% hget -o /tmp/big http://10.0.2.2:{http}/big; hget 10.0.2.2:{http}/big | cmp /tmp/big -; wc /tmp/big
+   2000   22000  104890 /tmp/big
+% hget 10.0.2.2:{http}/empty | wc -c
+      0
+% hget 10.0.2.2:{http}/chunked
+first second
+% hget 10.0.2.2:{http}/nolength
+until the end
+% hget 10.0.2.2:{http}/moved
+Light it and see.
+% hget 10.0.2.2:{http}/round
+hget: 10.0.2.2:{http}/round: moved again and again
+% hget 10.0.2.2:{http}/short
+only this
+hget: the page stops short
+% hget 10.0.2.2:{http}/nosuch
+hget: 10.0.2.2/nosuch: 404 Not Found
+% hget '10.0.2.2:{http}/no such'
+hget: 10.0.2.2/no%20such: 404 Not Found
+% hget 10.0.2.2:{http}/junk
+hget: 10.0.2.2: that isn't http: not http at all
+% hget https://10.0.2.2/
+hget: https://10.0.2.2/: https isn't spoken yet
+% hget ftp://10.0.2.2/
+hget: ftp://10.0.2.2/: not a kind of url I know
+% hget http:///x
+hget: http:///x: no host in the url
+% exit

@@ -1,0 +1,46 @@
+.TH PING 1
+.SH NAME
+ping \- does a machine answer, and how soon?
+.SH SYNOPSIS
+.B ping
+[
+.B -q
+] [
+.B -n
+.I count
+] [
+.B -i
+.I ms
+] [
+.B -s
+.I bytes
+]
+.I address
+.SH DESCRIPTION
+.I Ping
+sends ICMP echoes to
+.IR address ,
+four of them
+.RB ( -n ),
+a second apart
+.RB ( -i ,
+in milliseconds), of 64 bytes
+.RB ( -s ,
+at least the header's 8), and says how long each answer took. Last comes a line with how many were sent and how many came back, which is
+all
+.B -q
+prints. An answer that isn't what was sent, or comes twice, is said so.
+.SH EXAMPLES
+.EX
+% ping -n 2 10.0.2.2
+0: 1279 us
+1: 1170 us
+sent 2 received 2
+.EE
+.SH SEE ALSO
+.IR ip (3),
+.IR snoopy (8)
+.SH DIAGNOSTICS
+The exit status is
+.B lost
+if any wasn't answered.

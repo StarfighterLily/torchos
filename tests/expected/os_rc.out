@@ -3,10 +3,11 @@ Torch: light it and see.
 % ls /lib; echo done
 motd
 namespace
+ndb/
 startup
 done
 % ls /bin | wc -l
-     55
+     71
 % wc < /lib/motd
       1       5      25
 % echo -n no newline; echo
@@ -26,8 +27,8 @@ Torch: light it and see.
 errors
 % wc -l /lib/motd /lib/startup
       1 /lib/motd
-      9 /lib/startup
-     10 total
+     14 /lib/startup
+     15 total
 % wc -c /nothing
 wc: /nothing: file does not exist
 % echo $status

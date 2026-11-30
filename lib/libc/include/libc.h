@@ -254,6 +254,17 @@ noreturn void	abort(void);
 int	newns(char *user, char *file);
 int	addns(char *user, char *file);
 
+/* dial.c: network calls (docs/network.md, "Connections") */
+enum {
+	Netdirlen = 64,		/* a conversation's directory, /net/tcp/5 */
+};
+int	dial(char *addr, char *local, char *dir, int *cfdp);	/* the data's fd; nil for what isn't wanted */
+int	announce(char *addr, char *dir);	/* the ctl's fd: the port is ours until it's closed */
+int	listen(char *dir, char *newdir);	/* wait for a call: its ctl's fd */
+int	accept(int cfd, char *dir);		/* and its data's */
+int	hangup(int cfd);
+char*	netmkaddr(char*, char *defnet, char *defsrv);	/* static */
+
 /* env.c: the environment is /env, a file per variable */
 char*	getenv(const char*);	/* the value, malloc'd; nil if not set */
 int	putenv(const char*, const char*);

@@ -1,9 +1,14 @@
 #!/bin/rc
 # /lib/startup: run once by init, before the first shell (docs/userland.md, "Startup").
-# The services come as their milestones do: the network (N7), Lantern (N8).
+# The services come as their milestones do: Lantern is N8's.
 # Its namespace is init's, so what it mounts every shell has.
 ramfs -s tmp
 mount -c /srv/tmp /tmp
 # the EFI partition of the disk the root is on, if there is one (init(8) sets rootdisk; fatfs(4))
 if(! ~ $#rootdisk 0 && ~ esp `{ls -p /dev/$rootdisk}) fatfs /dev/$rootdisk/esp /n/boot
+# the network, if there's a card and the command line hasn't the word nonet: names at once, the rest as it comes up
+if(! ~ $nonet 1 && test -e /net/ether0){
+	dns; cs
+	{ for(e in /net/ether*) ipconfig $e; import -d; if(! ~ $notime 1) timesync } &
+}
 cat /lib/motd

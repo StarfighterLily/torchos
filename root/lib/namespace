@@ -9,3 +9,5 @@ bind '#p' /proc
 bind -c '#e' /env
 bind -c '#s' /srv
 bind -c '#g' /n/seg
+bind '#I' /net
+bind -a '#l' /net

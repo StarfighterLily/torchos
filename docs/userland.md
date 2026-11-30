@@ -10,7 +10,7 @@ C (D2), statically linked (D6), built on the host until Ember's native compiler 
    ([storage.md](storage.md), "Choosing the root at boot"), binds it at `/` with `#R` behind it, builds the namespace from
    `/lib/namespace`, opens `/dev/cons` as fds 0, 1 and 2, and runs `/lib/startup` with rc.
 3. **`/lib/startup`** (V6's `/etc/rc`) is an rc script that starts the services. Each step can be disabled by a word
-   on the command line (`nonet`, `nolantern`):
+   on the command line (`nonet`, `notime`, `nolantern`):
 
 ```
 #!/bin/rc
@@ -18,10 +18,9 @@ C (D2), statically linked (D6), built on the host until Ember's native compiler 
 ramfs -s tmp; mount -c /srv/tmp /tmp         # /tmp; startup shares init's namespace, so every shell has it
 usb/start                                     # USB keyboards, mice, disks, Ethernet adapters
 if(! ~ $#rootdisk 0 && ~ esp `{ls -p /dev/$rootdisk}) fatfs /dev/$rootdisk/esp /n/boot   # the EFI partition
-if(! ~ $nonet 1){
-    for(e in /net/ether*) ip/ipconfig $e &
-    ndb/cs; ndb/dns; mount -a /srv/cs /net
-    timesync &
+if(! ~ $nonet 1 && test -e /net/ether0){
+    dns; cs
+    { for(e in /net/ether*) ipconfig $e; import -d; if(! ~ $notime 1) timesync } &
     tinderbox
     listen -t /lib/export tcp!*!torch &       # sealed calls from paired machines only
 }
@@ -51,9 +50,9 @@ links.
 | `libfat` | FAT12, FAT16 and FAT32 with long names: reading, changing and making them, for `fatfs` and `mkfat` ([storage.md](storage.md), "FAT") | Torch's |
 | `libthread` | CSP: `proccreate`, `threadcreate` (coroutines within a process), `Channel`, `send`, `recv`, `alt` | Plan 9's libthread |
 | `libhearth` | Hearth's own code (`kernel/port/hearth/`) for programs, with a block cache over a file descriptor and `hfill` for `mkhearth -r` ([storage.md](storage.md), "In the kernel: #H") | Torch's: the kernel's, shared |
-| `lib9p` | Writing 9P file servers: a `Srv` of operations, fids and tags handled, requests answered later, flush | Plan 9's lib9p; Flare's `fsrv.em` |
+| `lib9p` | Writing 9P file servers: a `Srv` of operations, fids and tags handled, requests answered later, or by a process of their own (`srvwork`), flush | Plan 9's lib9p; Flare's `fsrv.em` |
 | `libgfx` | Images, drawing, blits, text, fonts, PNG ([graphics.md](graphics.md)) | Torch's |
-| `libip` | Address parsing and formatting, checksums, `ndb` lookups | Plan 9's libip and libndb |
+| `libip` | Address parsing and formatting, checksums, `ndb` lookups, DNS's and DHCP's messages | Plan 9's libip and libndb |
 | `libsec` | Hashes, AEAD, X25519, Argon2 (Monocypher); TLS client (BearSSL); Noise handshakes for `seal` | Ports (D10) |
 | `libflate` | Deflate and inflate, and gzip's CRC, for `gzip`, PNG and `tar z` | Torch's, checked against Python's `zlib` (the same size within 0.1% at `-6`) |
 | `ape` | A POSIX subset over libc for ports: `open`/`read` with `errno`, `stdio`, `fork` on `rfork`, `dirent`, `time.h`; no signals beyond mapping notes, no `mmap` | Plan 9's APE, smaller |
@@ -93,13 +92,13 @@ C; then what native Torch adds. Each has a manual page (`man 1 name`).
 | Processes | `ps`, `kill`, `slay` (prints the kill commands, Plan 9's), `sleep`, `time`, `date`, `cal`, `cron`, `sandbox` |
 | Names | `bind`, `unmount`, `mount`, `ns`, `ramfs`, `srv`, `rofs`, `newns` |
 | Storage | `fatfs`, `mkfat`, `mkhearth`, `hearthck`, `ash`, `yesterday`, `inst`, `disk/part` (GPT editing), `disk/sd` (SMART and identify) |
-| Network | `ip/ipconfig`, `ip/ping`, `ndb/cs`, `ndb/dns`, `timesync`, `listen`, `dial`, `con` (a raw TCP terminal), `hget` (HTTP/HTTPS client), `netstat`, `snoopy` (packet capture as text) |
+| Network | `ipconfig`, `ping`, `cs`, `dns`, `ndbq` (asks them), `timesync`, `listen`, `dial`, `call` (a raw TCP terminal: Plan 9's `con`, which can't be a file's name on Windows), `hget` (HTTP client; HTTPS from N13), `netstat`, `snoopy` (packet capture as text) |
 | Machines | `pair`, `import`, `export`, `carry`, `seal`, `tinderbox` |
 | Screen | `lantern`, `play`, `screenshot` (writes the framebuffer as PNG), `img` (shows an image in a window), `clock` |
 | Devices | `usb/start` and the USB class drivers (`usb/kb`, `usb/mouse`, `usb/disk`, `usb/ether`), `pci`, `cpuinfo`, `power` |
 | Programming | `lisp` (from Flare), `man`, and later `ec` (Ember), `as`, `ld` (N14) |
 | System | `init`, `login`, `rc`, `inst`, `sysinfo` |
-| Tests | `torture` (every limit, every table, a system-call fuzzer: Flare's, extended), `tcptest`, `fstest`, `replay` (the ctl replay test), and the per-call checkers (`calls`, `fcalls`, `mcalls`, `heap`, `notes`) as on Flare; `keys` (raw keys, as hex) |
+| Tests | `torture` (every limit, every table, a system-call fuzzer: Flare's, extended), `tcptest`, `nettest`, `fstest`, `replay` (the ctl replay test), and the per-call checkers (`calls`, `fcalls`, `mcalls`, `heap`, `notes`) as on Flare; `keys` (raw keys, as hex) |
 
 ### Writing a program
 

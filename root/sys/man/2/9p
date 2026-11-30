@@ -1,6 +1,6 @@
 .TH 9P 2
 .SH NAME
-srv, postmountsrv, respond, readstr, readbuf, dirread9p \- writing 9P file servers
+srv, postmountsrv, respond, srvwork, srvlock, srvunlock, readstr, readbuf, dirread9p \- writing 9P file servers
 .SH SYNOPSIS
 .nf
 .B #include <u.h>
@@ -13,6 +13,12 @@ srv, postmountsrv, respond, readstr, readbuf, dirread9p \- writing 9P file serve
 .B void postmountsrv(Srv *s, char *name, char *mtpt, int flag)
 .PP
 .B void respond(Req *r, char *err)
+.PP
+.B void srvwork(Req *r, char *(*f)(Req *r, char *err))
+.PP
+.B void srvlock(Srv *s)
+.PP
+.B void srvunlock(Srv *s)
 .PP
 .B void readstr(Req *r, char *s)
 .PP
@@ -119,6 +125,21 @@ fills in one at a time, by number, returning -1 past the last. They set
 and the server still calls
 .IR respond .
 .PP
+.I Srvwork
+has another process, sharing this one's memory, call
+.I f
+and answer the request with what it returns: nil, or an error, which it may make in
+.I err
+(ERRMAX bytes). The server goes on meanwhile, so it's for what may take a while. Operations are called holding the server's lock and
+.I f
+isn't:
+.I srvlock
+and
+.I srvunlock
+are for what it shares with them. A fid stays while a request of its is unanswered. A flush of a request being worked on posts its process the note
+.BR flush ,
+which interrupts what it waits for. At most 64 processes are made, and then kept; past that the server does the work itself.
+.PP
 A flushed request is answered as usual, or by the server's
 .B flush
 operation, which gets the flush with
@@ -129,6 +150,6 @@ the request; Rflush is sent after that request's answer.
 .IR mnt (3),
 .IR mount (1)
 .SH BUGS
-One process does all the serving; there is no
-.I libthread
-yet.
+An operation that waits should be
+.IR srvwork 's:
+one that does so itself holds up the server.

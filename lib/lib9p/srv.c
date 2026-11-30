@@ -13,6 +13,7 @@
 enum {
 	Msize	= 8192 + IOHDRSZ,
 	Maxfid	= 16384,	/* per connection: a client that leaks fids fails cleanly */
+	Maxwork	= 64,		/* processes srvwork makes; past them it does the work itself */
 };
 
 void*
@@ -53,6 +54,17 @@ addfid(Srv *s, Fid *f)
 }
 
 static void
+putfid(Srv *s, Fid *f)
+{
+	if(f == nil || --f->ref > 0)
+		return;
+	if(s->destroyfid != nil)
+		s->destroyfid(f);
+	free(f);
+}
+
+/* out of the table: it goes once no request has it */
+static void
 freefid(Srv *s, Fid *f)
 {
 	Fid **l;
@@ -61,11 +73,9 @@ freefid(Srv *s, Fid *f)
 		if(*l == f){
 			*l = f->next;
 			s->nfid--;
-			break;
+			putfid(s, f);
+			return;
 		}
-	if(s->destroyfid != nil)
-		s->destroyfid(f);
-	free(f);
 }
 
 static Fid*
@@ -76,6 +86,7 @@ newfid(u32 fid)
 	f = emalloc9p(sizeof *f);
 	f->fid = fid;
 	f->omode = -1;
+	f->ref = 1;
 	return f;
 }
 
@@ -91,6 +102,7 @@ lookreq(Srv *s, u32 tag)
 static void
 freereq(Req *r)
 {
+	putfid(r->srv, r->fid);
 	free(r->buf);
 	free(r->rbuf);
 	free(r->strs);
@@ -167,18 +179,104 @@ swalk(Srv *s, Req *r)
 	}
 	if(r->ifcall.newfid == r->ifcall.fid){
 		/* the fid itself moves: its old self goes */
-		Fid *old = r->fid;
-		if(s->destroyfid != nil)
-			s->destroyfid(old);
-		nf->next = old->next;
-		*old = *nf;
-		free(nf);
-		nf = old;
+		freefid(s, r->fid);
+		addfid(s, nf);
 	}else{
 		addfid(s, nf);
 		r->newfid = nf;
 	}
 	respond(r, nil);
+}
+
+struct Work {
+	Srv	*s;
+	Req	*r;
+	char	*(*f)(Req*, char*);
+	long	sem;		/* there's work */
+	int	pid;
+	Work	*next;		/* idle */
+	Work	*all;		/* on works */
+};
+
+void
+srvlock(Srv *s)
+{
+	lock(&s->lk);
+}
+
+void
+srvunlock(Srv *s)
+{
+	unlock(&s->lk);
+}
+
+static void
+onflush(void *u, char *note)
+{
+	USED(u);
+	noted(strcmp(note, "flush") == 0 ? NCONT : NDFLT);
+}
+
+static void
+work(Work *w)
+{
+	char err[ERRMAX], *e;
+
+	w->pid = getpid();
+	notify(onflush);
+	for(;;){
+		e = w->f(w->r, err);
+		srvlock(w->s);
+		respond(w->r, e);
+		w->r = nil;
+		w->next = w->s->idle;
+		w->s->idle = w;
+		srvunlock(w->s);
+		while(semacquire(&w->sem, 1) < 0)
+			;		/* a flush that came late */
+	}
+}
+
+void
+srvwork(Req *r, char *(*f)(Req*, char*))
+{
+	char err[ERRMAX], *e;
+	Work *w;
+	Srv *s;
+	int pid;
+
+	s = r->srv;
+	w = s->idle;
+	if(w != nil){
+		s->idle = w->next;
+		w->r = r;
+		w->f = f;
+		r->work = w;
+		semrelease(&w->sem, 1);
+		return;
+	}
+	if(s->nwork < Maxwork && (w = mallocz(sizeof *w, 1)) != nil){
+		w->s = s;
+		w->r = r;
+		w->f = f;
+		r->work = w;
+		pid = rfork(RFPROC|RFMEM|RFNOWAIT);
+		if(pid == 0)
+			work(w);
+		if(pid > 0){
+			w->pid = pid;
+			w->all = s->works;
+			s->works = w;
+			s->nwork++;
+			return;
+		}
+		r->work = nil;
+		free(w);
+	}
+	srvunlock(s);
+	e = f(r, err);
+	srvlock(s);
+	respond(r, e);
 }
 
 static void
@@ -200,6 +298,7 @@ dispatch(Srv *s, Req *r)
 			respond(r, "unknown fid");
 			return;
 		}
+		r->fid->ref++;
 	}
 	switch(t->type){
 	default:
@@ -225,6 +324,7 @@ dispatch(Srv *s, Req *r)
 			return;
 		}
 		r->fid = newfid(t->fid);
+		r->fid->ref++;
 		addfid(s, r->fid);
 		if(s->attach != nil)
 			s->attach(r);
@@ -239,7 +339,9 @@ dispatch(Srv *s, Req *r)
 		}
 		r->oldreq = o;
 		o->flush[o->nflush++] = r;
-		if(s->flush != nil)
+		if(o->work != nil)
+			postnote(PNPROC, o->work->pid, "flush");
+		else if(s->flush != nil)
 			s->flush(r);
 		return;
 	case Twalk:
@@ -308,7 +410,6 @@ dispatch(Srv *s, Req *r)
 		return;
 	case Tclunk:
 		freefid(s, r->fid);
-		r->fid = nil;
 		respond(r, nil);
 		return;
 	case Tremove:
@@ -384,7 +485,6 @@ respond(Req *r, char *err)
 		break;
 	case Tremove:
 		freefid(s, r->fid);	/* clunked whether or not the file went */
-		r->fid = nil;
 		break;
 	case Tstat:
 		if(ok){
@@ -424,6 +524,7 @@ respond(Req *r, char *err)
 void
 srv(Srv *s)
 {
+	Work *w;
 	Req *r;
 	uchar *buf;
 	int n;
@@ -448,16 +549,22 @@ srv(Srv *s)
 		r->tag = r->ifcall.tag;
 		r->ofcall.type = r->ifcall.type + 1;
 		r->ofcall.tag = r->tag;
+		srvlock(s);
 		if(lookreq(s, r->tag) != nil){
 			r->next = s->reqs;
 			s->reqs = r;
 			respond(r, "duplicate tag");
-			continue;
+		}else{
+			r->next = s->reqs;
+			s->reqs = r;
+			dispatch(s, r);
 		}
-		r->next = s->reqs;
-		s->reqs = r;
-		dispatch(s, r);
+		srvunlock(s);
 	}
+	/* nobody's left to answer: those still at something are waiting for it in vain */
+	srvlock(s);
+	for(w = s->works; w != nil; w = w->all)
+		postnote(PNPROC, w->pid, "kill");
 	while(s->fids != nil)
 		freefid(s, s->fids);
 	if(s->end != nil)

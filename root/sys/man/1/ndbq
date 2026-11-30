@@ -1,0 +1,30 @@
+.TH NDBQ 1
+.SH NAME
+ndbq \- ask the connection server, or the resolver
+.SH SYNOPSIS
+.B ndbq
+.I address ...
+.PP
+.B ndbq -d
+.I name
+[
+.BR ip | ptr | cname
+]
+.SH DESCRIPTION
+.I Ndbq
+prints what
+.IR cs (4)
+makes of each address, a line for each way to dial it; or, with
+.BR -d ,
+what
+.IR dns (4)
+says of a name.
+.SH EXAMPLES
+.EX
+% ndbq tcp!example.com!http
+/net/tcp/clone 93.184.215.14!80
+% ndbq -d 93.184.215.14 ptr
+.EE
+.SH SEE ALSO
+.IR cs (4),
+.IR dns (4)

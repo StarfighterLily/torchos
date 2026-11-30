@@ -9,6 +9,8 @@ bind '#p' /proc
 bind -c '#e' /env
 bind -c '#s' /srv
 bind -c '#g' /n/seg
+bind '#I' /net
+bind -a '#l' /net
 mount -c '#s/tmp' /tmp
 % ls /dev
 bootargs
@@ -57,6 +59,7 @@ status
 8/
 motd
 namespace
+ndb/
 startup
 % bind -b /sys/man /n
 % ls /n
@@ -68,6 +71,7 @@ startup
 8/
 motd
 namespace
+ndb/
 startup
 % ns
 bind '#c' /dev
@@ -78,6 +82,8 @@ bind '#p' /proc
 bind -c '#e' /env
 bind -c '#s' /srv
 bind -c '#g' /n/seg
+bind '#I' /net
+bind -a '#l' /net
 mount -c '#s/tmp' /tmp
 bind /sys/man /n
 bind -a /sys/man /n
@@ -95,6 +101,7 @@ bind -a /lib /n
 8/
 motd
 namespace
+ndb/
 startup
 % cd ..
 % pwd
@@ -123,6 +130,7 @@ tmp/
 % unmount /n
 % ls /n
 boot/
+host/
 seg/
 % bind /lib/motd /lib/startup
 % cat /lib/startup
@@ -145,6 +153,7 @@ rc: /n/y: mounted directory forbids creation
 8/
 % ls /n
 boot/
+host/
 seg/
 % bind /lib/namespace /n
 bind /lib/namespace /n: inconsistent mount
@@ -190,11 +199,13 @@ devmask -
 % rc -c 'cd /n/1; unmount /n; cd ..; pwd; ls; cd ..; ls | wc -l'
 /n
 boot/
+host/
 seg/
      12
 % bind '#p' /n
 % rc -c 'cd /n/1; unmount /n; cd ..; ls; cd ..; pwd; ls | wc -l'
 boot/
+host/
 seg/
 /
      12

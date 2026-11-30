@@ -1,0 +1,64 @@
+.TH DIAL 2
+.SH NAME
+dial, announce, listen, accept, hangup, netmkaddr \- network calls
+.SH SYNOPSIS
+.nf
+.B int dial(char *addr, char *local, char *dir, int *cfdp)
+.B int announce(char *addr, char *dir)
+.B int listen(char *dir, char *newdir)
+.B int accept(int cfd, char *dir)
+.B int hangup(int cfd)
+.B char* netmkaddr(char *addr, char *defnet, char *defservice)
+.fi
+.SH DESCRIPTION
+An address is
+.IB network ! machine ! service\fR.
+The network is
+.BR tcp ,
+.BR udp ,
+.BR icmp ,
+or
+.BR net ,
+any that will do; the machine a name, an address, or
+.BI $ attr
+(an attribute of
+.BR /net/ndb );
+the service a name or a port.
+.IR Cs (4)
+says what they mean; without it, only numbers do.
+.PP
+.I Dial
+calls the address and returns a file descriptor for the conversation's
+.BR data .
+Each way cs gives is tried, until one answers. If they aren't nil,
+.I local
+is the port to call from,
+.I dir
+is given the conversation's directory (Netdirlen bytes), and
+.I *cfdp
+a descriptor for its
+.BR ctl .
+.PP
+.I Announce
+takes calls to an address, whose machine is
+.B *
+for any of this machine's, and returns a descriptor for the conversation's ctl, having put its directory in
+.IR dir :
+the port is announced until it's closed.
+.I Listen
+waits for a call to the one at
+.I dir
+and returns a descriptor for the new conversation's ctl, its directory in
+.IR newdir ;
+.I accept
+opens its data.
+.I Hangup
+ends a conversation at once.
+.PP
+.I Netmkaddr
+makes an address of one that leaves its network or its service out, in a static buffer.
+.SH SEE ALSO
+.IR ip (3),
+.IR cs (4)
+.SH DIAGNOSTICS
+They return -1 and set the error string.

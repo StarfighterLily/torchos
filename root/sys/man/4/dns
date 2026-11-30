@@ -1,0 +1,51 @@
+.TH DNS 4
+.SH NAME
+dns \- the resolver
+.SH SYNOPSIS
+.B dns
+[
+.B -s
+.I name
+] [
+.B -m
+.I mtpt
+] [
+.B -x
+.I server
+]
+.SH DESCRIPTION
+.I Dns
+serves a file,
+.BR dns ,
+to which a name and what's wanted of it are written and from which the answers are then read, one to a read.
+What's wanted is
+.B ip
+(if it isn't said),
+.BR ptr ,
+the name of an address, or
+.BR cname .
+It's posted as
+.B /srv/dns
+and mounted after what's at
+.BR /net ;
+.B -m
+and
+.B -s
+are as
+.IR cs (4)'s.
+.PP
+It asks the servers
+.B /net/ndb
+names
+.RB ( dns= ),
+each of them three times, the first time for a second; or the one
+.B -x
+gives. Answers are kept for as long as they're good; that a name doesn't exist, for a minute.
+A name with no dot in it is of the network's domain
+.RB ( dnsdomain= ).
+.SH SEE ALSO
+.IR ndbq (1),
+.IR cs (4),
+.IR ipconfig (8)
+.SH BUGS
+It believes what the servers say: there is no DNSSEC.

@@ -197,6 +197,22 @@ kmesgread(char *buf, long n, u64 off)
 	return i;
 }
 
+/* up to n bytes of the log from byte *at of all there's been, or from the oldest still kept: *at is then where they begin */
+long
+kmesgfrom(char *buf, long n, u64 *at)
+{
+	long i;
+	int x;
+
+	x = conslock();
+	if(kmesg->w > Kmesgsize && *at < kmesg->w - Kmesgsize)
+		*at = kmesg->w - Kmesgsize;
+	for(i = 0; i < n && *at + i < kmesg->w; i++)
+		buf[i] = kmesg->buf[(*at + i) % Kmesgsize];
+	consunlock(x);
+	return i;
+}
+
 void
 lastloginit(void)
 {

@@ -1140,7 +1140,7 @@ inturn(void)
 static volatile int hungup;
 
 static void
-hangup(void *u, char *n)
+onhangup(void *u, char *n)
 {
 	USED(u);
 	if(strcmp(n, "hangup") == 0){
@@ -1165,7 +1165,7 @@ group1(int ready)
 	for(int i = 0; i < 10; i++)
 		if(rfork(RFPROC|RFFDG) == 0)
 			forever();
-	notify(hangup);
+	notify(onhangup);
 	if(write(ready, "x", 1) != 1)
 		exits("ready");
 	close(ready);

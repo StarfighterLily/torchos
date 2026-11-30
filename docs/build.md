@@ -61,7 +61,7 @@ torchos/
   cmd/             one directory or file per program: rc/ init/ ls.c ... lantern/ ip/ usb/ ash/
   root/            files for the system image as they are: lib/namespace lib/startup lib/motd lib/ndb/ lib/font/ sys/man/
   tools/           host programs: hearth/ (mkhearth hearthck, and the host's side of Hearth's shared code) mkroot mksyms
-                   hosttest.py (with fatck regexpgen flatecheck progcheck) hostlib/ u9srv.py netlog.py torchrun.py vbox.py
+                   hosttest.py (with fatck regexpgen flatecheck progcheck) hostlib/ u9srv.py netlog.py netpeer.py torchrun.py vbox.py
   tests/           cases/ expected/ host/ (unit tests built for the host) data/
   third_party/     limine/ monocypher/ bearssl/ uacpi/ lodepng/ fonts/ (each with VERSION and LICENSE)
   Makefile         top level; mk/*.mk per architecture and per part
@@ -132,7 +132,7 @@ make vbox                  # VirtualBox (below)
 ```
 
 Today `run`, `run-uefi` and `debug` exist, booting `torch.img` as a disk (`-drive format=raw,file=...`) with the
-machine below but no network device yet, and `run-iso`, booting `torch.iso` as a CD (`qemu.py --image` puts any
+machine below (the network's card without the `hostfwd`, and only from `qemu.py` run by hand: a test has one if its case asks), and `run-iso`, booting `torch.iso` as a CD (`qemu.py --image` puts any
 name ending `.iso` in a CD drive; add `--fw uefi` for OVMF), and `run-disk`, booting `disk.img` itself on q35's AHCI
 (`sdC0`): what's written to it stays, as on a real disk, until `make` makes it again (delete it to start over). They go through `tools/qemu.py`, which is also how to run without a window:
 `python tools/qemu.py --headless --timeout 20 --shot build/shot.png` prints the serial log and saves the screen as a
@@ -154,9 +154,9 @@ qemu-system-x86_64 -M q35 -m 1G -smp 4 -cdrom build/x86_64/torch.iso \
   -device virtio-blk-pci,drive=d0 -serial stdio -device qemu-xhci -device usb-kbd -device usb-tablet`.
 - Acceleration on Windows: `-accel whpx` uses the Windows Hypervisor Platform where enabled; tests use the default
   (TCG), which is slower but the same everywhere.
-- **Host files**: `make run DEVHOST=1` adds `devhost=10.0.2.2!5640` to the command line and starts `tools/u9srv.py
-  build/share` on the host, so Torch mounts `build/share/` at `/n/host` ([network.md](network.md)). Build a program,
-  `cp build/x86_64/cmd/foo build/share/`, and run `/n/host/foo` on Torch without rebuilding the image.
+- **Host files**: `make run DEVHOST=1` (`qemu.py --devhost`) adds `devhost=10.0.2.2!5640` to the command line and serves
+  `build/share` as `tools/u9srv.py` does, so Torch mounts `build/share/` at `/n/host` ([network.md](network.md)). Build a program,
+  `cp build/x86_64/root/bin/foo build/share/`, and run `/n/host/foo` on Torch without rebuilding the image.
 
 ### VirtualBox
 
@@ -285,6 +285,11 @@ boots the case from a disk made as `disk.img` is (`mkdisk.py`, with the case's c
 `hearthck` after the run the same way; VirtualBox runs such a case, and gives back what it wrote to the boot disk
 for the check (`disk_boot`).
 
+`net: virtio` (or `e1000`, which VirtualBox has too) gives the machine a network card, on QEMU's user networking or VirtualBox's NAT; a case
+without it has none that Torch drives. `peer: http dns` starts those services on the host for the run (`tools/netpeer.py`), each on a
+port of its own, which the machine reaches at 10.0.2.2: `{http}` in the command line or a typed line is its number, and in the transcript the
+number is `{http}` again. Under QEMU on Windows a call from the machine to a port nothing listens on isn't refused but times out; what's refused is tested through the loopback.
+
 A QEMU that dies as it starts for want of host memory (a large guest beside three others) has its case run again,
 alone, once the rest are done; only if that fails too does the case fail, with QEMU's own message. Keep `-m` in a
 case small all the same (`mem_gbpages` uses 3 GB). Each QEMU is given 128 MB for translated code (`tb-size`): by
@@ -344,8 +349,8 @@ booted disk's ESP, by `tools/fatck.py`; and `tar:` partitions, Flare's tapes, by
 | **Host unit tests** (`make hosttest`) | Libraries and Hearth built for the host: `libregexp` against Python's `re` (`retest`'s generator, from Flare), 9P message packing and unpacking, the ctl parsers, `print`'s verbs, Hearth under random operations with `hearthck` after each batch and after simulated crashes (writes dropped at a random point, then replay). With ASan and UBSan, which LLVM-MinGW has on Windows too (`tools/hosttest.py` puts its DLL on the `PATH`). Built so far: `tests/host/hearthtest.c` (random operations against a model, I/O errors injected, a damaged block, a fragmented disk, large directories against a table of what's in them, files removed while open when the machine stops at each write, every write of the superblock torn, damage of every kind mended by `hearthck -f` (and what it didn't hit unchanged), then crashes: each round's writes logged, the disk rebuilt from the first K of them for crash points K (often with the next torn: some of its sectors, if it's metadata), replayed (sometimes with the replay itself crashed), `hearthck`, and compared with the model as of the last commit to reach the disk, each file block old or that file's newer data; `SEEDS=n` seeds, 8 by default) and `mkhearth -r root.tar` checked by `hearthck` and made twice to the same bytes. `tests/host/fattest.c`, the same for `libfat` (built with Torch's `libc` replaced by `tools/hostlib/`), on FAT12, FAT16 and FAT32 in memory: random operations against a model, then the volume checked and its files compared by `tools/fatck.py` (a checker written apart from `libfat`); the writes of 300 operations logged and the volume checked as a machine stopped at about 250 points among them would leave it (40 for FAT32), and as a power cut would (all before the last flush, any sectors since); random damage to the boot sector, FAT and directories, everything then read and changed; transfers that fail. `python tools/hosttest.py --dir build/hearth --root build/x86_64/root.tar --only fat` is these alone. `retest` and `flatetest`, the same for `libregexp` and `libflate`: thousands of random patterns and strings with the answers Python's `re` gives (`tools/regexpgen.py`), and what libflate makes given to `zlib`, what `zlib` makes given to libflate, whole, damaged and cut short, the two to agree (`tools/flatecheck.py`). **Programs** are built for the host as well, behind `tools/hostlib/prog.h` (what they use of libc, on the host's): `diff`, whose output is applied and must make the second file, and on small files be as short as can be; and `ed`, typed at random against a model of it written from its manual page (`tools/progcheck.py`) |
 | **Replay test** | Boots, reads every control file in the namespace, writes each back, reads again: the reads must match ([files.md](files.md), principle 4) |
 | **torture** | On Torch: every table and limit filled and checked to fail cleanly and recover, as on Flare (fds, channels, pipes, processes, mount entries, memory, commit and copy-on-write, stacks, zombies and orphans, posts, mounts, exec with bad files, notes); `torture fuzz` makes random system calls with hostile arguments in sandboxed children |
-| **Parser fuzzing** | `fatfs` (`fattest`'s damage, above), `#R`'s tar reader, the ELF loader, the 9P server library, PNG, the DHCP and DNS clients, fed mutated inputs on the host (libFuzzer where available, a simple mutator otherwise) |
-| **Network tests** | `tcptest` against a host peer: transfers with checksums, with `#l`'s drop, reorder and duplicate faults turned on |
+| **Parser fuzzing** | `fatfs` (`fattest`'s damage, above), `#R`'s tar reader, the ELF loader, the 9P server library, PNG, the DHCP and DNS clients, fed mutated inputs on the host (libFuzzer where available, a simple mutator otherwise). Built so far: `fattest`'s, and `tests/host/netmsgtest.c` for DNS and DHCP (`libip`) |
+| **Network tests** | `tcptest` against a host peer (`netpeer.py`): transfers with checksums, with `#l`'s drop, reorder and duplicate faults turned on (`net_tcp`, `net_e1000`; `python tools/netpeer.py --test 20001` and `tcptest -v -n 100m 10.0.2.2!20001` by hand for the long one). `nettest`: what the files of `#I` do and refuse, through the loopback. **TCP's engine on the host** (`tests/host/tcptest.c`, in `make hosttest`): two ends, a wire, and counted time; `tcptest SEED -ROUND` shows every segment of a round |
 | **Crash tests** | A disk case that kills QEMU at a random moment during writes, then boots again: `hearthck` must be clean and every file either old or new, never mixed. As built: `tools/crashtest.py` (200 runs, 4 at a time): `/bin/crashfs` (process 1, `crash=write crashseed=N`) makes a sequence of creates, appends, removes, renames and fsyncs from the seed, printing `synced K` after each fsync; QEMU is killed at a random moment; a second boot (`crash=check`) attaches the file system, so replaying its journal, and lists every file's length and FNV-1a hash; the listing must be the state the script's model of the same sequence has after some K ops, K at least the last synced, and then `hearthck` must be clean. A file's bytes are a pattern of the op that made it, so another file's block or garbage shows. Odd seeds use a 5 MB file system (a 79-block journal: commits at a quarter of it, checkpoints), even ones 18 MB. A killed QEMU loses nothing the disk was given, so that tests the journal and not the flushes: **`crashtest.py --power`** logs the disk's writes and flushes (QEMU's `blklogwrites`), and for 70 moments of the log makes the disk as a power cut would leave it, everything before the last flush and any sectors, in any order, of what came since. Each must mount (`tests/host/hearthls.c`), pass `hearthck`, and be the model's state after some K ops, K no less than with none of those sectors; and at the last flush, no less than the last `synced` |
 | **Hardware runs** | Before a hardware milestone is done, the cases marked `hw` run on VirtualBox and then by hand on the laptop, from the stick, with the transcript saved to `docs/hw/` |
 

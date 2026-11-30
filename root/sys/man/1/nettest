@@ -1,0 +1,28 @@
+.TH NETTEST 1
+.SH NAME
+nettest \- check the network's files
+.SH SYNOPSIS
+.B nettest
+[
+.I group ...
+]
+.SH DESCRIPTION
+.I Nettest
+checks what the files of
+.IR ip (3)
+do and refuse, through the loopback, on a machine with no other network: the groups are
+.BR files ,
+.BR ifc ,
+.BR icmp ,
+.BR udp ,
+.BR tcp ,
+.B many
+and
+.BR limit .
+Each prints its name and
+.BR ok ;
+a line beginning
+.B BAD
+is a bug.
+.SH SEE ALSO
+.IR torture (1)

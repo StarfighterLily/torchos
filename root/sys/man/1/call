@@ -1,0 +1,25 @@
+.TH CALL 1
+.SH NAME
+call \- a terminal on a connection
+.SH SYNOPSIS
+.B call
+[
+.B -l
+]
+.I address
+.SH DESCRIPTION
+.I Call
+calls
+.I address
+(tcp, and its telnet service, if it doesn't say), sends each key as it's typed, and shows what comes back. Control-\e ends it, and so does the other
+end's hanging up. With
+.B -l
+a line is edited and echoed here, and sent when it's whole.
+.PP
+There's no telnet protocol in it: what's typed is what's sent.
+.PP
+Plan 9 calls it
+.IR con ,
+which is the console's name on Windows, where no file can have it.
+.SH SEE ALSO
+.IR dial (1)

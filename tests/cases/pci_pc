@@ -1,6 +1,6 @@
 # pci_pc: QEMU's older PC (i440FX and PIIX), whose ACPI has no MCFG, so its functions are found through the ports
 # 0xCF8 and 0xCFC without being asked to (N5).
-cmdline: root=rom debug=pci
+cmdline: root=rom debug=pci nonet
 vm: qemu
 qemu: -M pc
 expect: torch: pci \d+ functions, ports

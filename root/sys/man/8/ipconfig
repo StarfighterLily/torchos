@@ -1,0 +1,56 @@
+.TH IPCONFIG 8
+.SH NAME
+ipconfig \- give an interface an address
+.SH SYNOPSIS
+.B ipconfig
+[
+.B -d
+] [
+.I ether
+]
+.PP
+.B ipconfig -s
+.IB address / bits
+[
+.B -g
+.I gateway
+] [
+.I ether
+]
+.PP
+.B ipconfig -u
+[
+.I ether
+]
+.PP
+.B ipconfig -w
+.SH DESCRIPTION
+.I Ipconfig
+asks a DHCP server on
+.I ether
+.RB ( /net/ether0 ,
+if it isn't given) for an address, makes an interface of
+.IR ip (3)
+with it, adds the route to the gateway, and writes the name servers and the rest to
+.BR /net/ndb .
+It returns when that's done, or after half a minute with no answer; a process it leaves keeps the address, asking again before the server would take it back, until
+the interface no longer has it.
+.B -d
+says what it does.
+.PP
+.B -s
+gives the interface an address there and then, and a gateway;
+.B -u
+takes away whatever it has.
+.B -w
+waits until some interface has been given one, at most a minute.
+.PP
+.I /lib/startup
+runs it for each Ethernet, unless the kernel's command line has the word
+.BR nonet .
+.SH SEE ALSO
+.IR ether (3),
+.IR ip (3),
+.IR ndb (6)
+.SH DIAGNOSTICS
+The exit status is the error, if there's no address.

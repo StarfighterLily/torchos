@@ -1,0 +1,33 @@
+Torch x86_64
+Torch: light it and see.
+% ipconfig
+% cat /net/ether0/ctl
+# Intel 8254x
+# link up 1000
+drop 0%
+reorder 0%
+dup 0%
+% cat /net/ipifc/1/ctl
+bind ether /net/ether0
+add 10.0.2.15 255.255.255.0
+mtu 1500
+% ping -q -n 3 -i 50 10.0.2.2
+sent 3 received 3
+% hget http://10.0.2.2:{http}/motd
+Light it and see.
+% hget http://10.0.2.2:{http}/big | wc
+   2000   22000  104890
+% tcptest -n 3m 10.0.2.2!{test}
+ok
+% tcptest -k -c 4 -n 200k 10.0.2.2!{test}
+ok
+% echo drop 1% >/net/ether0/ctl; echo dup 1% >/net/ether0/ctl; echo reorder 1% >/net/ether0/ctl
+% tcptest -p -n 3m 10.0.2.2!{test}
+ok
+% tcptest -g -n 300k 10.0.2.2!{test}
+ok
+% replay /net
+/net/ether0/ctl
+/net/ipifc/N/ctl
+/net/tcp/N/ctl
+% exit

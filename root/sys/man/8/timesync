@@ -1,0 +1,30 @@
+.TH TIMESYNC 8
+.SH NAME
+timesync \- set the clock from the network
+.SH SYNOPSIS
+.B timesync
+[
+.B -dno
+] [
+.I server ...
+]
+.SH DESCRIPTION
+.I Timesync
+asks the first server that answers, by SNTP, what time it is, and sets the clock if it's a tenth of a second or more wrong; then again every hour,
+or every minute until one has answered. The servers are those given, or the network's own
+.RB ( $ntp )
+and
+.BR pool.ntp.org .
+.B -o
+does it once;
+.B -n
+only prints how wrong the clock is, in milliseconds;
+.B -d
+says what it does.
+.PP
+.I /lib/startup
+runs it once the network is up, unless the kernel's command line has the word
+.BR notime .
+.SH SEE ALSO
+.IR date (1),
+.IR cons (3)

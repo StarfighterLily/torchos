@@ -8,7 +8,7 @@
  */
 
 extern Dev consdevtab, rootdevtab, pipedevtab, procdevtab, envdevtab, mousedevtab, srvdevtab, mntdevtab, segdevtab, platdevtab,
-	sddevtab, hearthdevtab, kerndevtab;
+	sddevtab, hearthdevtab, kerndevtab, etherdevtab, ipdevtab;
 
 Dev *devtab[] = {
 	&rootdevtab,
@@ -24,5 +24,7 @@ Dev *devtab[] = {
 	&sddevtab,
 	&hearthdevtab,
 	&kerndevtab,
+	&etherdevtab,
+	&ipdevtab,
 	nil,
 };

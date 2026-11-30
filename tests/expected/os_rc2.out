@@ -12,9 +12,9 @@ a1 b2 c3
 0
 rc: null list in concatenation
 % echo /lib/* /bin/[e-k]*
-/lib/motd /lib/namespace /lib/startup /bin/echo /bin/ed /bin/fatfs /bin/fault /bin/fcalls /bin/gunzip /bin/gzip /bin/heap /bin/hearthck /bin/hello /bin/init /bin/keys /bin/kill
+/lib/motd /lib/namespace /lib/ndb /lib/startup /bin/echo /bin/ed /bin/export /bin/fatfs /bin/fault /bin/fcalls /bin/gunzip /bin/gzip /bin/heap /bin/hearthck /bin/hello /bin/hget /bin/import /bin/init /bin/ipconfig /bin/keys /bin/kill
 % echo /nothing/* 'quoted*' /bin/[^a-r]?
-/nothing/* quoted* /bin/cp /bin/df /bin/du /bin/ed /bin/ls /bin/mv /bin/ns /bin/ps /bin/rc /bin/rm
+/nothing/* quoted* /bin/cp /bin/cs /bin/df /bin/du /bin/ed /bin/ls /bin/mv /bin/ns /bin/ps /bin/rc /bin/rm
 % echo `{echo one two; echo three}
 one two three
 % for(i in `{echo 1 2 3}) echo item $i

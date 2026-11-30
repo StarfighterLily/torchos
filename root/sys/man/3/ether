@@ -1,0 +1,63 @@
+.TH ETHER 3
+.SH NAME
+ether \- the Ethernet interfaces
+.SH SYNOPSIS
+.nf
+.B bind -a #l /net
+.BI /net/ether n /addr
+.BI /net/ether n /clone
+.BI /net/ether n /ctl
+.BI /net/ether n /ifstats
+.BI /net/ether n /stats
+.BI /net/ether n / i /ctl
+.BI /net/ether n / i /data
+.BI /net/ether n / i /type
+.fi
+.SH DESCRIPTION
+.B #l
+has a directory for each Ethernet card the kernel found.
+.B addr
+is its address, twelve hexadecimal digits;
+.B stats
+counts frames and bytes in and out, frames there was no room for, and those that came damaged;
+.B ifstats
+is what else the card's driver has to say.
+.PP
+Opening
+.B clone
+makes a conversation: the open file is its
+.BR ctl ,
+which reads as its number. Written to it,
+.BI connect " type"
+asks for frames of that Ethernet type, or of every type, those sent included, if it's -1; and
+.B promiscuous
+for those meant for other machines as well. Each read of its
+.B data
+is a frame, header and all, and each write sends one, whose source is made the card's own address.
+At most 16 conversations are open at once, and 128 frames wait for each to be read. (The kernel's own,
+.IR ip (3)'s,
+aren't among them.)
+.PP
+The interface's
+.B ctl
+says what the card is and whether it's connected, and takes three commands, for tests, which make the network worse than it is:
+.BI drop " n" %
+loses that many frames, each way,
+.BI dup " n" %
+sends that many twice, and
+.BI reorder " n" %
+lets the next overtake that many. They may have two digits after a point.
+.IP
+.EX
+# virtio-net
+# link up
+drop 0%
+reorder 0%
+dup 0%
+.EE
+.PP
+The drivers are for virtio-net (QEMU's) and Intel's 8254x (VirtualBox's, and QEMU's e1000). The second has no interrupt that can be routed without
+ACPI's help (N10), so it's looked at on each tick, 100 times a second.
+.SH SEE ALSO
+.IR ip (3),
+.IR snoopy (8)

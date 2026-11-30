@@ -1,0 +1,21 @@
+# net_loop: #I with no card (N7): nettest's checks of its files through the loopback, what each does and refuses; ping,
+# tcptest with itself, and the control files written back.
+cmdline: root=rom
+cpus: 1 4
+timeout: 180
+---
+ls /net
+cat /net/ipifc/0/ctl /net/iproute /net/ipselftab
+nettest
+ping -q -n 3 -i 10 127.0.0.1
+ping -q -n 2 -i 10 -s 8000 127.0.0.1
+tcptest -s tcp!*!5001
+tcptest -n 3m 127.0.0.1!5001
+tcptest -k -c 8 -n 200k 127.0.0.1!5001
+tcptest -p -n 0 127.0.0.1!5001
+kill tcptest; sleep 0.2
+tcptest 127.0.0.1!5001
+dial 127.0.0.1
+replay /net
+netstat -i | wc -l
+exit

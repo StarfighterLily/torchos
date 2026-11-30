@@ -48,6 +48,11 @@ A case is tests/cases/NAME: a header, a line of ---, then what to type.
     mktar: 1 pax gz             partition 1 begins with an archive made by Python's tarfile (mktar()), with names
                                 too long for ustar written as pax (or gnu) says, compressed if gz is said; may repeat
     hearthck: no                not checked after the run: a case that leaves it damaged on purpose
+    net: virtio                 a network card, on QEMU's user networking: virtio (virtio-net) or e1000
+                                (VirtualBox's too, on its NAT). Without it there's none that Torch drives
+    peer: http dns              the host's end of these services (netpeer.py), each on a port of its own:
+                                {http} in the command line or a typed line is its number, and
+                                in the transcript the number is {http} again
     boot: disk                  (default img: a torch.img) boot a disk made as disk.img is (mkdisk.py: GPT, ESP, Hearth from
                                 root.tar, UUID mkdisk.UUID) with the case's cmdline, instead of a
                                 torch.img; its Hearth is checked after the run as hearth:'s is, and
@@ -82,6 +87,7 @@ import io
 import os
 import re
 import shlex
+import shutil
 import subprocess
 import sys
 import tarfile
@@ -93,6 +99,7 @@ import fatck
 import mkdisk
 import mkimage
 import mkpart
+import netpeer
 import qemu
 import vbox
 
@@ -103,6 +110,7 @@ NOSTART = "QEMU didn't start"
 SKIP = "skip"
 SMP = 1                         # --smp
 VBOX = None             # vbox.Vbox, with --vm vbox
+CARDS = {"virtio": "virtio-net-pci", "e1000": "e1000"}     # net:, and QEMU's name for it
 
 
 class Case:
@@ -131,6 +139,8 @@ class Case:
         self.tar = []
         self.mktar = []
         self.boot = "img"
+        self.net = None
+        self.peer = []
         self.script = []
         with open(path, encoding="utf-8") as f:
             lines = f.read().split("\n")
@@ -201,6 +211,12 @@ class Case:
                     self.boot = value
                 elif key == "clock":
                     self.clock = float(value)
+                elif key == "net":
+                    if value not in CARDS:
+                        sys.exit(f"{path}: net: {' or '.join(CARDS)}")
+                    self.net = value
+                elif key == "peer":
+                    self.peer = value.split()
                 else:
                     sys.exit(f"{path}: unknown header {key}")
 
@@ -236,6 +252,20 @@ def shown(line):
     return "".join(cells).rstrip(" ")      # what was erased is blanks
 
 
+def named(text, ports):
+    """{http} as the port the service http has."""
+    for name, port in ports.items():
+        text = text.replace("{" + name + "}", str(port))
+    return text
+
+
+def unnamed(text, ports):
+    """The other way: ports as their services' names, in what's compared."""
+    for name, port in ports.items():
+        text = re.sub(rf"(?<!\d){port}(?!\d)", "{" + name + "}", text)
+    return text
+
+
 def typed(line):
     """A script line as the bytes to send: \\xHH is one byte."""
     data = re.sub(rb"\\x([0-9a-fA-F]{2})", lambda m: bytes([int(m.group(1), 16)]), line.encode())
@@ -252,6 +282,8 @@ def unrunnable(case, vm):
         return "a warm reset that keeps memory (VirtualBox clears it)"
     if case.disk and not case.diskahci:
         return "a disk (QEMU's drive, on a controller VirtualBox hasn't got)"
+    if case.net == "virtio":
+        return "virtio-net"
     if any(line.startswith("\\m ") for line in case.script):
         return "the mouse (VBoxManage can't move it)"
     if case.cpus and case.cpus[0] > 1 and case.cpus[0] + 1 > (os.cpu_count() or 1):
@@ -279,11 +311,12 @@ def vmsize(case):
     return cpus, mem
 
 
-def type_script(q, case, deadline):
+def type_script(q, case, deadline, ports):
     """Type the case's lines, each after the prompt that follows the one before."""
     seen = 0
     for line in case.script:
         problem = None
+        line = named(line, ports)
         m = re.fullmatch(r"\\w(\d+);", line)
         if m:
             time.sleep(int(m.group(1)) / 1000)
@@ -465,7 +498,7 @@ def machine(case, image, arch, fw, vm, work, tag, extra, disk):
             # that CPU is busy: so there's one more than Torch is told to use (its cmdline has cpus=N)
             cpus += 1
         # VirtualBox here runs on Hyper-V: slower to start and steadily slower to run than QEMU
-        return vbox.Machine(VBOX, image, tag, fw, cpus, mem, disk, keep=case.boot == "disk"), case.timeout * 2
+        return vbox.Machine(VBOX, image, tag, fw, cpus, mem, disk, keep=case.boot == "disk", net=case.net is not None), case.timeout * 2
     # QEMU's CPUs are host threads, which several cases at once must share
     cpus = case.cpus[0] if case.cpus else SMP
     return qemu.Qemu(image, arch, fw, smp=cpus, mem="512M", extra=case.qemu + extra, workdir=work,
@@ -482,7 +515,27 @@ def run(case, fw, arch, update, vm="qemu"):
     why = unrunnable(case, vm)
     if why:
         return label, SKIP, why
-    cmdline = case.cmdline
+    share = os.path.join(work, tag + "-share")
+    shutil.rmtree(share, True)
+    try:
+        peer = netpeer.Peer(case.peer, share=share) if case.peer else None
+        if os.path.isdir(share):
+            with open(os.path.join(share, "hello"), "w", newline="\n") as f:
+                f.write("from the host\n")
+    except (OSError, ValueError) as e:
+        return label, f"no peer: {e}", ""
+    try:
+        return run1(case, fw, arch, update, vm, label, tag, peer.ports if peer else {})
+    finally:
+        if peer:
+            peer.close()
+        shutil.rmtree(share, True)
+
+
+def run1(case, fw, arch, update, vm, label, tag, ports):
+    build = os.path.join(ROOT, "build", arch)
+    work = os.path.join(build, "test")
+    cmdline = named(case.cmdline, ports)
     if vm == "vbox" and case.cpus and case.cpus[0] > 1:
         cmdline += f" cpus={case.cpus[0]}"      # machine() gives it one more
     image = os.path.join(work, tag + ".img")
@@ -494,6 +547,8 @@ def run(case, fw, arch, update, vm="qemu"):
         mkimage.build(image, os.path.join(build, "torch"), [os.path.join(build, "root.tar")], cmdline,
                       limine_dir=limine)
     extra = []
+    if case.net:
+        extra += ["-netdev", "user,id=net0", "-device", CARDS[case.net] + ",netdev=net0"]
     disk = None
     if case.disk:
         disk = os.path.join(work, tag + "-disk.img")
@@ -502,7 +557,7 @@ def run(case, fw, arch, update, vm="qemu"):
             mkfs(disk, case, build)
         for how in case.mktar:
             mktar(disk, case, *how)
-        extra = ["-drive", f"file={disk},if=none,id=disk0,format=raw" + (",readonly=on" if case.diskro else "")]
+        extra += ["-drive", f"file={disk},if=none,id=disk0,format=raw" + (",readonly=on" if case.diskro else "")]
         if case.diskahci:
             extra += ["-device", "ide-hd,drive=disk0,bus=ide.1"]     # q35's AHCI, port 1
 
@@ -527,7 +582,7 @@ def run(case, fw, arch, update, vm="qemu"):
                 why = "".join("    " + line for line in f)
         return label, NOSTART, why
     try:
-        problem = type_script(q, case, deadline)
+        problem = type_script(q, case, deadline, ports)
         status = q.wait(max(deadline - time.time(), 0.1))
         if status is None:
             # what it shows, beside what it sent
@@ -536,7 +591,7 @@ def run(case, fw, arch, update, vm="qemu"):
         q.kill()
     ended = time.time()
     raw = q.text()
-    got = transcript(raw, case.reboot)
+    got = unnamed(transcript(raw, case.reboot), ports)
     with open(os.path.join(work, tag + ".log"), "w", encoding="utf-8", newline="\n") as f:
         f.write(raw.replace("\r", ""))
     with open(os.path.join(work, tag + ".out"), "w", encoding="utf-8", newline="\n") as f:

@@ -1,0 +1,28 @@
+.TH DIAL 1
+.SH NAME
+dial \- call an address, for a command or by hand
+.SH SYNOPSIS
+.B dial
+.I address
+[
+.I command
+[
+.I arg ...
+] ]
+.SH DESCRIPTION
+.I Dial
+calls
+.I address
+(tcp, if it doesn't say; see
+.IR dial (2))
+and runs the command with the connection as its standard input and output. With no command it copies its own standard input to the
+connection and what comes from it to its standard output, until the other end hangs up.
+.SH EXAMPLES
+.EX
+% dial tcp!10.0.2.2!7000 rc -c 'echo put; cat file'
+% echo hello | dial 10.0.2.2!echo
+.EE
+.SH SEE ALSO
+.IR call (1),
+.IR dial (2),
+.IR listen (8)

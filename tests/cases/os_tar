@@ -11,7 +11,7 @@ part: data 2048 8191 tape
 part: data 8192 9215 tape2
 part: data 9216 10239 pax
 part: data 10240 11263 gnu
-tar: 1 lib/ lib/motd lib/namespace lib/startup bin/echo
+tar: 1 lib/ lib/motd lib/namespace lib/ndb/ lib/ndb/common lib/ndb/local lib/startup bin/echo
 tar: 2 lib/motd
 mktar: 3 pax
 mktar: 4 gnu gz

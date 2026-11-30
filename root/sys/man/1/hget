@@ -1,0 +1,35 @@
+.TH HGET 1
+.SH NAME
+hget \- get a page by HTTP
+.SH SYNOPSIS
+.B hget
+[
+.B -v
+] [
+.B -o
+.I file
+]
+.I url
+.SH DESCRIPTION
+.I Hget
+copies the page at
+.I url
+to its standard output, or to
+.IR file .
+The
+.B http://
+may be left out. Redirections are followed, at most ten of them;
+.B -v
+shows each answer's header on the standard error. A page that stops before the length its server gave, or before its last chunk,
+is an error, though what came has been written.
+.PP
+.B https
+waits for TLS (N13).
+.SH EXAMPLES
+.EX
+% hget example.com | wc
+% hget -o /tmp/x.tar http://10.0.2.2:8000/x.tar
+.EE
+.SH SEE ALSO
+.IR dial (1),
+.IR cs (4)

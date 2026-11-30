@@ -1,0 +1,20 @@
+# net_e1000: the Intel card (N7), QEMU's and VirtualBox's: DHCP, pings, pages, TCP with the host, with faults and without.
+cmdline: root=rom nonet
+net: e1000
+peer: test http
+timeout: 240
+expect: torch: ether0: Intel 8254x, [0-9a-f]{12}
+---
+ipconfig
+cat /net/ether0/ctl
+cat /net/ipifc/1/ctl
+ping -q -n 3 -i 50 10.0.2.2
+hget http://10.0.2.2:{http}/motd
+hget http://10.0.2.2:{http}/big | wc
+tcptest -n 3m 10.0.2.2!{test}
+tcptest -k -c 4 -n 200k 10.0.2.2!{test}
+echo drop 1% >/net/ether0/ctl; echo dup 1% >/net/ether0/ctl; echo reorder 1% >/net/ether0/ctl
+tcptest -p -n 3m 10.0.2.2!{test}
+tcptest -g -n 300k 10.0.2.2!{test}
+replay /net
+exit

@@ -1,0 +1,19 @@
+.TH NETSTAT 1
+.SH NAME
+netstat \- the network's conversations
+.SH SYNOPSIS
+.B netstat
+[
+.B -is
+]
+.SH DESCRIPTION
+.I Netstat
+prints a line for each conversation of
+.IR ip (3):
+its protocol, its number, its state, and its two ends.
+.B -i
+prints the interfaces instead, with their addresses and how many packets have come and gone;
+.B -s
+what each protocol has counted.
+.SH SEE ALSO
+.IR ip (3)

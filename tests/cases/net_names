@@ -1,0 +1,40 @@
+# net_names: the connection server and the resolver (N7): /lib/ndb's services and machines, DNS by datagram and by TCP,
+# aliases, names there aren't, a server that doesn't answer, and what cs says to nonsense.
+cmdline: root=rom nonet
+vm: qemu
+net: virtio
+peer: dns http
+timeout: 90
+---
+ipconfig
+dns -x 10.0.2.2!{dns}
+cs
+ls /net /srv
+ndbq tcp!10.0.2.2!http
+ndbq tcp!torch.test!http
+ndbq net!two.torch.test!9fs
+ndbq udp!alias.torch.test!dns
+ndbq tcp!big.torch.test!1 | wc -l
+ndbq tcp!loop.torch.test!1
+ndbq tcp!nosuch.torch.test!1
+ndbq tcp!torch.test!nosuch
+ndbq tcp!torch.test!70000
+ndbq frob!torch.test!1
+ndbq tcp!torch.test
+ndbq tcp!!http
+ndbq icmp!10.0.2.2
+ndbq tcp!*!torch
+ndbq 'tcp!$dns!dns'
+ndbq 'tcp!$nosuch!dns'
+echo 'sys=desk ip=192.0.2.9 ip=192.0.2.10' >>/net/ndb; ndbq tcp!desk!http
+ndbq -d torch.test
+ndbq -d torch.test ip
+ndbq -d 192.0.2.1 ptr
+ndbq -d alias.torch.test cname
+ndbq -d big.torch.test | wc -l
+ndbq -d nosuch.torch.test
+ndbq -d torch.test frob
+hget http://host.torch.test:{http}/motd
+hget http://nosuch.torch.test/
+ndbq -d silent.torch.test & sleep 1; ndbq -d torch.test
+exit

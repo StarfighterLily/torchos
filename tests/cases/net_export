@@ -1,0 +1,37 @@
+# net_export: a machine's files over its own network (N7): export behind listen, its whole tree imported again at /n/seg:
+# devices, processes and the network among it; a part of it; errors; a read that's interrupted; and the connection's end
+# when the last of it is unmounted.
+cmdline: root=rom devhost=none
+---
+import tcp!127.0.0.1!564 / /n/seg
+import -u tcp!127.0.0.1!564 / /n/seg
+echo | export
+n=`{ps | wc -l}
+listen -b tcp!*!564 export -u
+import -u tcp!127.0.0.1!564 / /n/seg
+ls /n/seg
+cat /n/seg/dev/sysname; echo
+cat /n/seg/proc/1/status | wc -l
+ls /n/seg/net
+cmp /n/seg/bin/rc /bin/rc; /n/seg/bin/echo run from there
+echo in tmp >/n/seg/tmp/x; cat /tmp/x; mv /n/seg/tmp/x /n/seg/tmp/y; cat /n/seg/tmp/y; chmod -w /tmp/y; echo no >/n/seg/tmp/y
+mkdir /n/seg/tmp/d; echo f >/n/seg/tmp/d/f; ls -l /n/seg/tmp/d | wc -l; rm /n/seg/tmp/d; rm -r /n/seg/tmp/d; ls /tmp; rm -f /tmp/y
+cat /n/seg/nonesuch
+ls /n/seg/tmp/../../../..
+sleep 1000 & echo kill >/n/seg/proc/$apid/ctl; wait $apid; echo $status
+ping -q -n 2 -i 10 127.0.0.1
+@{ bind /n/seg/net /net; ping -q -n 2 -i 10 127.0.0.1 }
+import -u tcp!127.0.0.1!564 /lib/ndb /tmp; ls /tmp; unmount /tmp
+import -u tcp!127.0.0.1!564 /../.. /tmp
+import -u tcp!127.0.0.1!564 /nonesuch /tmp
+cat /n/seg/dev/kbd
+\w500;
+^C
+echo $status
+tcptest -s tcp!127.0.0.1!5001
+@{ bind /n/seg/net /net; tcptest -n 100k 127.0.0.1!5001 }
+unmount /n/seg
+kill listen; kill tcptest
+while(! ~ `{ps | wc -l} $n) sleep 0.1
+echo all gone
+exit

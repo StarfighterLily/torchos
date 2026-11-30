@@ -126,10 +126,11 @@ class Machine:
     raw disk image, is attached on the SATA controller's port 1 (sdC1), as
     work/tag-disk.vdi, and what the machine wrote to it is put back in disk
     when the machine is removed; with keep, so is what it wrote to its boot
-    disk, in image.
+    disk, in image. With net it has an Intel 82540EM on NAT, from where the host's
+    own address is 10.0.2.2; without, no network card.
     """
 
-    def __init__(self, vbox, image, tag, fw="bios", cpus=1, mem=512, disk=None, keep=False):
+    def __init__(self, vbox, image, tag, fw="bios", cpus=1, mem=512, disk=None, keep=False, net=False):
         self.vbox = vbox
         self.image = image
         self.name = f"torch-{tag}"
@@ -141,6 +142,7 @@ class Machine:
         self.disk = disk
         self.diskvdi = os.path.join(vbox.work, f"{tag}-disk.vdi") if disk else None
         self.keep = keep
+        self.net = net
         self.lost = None        # why what the machine wrote couldn't be had back, if it couldn't
         self.ran = False        # the machine got as far as its serial line: what it wrote is worth having back
         self.errlog = os.path.join(vbox.work, f"{tag}-vbox.err")
@@ -172,7 +174,8 @@ class Machine:
             self.manage("modifyvm", self.name, "--memory", str(self.mem), "--cpus", str(self.cpus),
                         "--chipset", "ich9", "--ioapic", "on", "--firmware", self.fw,
                         "--graphicscontroller", "vmsvga", "--vram", "32",
-                        "--nic1", "nat", "--nictype1", "82540EM", "--audio-enabled", "off", "--rtcuseutc", "on",
+                        *(["--nic1", "nat", "--nictype1", "82540EM", "--nat-localhostreachable1", "on"] if self.net else ["--nic1", "none"]),
+                        "--audio-enabled", "off", "--rtcuseutc", "on",
                         "--uart1", "0x3F8", "4", "--uartmode1", "tcpclient", f"127.0.0.1:{port}")
             self.manage("storagectl", self.name, "--name", "SATA", "--add", "sata", "--controller", "IntelAhci")
             self.manage("storageattach", self.name, "--storagectl", "SATA", "--port", "0", "--device", "0",
