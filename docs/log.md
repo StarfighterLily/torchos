@@ -2354,4 +2354,4 @@ N6, every CPU.
 
 ### Next
 
-N7, the network: `#l` with virtio-net and e1000. D9 (Torch's own TCP or lwIP) is still the owner's to answer; the default is Torch's own.
+N7, the network: `#l` with virtio-net and e1000. D9 (Torch's own TCP or lwIP) is still the owner's to answer; the default is Torch's own. Answer: Torch's own TCP
