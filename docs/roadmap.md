@@ -153,8 +153,8 @@ same; unplugging each mid-use fails its users cleanly.
 
 ## N10: The old laptop
 
-[bringup.md](bringup.md) is the procedure. Drivers as the survey shows the laptop needs: e1000e or RTL8169, NVMe or IDE,
-EHCI. uACPI: power off, the power button, battery, AC, lid, backlight, `_PRT` routing. `inst`. `debug=early` and
+[bringup.md](bringup.md) is the procedure. Drivers as the survey ([hw/laptop.md](hw/laptop.md)) shows the laptop needs:
+RTL8169, EHCI and OHCI; and what else it found there. uACPI: power off, the power button, battery, AC, lid, backlight, `_PRT` routing. `inst`. `debug=early` and
 `debug=step`.
 
 **Done when**: the checklist in [bringup.md](bringup.md), "Laptop milestone", is complete.

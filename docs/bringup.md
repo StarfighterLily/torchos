@@ -21,7 +21,7 @@ them. Platform support is in [platforms.md](platforms.md); the milestones are N1
 
 ### Find out what it is
 
-Before anything else, fill in `docs/hw/laptop.md` with the answers. From Windows on the laptop:
+Done for the owner's: [hw/laptop.md](hw/laptop.md). For another, before anything else, fill in `docs/hw/<machine>.md` with the answers. From Windows on it:
 
 | Question | How | Why it matters |
 |-|-|-|

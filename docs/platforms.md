@@ -169,14 +169,15 @@ The order is the order of need: first what QEMU and VirtualBox present, then wha
 | virtio core (PCI and MMIO transports) | ✓ | | | | N5 | 500 |
 | virtio-blk | ✓ | | | | N5 | 300 |
 | AHCI | ✓ (`q35`: the boot disk) | ✓ | ✓ | | N5 | 1,000 |
-| IDE (legacy) | ✓ | ✓ (PIIX) | ✓ if set to IDE mode | | N10 | 600 |
-| NVMe | ✓ | ✓ | newer ones | | N10 | 900 |
+| IDE (legacy) | ✓ | ✓ (PIIX) | if set to IDE mode (ours is AHCI) | | When a machine needs it | 600 |
+| NVMe | ✓ | ✓ | newer ones (not ours) | | When a machine needs it | 900 |
 | virtio-net | ✓ | ✓ (optional) | | | N7 | 400 |
 | Intel e1000 (8254x): polled on the tick, having no MSI, until `_PRT` (N10) | ✓ | ✓ (default) | | | N7 | 800 |
-| Intel e1000e (8257x and later) | ✓ | | ✓ often | | N10 | +400 |
-| Realtek RTL8169/8111 | | | ✓ often | | N10 | 800 |
+| Intel e1000e (8257x and later) | ✓ | | often (not ours) | | When a machine needs it | +400 |
+| Realtek RTL8169/8111 | | | ✓ (ours: RTL8168evl) | | N10 | 800 |
 | xHCI (USB 3) | ✓ | ✓ | newer ones (ours: its USB 3 ports) | (gadget is different) | N9 | 2,500 |
-| EHCI (USB 2) | ✓ | ✓ | ✓ older ones | | N10 | 1,500 |
+| EHCI (USB 2) | ✓ | ✓ | ✓ (ours: its right ports) | | N10 | 1,500 |
+| OHCI (USB 1, EHCI's companion on AMD's chipsets) | ✓ | ✓ | ✓ (ours: the same ports) | | N10 | 900 |
 | USB HID, mass storage, CDC Ethernet, hubs (user mode) | ✓ | ✓ (no Ethernet: it has none) | ✓ | | N9 | 2,000 together |
 | virtio-gpu | ✓ | | | | N8 | 600 |
 | Bochs/VirtualBox VGA (mode setting) | ✓ (`-vga std`) | ✓ (VMSVGA, by the VGA it has too; BIOS and EFI) | | | N8 | 200 |
@@ -194,7 +195,7 @@ audio interface), and has a manual page in section 3.
 
 ### USB
 
-The host controller drivers (xHCI, EHCI; OHCI and UHCI only if a target needs them) are in the kernel, each an `Hci` of
+The host controller drivers (xHCI, EHCI; OHCI since the laptop needs it, UHCI only if a target does) are in the kernel, each an `Hci` of
 functions (`include/usb.h`): give a device an address, open an endpoint, do one transfer. `port/usb/usb.c` finds out what a device is
 (its descriptors, kept whole) and keeps its configuration's endpoints; `port/usb/devusb.c` serves `#u`: each device as a directory with
 its descriptors, a `ctl` for its configuration, `ep0` for control transfers and a file for each other endpoint, a transfer to a
@@ -221,7 +222,7 @@ the next adapter takes it up. `tools/usbsoak.py` plugs and unplugs at random whi
 xHCI (`drivers/xhci.c`): one transfer is under way on an endpoint at a time; a ring and a context page are committed for each, and a
 failed or cancelled transfer is got past by Reset or Stop Endpoint and Set TR Dequeue Pointer. The controller is taken from the
 firmware, reset, and runs on MSI or MSI-X (polled on the tick without). Not done: isochronous endpoints, streams, power management
-of links, SuperSpeed hubs (what's behind one falls back to high speed), and Intel's switching of ports from EHCI, N10's.
+of links, SuperSpeed hubs (what's behind one falls back to high speed), and Intel's switching of ports from EHCI (the laptop is AMD's: when a machine needs it).
 
 Modern laptops' keyboards are still i8042 (PS/2) underneath, so the console works before USB; a desktop with only a USB
 keyboard needs N9 for input (until then, the firmware's "legacy USB" emulation of a PS/2 keyboard often works, and the

@@ -1,12 +1,155 @@
-The HP Pavilion dv6-6c35dx is a 15.6-inch multimedia entertainment laptop originally released around 2012.
+# The laptop: HP Pavilion dv6-6c35dx
 
-Key Specifications
+The machine N10 is for ([bringup.md](../bringup.md)). Surveyed 2026-12-01 from Debian 13 (Linux 6.12) on it. The raw survey (`lspci`,
+`dmesg`, ACPI's tables and the rest) is in `/hw/laptop` of the owner's tree, which git ignores: it has MAC addresses and
+serial numbers, and the DSDT is HP's. What Linux said is fact; what is inferred from it says so.
 
-• Display: 15.6-inch HD BrightView (1366 x 768)
-• Processor (CPU): AMD Quad-Core A8-3520M (1.6GHz base / up to 2.5GHz)
-• Graphics (GPU): AMD Radeon HD 6620G
-• Memory (RAM): 6GB DDR3 SDRAM (expandable up to 16GB)
-• Storage: Originally came with a 640GB 5400RPM hard drive (upgradeable to a SATA SSD)
-• Optical Drive: SuperMulti DVD burner
-• Audio & Features: Beats Audio with 4 speakers, HP SimplePass fingerprint reader, full-size keyboard with numeric keypad, and an HP TrueVision HD webcam.
-• Connectivity: Gigabit Ethernet, 802.11b/g/n Wi-Fi, 2 x USB 3.0, 2 x USB 2.0, HDMI, VGA, and a digital media card reader.
+## What it is
+
+| | |
+|-|-|
+| Firmware | HP (Insyde) F.1B, 2012-10-24, SMBIOS 2.7, board 1805. **Debian boots by BIOS** (no `/sys/firmware/efi`, an MBR disk), and Torch is to first. SMBIOS says UEFI is supported too, but the setup screen has no setting for it, nor for Secure Boot: BIOS is its native mode, and the only one unless its boot menu (F9) offers an EFI entry. Sold with Windows 7 |
+| CPU | AMD A8-3520M (family 12h, model 1, "Llano"): 4 CPUs, APIC ids 0 to 3, no threads. SSE2, SSE3, SSE4a, `popcnt`, NX, 1 GB pages. **Not there**: SSSE3, SSE4.1, AVX, `xsave`, `rdrand`, SMEP, SMAP, x2APIC, an IOMMU |
+| Clock | TSC invariant, 1597 MHz; the local APIC's timer runs in every idle state; HPET at `fed00000`, **32 bits wide**, 14.318 MHz (wraps in 300 s). The CMOS clock keeps UTC |
+| Memory | 6 GB, 512 MB of it the GPU's: usable 3.0 GB below `bfa3f000` and 2.5 GB from `1_0000_0000` to `1_9f00_0000` |
+| Interrupts | One IOAPIC (id 4, `fec00000`, lines 0 to 23, AMD's). Overrides: ISA 0 is line 2; ACPI's 9 is level, active low. Its NMI is LINT1 |
+| PCI | ECAM at `f8000000`, **buses 0 to 3f only** |
+| Graphics | Radeon HD 6620G (1002:9641); the panel is 1366x768 |
+| Internal disk | 74.5 GB Seagate ST98823AS, not the one it was sold with: MBR, Debian's ext4 on partition 1. The owner needs nothing on it (2026-12-01), nor on the SanDisk stick; Torch still doesn't write it ([bringup.md](../bringup.md), ground rules) |
+| Battery | Worn to 7.4 Wh of 55: some minutes. The power is to be in when a disk is being written, except to test that |
+
+## Devices
+
+Addresses are as `lspci` has them, in hexadecimal; Torch's are decimal (`0.11.0` here is its `0.17.0`).
+
+| Address | Id | What | Interrupt (Linux) | Torch |
+|-|-|-|-|-|
+| 0.1.0 | 1002:9641 | Display | MSI | The firmware's framebuffer (D12) |
+| 0.1.1 | 1002:1714 | HDA (HDMI) | MSI | N13 |
+| 0.4.0 0.5.0 0.6.0 | 1022:1709 170a 170b | Bridges to buses 1, 2, 3 | MSI | Walked |
+| 0.10.0 0.10.1 | 1022:7812 | xHCI 0.96, rev 03, two of them: 2 ports at each speed, 8 vectors | MSI-X | `drivers/xhci.c`, by class |
+| 0.11.0 | 1022:7804 | AHCI 1.3, ports 0 (disk) and 2 (DVD, ATAPI), both 1.5 Gb/s | MSI | `drivers/ahci.c`, by class; the DVD is passed over |
+| 0.12.0 0.13.0 | 1022:7807 | OHCI, rev 11, 5 ports each | Line 18, pin A | **To write** |
+| 0.12.2 0.13.2 | 1022:7808 | EHCI 1.0, rev 11, 5 ports each, the OHCIs' partners | Line 17, pin B | **To write** |
+| 0.14.0 | 1022:780b | SMBus | | Nothing |
+| 0.14.1 | 1022:780c | IDE, with nothing on it | Line 17 | Nothing |
+| 0.14.2 | 1022:780d | HDA (speakers, headphones) | Line 16 | N13 |
+| 0.14.3 0.14.4 | 1022:780e 780f | LPC; PCI bridge (subtractive) to bus 4, empty | | |
+| 1.0.0 | 10ec:8168 rev 06 | Ethernet: RTL8168evl (XID 2c9), its PHY an RTL8211E. Registers: BAR 2 (4 KB, memory) or BAR 0 (ports); BAR 4 has the MSI-X table | MSI-X (MSI too) | **To write**: RTL8169's family |
+| 2.0.0 | 10ec:8176 | Wi-Fi, RTL8188CE | Line 17 (MSI too) | Not supported (D15) |
+| 3.0.0 3.0.1 | 10ec:5209 | Card reader; SD host | MSI; line 19 | Nothing |
+| i8042 | | Keyboard (line 1), Synaptics touchpad 7.5 (line 12), as a PS/2 mouse | 1, 12 | `drivers/i8042.c` |
+
+Bluetooth and the fingerprint reader it was sold with aren't on USB at all. The webcam (5986:02ac) is on 0.13.2.
+
+## USB ports
+
+| Port | A fast device | A mouse |
+|-|-|-|
+| Left, bottom | xHCI 0.10.1 | xHCI 0.10.1 |
+| Left, top | xHCI 0.10.0 | xHCI (bus 3 the second time it was asked, after a reboot, which may number them otherwise: which of the two isn't settled, and nothing needs it) |
+| Right, both | EHCI 0.12.2 | OHCI 0.12.0 |
+
+So the two left ports need nothing new: a stick to boot from and a second to install to, or a stick and a mouse; the keyboard
+and the touchpad are PS/2. All four ports at once need EHCI and OHCI both. 0.13.0 and 0.13.2 have only the webcam.
+
+## ACPI
+
+FADT revision 4, XSDT. SCI 9; ACPI is turned on by writing `a0` to port `b0`; PM1a events `400`, control `404`, PM2 `800`,
+timer `408`, GPE0 `420` (8 bytes), no PM1b, no GPE1; reset by writing `fb` to port `b0`; an 8042 and legacy devices; the power button is a fixed one
+(a `PWRB` device is there as well); no century register in the CMOS. The embedded controller is `\_SB.PCI0.LPC0.EC`, ports `62` and `66`, GPE `16`: the
+battery is reached through it. The DSDT (73 KB) and two SSDTs have `_PRT` (by `_PIC`, so it must be told of the IOAPIC), `_S5`, `_BIF` and `_BST` (no
+`_BIX`), `_PSR`, `_LID`, `_BCL` and `_BCM`, `_TMP`. It asks `_OSI` for Windows up to 2012.
+
+## What N10 has to see to
+
+Found by reading the survey against the kernel as N9 left it:
+
+1. **Erratum 665** (family 12h): an integer division can give a wrong answer. Linux sets bit 31 of MSR `c001_1029` (DE_CFG) on every CPU of the family
+   whatever the firmware did. Torch doesn't, and should before anything else runs.
+2. **The MTRRs differ between CPUs**: Linux says the firmware set only the first's, and copies them. Torch has no MTRR code. Limine may
+   have put them right; each CPU's are to be printed and compared, then copied if they differ (with the caches off, SDM vol. 3, 12.11.8).
+3. **`_PRT`, shared level lines**: `intrenable` takes ISA lines (0 to 15) and no others. Both EHCIs and both OHCIs, with no MSI, share lines 17 and
+   18. Until they can, the drivers poll, as e1000's does.
+4. **USB from the firmware**: "USB legacy" is on. EHCI (USBLEGSUP) and OHCI (HcControl's InterruptRouting) have to be taken from it, as xHCI is.
+5. **AMD's EHCI**: Linux keeps a dummy QH on the asynchronous list for this one (SB700, SB800, Hudson), which otherwise may go on
+   using one that's been unlinked. Its isochronous fixes (the PLL's, and xHCI 0.96's chain bit in link TRBs) don't matter until there are isochronous endpoints.
+6. **xHCI 0.96** is older than QEMU's and VirtualBox's: contexts of 32 bytes, 64-bit addresses. It works: run 1.
+7. **The panel's resolution** was a worry, since BIOSes' VBE lists often lack 1366x768. This one's has it: run 1.
+8. **The reset register** is the SMI port (`b0`): never to be written by anything guessing.
+9. **`exit`**: `archexit` writes QEMU's debug exit, port `f4`, on any machine; here that's in the range ACPI gives the FPU (`f0` to `fe`). It did no harm, but is to be done
+   only in a virtual machine. And [platforms.md](../platforms.md) has Torch say it's safe to switch off, where it prints `torch: halted`.
+10. FXSAVE on this CPU (`fxsave_leak`) leaves the last x87 instruction's and operand's addresses from one process visible to the next. Minor.
+
+Not needed here: e1000e, NVMe, IDE, UHCI, Intel's switching of ports.
+
+**An order that tests early** (a suggestion): 1 and 2; boot from a left port with the drivers there are; `debug=early` and `debug=step`; the Ethernet, with `netlog`, since
+there's no serial port; uACPI and `_PRT`; `inst`; EHCI and OHCI last, as nothing in the milestone's list waits for them.
+
+## The setup screen (F10 at power on, InsydeH2O)
+
+As found, 2026-12-01, and not changed:
+
+| Page | What's on it |
+|-|-|
+| Main | The time and date, model, board 1805, F.1B, 6 GB; factory OS Win7. It scrolls; the rest wasn't seen |
+| Security | Administrator and power-on passwords, both clear. No Secure Boot here |
+| Diagnostics | Disk self test, memory test |
+| System Configuration | English; SVM support off; Fan Always On off; Action Keys Mode off (so F1 to F12 are themselves). No SATA mode |
+| Boot Options (in System Configuration) | POST hotkey delay 0 s; CD-ROM boot on; floppy boot off; network boot off; Boot Order, a page of its own, not seen. No UEFI mode, no Secure Boot, no switch for USB |
+| Exit | Save, discard, load defaults |
+
+Fan Always On is there for `torture`, if it gets hot.
+
+## Booting from a stick
+
+A left port; power on and tap Esc at once (the hotkey delay is 0), then F9 for the boot menu, which changes no setting. An EFI entry in the
+menu is worth writing down.
+
+The Ethernet cable is in, and Linux has a link at 1000 Mb/s.
+
+## Runs
+
+Each: the date, the build (`git describe`), the command line, what was seen.
+
+### 1: 2026-12-01, the first boot
+
+Build `8f258a6` (N9's kernel), `torch.iso` on the SanDisk stick in a left port, BIOS, `root=rom`. **It came up to rc the first time**:
+
+```
+torch: boot limine bios
+torch: memory 5609 MB in 30 ranges
+torch: fb 1366x768 32bpp at 0xe0000000
+torch: cpus 4
+torch: pages 1417700 free of 1699840, page array 53120 KB, commit limit 1352164
+torch: mmu 1 GB pages in the direct map
+torch: lastlog 0 bytes from the boot before, kmesg at 0x100000
+torch: acpi 2: 10 tables, 4 cpus, 1 ioapics, hpet 0xfed00000, ecam 0xf8000000, reset port
+torch: apic 0 version 0x10
+torch: ioapic at 0xfec00000, lines 0 to 23
+torch: clock tsc, timed by the hpet: tsc 1597 MHz invariant, apic timer 12479300 Hz
+torch: time 1796151735 from the real-time clock
+torch: i8042: keyboard mouse
+torch: pci 30 functions, ecam
+torch: xhci0: 4 ports, 32 slots, msix
+torch: xhci1: 4 ports, 32 slots, msix
+torch: sdC0: ST98823AS, 156301488 sectors of 512 bytes
+torch: ahci 0.17.0 port 2: not a disk
+torch: cpus 4 running of 4
+torch: usb 1: 0781/5581 super, xhci1 port 1
+torch: sdU0: SanDisk Ultra, 60063744 sectors of 512 bytes
+```
+
+(Copied from a photo; lines about the command line, the module and the root left out.) It agrees with Linux: 30 PCI functions, the clock, the disk's
+size, the time (UTC), the panel's own resolution. The keyboard works, and `lantern &`, with the touchpad: windows made, moved, and left again. Every CPU ran, with
+neither the erratum nor the MTRRs seen to, which says little about either.
+
+The first prompt had the USB lines printed after it (the stick was found after rc had started), so Enter was needed to see another. Only how it looks.
+
+Then, in the same image:
+
+- **`torture smp` and `torture all`**: nothing `BAD`. By hand the case was no hotter than under Debian, idle. Two runs; nothing long.
+- **A USB mouse** works in Lantern in either left port. In the right ports nothing happens, as expected with no EHCI or OHCI.
+- **`exit`** ends the processes and leaves the machine on, as expected with no `_S5`: the power button is what turns it off.
+
+Not tried: the network (no driver), anything long.

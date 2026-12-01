@@ -17,7 +17,8 @@ What was done, what was found, and what moved, milestone by milestone, newest la
 | N7 The network | Done: QEMU (virtio-net, e1000) and VirtualBox (its 82540EM), BIOS and UEFI: `#l`; `#I` (ARP, IPv4, ICMP, UDP, TCP, loopback), TCP's engine fuzzed on the host; `ipconfig`, `cs`, `dns`, `ndbq`, `timesync`, `listen`, `dial`, `call`, `ping`, `netstat`, `hget`, `snoopy`; `import` and `export` unsealed, `devhost=`, `u9srv.py`; `netlog`; `nettest`, `tcptest`. **Owed**: SACK; IPv6; interrupts for the e1000 (N10's `_PRT`); a Linux peer on a bridged network |
 | N8 Lantern | Done: QEMU (its VGA, virtio-gpu, virtio-input) and VirtualBox (its VGA), BIOS and UEFI: `#v` (the screen as a file and a segment, modes, blanking), `#m` (the wheel, absolute devices, the console's cursor, `pointerctl`); `libgfx` with fonts and PNG, checked on the host; `lantern`, `clock`, `img`, `screenshot`, `wintest`; Flare's `os_wm` and `os_wm2` in native form, with screenshots; `/adm/lantern`. a proportional font, Unifont behind every font, and every image carrying the notices its third-party parts ask for. **Owed**: `touch` (N12); the backlight (N10) |
 | N9 USB | Done: QEMU (its xHCI: keyboard, mouse, tablet, disk, network adapter, hubs, each unplugged in use) and VirtualBox (its xHCI: keyboard, disk, tablet; it has no USB network adapter), BIOS and UEFI: xHCI, `#u`, `libusb`, `usb/start kb mouse disk ether hub probe`; `kbdin`, `mousein`, `sdctl`, `nic`; the root on a USB disk. **Owed**: isochronous endpoints; SuperSpeed hubs; CLEAR_TT_BUFFER; keyboards' lights; disks with several units; a real adapter of NCM's; OHCI and EHCI with N10's laptop |
-| N10 onwards | Not started |
+| N10 The old laptop | Surveyed, and N9's image boots on it to rc and Lantern ([hw/laptop.md](hw/laptop.md)); nothing built |
+| N11 onwards | Not started |
 
 ## 2026-11-16: N0, and the first part of N1
 
@@ -2524,3 +2525,21 @@ N9, USB: xHCI and `#u`.
 ### Next
 
 N10, the old laptop: uACPI (power off, `_PRT`, the battery, the lid), EHCI and OHCI, what its network chip is, `inst`.
+
+## 2026-12-01: N10, the laptop surveyed
+
+No code. The owner ran the survey from Debian on the laptop: [hw/laptop.md](hw/laptop.md) is what it is. [design.md](design.md) §7 no longer asks,
+and N10's drivers in [roadmap.md](roadmap.md) and [platforms.md](platforms.md) are what it needs: RTL8169 (an RTL8168evl), EHCI and OHCI. e1000e, NVMe and IDE wait for a machine that has them.
+
+- **It boots by BIOS**; its SMBIOS says UEFI is supported too, but its setup screen (written down in laptop.md) has no setting for it, nor for Secure Boot.
+- The raw survey, with ACPI's tables for trying uACPI on the host, is in `/hw/laptop`, which git ignores and `make clean` leaves.
+- **Found**, in the survey against the kernel: the CPU's erratum 665 (division), MTRRs the firmware set on one CPU only, `intrenable` taking ISA lines alone. The list is in
+  [hw/laptop.md](hw/laptop.md), "What N10 has to see to".
+- The two left USB ports are xHCI's, the keyboard and touchpad PS/2, the disk AHCI with MSI.
+- **The owner booted N9's image on it, the first time Torch has run on a real machine, and it came up**: BIOS, 1366x768, 4 CPUs, both xHCIs, the stick, the disk, the keyboard, Lantern.
+  [hw/laptop.md](hw/laptop.md), "Runs". `torture all` found nothing, and a USB mouse works in the left ports. Nothing was found wrong but the first prompt, which the USB stick's lines were printed after.
+- `exit` leaves it on, till `_S5`; it also writes QEMU's exit port on a real machine, which it shouldn't.
+
+### Next
+
+N10: the erratum and the MTRRs; RTL8169 and `netlog`; uACPI and `_S5`.
