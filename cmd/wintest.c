@@ -47,6 +47,9 @@ text(void)
 	print("done\n");
 	print("a\tb\tc\n\ttab\n");
 	print("%c%c%cnothing\n", 7, 0, 7);
+	/* wide ones, two cells each, wrapped where they don't fit; and what no font has */
+	print("a漢字かな混じりの長い行は窓の端で折り返す。b\n");
+	print("한글 ℵ ☃ क \xf0\x9f\x94\xa5|\n");
 	print("no newline");
 }
 
@@ -244,7 +247,10 @@ shapes(void)
 	imgcopy(m, 330, 200, m, rectat(20, 200, 80, 100));
 	imgscale(m, rectat(340, 10, 60, 60), m, rectat(0, 0, 200, 200));
 	imgscale(m, rectat(340, 250, 70, 60), m, rectat(20, 200, 14, 12));
-	imgtext(m, 10, 4, fontopen(nil), 0xffffffff, "shapes: é λ Ж ─┼─ 日", -1);
+	imgtext(m, 10, 4, fontopen(nil), 0xffffffff, "shapes: é λ Ж ─┼─ 日本", -1);
+	imgtext(m, 10, 22, fontopen("/lib/font/sans/14.font"), 0xffffffff, "Just fjord: ÀÉ çñ 日本", -1);
+	imgtext(m, 10, 40, fontopen("/lib/font/sans/14b.font"), 0xffffffff, "Just fjord: ÀÉ çñ 日本", -1);
+	imgtext(m, 250, 284, fontopen("/lib/font/spleen/16x32.font"), 0xffffff00, "日", -1);
 	imgtext(m, 150, 280, fontopen("/lib/font/spleen/16x32.font"), 0xffffff00, "Torch", -1);
 	winflush(w, imgrect(m));
 	while(winevent(w, &e, -1) && e.type != Egone && !(e.type == Ekey && e.key == 'q'))

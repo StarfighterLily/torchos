@@ -28,6 +28,7 @@ tmp
 EFI/
 boot/
 /n/boot/boot:
+licences.txt
 limine/
 root.tar
 torch

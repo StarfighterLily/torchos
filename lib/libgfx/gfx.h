@@ -60,14 +60,19 @@ void	imgscale(Image *dst, Rect dr, Image *src, Rect sr);	/* averaged as it shrin
 
 /* a font: font(6) */
 struct Glyph {
-	uchar	*bits;		/* height rows of (w+7)/8 bytes, the top bit leftmost; nil if it has none */
-	u8	w;
+	uchar	*bits;		/* its ink: height rows of (bw+7)/8 bytes, the top bit leftmost */
+	short	bw;
+	short	left;		/* where the ink begins, from where the glyph does */
+	short	w;		/* how far to move after it; 0: there's no such glyph */
 };
+typedef struct Range Range;
 struct Font {
 	int	height;
 	int	ascent;
-	int	width;		/* the widest glyph's: every glyph's, in a font of one width */
-	Glyph	**page;		/* by rune>>8: 256 glyphs, or nil */
+	int	width;		/* the widest ASCII glyph's: every one's, in a font of one width */
+	Glyph	**page;		/* by rune>>8: 256 glyphs, read when the first is wanted */
+	Range	*range;		/* the font file's lines */
+	int	nrange;
 	Glyph	missing;	/* a box */
 };
 Font*	fontopen(char *file);	/* nil: the default, /lib/font/spleen/8x16.font */
@@ -75,7 +80,7 @@ void	fontfree(Font*);
 Glyph*	fontglyph(Font*, Rune);
 int	fontwidth(Font*, char*, int n);	/* of n bytes of text; -1 for all of it */
 int	imgtext(Image*, int x, int y, Font*, u32 c, char*, int n);	/* y is the top; where it got to */
-void	imgcell(Image*, int x, int y, Font*, Rune, u32 fg, u32 bg);	/* a glyph and what's behind it */
+void	imgcell(Image*, int x, int y, Font*, Rune, u32 fg, u32 bg);	/* a glyph and what's behind it, the width of the font's (or the glyph's, if it's wider) */
 
 /* files */
 Image*	pngread(int fd);

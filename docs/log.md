@@ -15,7 +15,7 @@ What was done, what was found, and what moved, milestone by milestone, newest la
 | N5 Disks and Hearth | Done: QEMU and VirtualBox, BIOS and UEFI: PCI enumeration (ECAM and the ports), `#P/pci`, `pci`; MSI and MSI-X (`pciintrenable`); PCI drivers; the virtio core, virtio-blk, `#S` (`ctl`, `data`, write protection); GPT and MBR partitions; AHCI; the block cache; Hearth's format and shared code, `mkhearth` and `hearthck` on the host, `make hosttest` (ASan); the journal; `#H` (attach, detach, trees, the 5-second commit, `fsync`), `chmod` `mv` `touch` `fcalls`, the crash test (`tools/crashtest.py`); root selection; Torch's own `mkhearth` and `hearthck`; `disk.img`, which boots on VirtualBox's AHCI; `libfat`, `fatfs`, `mkfat`, `/n/boot`; `libregexp`, `libflate`; `cp cmp diff df du ed gzip gunzip tar test walk`; Flare's `os_files`, `os_ed`, `os_tar` and `os_heap`'s `ed` half in native form; 200 crash runs; the disks' write caches flushed (and 20 runs of the power cut, what wasn't flushed lost); clustered writes and read-ahead; the index of large directories; files removed while open freed after a crash; the superblock's copy; `hearthck -f` |
 | N6 Every CPU | Done: QEMU (1, 2, 4 and 8 CPUs) and VirtualBox (1 and 2; this host hasn't the CPUs for more), BIOS and UEFI: the other CPUs, the big lock, run queues a CPU, stealing, ageing, `wired`; IPIs and TLB shootdown; page caches a CPU; faults, pipes, semaphores and `rendezvous` out of the big lock; `#k/prof`, `/dev/random`, `/dev/sysstat` a CPU; `spin`, `torture smp`, Flare's `os_smp`. **Owed**: ranks for the locks, checked; more of the kernel out of the big lock, as measurement says |
 | N7 The network | Done: QEMU (virtio-net, e1000) and VirtualBox (its 82540EM), BIOS and UEFI: `#l`; `#I` (ARP, IPv4, ICMP, UDP, TCP, loopback), TCP's engine fuzzed on the host; `ipconfig`, `cs`, `dns`, `ndbq`, `timesync`, `listen`, `dial`, `call`, `ping`, `netstat`, `hget`, `snoopy`; `import` and `export` unsealed, `devhost=`, `u9srv.py`; `netlog`; `nettest`, `tcptest`. **Owed**: SACK; IPv6; interrupts for the e1000 (N10's `_PRT`); a Linux peer on a bridged network |
-| N8 Lantern | Done: QEMU (its VGA, virtio-gpu, virtio-input) and VirtualBox (its VGA), BIOS and UEFI: `#v` (the screen as a file and a segment, modes, blanking), `#m` (the wheel, absolute devices, the console's cursor, `pointerctl`); `libgfx` with fonts and PNG, checked on the host; `lantern`, `clock`, `img`, `screenshot`, `wintest`; Flare's `os_wm` and `os_wm2` in native form, with screenshots; `/adm/lantern`. **Owed**: a proportional font and Unifont (the licence to be checked by the owner); `touch` (N12); the backlight (N10) |
+| N8 Lantern | Done: QEMU (its VGA, virtio-gpu, virtio-input) and VirtualBox (its VGA), BIOS and UEFI: `#v` (the screen as a file and a segment, modes, blanking), `#m` (the wheel, absolute devices, the console's cursor, `pointerctl`); `libgfx` with fonts and PNG, checked on the host; `lantern`, `clock`, `img`, `screenshot`, `wintest`; Flare's `os_wm` and `os_wm2` in native form, with screenshots; `/adm/lantern`. a proportional font, Unifont behind every font, and every image carrying the notices its third-party parts ask for. **Owed**: `touch` (N12); the backlight (N10) |
 | N9 onwards | Not started |
 
 ## 2026-11-16: N0, and the first part of N1
@@ -2451,12 +2451,26 @@ N8, Lantern: `#v`, `#m`'s tablet and the cursor, `libgfx`.
 
 ### Accepted for now
 
-- Titles and menus are in Spleen; there's no proportional font, and runes it lacks are boxes.
 - If Lantern's first process alone is killed (not `kill lantern`, which names them all), the others keep the screen until they are too.
 - A line editor's `\b` in a window takes a rune away where the console only moves back; nothing in the tree is the worse for it.
 - 20 graphical windows. The whole text of a window is scanned for a line of its own length when it's one line.
 - The harness drops a last line that's the start of `torch: halted`: QEMU ends a moment after it's told to (`os_ed` once showed its `t`).
 - `fbctl`'s `flush` copies the whole rectangle asked; virtio-gpu's is sent by one process, a command or two a tick.
+
+### The fonts, and the licences (the same day: the owner said fonts free to use may go in, with what their licences want)
+
+- **GNU Unifont 18.0.01** and two of **X.Org's font-adobe-75dpi 1.0.4**, from their own release sites, signatures checked; `third_party/README` has checksums and terms. Unifont
+  is taken under the SIL Open Font License (it's that or GPLv2+): bundling allowed, no reserved name, the copyright and licence with each copy. The Adobe fonts may be used,
+  changed and sold with their notices kept; the typeface's name is a trademark, so it's `sans` here.
+- `mksubfont.py` takes any BDF (bearings, widths, gzip); `libgfx` has glyphs with bearings, fallback lines in font files, and reads pages of glyphs as they're wanted; wide glyphs are two cells in Lantern. `root.tar` grew 2.2 MB.
+- **Found**: no image had carried Spleen's or Limine's notices, which BSD 2-Clause asks of binaries; and Limine's binary release leaves out those of the code inside it (Flanterm, stb_image, PicoEFI
+  and others: gathered from the commits its bootstrap script names). `tools/licences.py` puts all of it in every image now ([build.md](build.md), "Licences").
+- The kernel's console stays with Spleen: 2 MB of Unifont in the kernel isn't worth the boxes. Characters past the Basic Multilingual Plane are boxes everywhere; combining marks take a cell of their own.
+- `os_tar` archives named things in `/lib`, not all of it.
+- **`fonttest`** on the host (ASan, UBSan): every rune of every font, then the files damaged as they're read. It showed that a fallback that was missing or damaged kept the font itself from opening; it doesn't now.
+- **Results**: `test-all` 202, `test-smp` 101, `test-vbox` 130 with 72 skipped, `hosttest` 25: no failures.
+- **A line typed in a case is 240 bytes at most**, and the harness says so: the console queues 256 keys till they're read, and on a busy host the end of a longer line (its Enter, in `wm_flood`) was
+  dropped. It looked like a hang, 3 times in 5 under load; `ps` typed in a window showed rc reading. 54 runs since, none.
 
 ### Next
 

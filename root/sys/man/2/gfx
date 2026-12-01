@@ -93,7 +93,10 @@ fits it to a rectangle, averaging as it shrinks and repeating pixels as it grows
 .I Fontopen
 reads a font
 .RI ( font (6);
-nil for the usual one).
+nil for the usual one);
+the widths of its glyphs are
+.IR fontwidth 's
+to say.
 .I Imgtext
 draws
 .I n

@@ -12,7 +12,40 @@ limine/   Limine boot loader, binary release 9.6.7 (branch v9.x-binary, commit
           limine-uefi-cd.bin (an ISO).
           Not used: limine.exe and limine.c, the host installer. mkimage.py
           does its job, so the build runs no binary from this directory.
+          NOTICES and 3RDPARTY.md: the notices of the third-party code in
+          Limine's binaries, which the binary release leaves out (3RDPARTY.md
+          is from Limine's source at v9.6.7; NOTICES was gathered 2026-11-30
+          from the commits its bootstrap script names).
 
 fonts/    Spleen bitmap fonts 2.2.0, 8x16 and 16x32, by Frederic Cambus.
           BSD 2-Clause (fonts/LICENSE). https://github.com/fcambus/spleen
           tools/mkfont.py turns the BDF files into the kernel's font tables.
+
+fonts/unifont/
+          GNU Unifont 18.0.01 (2026-09-16), unifont-18.0.01.bdf.gz as released
+          (its maintainer's signature checked), sha256
+          2989e0211030d8219fd931aba599fc95c86bc327ce1423848ef949783b208257.
+          https://ftp.gnu.org/gnu/unifont/unifont-18.0.01/
+          Dual licensed: SIL Open Font License 1.1, or GPLv2+ with the GNU
+          font embedding exception (COPYING). Torch takes it under the OFL
+          (OFL-1.1.txt), which lets a font be bundled with any software, has
+          no reserved font name here, and wants the copyright and the licence
+          with every copy. What tools/mksubfont.py makes of it (another
+          format) is a modified version, and stays under the OFL.
+
+fonts/adobe-75dpi/
+          helvR14.bdf and helvB14.bdf of X.Org's font-adobe-75dpi 1.0.4, as
+          released (sha256 of the .tar.xz, whose signature by X.Org's Alan
+          Coopersmith was checked,
+          1281a62dbeded169e495cae1a5b487e1f336f2b4d971d92911c59c103999b911).
+          https://www.x.org/releases/individual/font/
+          Free to use, copy, modify, distribute and sell, with the notices in
+          every copy and Adobe's and Digital's names out of advertising
+          (COPYING; each file's comments say the same). Its typeface's name is
+          a trademark of Linotype's, so in Torch the font is called sans.
+
+What each of these wants said goes into every image Torch's build makes:
+tools/licences.py puts them in /boot/licences.txt on the boot medium and
+/sys/licence/third-party in root.tar, and each font's beside it, in
+/lib/font/*/LICENCE. Anything added here that ends up in an image is added
+there. xorriso is not in any image: it's a host tool, under the GPL.

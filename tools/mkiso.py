@@ -111,6 +111,7 @@ def build(out, kernel, modules, cmdline, timeout=0, limine_dir="third_party/limi
         "boot/limine/limine-uefi-cd.bin": read(os.path.join(limine_dir, "limine-uefi-cd.bin")),
         "boot/limine/limine.conf": mkimage.limine_conf(cmdline, modules, timeout),
         "boot/torch": read(kernel),
+        "boot/licences.txt": mkimage.licences.text().encode(),
     }
     for m in modules:
         files["boot/" + os.path.basename(m)] = read(m)

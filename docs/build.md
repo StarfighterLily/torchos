@@ -121,6 +121,15 @@ files' own times), so the same input gives the same bytes.
 of the 32 sectors the primary GPT's entries had and its second half at the end of the backup's, each array cut to the
 entries still in front of it (52 of 128), their CRCs and headers made again.
 
+### Licences
+
+What other people's licences want said goes wherever their work does. `third_party/README` says what each thing is, where it came from, its checksum
+and its licence; `tools/licences.py` gathers the texts, unchanged, into `/boot/licences.txt` on every boot medium (`torch.img`, `disk.img`'s ESP, the ISO) and
+`/sys/licence/third-party` in `root.tar`, and each font's into `/lib/font/NAME/LICENCE`. So far: Spleen (BSD 2-Clause), GNU Unifont (taken under the SIL Open Font
+License 1.1), X.Org's font-adobe-75dpi (its own permission notice), and Limine (BSD 2-Clause) with the third-party code in its binaries. Anything put in
+`third_party/` that ends up in an image is added there in the same change. Tools the build only runs (xorriso, under the GPL) are in no image. The licence of Torch's own code is
+the owner's to choose ([design.md](design.md), §7).
+
 ## Running
 
 ```
@@ -265,6 +274,8 @@ keeps times and sizes off it, Lantern's windows or the console's text alike. At 
 the serial line is compared with `tests/expected/os_rc.out`; a difference fails the case and prints the diff. A line
 in which the console edited what was typed (it does so with backspaces) is compared as a terminal would show it;
 every other line byte for byte.
+
+A line typed is at most 240 bytes, since the console drops what's typed ahead past 256 keys; the harness refuses a longer one.
 
 The header's keys: `qemu:` (more QEMU options; the default machine is 1 CPU and 512 MB), `cpus: 1 2 4 8` (run the case on each of
 these numbers of CPUs, to the same transcript), `cmdline:` (the kernel's

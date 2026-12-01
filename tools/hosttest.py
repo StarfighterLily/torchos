@@ -218,6 +218,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--dir", required=True)
     ap.add_argument("--root", required=True)
+    ap.add_argument("--fonts", help="/lib/font as built, for fonttest")
     ap.add_argument("--seeds", type=int, default=8)
     ap.add_argument("--steps", type=int, default=4000)
     ap.add_argument("--only", choices=["hearth", "fat", "net", "regexp", "flate", "prog"])
@@ -264,6 +265,17 @@ def main():
             else:
                 failed += 1
                 print(f"FAIL  gfxtest draw {n} (exit {rc}):")
+                print("\n".join(out.strip().splitlines()[-30:]))
+
+    if a.only in (None, "gfx") and a.fonts:
+        for n in range(1, a.seeds + 1):
+            rc, out = run([exe(a.dir, "fonttest"), a.fonts, str(n), "60"], env)
+            if rc == 0:
+                passed += 1
+                print(f"ok    fonttest {n}: {out.strip()}")
+            else:
+                failed += 1
+                print(f"FAIL  fonttest {n} (exit {rc}):")
                 print("\n".join(out.strip().splitlines()[-30:]))
 
     for name, test in (("regexp", lambda: retest(a, env)),

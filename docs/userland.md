@@ -139,7 +139,7 @@ Each lives in `third_party/` with its version and licence, and builds against `a
 | Monocypher | Crypto (D10) |
 | BearSSL | TLS client |
 | uACPI | ACPI's AML: power, battery, lid, PCI interrupt routing, sleep ([platforms.md](platforms.md)); in the kernel |
-| Spleen, GNU Unifont | Fonts |
+| Spleen, GNU Unifont, X.Org's font-adobe-75dpi | Fonts (data: what `mksubfont.py` makes of them) |
 | the one true awk | `awk` |
 | Lua | A scripting language for those who want one |
 | cproc and QBE | The C compiler on Torch (N14) |

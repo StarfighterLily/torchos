@@ -9,13 +9,30 @@ A subfont is an image one bit deep (the header of five fields of 12 bytes, the f
 .BR k1 ,
 then rows, each from a whole byte, the top bit leftmost) of its characters side by side; then three fields of 12 bytes, how many
 characters there are, the height and the ascent; then six bytes for each character, and for one more: where it begins in the image (two bytes, the low one first),
-its first and last rows that aren't blank, its left bearing, and its width. One with no width isn't in the font. Torch draws a glyph as wide as it moves, so takes no notice of the bearing.
+its first and last rows that aren't blank, its left bearing, and its width. One with no width isn't in the font. Where its ink begins is the bearing (a signed byte) from the pen.
+.PP
+A character is looked for in each line that holds it, in order, until one has it; so after a font's own
+subfonts come another's, for what it lacks. One of those as high as the font is drawn where it is, one half as high twice as large,
+and any other so that the base lines agree. They are read as they're wanted, 256 characters at a time.
 .SH FILES
 .TP
 .B /lib/font/spleen/8x16.font
 .TP
 .B /lib/font/spleen/16x32.font
-Spleen, made from its source by
+Spleen, every character as wide: text.
+.TP
+.B /lib/font/sans/14.font
+.TP
+.B /lib/font/sans/14b.font
+a proportional font and its bold: menus and titles.
+.TP
+.B /lib/font/unifont/16.font
+GNU Unifont, half and whole width; the others fall back on it.
+.TP
+.B /lib/font/*/LICENCE
+the licences.
+.PP
+All are made from their sources by
 .BR tools/mksubfont.py .
 .SH SEE ALSO
 .IR gfx (2)

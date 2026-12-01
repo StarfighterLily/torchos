@@ -132,10 +132,10 @@ menuup(int x, int y, int b, int main)
 	menuitems = items;
 	wide = 0;
 	for(int i = 0; i < nmenu; i++)
-		if((w = fontwidth(font, items[i], -1)) > wide)
+		if((w = fontwidth(uifont, items[i], -1)) > wide)
 			wide = w;
 	menusel = -1;
-	menurect = rectat(x - wide/2 - 10, y - 8, wide + 20, nmenu * (font->height + 4) + 8);
+	menurect = rectat(x - wide/2 - 10, y - 8, wide + 20, nmenu * (uifont->height + 4) + 8);
 	if(menurect.x1 > scr->w)
 		menurect = rectat(scr->w - (menurect.x1 - menurect.x0), menurect.y0, menurect.x1 - menurect.x0, menurect.y1 - menurect.y0);
 	if(menurect.y1 > scr->h)
@@ -155,7 +155,7 @@ menumove(int x, int y)
 
 	s = -1;
 	if(recthas(rectinset(menurect, 2), x, y) && y >= menurect.y0 + 4)
-		s = (y - menurect.y0 - 4) / (font->height + 4);
+		s = (y - menurect.y0 - 4) / (uifont->height + 4);
 	if(s >= nmenu)
 		s = -1;
 	if(s != menusel){

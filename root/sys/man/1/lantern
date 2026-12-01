@@ -29,7 +29,7 @@ Every program that reads and writes
 .B /dev/cons
 works in a window as it does at the console, with the same line editing and history, kept for each window. What's typed
 ahead of a program is shown after its output, and can be changed until it's read. Text anywhere in the window can be selected, and
-changed too.
+changed too. A character wider than the font's (an ideograph) takes two places.
 .PP
 Dragging with the left button selects; a double click selects a word, or near the end of a line the line. The middle button has a menu:
 .B Cut
@@ -85,6 +85,12 @@ Windows are files:
 .EE
 .SH FILES
 .B /lib/font/spleen/8x16.font
+.br
+.B /lib/font/sans/14.font
+(the menus)
+.br
+.B /lib/font/sans/14b.font
+(the titles)
 .br
 .B /srv/lantern
 .br

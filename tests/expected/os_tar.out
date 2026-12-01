@@ -1,42 +1,7 @@
 Torch x86_64
 Torch: light it and see.
 % echo writable > /dev/sdC1/ctl
-% tar cv /lib /bin/echo > /dev/sdC1/tape
-a lib/
-a lib/font/
-a lib/font/spleen/
-a lib/font/spleen/16x32.0020
-a lib/font/spleen/16x32.0100
-a lib/font/spleen/16x32.0200
-a lib/font/spleen/16x32.0306
-a lib/font/spleen/16x32.0401
-a lib/font/spleen/16x32.2010
-a lib/font/spleen/16x32.2122
-a lib/font/spleen/16x32.2219
-a lib/font/spleen/16x32.2302
-a lib/font/spleen/16x32.2500
-a lib/font/spleen/16x32.2630
-a lib/font/spleen/16x32.2713
-a lib/font/spleen/16x32.2800
-a lib/font/spleen/16x32.2b06
-a lib/font/spleen/16x32.e0a0
-a lib/font/spleen/16x32.font
-a lib/font/spleen/8x16.0020
-a lib/font/spleen/8x16.0100
-a lib/font/spleen/8x16.0200
-a lib/font/spleen/8x16.0306
-a lib/font/spleen/8x16.0401
-a lib/font/spleen/8x16.2010
-a lib/font/spleen/8x16.2122
-a lib/font/spleen/8x16.2219
-a lib/font/spleen/8x16.2302
-a lib/font/spleen/8x16.2500
-a lib/font/spleen/8x16.2630
-a lib/font/spleen/8x16.2713
-a lib/font/spleen/8x16.2800
-a lib/font/spleen/8x16.2b06
-a lib/font/spleen/8x16.e0a0
-a lib/font/spleen/8x16.font
+% tar cv /lib/motd /lib/namespace /lib/ndb /lib/startup /bin/echo > /dev/sdC1/tape
 a lib/motd
 a lib/namespace
 a lib/ndb/
@@ -46,41 +11,6 @@ a lib/startup
 a bin/echo
 % tar czf /dev/sdC1/tape2 /lib/motd
 % tar t < /dev/sdC1/tape
-lib/
-lib/font/
-lib/font/spleen/
-lib/font/spleen/16x32.0020
-lib/font/spleen/16x32.0100
-lib/font/spleen/16x32.0200
-lib/font/spleen/16x32.0306
-lib/font/spleen/16x32.0401
-lib/font/spleen/16x32.2010
-lib/font/spleen/16x32.2122
-lib/font/spleen/16x32.2219
-lib/font/spleen/16x32.2302
-lib/font/spleen/16x32.2500
-lib/font/spleen/16x32.2630
-lib/font/spleen/16x32.2713
-lib/font/spleen/16x32.2800
-lib/font/spleen/16x32.2b06
-lib/font/spleen/16x32.e0a0
-lib/font/spleen/16x32.font
-lib/font/spleen/8x16.0020
-lib/font/spleen/8x16.0100
-lib/font/spleen/8x16.0200
-lib/font/spleen/8x16.0306
-lib/font/spleen/8x16.0401
-lib/font/spleen/8x16.2010
-lib/font/spleen/8x16.2122
-lib/font/spleen/8x16.2219
-lib/font/spleen/8x16.2302
-lib/font/spleen/8x16.2500
-lib/font/spleen/8x16.2630
-lib/font/spleen/8x16.2713
-lib/font/spleen/8x16.2800
-lib/font/spleen/8x16.2b06
-lib/font/spleen/8x16.e0a0
-lib/font/spleen/8x16.font
 lib/motd
 lib/namespace
 lib/ndb/
@@ -96,41 +26,6 @@ lib/motd
 % mkdir /home/new
 % cd /home/new
 % tar xv < /dev/sdC1/tape
-x lib/
-x lib/font/
-x lib/font/spleen/
-x lib/font/spleen/16x32.0020
-x lib/font/spleen/16x32.0100
-x lib/font/spleen/16x32.0200
-x lib/font/spleen/16x32.0306
-x lib/font/spleen/16x32.0401
-x lib/font/spleen/16x32.2010
-x lib/font/spleen/16x32.2122
-x lib/font/spleen/16x32.2219
-x lib/font/spleen/16x32.2302
-x lib/font/spleen/16x32.2500
-x lib/font/spleen/16x32.2630
-x lib/font/spleen/16x32.2713
-x lib/font/spleen/16x32.2800
-x lib/font/spleen/16x32.2b06
-x lib/font/spleen/16x32.e0a0
-x lib/font/spleen/16x32.font
-x lib/font/spleen/8x16.0020
-x lib/font/spleen/8x16.0100
-x lib/font/spleen/8x16.0200
-x lib/font/spleen/8x16.0306
-x lib/font/spleen/8x16.0401
-x lib/font/spleen/8x16.2010
-x lib/font/spleen/8x16.2122
-x lib/font/spleen/8x16.2219
-x lib/font/spleen/8x16.2302
-x lib/font/spleen/8x16.2500
-x lib/font/spleen/8x16.2630
-x lib/font/spleen/8x16.2713
-x lib/font/spleen/8x16.2800
-x lib/font/spleen/8x16.2b06
-x lib/font/spleen/8x16.e0a0
-x lib/font/spleen/8x16.font
 x lib/motd
 x lib/namespace
 x lib/ndb/
@@ -143,40 +38,6 @@ x bin/echo
 ./bin
 ./bin/echo
 ./lib
-./lib/font
-./lib/font/spleen
-./lib/font/spleen/16x32.0020
-./lib/font/spleen/16x32.0100
-./lib/font/spleen/16x32.0200
-./lib/font/spleen/16x32.0306
-./lib/font/spleen/16x32.0401
-./lib/font/spleen/16x32.2010
-./lib/font/spleen/16x32.2122
-./lib/font/spleen/16x32.2219
-./lib/font/spleen/16x32.2302
-./lib/font/spleen/16x32.2500
-./lib/font/spleen/16x32.2630
-./lib/font/spleen/16x32.2713
-./lib/font/spleen/16x32.2800
-./lib/font/spleen/16x32.2b06
-./lib/font/spleen/16x32.e0a0
-./lib/font/spleen/16x32.font
-./lib/font/spleen/8x16.0020
-./lib/font/spleen/8x16.0100
-./lib/font/spleen/8x16.0200
-./lib/font/spleen/8x16.0306
-./lib/font/spleen/8x16.0401
-./lib/font/spleen/8x16.2010
-./lib/font/spleen/8x16.2122
-./lib/font/spleen/8x16.2219
-./lib/font/spleen/8x16.2302
-./lib/font/spleen/8x16.2500
-./lib/font/spleen/8x16.2630
-./lib/font/spleen/8x16.2713
-./lib/font/spleen/8x16.2800
-./lib/font/spleen/8x16.2b06
-./lib/font/spleen/8x16.e0a0
-./lib/font/spleen/8x16.font
 ./lib/motd
 ./lib/namespace
 ./lib/ndb

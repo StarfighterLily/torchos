@@ -15,6 +15,7 @@ USB stick:
                         /boot/limine/limine.conf
                         /boot/torch                     the kernel
                         /boot/root.tar                  the boot image (#R)
+                        /boot/licences.txt              what others' licences want said (licences.py)
 
 Everything is done here in Python (the FAT32 file system, and what
 `limine bios-install` does to an MBR disk), so the build needs neither mtools
@@ -26,6 +27,8 @@ import os
 import re
 import struct
 import sys
+
+import licences
 
 SECTOR = 512
 MIB = 1024 * 1024
@@ -249,6 +252,7 @@ def bootfiles(kernel, modules, cmdline, timeout, limine_dir):
         "boot/limine/limine-bios.sys": read(os.path.join(limine_dir, "limine-bios.sys")),
         "boot/limine/limine.conf": limine_conf(cmdline, modules, timeout),
         "boot/torch": read(kernel),
+        "boot/licences.txt": licences.text().encode(),
     }
     for m in modules:
         files["boot/" + os.path.basename(m)] = read(m)

@@ -115,6 +115,7 @@ BANNER = "Torch "
 NOSTART = "QEMU didn't start"
 SKIP = "skip"
 SMP = 1                         # --smp
+TYPEMAX = 240                   # a line typed: the console drops what's typed ahead of its reader past 256 keys
 VBOX = None             # vbox.Vbox, with --vm vbox
 CARDS = {"virtio": "virtio-net-pci", "e1000": "e1000"}     # net:, and QEMU's name for it
 
@@ -154,6 +155,8 @@ class Case:
         for line in lines:
             if body:
                 if line != "":
+                    if not line.startswith("\\") and len(line.encode()) > TYPEMAX:
+                        sys.exit(f"{path}: a line of {len(line.encode())} bytes: Torch queues 256 keys till they're read, so no more than {TYPEMAX}: {line[:60]}...")
                     self.script.append(line)
             elif line.strip() == "---":
                 body = True

@@ -6,11 +6,14 @@ Torch: light it and see.
 % fn new { echo new $* >/n/lantern/new; while(! test -e /n/lantern/$n/text) sleep 0.1 }
 % fn key { for(k) { echo d $k $k; echo u $k } >/n/lantern/kbd }
 % fn enter { echo d enter >/n/lantern/kbd }
+% fn word { for(c in `{echo $1}) key $c; echo d space >/n/lantern/kbd }
+% fn left { for(i) echo d left >/n/lantern/kbd }
 % fn ctl { { echo d lctl; echo d $1; echo u $1; echo u lctl } >/n/lantern/kbd }
 % prompt=('; ' ' ') lantern &
 % while(! test -e /n/lantern/1/text) sleep 0.1; upto 1 ';'
 % n=2 new -r 350 100 400 300
-% upto 2 ';'; key w h i l e; { echo d 9 '('; echo d 0 ')' } >/n/lantern/kbd; echo d space >/n/lantern/kbd; key e c h o; echo d space >/n/lantern/kbd; key y e s; enter; upto 2 yes; sleep 2
+% upto 2 ';'; key w h i l e
+%  { echo d 9 '('; echo d 0 ')' } >/n/lantern/kbd; word 'e c h o'; key y e s; enter; upto 2 yes; sleep 2
 % # another window answers while it goes on
 % echo current >/n/lantern/1/ctl; key e c h o; echo d space >/n/lantern/kbd; key h e r e; enter; upto 1 here; text 1; echo
 ; echo here
@@ -19,7 +22,7 @@ here
 % echo current >/n/lantern/2/ctl; sleep 1; ctl c; sleep 1; key e c h o; echo d space >/n/lantern/kbd; key s t o p p e d; enter; upto 2 stopped; echo stopped
 stopped
 % # what isn't text at all
-% key c a t; echo d space >/n/lantern/kbd; { echo d / /; echo u / } >/n/lantern/kbd; key d e v; { echo d / /; echo u / } >/n/lantern/kbd; key r a n d o m; enter; sleep 3; ctl c; sleep 2
+% word 'c a t'; key / d e v / r a n d o m; enter; sleep 3; ctl c; sleep 2
 % key e c h o; echo d space >/n/lantern/kbd; key s a n e; enter; upto 2 sane; echo sane
 sane
 % text 2 >/tmp/t; x=`{ls -l /tmp/t}; if(test $x(3) -gt 100000 -a $x(3) -lt 1700000) echo the text keeps to its limit
@@ -34,7 +37,8 @@ snarf
 stat
 % # ed, with a line edited before it's read
 % echo zero >/tmp/e; n=3 new -r 350 100 400 300 'ed /tmp/e; sleep 1000'
-% upto 3 5; key a; enter; key f i r s t; enter; key s e c o n; echo d left >/n/lantern/kbd; echo d left >/n/lantern/kbd; echo d left >/n/lantern/kbd; echo d left >/n/lantern/kbd; echo d left >/n/lantern/kbd; key x; echo d end >/n/lantern/kbd; key d; enter; key .; enter; key 1 p; enter; key w; enter; key q; enter
+% upto 3 5; key a; enter; key f i r s t; enter; key s e c o n; left 1 2 3 4 5; key x; echo d end >/n/lantern/kbd; key d; enter
+% key .; enter; key 1 p; enter; key w; enter; key q; enter
 % sleep 1; text 3; cat /tmp/e; echo delete >/n/lantern/3/ctl
 5
 a

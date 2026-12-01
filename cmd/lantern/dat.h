@@ -48,6 +48,8 @@ enum {
 	Csel	= 1<<24,	/* selected */
 	Ccaret	= 1<<25,
 	Cdim	= 1<<26,	/* the caret of a window that isn't current */
+	Crune	= 0x1fffff,
+	Ccovered = Crune,	/* for a rune: the second cell of the wide one before it */
 };
 
 /* colours: ash and soot, and embers for what's current */
@@ -142,7 +144,8 @@ struct Window {
 
 /* main.c */
 extern Srv fs;
-extern Font *font;
+extern Font *font;		/* the text's */
+extern Font *uifont, *titlefont;	/* the menus' and the titles' */
 extern Image *scr;		/* the screen, composed */
 extern int quitting;
 extern uvlong npaint, nspaint;	/* times the screen's been painted, and the nanoseconds it took */

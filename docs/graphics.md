@@ -216,10 +216,12 @@ and Plan 9's uncompressed image format, and are written as both. (PNG is Torch's
 in Python on the host: `lodepng`, planned here, would have brought a second inflate.) `winopen` and `winevent` are a graphical program's
 window: its pixels, and the keys, the mouse and the resizes as events.
 
-**Fonts** are bitmaps: Spleen for monospace (console and terminals) and a proportional bitmap font for titles and menus,
-in Plan 9's subfont layout (so far Spleen alone, titles and menus too, made into Plan 9's fonts at build time by
-`tools/mksubfont.py`, in `/lib/font/spleen`), plus GNU Unifont's glyphs as the fallback for runes the others lack (its licence's font
-exception allows it; checked before it's added to `third_party/`). Outline fonts and anti-aliased text are not planned
+**Fonts** are bitmaps in Plan 9's subfont layout, in `/lib/font`, made at build time from `third_party/fonts` by
+`tools/mksubfont.py`: **Spleen** (`spleen/8x16`, `spleen/16x32`) for text, which the kernel's console has built in; **`sans/14`**
+and `sans/14b`, proportional (X.Org's Adobe 75dpi ones), for menus and titles; and **GNU Unifont** (`unifont/16`), the Basic Multilingual Plane, which each of
+the others names after its own subfonts: a rune is looked for in each line of a font file that holds it, in order. A subfont half as high as its font is drawn twice as
+large (Unifont in `16x32`). Glyphs are read a page of 256 runes at a time, when the first is wanted. In a text window a glyph wider than the font's takes two cells. What no font has, and
+what the kernel's console lacks, shows as a box. Each font's licence is beside it (`LICENCE`); [build.md](build.md), "Licences". Outline fonts and anti-aliased text are not planned
 (D12's spirit: what software rendering does well).
 
 ## Audio, while we're on devices

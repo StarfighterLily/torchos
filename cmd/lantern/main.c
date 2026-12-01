@@ -17,7 +17,7 @@ enum {
 	Cmdmax	= 4096,
 };
 
-Font *font;
+Font *font, *uifont, *titlefont;
 Image *scr;
 int quitting;
 uvlong npaint, nspaint;
@@ -298,6 +298,10 @@ main(int argc, char **argv)
 		p = strecpy(strecpy(p, cmd + sizeof cmd, i > 0 ? " " : ""), cmd + sizeof cmd, argv[i]);
 	if((font = fontopen(fontname)) == nil)
 		sysfatal("the font: %r");
+	if((uifont = fontopen("/lib/font/sans/14.font")) == nil)
+		uifont = font;
+	if((titlefont = fontopen("/lib/font/sans/14b.font")) == nil)
+		titlefont = uifont;
 	fsinit();
 	startspawner();
 	drawinit();

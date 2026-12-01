@@ -172,6 +172,8 @@ done
 a	b	c
 	tab
 nothing
+a漢字かな混じりの長い行は窓の端で折り返す。b
+한글 ℵ ☃ क 🔥|
 no newline
 % # a program using its window's files
 % echo -n >/tmp/f; n=10 new -r 20 100 300 200 'wintest files /tmp/f'

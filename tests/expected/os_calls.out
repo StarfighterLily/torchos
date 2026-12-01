@@ -162,7 +162,7 @@ unmount what isn't: -1 not mounted
 unmount a stranger: -1 not mounted
 bind with a bad pointer: -1 bad address in system call
 union: /n/motd 1, /n/man 1, /n/nonesuch 0
-union read: 6 entries, motd and man among them: 2
+union read: 7 entries, motd and man among them: 2
 union read after seek 0: the same
 create without MCREATE: -1 mounted directory forbids creation
 remove a mount point: -1 is a mount point

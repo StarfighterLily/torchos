@@ -1,0 +1,87 @@
+#!/usr/bin/env python3
+"""licences.py: what the licences of the third-party things in Torch's images want said with them (third_party/README).
+
+    python tools/licences.py build/x86_64/root
+
+writes sys/licence/third-party, all of it, and lib/font/NAME/LICENCE for each font, under that directory, which goes
+into root.tar. As a module, text() is all of it, which the boot media carry as /boot/licences.txt.
+
+Each text is the project's own, from third_party/, unchanged; a line or two before it says what it is for. Something
+new in third_party/ that ends up in an image is added here.
+"""
+import gzip
+import os
+import sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+RULE = "=" * 78 + "\n"
+
+
+def read(*path):
+    with open(os.path.join(ROOT, "third_party", *path), encoding="utf-8") as f:
+        return f.read().replace("\r\n", "\n").strip("\n") + "\n"
+
+
+def unifont_copyright():
+    """The copyright as the font file itself has it."""
+    with gzip.open(os.path.join(ROOT, "third_party", "fonts", "unifont", "unifont-18.0.01.bdf.gz"), "rt", encoding="utf-8") as f:
+        for line in f:
+            if line.startswith("COPYRIGHT "):
+                return line[len("COPYRIGHT "):].strip().strip('"') + "\n"
+    sys.exit("licences.py: the font has no COPYRIGHT")
+
+
+def spleen():
+    return ("Spleen 2.2.0, by Frederic Cambus: https://github.com/fcambus/spleen\n"
+            "In the kernel, and in /lib/font/spleen (made from the BDF files by tools/mksubfont.py).\n\n"
+            + read("fonts", "LICENSE"))
+
+
+def unifont():
+    return ("GNU Unifont 18.0.01: https://unifoundry.com/unifont/\n"
+            "In /lib/font/unifont: its characters in the Basic Multilingual Plane, made from unifont-18.0.01.bdf by\n"
+            "tools/mksubfont.py (another format; control characters left out), and so a modified version. It is\n"
+            "dual licensed, and Torch has it, and gives it to you, under the SIL Open Font License, Version 1.1.\n\n"
+            + unifont_copyright() + "\n" + read("fonts", "unifont", "OFL-1.1.txt"))
+
+
+def sans():
+    return ("X.Org's font-adobe-75dpi 1.0.4, two of it: https://www.x.org/releases/individual/font/\n"
+            "In /lib/font/sans (made from helvR14.bdf and helvB14.bdf by tools/mksubfont.py; what is taller than the\n"
+            "line is cut). ISO10646-1 extension by Markus Kuhn <mkuhn@acm.org>, 2001-03-20.\n"
+            "Helvetica is a trademark of Linotype-Hell AG and/or its subsidiaries.\n\n"
+            + read("fonts", "adobe-75dpi", "COPYING"))
+
+
+def limine():
+    return ("Limine 9.6.7, the boot loader: https://github.com/limine-bootloader/limine\n"
+            "On the boot medium, not in the kernel but for its boot protocol's header (0BSD).\n\n"
+            + read("limine", "LICENSE") + "\n" + read("limine", "3RDPARTY.md") + "\n" + read("limine", "NOTICES"))
+
+
+FONTS = {"spleen": spleen, "unifont": unifont, "sans": sans}
+
+
+def text():
+    parts = ["Torch's images have these in them that others wrote, under the licences given here. Nothing here\n"
+             "is the licence of Torch's own code.\n"]
+    for f in (spleen, unifont, sans, limine):
+        parts.append(RULE + f())
+    return "\n".join(parts)
+
+
+def main():
+    if len(sys.argv) != 2:
+        sys.exit(__doc__)
+    out = {"sys/licence/third-party": text()}
+    for name, f in FONTS.items():
+        out[f"lib/font/{name}/LICENCE"] = f()
+    for path, s in out.items():
+        path = os.path.join(sys.argv[1], path)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8", newline="\n") as f:
+            f.write(s)
+
+
+if __name__ == "__main__":
+    main()

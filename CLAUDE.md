@@ -63,7 +63,7 @@ tools/           host tools in Python: mkimage (torch.img) mkdisk (disk.img) mkp
                  tools/hostlib/ (u.h, libc.h: Torch's libraries built for the host's tests; prog.h: its programs)
 tests/cases/     transcript tests; tests/expected/ their recorded output; tests/host/ tests built for the host
 root/            files that go into root.tar as they are
-third_party/     limine/ (binary release) fonts/ (Spleen). Not ours: don't edit
+third_party/     limine/ (binary release) fonts/ (Spleen, unifont/, adobe-75dpi/). Not ours: don't edit. README has versions and licences
 build/           everything generated
 ```
 
@@ -87,6 +87,7 @@ build/           everything generated
 - **The kernel is built with UBSan** by default (`DEBUG=1`): a report is `ubsan: what` and a `torch:` line with the
   place, and it is a bug to fix, not noise. A self-test that makes a mistake on purpose for the CPU to catch
   marks its function `no_sanitize("undefined")`.
+- **Third-party things that end up in an image** bring their licence: `third_party/README` and `tools/licences.py` (docs/build.md, "Licences").
 - **Warnings are errors** (`-Wall -Wextra -Werror`). Don't silence one with a cast you can't explain.
 - **Makefile recipes are plain program invocations** (no shell syntax), so the build works from Git Bash, PowerShell
   and cmd alike. Anything more goes in a `tools/*.py`.

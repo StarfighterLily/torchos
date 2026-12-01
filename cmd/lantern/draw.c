@@ -158,7 +158,7 @@ drawwin(Window *w)
 	clip = scr->clip;
 	scr->clip = rectisect(clip, rect(r.x0 + Border, r.y0, r.x1 - Border, in.y0));
 	if(!rectempty(scr->clip))
-		imgtext(scr, r.x0 + Border + 4, r.y0 + (Border + Title - font->height)/2, font, ct, w->label, -1);
+		imgtext(scr, r.x0 + Border + 4, r.y0 + (Border + Title - titlefont->height)/2, titlefont, ct, w->label, -1);
 	scr->clip = clip;
 	x = in.x1 - in.x0;
 	n = in.y1 - in.y0;
@@ -176,10 +176,10 @@ drawmenu(void)
 	imgfill(scr, menurect, Cmenu);
 	imgborder(scr, menurect, 2, Ccur);
 	for(int i = 0; i < nmenu; i++){
-		y = menurect.y0 + 4 + i * (font->height + 4);
+		y = menurect.y0 + 4 + i * (uifont->height + 4);
 		if(i == menusel)
-			imgfill(scr, rect(menurect.x0 + 2, y, menurect.x1 - 2, y + font->height + 4), Cmenusel);
-		imgtext(scr, menurect.x0 + 10, y + 2, font, i == menusel ? Ccurtext : Cfg, menuitems[i], -1);
+			imgfill(scr, rect(menurect.x0 + 2, y, menurect.x1 - 2, y + uifont->height + 4), Cmenusel);
+		imgtext(scr, menurect.x0 + 10, y + 2, uifont, i == menusel ? Ccurtext : Cfg, menuitems[i], -1);
 	}
 }
 

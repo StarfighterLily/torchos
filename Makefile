@@ -195,25 +195,30 @@ $(DIRBIN): $(B)/root/bin/%: $$(subst .c,.o,$$(addprefix $(B)/,$$(wildcard cmd/$$
 	$(ULINK) $(filter-out $(CRT0),$(filter %.o,$^)) $(ULIBS)
 
 # the fonts programs read (font(6)), made from the kernel's
-FONTSTAMP := $(B)/root/lib/font/spleen/8x16.font
-$(FONTSTAMP): tools/mksubfont.py tools/mkfont.py third_party/fonts/spleen-8x16.bdf third_party/fonts/spleen-16x32.bdf
-	$(PYTHON) tools/mksubfont.py $(B)/root/lib/font/spleen 16x32=third_party/fonts/spleen-16x32.bdf 8x16=third_party/fonts/spleen-8x16.bdf
+FONTSTAMP := $(B)/root/lib/font/sans/14b.font
+$(FONTSTAMP): tools/mksubfont.py $(wildcard third_party/fonts/*.bdf third_party/fonts/*/*.bdf third_party/fonts/*/*.gz)
+	$(PYTHON) tools/mksubfont.py $(B)/root/lib/font
 
-$(B)/root.tar: tools/mkroot.py $(ROOTFILES) $(CMDBIN) $(DIRBIN) $(FONTSTAMP)
+# what the licences of the fonts and of Limine want said wherever they go (third_party/README)
+LICENCES := $(B)/root/sys/licence/third-party
+$(LICENCES): tools/licences.py $(wildcard third_party/limine/* third_party/fonts/LICENSE third_party/fonts/*/*)
+	$(PYTHON) tools/licences.py $(B)/root
+
+$(B)/root.tar: tools/mkroot.py $(ROOTFILES) $(CMDBIN) $(DIRBIN) $(FONTSTAMP) $(LICENCES)
 	$(PYTHON) tools/mkroot.py $@ root $(B)/root
 
-$(B)/torch.img: tools/mkimage.py $(B)/torch $(B)/root.tar
+$(B)/torch.img: tools/mkimage.py tools/licences.py $(LICENCES) $(B)/torch $(B)/root.tar
 	$(PYTHON) tools/mkimage.py --out $@ --kernel $(B)/torch --module $(B)/root.tar --cmdline "root=rom"
 
 # GPT: the ESP and a Hearth partition made by the host's mkhearth from root.tar (root=hearth:UUID)
-$(B)/disk.img: tools/mkdisk.py tools/mkimage.py tools/mkpart.py $(B)/torch $(B)/root.tar $(HB)/mkhearth$(EXE)
+$(B)/disk.img: tools/mkdisk.py tools/licences.py $(LICENCES) tools/mkimage.py tools/mkpart.py $(B)/torch $(B)/root.tar $(HB)/mkhearth$(EXE)
 	$(PYTHON) tools/mkdisk.py --out $@ --kernel $(B)/torch --module $(B)/root.tar --mkhearth $(HB)/mkhearth$(EXE)
 
 # xorriso is third-party source built for the host, once: make clean leaves build/host alone.
 $(XORRISO):
 	$(PYTHON) tools/mkxorriso.py --out $@
 
-$(B)/torch.iso: tools/mkiso.py tools/mkimage.py $(B)/torch $(B)/root.tar | $(XORRISO)
+$(B)/torch.iso: tools/mkiso.py tools/licences.py $(LICENCES) tools/mkimage.py $(B)/torch $(B)/root.tar | $(XORRISO)
 	$(PYTHON) tools/mkiso.py --out $@ --kernel $(B)/torch --module $(B)/root.tar --cmdline "root=rom" --xorriso $(XORRISO)
 
 # DEVHOST=1 serves build/share to it, at /n/host
@@ -281,6 +286,10 @@ $(HB)/flatetest$(EXE): tests/host/flatetest.c $(FLATESRC) $(wildcard lib/libflat
 $(HB)/gfxtest$(EXE): tests/host/gfxtest.c $(GFXSRC) $(wildcard lib/libgfx/*.h) $(wildcard lib/libflate/*.h) $(HOSTLIBDEP)
 	$(HOSTCC) -std=c17 -O1 -g -Wall -Wextra -Werror -Itools/hostlib -Ilib/libflate -Ilib/libgfx $(SANFLAGS) -o $@ tests/host/gfxtest.c $(GFXSRC)
 
+# font.c with the test's own open, read and close in front of it, and Torch's getfields and tokenize, which the host hasn't got
+$(HB)/fonttest$(EXE): tests/host/fonttest.c lib/libgfx/font.c $(GFXSRC) $(wildcard lib/libgfx/*.h) tools/hostlib/font.h $(HOSTLIBDEP)
+	$(HOSTCC) -std=c17 -O1 -g -Wall -Wextra -Werror -Itools/hostlib -Ilib/libflate -Ilib/libgfx -include tools/hostlib/font.h $(SANFLAGS) -o $@ tests/host/fonttest.c lib/libgfx/font.c lib/libgfx/image.c $(HOSTLIB)
+
 $(HB)/netmsgtest$(EXE): tests/host/netmsgtest.c $(NETMSGSRC) lib/libip/ip.h $(HOSTLIBDEP)
 	$(HOSTCC) -std=c17 -O1 -g -Wall -Wextra -Werror -Itools/hostlib -Ilib/libip $(SANFLAGS) -o $@ tests/host/netmsgtest.c $(NETMSGSRC)
 
@@ -298,8 +307,8 @@ $(HB)/prog.o: tools/hostlib/prog.c tools/hostlib/prog.h $(HOSTLIBDEP)
 $(HB)/diff$(EXE) $(HB)/ed$(EXE): $(HB)/%$(EXE): cmd/%.c $(HB)/prog.o $(PROGDEP)
 	$(HOSTCC) $(PROGFLAGS) -include tools/hostlib/prog.h $(SANFLAGS) -o $@ $< $(PROGSRC) $(HB)/prog.o
 
-hosttest: $(HB)/gfxtest$(EXE) $(HB)/tcptest$(EXE) $(HB)/netmsgtest$(EXE) $(HB)/diff$(EXE) $(HB)/ed$(EXE) $(HB)/retest$(EXE) $(HB)/flatetest$(EXE) $(HB)/fattest$(EXE) $(HB)/hearthtest$(EXE) $(HB)/mkhearth-san$(EXE) $(HB)/hearthck-san$(EXE) $(HB)/mkhearth$(EXE) $(HB)/hearthck$(EXE) $(B)/root.tar
-	$(PYTHON) tools/hosttest.py --dir $(HB) --root $(B)/root.tar --seeds $(SEEDS)
+hosttest: $(HB)/fonttest$(EXE) $(HB)/gfxtest$(EXE) $(HB)/tcptest$(EXE) $(HB)/netmsgtest$(EXE) $(HB)/diff$(EXE) $(HB)/ed$(EXE) $(HB)/retest$(EXE) $(HB)/flatetest$(EXE) $(HB)/fattest$(EXE) $(HB)/hearthtest$(EXE) $(HB)/mkhearth-san$(EXE) $(HB)/hearthck-san$(EXE) $(HB)/mkhearth$(EXE) $(HB)/hearthck$(EXE) $(B)/root.tar
+	$(PYTHON) tools/hosttest.py --dir $(HB) --fonts $(B)/root/lib/font --root $(B)/root.tar --seeds $(SEEDS)
 
 clean:
 	$(PYTHON) -c "import os,shutil;[shutil.rmtree(e.path,True) if e.is_dir() else os.remove(e.path) for e in os.scandir('build') if e.name!='host']"

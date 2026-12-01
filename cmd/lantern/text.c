@@ -12,7 +12,8 @@
  * The line discipline is the console's (kernel/port/tty.c): the same keys,
  * with history and Ctrl+R, on the last line of what's typed.
  *
- * Lines wrap at the window's edge, a cell to a rune; a tab goes to the
+ * Lines wrap at the window's edge, a cell to a rune, or two to one whose
+ * glyph is wider than the font's (Unifont's ideographs); a tab goes to the
  * next multiple of eight. What's on the screen is worked out from org each
  * time it's drawn, and only the cells that differ from what they showed
  * are drawn.
@@ -37,11 +38,22 @@ textdamage(Text *t)
 	wakepaint();
 }
 
-/* the next cell after rune r, which is at *col, *row once it has wrapped */
+/* how many cells r takes */
+static int
+cellsof(Rune r)
+{
+	if(r < 0x300)
+		return 1;
+	return fontglyph(font, r)->w > font->width ? 2 : 1;
+}
+
+/* where rune r goes: *col, *row, but on the next row if there's no room */
 static void
 place(Text *t, Rune r, int *col, int *row)
 {
-	if(r != '\n' && *col >= t->cols){
+	if(r == '\n')
+		return;
+	if(*col >= t->cols || (*col > 0 && r >= 0x300 && *col + cellsof(r) > t->cols)){
 		*col = 0;
 		++*row;
 	}
@@ -58,7 +70,7 @@ past(Text *t, Rune r, int *col, int *row)
 		if(*col > t->cols)
 			*col = t->cols;
 	}else
-		++*col;
+		*col += cellsof(r);
 }
 
 /* the start of the line q is on */
@@ -736,6 +748,8 @@ textat(Window *w, int x, int y)
 			return q;
 		if(row == r && t->r[q] == '\t' && c < (col / Tab + 1) * Tab)
 			return q;
+		if(row == r && c < col + cellsof(t->r[q]))
+			return q;
 		past(t, t->r[q], &col, &row);
 	}
 	return t->nr;
@@ -932,7 +946,9 @@ drawcell(Window *w, int col, int row, u32 v)
 	Rune r;
 	int x, y;
 
-	r = v & 0x1fffff;
+	r = v & Crune;
+	if(r == Ccovered)
+		return;
 	fg = Cfg;
 	bg = v & Csel ? Cselbg : Cbg;
 	if(v & Ccaret){
@@ -943,7 +959,7 @@ drawcell(Window *w, int col, int row, u32 v)
 	y = Pad + row * font->height;
 	imgcell(w->img, x, y, font, r, fg, bg);
 	if(v & Cdim)
-		imgborder(w->img, rectat(x, y, font->width, font->height), 1, Cother);
+		imgborder(w->img, rectat(x, y, cellsof(r) * font->width, font->height), 1, Cother);
 }
 
 void
@@ -997,8 +1013,11 @@ textdraw(Window *w)
 			x1 = (col / Tab + 1) * Tab;
 			for(int i = col; i < x1 && i < t->cols; i++)
 				cell[row * t->cols + i] = ' ' | (i == col ? v : v & Csel);
-		}else if(col < t->cols && (q < t->nr || v != 0))
-			cell[row * t->cols + c] = (r < ' ' ? 0xFFFD : r) | v;
+		}else if(col < t->cols && (q < t->nr || v != 0)){
+			cell[row * t->cols + c] = (r < ' ' ? Runeerror : r) | v;
+			if(c + 1 < t->cols && cellsof(r) > 1)
+				cell[row * t->cols + c + 1] = Ccovered | v;
+		}
 		if(q < t->nr)
 			past(t, r, &col, &row);
 	}
@@ -1022,6 +1041,8 @@ textdraw(Window *w)
 				x0 = col;
 			if(col >= x1)
 				x1 = col + 1;
+			if(x1 < t->cols && col + 1 == x1 && (cell[i] & Crune) != Ccovered && (cell[i+1] & Crune) == Ccovered)
+				x1++;		/* its other half */
 			if(row < y0)
 				y0 = row;
 			y1 = row + 1;

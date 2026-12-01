@@ -252,7 +252,7 @@ budget`:
 | `kernel/port/` (portable kernel: processes, memory, namespaces, channels, 9P client, pipes, `/proc`, Hearth, IP) | 30,000 |
 | `kernel/x86_64/`, `kernel/arm64/` (each) | 8,000 |
 | `kernel/drivers/` | No budget, but each driver is one file where it can be, and a driver over 3,000 lines needs a note here |
-| `third_party/` | Not counted, but each library is listed with its version and licence in `third_party/README` |
+| `third_party/` | Not counted, but each library is listed with its version and licence in `third_party/README`, and `tools/licences.py` puts what its licence wants said in every image |
 
 Exceeding a budget means taking something out or recording here why the budget changed.
 
