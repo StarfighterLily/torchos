@@ -72,7 +72,7 @@ torch: init
 | Stops at a step | That step's code, on this hardware | Boot with `debug=step` (waits for a key after each step) and take a photo of the screen |
 | Reboots by itself | A triple fault (x86's answer to a fault with no handler) | `debug=early`; then `lastlog` (below) |
 | Panic message | The panic screen shows registers, a backtrace with names, and the last `kmesg` lines | Photograph it; it's also in `lastlog` |
-| No keyboard | A USB-only keyboard without the firmware's PS/2 emulation | Turn on "Legacy USB support" in the firmware, or wait for N9 |
+| No keyboard | A USB-only keyboard without the firmware's PS/2 emulation | Turn on "Legacy USB support" in the firmware; from N9 a keyboard on an xHCI (USB 3) port works |
 | Boots, but no disk or network | No driver yet for that controller | `cat /dev/pci` and `cat /dev/drivers` say which, by vendor and device ID |
 
 ### Getting logs off a machine with no serial port

@@ -1092,6 +1092,7 @@ void	consinterrupt(void);		/* devcons.c: ^C typed; post interrupt to the console
  * that send an 0xE0 prefix.
  */
 void	kbdkey(int key, int down);
+int	kbdnamed(char *name, int n);	/* the key with that name, of n bytes, or -1 */
 void	kbdopen(void);			/* #c/kbd: take the keyboard from the console */
 void	kbdclose(void);
 int	kbdread(char *buf, int n);	/* the next event as a line: "d a A", "u a" */
@@ -1166,7 +1167,10 @@ struct SDunit {
 	QLock	lk;		/* one request at a time; writable; the partitions */
 	int	writable;
 	int	unflushed;	/* written since the last flush */
-	int	n;		/* its index in #S */
+	u32	n;		/* its number in #S, never another's */
+	Ref	ref;		/* the table's, and each call's that's using it */
+	void	*file;		/* it was attached: devsd.c's Filedisk */
+	char	*path;		/* and the file's name as it was */
 	SDpart	part[Npart];
 	int	npart;
 	int	partsread;	/* part is the table's, read when the disk is first looked at */

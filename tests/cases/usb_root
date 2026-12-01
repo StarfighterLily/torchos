@@ -1,0 +1,15 @@
+# usb_root: the root on a USB disk's Hearth (N9), found by its UUID: init's early usb/start, then startup's, which leaves it
+# alone; what's written is there after the machine ends.
+cmdline: root=hearth:746f7263-6874-6573-7400-000000000001
+timeout: 120
+usb: kbd disk
+disk: 32M gpt usb
+part: hearth 34 65000 hearth
+hearth: 1 -n main -r root.tar
+---
+ns | read -n 4
+cat '#H/ctl' /env/rootdisk; echo
+while(! ~ kb `{ps}) sleep 0.1; sleep 0.5; ls /dev/sdU0
+\k e c h o spc h e l l o ret
+echo kept >/home/kept; cat /home/kept; cp /bin/rc /home; cmp /bin/rc /home/rc
+exit

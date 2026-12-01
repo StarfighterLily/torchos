@@ -15,7 +15,7 @@ Each disk is a directory, named by controller type, controller letter and unit (
 | `sdC` | AHCI SATA (VirtualBox, most laptops 2008–2018) | `drivers/ahci.c` |
 | `sdN` | NVMe (laptops from about 2016) | `drivers/nvme.c` |
 | `sdD` | IDE/PATA in legacy mode (old laptops, VirtualBox's PIIX) | `drivers/ide.c` |
-| `sdU` | USB mass storage, served by `usb/disk` in user mode and posted into `#S` | [platforms.md](platforms.md) |
+| `sdU` | USB mass storage, served by `usb/disk` in user mode and attached to `#S` as a file (below) | [platforms.md](platforms.md) |
 | `sdM` | eMMC/UFS (phones), if ever | Device-specific |
 
 A disk's number is its place on its controller where the controller has places: `sdC2` is the disk on an AHCI
@@ -40,6 +40,15 @@ closed, when `readonly` is written to its `ctl`, and as the machine ends. `fsync
 cache's `bsync`, so Hearth's commits; a Hearth whose disk is a file in another, whose commit that makes; `fatfs`, between
 the writes whose order matters; `mkhearth` and `mkfat`. A flush that fails is an error to whoever asked; nothing
 tells which of the writes before it are lost.
+
+**Any file can be a disk.** `attach name file [sector [model]]`, written to `#S/sdctl`, opens the file in the writer's namespace
+(to write too, if it can be) and makes a disk of it, `sd` and more letters or digits: its sectors are the file's bytes (what's past the last whole one is left out), its flush an `fsync` of the file, and
+everything above, partitions, write protection and all, is as for any other. That is how a disk's driver can be a program: `usb/disk` serves
+its disk as a file by 9P and attaches it. Each has a kernel process that does its reads and writes, through a buffer of its own, so that a note or a kill cuts no disk's transfer short, as it
+can't a controller's; one that takes three minutes fails (`disk not answering`) and the disk with it. `detach name` takes one away (the machine's own can't be). Whoever has a file of it open
+then gets `i/o on hungup channel`: the block cache, so a Hearth on it stops taking changes, and is still to be detached by whoever
+attached it. Reading `sdctl` gives the commands for what's attached (principle 4); a disk attached already from the same file is left as it is. A
+disk's number in `#S` is never used again, so a file of a disk that's gone never reaches another. At most 16 disks in all.
 
 **Partitions** (`port/sdpart.c`) are found through sector 0. Behind a protective MBR (an entry of type `EE`, as UEFI
 requires of a GPT disk; a hybrid MBR has one too) they come from the GPT: its primary header, or the backup in the last
@@ -527,7 +536,9 @@ The kernel's command line (from `limine.conf`, or the Android boot image) says w
 
 A root that isn't found, or can't be attached, is said so and asked for as with `ask`, so a machine whose disk moved
 can still be booted from the console; an empty answer is the live system. Two file systems with one UUID (a cloned
-disk) aren't told apart: the first found in `#S`'s order is taken. `init` makes the root's disk writable (that disk
+disk) aren't told apart: the first found in `#S`'s order is taken. A root that isn't found at once may be on a USB
+disk: if there's a USB controller `init` runs an early `usb/start`, for disks, hubs and keyboards only (`/lib/usbdb.root`), in a namespace of the boot image's,
+and looks again for up to 8 seconds (2 before asking); `/lib/startup`'s `usb/start` leaves what that one found alone. `init` makes the root's disk writable (that disk
 only: a root that then fails to attach makes it read-only again, and one that fails to bind is detached), attaches
 it (`attach main #S/sdC0/hearth` to `#H/ctl`) and, in a clean namespace, binds it at `/` with `-c` and `#R` after it,
 then `/bin` over itself with `-c` and `#R/bin` after that, so a program made in `/bin` goes to the disk and one the

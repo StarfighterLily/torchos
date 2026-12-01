@@ -1,0 +1,101 @@
+.TH USB 3
+.SH NAME
+usb \- USB devices
+.SH SYNOPSIS
+.nf
+.B bind -a #u /dev
+.B /dev/usb/ctl
+.B /dev/usb/new
+.BI /dev/usb/ n /ctl
+.BI /dev/usb/ n /desc
+.BI /dev/usb/ n /wait
+.BI /dev/usb/ n /ep0
+.BI /dev/usb/ n /ep m in
+.BI /dev/usb/ n /ep m out
+.fi
+.SH DESCRIPTION
+.B #u
+has a directory,
+.BR usb ,
+if the machine has a USB controller the kernel drives (xHCI). In it is a directory for each device that's plugged in, by
+a number that's never used again. The kernel gives a device its address and reads its descriptors; the rest is done by programs,
+which
+.IR usb (4)
+starts.
+.TP
+.B ctl
+says what controllers there are, and has a line for each device: its number, its vendor and product, its speed, and
+what it's plugged into.
+.TP
+.B new
+Each read waits for a device this opening of the file hasn't told of, those there already being the first, and gives its number,
+and a newline.
+.PP
+A device's
+.B ctl
+says what it is and reads as the commands that make it what it is:
+.IP
+.EX
+# 0627/0001 class 0.0.0 high
+config 1
+# ep1in interface 0 interrupt 8 bytes 24 errors 0
+.EE
+.TP
+.BI config\  value
+puts it in the configuration with that value (0 is none), each interface in its setting 0. The endpoints of it have
+files then.
+.TP
+.BI alt\  "interface setting"
+puts an interface in another of its settings, its endpoints being those of that.
+.TP
+.BI hub\  "ports ttt mtt"
+It's a hub, with so many ports, a think time of its translator's, and (1) a translator for each port:
+.IR usb/hub 's
+to say, as are the next two.
+.TP
+.BI attach\  "port speed"
+Something has been plugged into that port of the hub, and the port reset:
+.BR low ,
+.B full
+or
+.BR high .
+.TP
+.BI detach\  port
+It has been unplugged.
+.PP
+What a device or an interface is already, it's left as.
+.PP
+.B desc
+is the device's descriptor, 18 bytes, and each of its configurations, whole, as it gave them.
+.B wait
+is empty, and a read of it returns when the device has been unplugged.
+.PP
+.B ep0
+does control transfers. A write of 8 bytes is the setup; after them, if it says so, what goes to the device. If
+something comes from the device the next read of the same open file gives it. Setting the address, the
+configuration and an interface's setting are refused: they're the kernel's, or
+.BR ctl 's,
+to do. At most 4096 bytes go either way, and it must be done in 5 seconds
+.RB ( "timed out" ).
+.PP
+A read of an endpoint's file is a transfer from the device, and a write one to it, or as many as it takes, 64 KB at
+a time; a write of nothing sends an empty packet. A read from an interrupt endpoint is one packet; from a bulk one, packets until there's one
+that isn't full, or as many whole ones as were asked for. A read may not ask for less than a packet. It waits
+for as long as the device takes; a note interrupts it, and the transfer is cancelled.
+.SH DIAGNOSTICS
+.TP
+.B "endpoint stalled"
+The device won't. An endpoint that isn't
+.B ep0
+stays so until
+.B CLEAR_FEATURE(ENDPOINT_HALT)
+has been sent to it.
+.TP
+.B "i/o on hungup channel"
+It has been unplugged.
+.SH SEE ALSO
+.IR usb (2),
+.IR usb (4)
+.SH BUGS
+There are no isochronous endpoints, so no sound and no cameras. SuperSpeed hubs aren't driven: what's plugged into one is used at
+high speed.

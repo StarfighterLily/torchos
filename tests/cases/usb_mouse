@@ -1,0 +1,43 @@
+# usb_mouse: a USB tablet, and then a mouse plugged in beside it (N9), by their report descriptors; mousein by hand. As
+# kbd_mouse: each read's last field is the time.
+cmdline: root=rom
+usb: tablet
+---
+fn m { m=`{read -m /dev/mouse}; echo $m(1-4) }
+while(! ~ mouse `{ps}) sleep 0.1; sleep 0.5; echo mode 1024 768 32 >/dev/fbctl
+\S 1024 768
+m
+\w300;
+\M 300 200
+m
+\w300;
+\M 1023 767
+m
+\w300;
+\M 0 0 left
+m
+\w300;
+\M 0 0 right middle
+read -m -n 2 /dev/mouse | while(l=`{read}) echo $l(1-4)
+\w300;
+\M 0 0 wheel-up
+\M 0 0
+\plug usb-mouse,id=m2,bus=xhci.0
+while(! test -e /dev/usb/2/ep1in) sleep 0.1; sleep 1; echo m 500 400 >/dev/mouse
+m
+\w300;
+\m 30 20
+m
+\w300;
+\m -10 5 left
+\unplug m2
+while(test -e /dev/usb/2) sleep 0.1
+m
+\w300;
+\M 100 50
+read -m -n 2 /dev/mouse >/tmp/m & sleep 0.3; echo a 50 50 100 1 >/dev/mousein; wait; l=`{cat /tmp/m}; echo $l(1-4) $l(6-9)
+{ m } &
+\w300;
+echo m -5 3 0 1 >/dev/mousein; wait
+echo m 1 2 >/dev/mousein; echo a 5 6 4 0 >/dev/mousein; echo m 1 1 32 >/dev/mousein; echo m 1 x 0 >/dev/mousein; echo q >/dev/mousein
+exit

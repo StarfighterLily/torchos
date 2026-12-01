@@ -128,10 +128,12 @@ class Machine:
     work/tag-disk.vdi, and what the machine wrote to it is put back in disk
     when the machine is removed; with keep, so is what it wrote to its boot
     disk, in image. With net it has an Intel 82540EM on NAT, from where the host's
-    own address is 10.0.2.2; without, no network card.
+    own address is 10.0.2.2; without, no network card. usb, a list, is an xHCI
+    controller, with those of kbd, tablet and mouse on it in place of the PS/2
+    ones; with diskusb the disk is a USB one.
     """
 
-    def __init__(self, vbox, image, tag, fw="bios", cpus=1, mem=512, disk=None, keep=False, net=False):
+    def __init__(self, vbox, image, tag, fw="bios", cpus=1, mem=512, disk=None, keep=False, net=False, usb=None, diskusb=False):
         self.vbox = vbox
         self.image = image
         self.name = f"torch-{tag}"
@@ -144,6 +146,8 @@ class Machine:
         self.diskvdi = os.path.join(vbox.work, f"{tag}-disk.vdi") if disk else None
         self.keep = keep
         self.net = net
+        self.usb = usb
+        self.diskusb = diskusb
         self.lost = None        # why what the machine wrote couldn't be had back, if it couldn't
         self.ran = False        # the machine got as far as its serial line: what it wrote is worth having back
         self.errlog = os.path.join(vbox.work, f"{tag}-vbox.err")
@@ -176,12 +180,19 @@ class Machine:
                         "--chipset", "ich9", "--ioapic", "on", "--firmware", self.fw,
                         "--graphicscontroller", "vmsvga", "--vram", "32",
                         *(["--nic1", "nat", "--nictype1", "82540EM", "--nat-localhostreachable1", "on"] if self.net else ["--nic1", "none"]),
+                        *(["--usbxhci", "on"] if self.usb is not None else []),
+                        *(["--keyboard", "usb"] if self.usb and "kbd" in self.usb else []),
+                        *(["--mouse", "usbtablet" if "tablet" in self.usb else "usb"] if self.usb and ("tablet" in self.usb or "mouse" in self.usb) else []),
                         "--audio-enabled", "off", "--rtcuseutc", "on",
                         "--uart1", "0x3F8", "4", "--uartmode1", "tcpclient", f"127.0.0.1:{port}")
             self.manage("storagectl", self.name, "--name", "SATA", "--add", "sata", "--controller", "IntelAhci")
             self.manage("storageattach", self.name, "--storagectl", "SATA", "--port", "0", "--device", "0",
                         "--type", "hdd", "--medium", self.vdi)
-            if self.disk:
+            if self.disk and self.diskusb:
+                self.manage("storagectl", self.name, "--name", "USB", "--add", "usb")
+                self.manage("storageattach", self.name, "--storagectl", "USB", "--port", "0", "--device", "0",
+                            "--type", "hdd", "--medium", self.diskvdi)
+            elif self.disk:
                 self.manage("storageattach", self.name, "--storagectl", "SATA", "--port", "1", "--device", "0",
                             "--type", "hdd", "--medium", self.diskvdi)
             self.manage("startvm", self.name, "--type", "headless")
@@ -277,6 +288,13 @@ class Machine:
                 return f"VirtualBox wouldn't press {chord}: {r.stderr.strip()}"
         return None
 
+    def hold(self, key, ms):
+        """One key held down so long; a problem, or None."""
+        for codes in (SCAN[key].split(), SCAN[key].split()[:-1] + [f"{int(SCAN[key].split()[-1], 16) | 0x80:02x}"]):
+            self.manage("controlvm", self.name, "keyboardputscancode", *codes)
+            time.sleep(ms / 1000)
+        return None
+
     def type(self, line):
         """Type a line and Enter on the keyboard: text as it is, {name} as that key."""
         for part in re.split(r"(\{[a-z]+\})", line + "{enter}"):
@@ -284,6 +302,12 @@ class Machine:
                 self.press(BRACED[part[1:-1]])
             elif part:
                 self.manage("controlvm", self.name, "keyboardputstring", part)
+
+    def unplug(self, name):
+        """Unplug the disk, the only thing VirtualBox's own USB devices let be; a problem, or None."""
+        r = self.manage("storageattach", self.name, "--storagectl", "USB", "--port", "0", "--device", "0",
+                        "--medium", "none", check=False)
+        return None if r.returncode == 0 else f"VirtualBox wouldn't unplug {name}: {r.stderr.strip()}"
 
     def screenshot(self, png):
         return self.manage("controlvm", self.name, "screenshotpng", png, check=False).returncode == 0

@@ -6,6 +6,7 @@ bind -a '#m' /dev
 bind -a '#v' /dev
 bind -a '#P' /dev
 bind -a '#S' /dev
+bind -a '#u' /dev
 bind '#p' /proc
 bind -c '#e' /env
 bind -c '#s' /srv
@@ -23,9 +24,11 @@ drivers
 fb
 fbctl
 kbd
+kbdin
 kmesg
 kmesg.last
 mouse
+mousein
 nsec
 null
 owner
@@ -35,6 +38,7 @@ pointerctl
 ppid
 random
 sdC0/
+sdctl
 sysname
 sysstat
 time
@@ -68,6 +72,9 @@ motd
 namespace
 ndb/
 startup
+usbdb
+usbdb.root
+usbether
 % bind -b /sys/man /n
 % ls /n
 1/
@@ -81,12 +88,16 @@ motd
 namespace
 ndb/
 startup
+usbdb
+usbdb.root
+usbether
 % ns
 bind '#c' /dev
 bind -a '#m' /dev
 bind -a '#v' /dev
 bind -a '#P' /dev
 bind -a '#S' /dev
+bind -a '#u' /dev
 bind '#p' /proc
 bind -c '#e' /env
 bind -c '#s' /srv
@@ -113,6 +124,9 @@ motd
 namespace
 ndb/
 startup
+usbdb
+usbdb.root
+usbether
 % cd ..
 % pwd
 /

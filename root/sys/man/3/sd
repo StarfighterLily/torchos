@@ -4,6 +4,7 @@ sd \- the disks
 .SH SYNOPSIS
 .nf
 .B bind -a #S /dev
+.B /dev/sdctl
 .BI /dev/sd Cn /ctl
 .BI /dev/sd Cn /data
 .BI /dev/sd Cn / partition
@@ -18,7 +19,10 @@ is the first virtio disk, and
 .B sdC2
 the SATA disk on port 2 of the AHCI controller
 .RB ( sdC0
-is often the disk the machine started from).
+is often the disk the machine started from), and
+.B sdU0
+a USB disk
+.RI ( usb (4)).
 Only disks are there: an AHCI port with a CD drive is left out.
 .PP
 .B data
@@ -81,6 +85,29 @@ after a new table has been written through
 If it has changed, a partition's file opened before fails with
 .BR "partition table changed" .
 .PP
+Any file can be a disk.
+.BI attach\  "name file"
+written to
+.B sdctl
+makes it one: the name begins with
+.BR sd ,
+and a sector size (512 if it isn't given) and what its model is to be may follow. It's opened for writing if it can be, and like any disk read-only until
+.B writable
+is written to its own
+.BR ctl .
+.BI detach\  name
+takes it away; whoever has a file of it open then gets
+.BR "i/o on hungup channel" .
+Read, it gives the commands that attached what's attached.
+.IR Usb/disk
+does this with the file it serves.
+.IP
+.EX
+echo attach sdL0 /tmp/image >/dev/sdctl
+.EE
+.PP
+There are at most 16 disks.
+.PP
 A request the disk fails is
 .BR "i/o error" ;
 one it doesn't answer within 30 seconds (90 for a write cache to be written out),
@@ -94,4 +121,5 @@ The boot option
 has the AHCI driver poll for its disks' answers instead of taking their
 interrupt.
 .SH SEE ALSO
+.IR usb (4),
 .IR platform (3)

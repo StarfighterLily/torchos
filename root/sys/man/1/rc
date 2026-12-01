@@ -201,6 +201,14 @@ A name without a
 .B /
 runs from
 .BR /bin .
+One with a
+.B /
+in it, but not at its beginning, that isn't there runs from
+.B /bin
+too:
+.B usb/probe
+is
+.BR /bin/usb/probe .
 Each program runs in a child with its own copy of the file descriptors and the environment.
 .SS Interrupts
 ^C stops the command in front (rc and it share a note group), waits for it, and drops the rest of the line;

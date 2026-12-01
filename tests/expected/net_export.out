@@ -33,6 +33,7 @@ ipifc/
 iproute
 ipselftab
 ndb
+nic
 tcp/
 udp/
 % cmp /n/seg/bin/rc /bin/rc; /n/seg/bin/echo run from there

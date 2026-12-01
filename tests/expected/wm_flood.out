@@ -15,7 +15,7 @@ Torch: light it and see.
 % upto 2 ';'; key w h i l e
 %  { echo d 9 '('; echo d 0 ')' } >/n/lantern/kbd; word 'e c h o'; key y e s; enter; upto 2 yes; sleep 2
 % # another window answers while it goes on
-% echo current >/n/lantern/1/ctl; key e c h o; echo d space >/n/lantern/kbd; key h e r e; enter; upto 1 here; text 1; echo
+% echo current >/n/lantern/1/ctl; key e c h o; echo d space >/n/lantern/kbd; key h e r e; enter; x=(); while(! ~ $#x 5) { sleep 0.1; x=`{text 1} }; text 1; echo
 ; echo here
 here
 ; 

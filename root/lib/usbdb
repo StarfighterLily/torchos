@@ -1,0 +1,8 @@
+# /lib/usbdb: what drives a USB device, for usb/start (usb(4)): what one of its interfaces is, as class.subclass.protocol
+# (* is any), or the device itself, as vendor/device; and the program. The first that fits.
+3.1.1		usb/kb
+3.*.*		usb/mouse
+8.6.80		usb/disk
+9.*.*		usb/hub
+2.6.*		usb/ether
+2.13.*		usb/ether

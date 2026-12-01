@@ -22,11 +22,11 @@ A case is tests/cases/NAME: a header, a line of ---, then what to type.
                                 transcript is then the last boot's
     expect: torch: cpus \\d+     a regular expression the raw log must match; may repeat
     clock: 60                   the kernel's "torch: time N" must be within 60 s of this host's clock
-    disk: 1M [gpt|mbr] [readonly] [ahci]  a disk of this size (K or M), made new for each run, QEMU's
+    disk: 1M [gpt|mbr] [readonly] [ahci|usb]  a disk of this size (K or M), made new for each run, QEMU's
                                 drive disk0: the case's qemu: line puts it on a controller
                                 (-device virtio-blk-pci,drive=disk0), or with ahci it is on the
                                 AHCI controller's port 1 (sdC1), in VirtualBox too (not with
-                                readonly, which QEMU's AHCI disks refuse). Sector n (of 512 bytes) is
+                                readonly, which QEMU's AHCI disks refuse), and with usb it's a USB one. Sector n (of 512 bytes) is
                                 "sector n" and a newline, then dots, then a newline; then the
                                 partition table, if one is named (mkpart.py), over that; a GPT
                                 has 128 entries, or entries=N
@@ -50,6 +50,9 @@ A case is tests/cases/NAME: a header, a line of ---, then what to type.
     hearthck: no                not checked after the run: a case that leaves it damaged on purpose
     net: virtio                 a network card, on QEMU's user networking: virtio (virtio-net) or e1000
                                 (VirtualBox's too, on its NAT). Without it there's none that Torch drives
+    usb: kbd tablet             a USB controller (xHCI), with these plugged in: kbd (the machine then has no PS/2 keyboard),
+                                tablet, mouse, hub, net (an adapter; QEMU's only), disk (the disk: line has usb), or
+                                nothing: each has its name as its id
     peer: http dns              the host's end of these services (netpeer.py), each on a port of its own:
                                 {http} in the command line or a typed line is its number, and
                                 in the transcript the number is {http} again
@@ -66,12 +69,15 @@ A case is tests/cases/NAME: a header, a line of ---, then what to type.
     \\k e c h o spc shift-a ret  keys pressed on the PS/2 keyboard after the next prompt, by QEMU's
                                 names for them (qcodes); - joins keys held together
     \\K q                        the same without waiting for a prompt
+    \\hold a 900                 a key held down for 900 ms
     \\m 30 20 left               the mouse moved by 30, 20 with these buttons down (left middle right)
     \\M 300 200 left             the tablet (the case's qemu: line has -device virtio-tablet-pci) at 300, 200 of a
                                 screen \\S says the size of, with these buttons down (wheel-up and wheel-down too, for a moment)
     \\S 1024 768                 what \\M counts on (default 1024 768)
     \\p                          wait for the next prompt, and leave it for the next line typed
     \\shot NAME                  what the screen shows must become tests/expected/CASE.NAME.png, within 15 s
+    \\plug usb-kbd,id=k2          a device plugged in (QEMU's device_add: driver, then properties)
+    \\unplug kbd                 the one with that id unplugged; in VirtualBox only disk
     \\u waiting for ^C           wait until a program has printed this (after what was waited for before)
 
 The transcript is what the serial line carried from the kernel's banner on,
@@ -117,6 +123,8 @@ SKIP = "skip"
 SMP = 1                         # --smp
 TYPEMAX = 240                   # a line typed: the console drops what's typed ahead of its reader past 256 keys
 VBOX = None             # vbox.Vbox, with --vm vbox
+USB = {"kbd": "usb-kbd", "tablet": "usb-tablet", "mouse": "usb-mouse", "hub": "usb-hub,port=4", "disk": "usb-storage,drive=disk0",
+       "net": "usb-net,netdev=usbnet"}
 CARDS = {"virtio": "virtio-net-pci", "e1000": "e1000"}     # net:, and QEMU's name for it
 
 
@@ -137,6 +145,8 @@ class Case:
         self.disk = None
         self.diskro = False
         self.diskahci = False
+        self.diskusb = False
+        self.usb = None
         self.table = None
         self.parts = []
         self.nent = mkpart.NENT
@@ -191,6 +201,7 @@ class Case:
                     self.disk = n * (1024 * 1024 if size[-1] in "Mm" else 1024 if size[-1] in "Kk" else 1)
                     self.diskro = "readonly" in how
                     self.diskahci = "ahci" in how
+                    self.diskusb = "usb" in how
                     if self.diskro and self.diskahci:
                         sys.exit(f"{path}: disk: readonly and ahci: QEMU's AHCI disks can't be read-only")
                     self.table = "gpt" if "gpt" in how else "mbr" if "mbr" in how else None
@@ -220,6 +231,11 @@ class Case:
                     self.boot = value
                 elif key == "clock":
                     self.clock = float(value)
+                elif key == "usb":
+                    self.usb = value.split()
+                    for u in self.usb:
+                        if u not in USB:
+                            sys.exit(f"{path}: usb: {' '.join(USB)}")
                 elif key == "net":
                     if value not in CARDS:
                         sys.exit(f"{path}: net: {' or '.join(CARDS)}")
@@ -239,7 +255,7 @@ def transcript(raw, last=False):
         return ""
     # A diagnostic is one print, a whole line, but the kernel doesn't wait for a program's line to end before it:
     # one printed in the middle of another line (a late clock check in VirtualBox) is cut out, the halves joined.
-    text = re.sub(r"(?<=[^\n])torch: [^\n]*\n", "", text[at:])
+    text = re.sub(r"(?<=[^\n])(?:torch: [^\n]*\n)+", "", text[at:])
     # QEMU ends a moment after it's told to, and on a busy host the kernel's next line has begun by then
     head, nl, tail = text.rpartition("\n")
     if nl and tail and vbox.END.startswith(tail):
@@ -293,7 +309,11 @@ def unrunnable(case, vm):
         return None
     if case.reboot:
         return "a warm reset that keeps memory (VirtualBox clears it)"
-    if case.disk and not case.diskahci:
+    if case.usb and "net" in case.usb:
+        return "a USB network adapter (VirtualBox has none)"
+    if any(line.startswith("\\plug ") or (line.startswith("\\unplug ") and line != "\\unplug disk") for line in case.script):
+        return "USB devices plugged in and out"
+    if case.disk and not case.diskahci and not case.diskusb:
         return "a disk (QEMU's drive, on a controller VirtualBox hasn't got)"
     if case.net == "virtio":
         return "virtio-net"
@@ -370,8 +390,14 @@ def type_script(q, case, deadline, ports, update, work, tag):
             q.send(typed(line[2:]))
         elif line.startswith("\\K "):
             problem = q.press(line[3:])
+        elif line.startswith("\\hold "):
+            problem = q.hold(line.split()[1], int(line.split()[2]))
         elif line.startswith("\\m "):
             problem = q.mouse(line[3:].split())
+        elif line.startswith("\\plug "):
+            problem = q.plug(line[6:].strip())
+        elif line.startswith("\\unplug "):
+            problem = q.unplug(line[8:].strip())
         elif line == "\\p":
             if q.wait_for(PROMPT, seen, deadline) < 0:
                 return "no prompt"
@@ -551,7 +577,8 @@ def machine(case, image, arch, fw, vm, work, tag, extra, disk):
             # that CPU is busy: so there's one more than Torch is told to use (its cmdline has cpus=N)
             cpus += 1
         # VirtualBox here runs on Hyper-V: slower to start and steadily slower to run than QEMU
-        return vbox.Machine(VBOX, image, tag, fw, cpus, mem, disk, keep=case.boot == "disk", net=case.net is not None), case.timeout * 2
+        return vbox.Machine(VBOX, image, tag, fw, cpus, mem, disk, keep=case.boot == "disk", net=case.net is not None, usb=case.usb,
+                            diskusb=case.diskusb), case.timeout * 2
     # QEMU's CPUs are host threads, which several cases at once must share
     cpus = case.cpus[0] if case.cpus else SMP
     return qemu.Qemu(image, arch, fw, smp=cpus, mem="512M", extra=case.qemu + extra, workdir=work,
@@ -611,8 +638,19 @@ def run1(case, fw, arch, update, vm, label, tag, ports):
         for how in case.mktar:
             mktar(disk, case, *how)
         extra += ["-drive", f"file={disk},if=none,id=disk0,format=raw" + (",readonly=on" if case.diskro else "")]
+        if case.diskusb and "disk" not in (case.usb or []):
+            sys.exit(f"{case.name}: a disk of USB's wants usb: disk")
         if case.diskahci:
             extra += ["-device", "ide-hd,drive=disk0,bus=ide.1"]     # q35's AHCI, port 1
+
+    if case.usb is not None:
+        extra += ["-device", "qemu-xhci,id=xhci"]
+        for u in case.usb:
+            if u == "kbd":
+                extra += ["-machine", "i8042=off"]
+            if u == "net":
+                extra += ["-netdev", "user,id=usbnet"]
+            extra += ["-device", f"{USB[u]},bus=xhci.0,id={u}"]
 
     # QEMU can die as it starts: on this host, when there's no memory for a large guest beside the
     # other cases running. Those end within seconds, so try again a few times before calling it a failure.
@@ -729,6 +767,7 @@ def main():
     ap.add_argument("--smp", type=int, default=1, help="CPUs for a case that doesn't say how many")
     ap.add_argument("-j", type=int, default=None, help="cases at once (default 4 in QEMU, 2 in VirtualBox)")
     a = ap.parse_args()
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     global SMP
     SMP = a.smp
     if a.j is None:

@@ -82,8 +82,8 @@ shown, the newline included, or remembered), and reads back the current settings
 
 ### Keyboard, `#c/kbd`
 
-Drivers (i8042 for PS/2 keyboards, which nearly every laptop's built-in keyboard still is; USB HID in user mode;
-virtio-input; phone buttons) report key events to the kernel's keyboard layer, which:
+Drivers (i8042 for PS/2 keyboards, which nearly every laptop's built-in keyboard still is; USB HID in user mode, through `kbdin`,
+whose lines are `kbd`'s; virtio-input; phone buttons) report key events to the kernel's keyboard layer, which:
 
 - knows each key by its PC scan code (set 1, with 0x80 added for the keys that send an `E0` prefix), to which
   other drivers translate;
@@ -110,7 +110,8 @@ Opening `kbd` takes the keyboard from the console as `fb` takes the screen.
 
 | File | |
 |-|-|
-| `mouse` | Plan 9's format: each read gives `m x y buttons msec`, the fields padded to 12 characters, blocking until something changes; 64 changes wait, movement alone replacing movement, so a click between reads isn't lost; the wheel is buttons 8 and 16, down and up at once; writing `m x y` puts the pointer there. Relative devices (PS/2, USB mice, touchpads in mouse mode) are integrated into a position clipped to the screen; absolute devices (virtio's tablet; later USB's, touchscreens in mouse mode) set it directly. VirtualBox's integrated pointer would need its guest device, and isn't planned |
+| `mouse` | Plan 9's format: each read gives `m x y buttons msec`, the fields padded to 12 characters, blocking until something changes; 64 changes wait, movement alone replacing movement, so a click between reads isn't lost; the wheel is buttons 8 and 16, down and up at once; writing `m x y` puts the pointer there. Relative devices (PS/2, USB mice, touchpads in mouse mode) are integrated into a position clipped to the screen; absolute devices (virtio's tablet, USB's; touchscreens in mouse mode) set it directly. VirtualBox's integrated pointer would need its guest device, and isn't planned |
+| `mousein` | For drivers that are programs (`usb/mouse`): `m dx dy buttons [wheel]` and `a x y max buttons [wheel]`, commands as a ctl's. Buttons a writer left down are let go of when it closes the file |
 | `touch` | Each read gives lines `t id x y` (a finger down or moving) and `T id` (lifted), for programs that want more than one finger. Not until there's hardware for it (N12) |
 | `cursor` | Writing a 16×16 or 32×32 image (Plan 9's: an offset, then the light bits and the dark ones) sets the kernel-drawn cursor (on the console); a shorter write takes it away, and there's none to begin with. Lantern draws its own |
 | `pointerctl` | `accel N` (1 to 8: how many times as far a report of more than four counts goes), `swap on\|off` (left and right); with touch, `touch mouse\|raw` (whether a single touch also moves the mouse) and `scale N` |

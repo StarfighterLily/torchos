@@ -247,6 +247,11 @@ execute(Word *args, Node *r)
 		path = flatten(newword("/bin", newword(path, nil)), "/");
 	exec(path, argv);
 	errstr(err, sizeof err);
+	/* usb/start, if it's nothing from here, is a program of /bin/usb */
+	if(path == args->s && path[0] != '/' && path[0] != '#' && path[0] != '.' && strcmp(err, "file does not exist") == 0){
+		exec(flatten(newword("/bin", newword(path, nil)), "/"), argv);
+		errstr(err, sizeof err);
+	}
 	fprint(2, "%s: %s\n", args->s, err);
 	exits(err);
 }

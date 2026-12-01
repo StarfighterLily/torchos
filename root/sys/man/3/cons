@@ -23,6 +23,19 @@ each key.
 .B kbd
 each key as it goes down and up.
 .TP
+.B kbdin
+For the drivers of keyboards that are programs
+.RI ( usb (4)):
+what's written is lines as
+.BR kbd 's,
+.B d
+or
+.B u
+and a key's name, and the keys go down and up as a keyboard's of the kernel's own would. What a writer has left down is let go of when
+the file is closed. A process whose device mask has
+.B u
+(a sandbox's) can't open it.
+.TP
 .BR null ,\  zero ,\  random
 nothing; zeros; and random bytes, made by ChaCha20 from the CPU's own random numbers, where it has them, and from the
 moments interrupts came. On a machine without the first, what's read soon after it starts can be guessed: make no

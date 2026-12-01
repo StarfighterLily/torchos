@@ -14,6 +14,7 @@ ipifc/
 iproute
 ipselftab
 ndb
+nic
 tcp/
 udp/
 /srv:

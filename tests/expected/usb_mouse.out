@@ -1,0 +1,34 @@
+Torch x86_64
+Torch: light it and see.
+% fn m { m=`{read -m /dev/mouse}; echo $m(1-4) }
+% while(! ~ mouse `{ps}) sleep 0.1; sleep 0.5; echo mode 1024 768 32 >/dev/fbctl
+% m
+m 300 200 0
+% m
+m 1023 767 0
+% m
+m 0 0 1
+% m
+m 0 0 6
+% read -m -n 2 /dev/mouse | while(l=`{read}) echo $l(1-4)
+m 0 0 0
+% while(! test -e /dev/usb/2/ep1in) sleep 0.1; sleep 1; echo m 500 400 >/dev/mouse
+% m
+m 530 420 0
+% m
+m 520 425 1
+% while(test -e /dev/usb/2) sleep 0.1
+% m
+m 100 50 0
+% read -m -n 2 /dev/mouse >/tmp/m & sleep 0.3; echo a 50 50 100 1 >/dev/mousein; wait; l=`{cat /tmp/m}; echo $l(1-4) $l(6-9)
+m 506 380 1 m 506 380 0
+% { m } &
+% echo m -5 3 0 1 >/dev/mousein; wait
+m 501 383 0
+% echo m 1 2 >/dev/mousein; echo a 5 6 4 0 >/dev/mousein; echo m 1 1 32 >/dev/mousein; echo m 1 x 0 >/dev/mousein; echo q >/dev/mousein
+echo: write error: unknown control message: m 1 2
+echo: write error: bad arg in system call
+echo: write error: bad arg in system call
+echo: write error: bad arg in system call
+echo: write error: unknown control message: q
+% exit

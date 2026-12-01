@@ -14,7 +14,8 @@ Then libregexp against Python's re (regexpgen.py makes the cases) and
 libflate against its zlib (flatecheck.py), and ed and diff against what
 they should do (progcheck.py). TCP's engine talks to itself over a wire that
 loses, repeats and reorders (tcptest), and libip's DNS and DHCP parsers are
-given damaged messages (netmsgtest), for the seeds. libgfx's PNG against one
+given damaged messages (netmsgtest), as what USB devices say of themselves is
+(usbtest), for the seeds. libgfx's PNG against one
 written in Python (gfxcheck.py), and its drawing against a plain model.
 On Windows the sanitizers' runtime is a DLL beside clang's MinGW
 libraries, which is put on the PATH here.
@@ -244,7 +245,7 @@ def main():
 
     if a.only in (None, "net"):
         workers = max(1, (os.cpu_count() or 2) - 1)
-        jobs = [(t, n, rounds) for t, rounds in (("netmsgtest", a.steps), ("tcptest", a.steps // 8)) for n in range(1, a.seeds + 1)]
+        jobs = [(t, n, rounds) for t, rounds in (("netmsgtest", a.steps), ("usbtest", a.steps), ("tcptest", a.steps // 8)) for n in range(1, a.seeds + 1)]
         with concurrent.futures.ThreadPoolExecutor(workers) as pool:
             for (t, n, _), (rc, out) in zip(jobs, pool.map(lambda j: run([exe(a.dir, j[0]), str(j[1]), str(j[2])], env), jobs)):
                 last = out.strip().splitlines()[-1] if out.strip() else "(no output)"

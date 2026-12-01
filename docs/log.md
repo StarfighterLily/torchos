@@ -16,7 +16,8 @@ What was done, what was found, and what moved, milestone by milestone, newest la
 | N6 Every CPU | Done: QEMU (1, 2, 4 and 8 CPUs) and VirtualBox (1 and 2; this host hasn't the CPUs for more), BIOS and UEFI: the other CPUs, the big lock, run queues a CPU, stealing, ageing, `wired`; IPIs and TLB shootdown; page caches a CPU; faults, pipes, semaphores and `rendezvous` out of the big lock; `#k/prof`, `/dev/random`, `/dev/sysstat` a CPU; `spin`, `torture smp`, Flare's `os_smp`. **Owed**: ranks for the locks, checked; more of the kernel out of the big lock, as measurement says |
 | N7 The network | Done: QEMU (virtio-net, e1000) and VirtualBox (its 82540EM), BIOS and UEFI: `#l`; `#I` (ARP, IPv4, ICMP, UDP, TCP, loopback), TCP's engine fuzzed on the host; `ipconfig`, `cs`, `dns`, `ndbq`, `timesync`, `listen`, `dial`, `call`, `ping`, `netstat`, `hget`, `snoopy`; `import` and `export` unsealed, `devhost=`, `u9srv.py`; `netlog`; `nettest`, `tcptest`. **Owed**: SACK; IPv6; interrupts for the e1000 (N10's `_PRT`); a Linux peer on a bridged network |
 | N8 Lantern | Done: QEMU (its VGA, virtio-gpu, virtio-input) and VirtualBox (its VGA), BIOS and UEFI: `#v` (the screen as a file and a segment, modes, blanking), `#m` (the wheel, absolute devices, the console's cursor, `pointerctl`); `libgfx` with fonts and PNG, checked on the host; `lantern`, `clock`, `img`, `screenshot`, `wintest`; Flare's `os_wm` and `os_wm2` in native form, with screenshots; `/adm/lantern`. a proportional font, Unifont behind every font, and every image carrying the notices its third-party parts ask for. **Owed**: `touch` (N12); the backlight (N10) |
-| N9 onwards | Not started |
+| N9 USB | Done: QEMU (its xHCI: keyboard, mouse, tablet, disk, network adapter, hubs, each unplugged in use) and VirtualBox (its xHCI: keyboard, disk, tablet; it has no USB network adapter), BIOS and UEFI: xHCI, `#u`, `libusb`, `usb/start kb mouse disk ether hub probe`; `kbdin`, `mousein`, `sdctl`, `nic`; the root on a USB disk. **Owed**: isochronous endpoints; SuperSpeed hubs; CLEAR_TT_BUFFER; keyboards' lights; disks with several units; a real adapter of NCM's; OHCI and EHCI with N10's laptop |
+| N10 onwards | Not started |
 
 ## 2026-11-16: N0, and the first part of N1
 
@@ -2475,3 +2476,51 @@ N8, Lantern: `#v`, `#m`'s tablet and the cursor, `libgfx`.
 ### Next
 
 N9, USB: xHCI and `#u`.
+
+## 2026-11-30: N9, USB
+
+### Done
+
+- **xHCI** (`drivers/xhci.c`), behind an interface (`include/usb.h`) EHCI can stand behind too; **`port/usb/`**: devices found and described (`usb.c`), `#u` (`devusb.c`: usb(3)),
+  descriptors (`desc.c`, shared with `libusb` and the host's test).
+- **Four files for drivers that are programs**: `#c/kbdin`, `#m/mousein`, `#S/sdctl` (any file a disk) and `#l/nic` (the card's side of an interface). `#S`'s disks come and go now, counted references and
+  numbers never used again; a disk that's a file has a kernel process of its own for its transfers.
+- **Programs** in `cmd/usb/` (a program a file, in `/bin/usb`): `start` (`/lib/usbdb` says what drives what), `kb`, `mouse` (by report descriptors), `disk` (Bulk-Only, SCSI), `ether` (ECM and NCM; `/lib/usbether` sees to its
+  address), `hub`, `probe`. rc runs `usb/start` from `/bin` when there's no such file from here.
+- **The root on USB**: `init` runs an early `usb/start` while it looks.
+- **The harness**: `usb:`, `disk: ... usb`, `\plug`, `\unplug`, `\hold`; `tools/usbsoak.py`; `hosttest`'s `usbtest`.
+- **Tests**: seven cases, `usb_*`. Re-recorded after reading the diffs: those that list `/lib`, `/dev`, `/net` or a namespace (`files_kernel net_export net_loop net_names os_boot os_calls os_heap os_mount os_ns os_rc os_rc2
+  os_replay os_smp os_srv`).
+- **Results**: `test-all` 216; `test-smp` 108; `test-vbox` 136, 80 skipped (QEMU's hardware, devices plugged in and out, or more CPUs than the host has); `hosttest` 28 with three seeds; `crashtest` 12 runs; `usbsoak` ten runs of 60 to 250 turns
+  on 1, 2 and 4 CPUs, the early ones of which found things (below) and whose last two, after the review's fixes, didn't: no failures left. `wm_flood` had a race of its own (it took what was typed for what was printed), mended
+- **Speed**: a USB 3 disk read through `usb/disk`, 8 KB a 9P message: 6 MB/s emulated, 10 with acceleration (AHCI 12 and 18).
+
+### Found
+
+- **The controller reads the event ring's table the moment it's told where it is**, and bus mastering came on after: in VirtualBox no event ever came. QEMU doesn't mind.
+- **VirtualBox's keyboard stalls SET_PROTOCOL**, though its reports are the boot protocol's: `usb/kb` then looks at the report descriptor.
+- **`fprint` never said a write had failed**, and `ipconfig`, lib9p's `postmountsrv`, `sandbox` and others ask it. Found by the soak: a second network adapter thought it was the first. It's -1 now.
+- The harness cut out only the first of two diagnostics in the middle of a line, and couldn't print a diff of a file's bytes.
+- **`dir/prog` from here** broke when rc looked in `/bin` first for a name with a slash; `os_files` said so.
+- A sandbox has `#c`, and so had `kbdin`: it could have typed at the shell outside. It, and `nic`, are refused to a process without `#u`.
+- QEMU's network adapter sends a notification each time it's asked for one, 31 a second.
+- **The kernel review** found, among others: a note during a command taken for the controller's silence, and the controller given up for it (QEMU does a command before the doorbell's write has ended, and VirtualBox is
+  quick, so no case shows it); a second USB disk taken for the first, and the first detached when the second was unplugged; a process killed at a transfer of a USB Hearth's, which broke the file system (hence the kernel process); a Stop Endpoint that comes too soon
+  refused, and the buffer freed with the transfer under way; a refused SET_INTERFACE leaving an interface with no endpoints and no way back; a device that won't take an address holding up the controller for good (the command's aborted now); a retry on a USB 3 port
+  without a reset, talking to address 0; a server that doesn't answer keeping `kflush`, and so every disk, waiting. All fixed but: a TT's buffer isn't cleared after a transfer to a slower device behind a high speed hub is given up.
+- **Mutations**, 12: caught: another file taken for a disk already attached; keys, and (once the case had grown) buttons, left down; a conversation left waiting on an adapter that's gone; what's behind a hub left there; `wait` not woken; startup's `usb/start` taking init's devices; a
+  disk's request ended by a kill; no repeat; transfers not ended when a device goes. Lived: an endpoint's toggle not begun again (QEMU's devices keep none), and a note ending a command (above), in QEMU or VirtualBox.
+
+### Accepted for now
+
+- `kernel/port/` is at 91% of its budget, 2,200 lines of it this. N10's uACPI glue is `x86_64/`'s; N13's `#A` will want room, so something is to come out or the budget be looked at before then.
+- One transfer at a time on an endpoint, and 8 KB a 9P message: a fast stick is slower than it might be. `usb/ether` likewise.
+- An interface of `#l` whose driver was a program never goes: it stays with no link. Eight in all, but one nobody has or uses is taken for another name.
+- A read of an endpoint waits its turn unkillably behind another's, as a pipe's does. `epread`'s buffers are the kernel's heap, as `#S`'s are.
+- A keyboard killed with `kill kb` has its repeating process killed too, by name; one whose first process alone is killed goes on repeating a held key until it's unplugged.
+- VirtualBox can't be told to move its tablet, so that it's found and driven is all that's seen there.
+- The laptop (`docs/hw/laptop.md`: AMD, 2012) has USB 2 ports too, and AMD's EHCI hands a keyboard or a mouse to OHCI companions. N10 wants both, or everything in the USB 3 ports.
+
+### Next
+
+N10, the old laptop: uACPI (power off, `_PRT`, the battery, the lid), EHCI and OHCI, what its network chip is, `inst`.

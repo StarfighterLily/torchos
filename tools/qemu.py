@@ -217,6 +217,15 @@ class Qemu:
             time.sleep(0.1)     # QEMU holds a chord for hold-time, and the next mustn't overlap it
         return None
 
+    def hold(self, key, ms):
+        """One key held down so long; a problem, or None."""
+        for down in (True, False):
+            reply = self.command("input-send-event", events=[{"type": "key", "data": {"down": down, "key": {"type": "qcode", "data": key}}}])
+            if reply is None or "error" in reply:
+                return f"QEMU wouldn't hold {key}: {reply}"
+            time.sleep(ms / 1000 if down else 0.1)
+        return None
+
     def mouse(self, words):
         """Move the mouse by dx, dy with the named buttons down (and the others up); a problem, or None."""
         dx, dy, down = int(words[0]), int(words[1]), words[2:]
@@ -242,6 +251,25 @@ class Qemu:
         if reply is None or "error" in reply:
             return f"QEMU wouldn't move the tablet: {reply}"
         time.sleep(0.05)
+        return None
+
+    def plug(self, spec):
+        """Plug in a device: driver,property=value,...; a problem, or None."""
+        driver, *props = spec.split(",")
+        args = {"driver": driver}
+        for p in props:
+            k, _, v = p.partition("=")
+            args[k] = v
+        reply = self.command("device_add", **args)
+        if reply is None or "error" in reply:
+            return f"QEMU wouldn't plug in {spec}: {reply}"
+        return None
+
+    def unplug(self, name):
+        """Unplug the device with that id; a problem, or None."""
+        reply = self.command("device_del", id=name)
+        if reply is None or "error" in reply:
+            return f"QEMU wouldn't unplug {name}: {reply}"
         return None
 
     def text(self):

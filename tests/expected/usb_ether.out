@@ -1,0 +1,83 @@
+Torch x86_64
+Torch: light it and see.
+% while(! ~ 10.0.2.2 `{cat /net/iproute}) sleep 0.1; ls /net; cat /net/etherU0/ctl /net/ipifc/1/ctl /net/iproute; cat /net/etherU0/addr; echo
+arp
+cs
+dns
+etherU0/
+icmp/
+ipifc/
+iproute
+ipselftab
+ndb
+nic
+tcp/
+udp/
+# RNDIS/QEMU USB Network Devi
+link up
+drop 0%
+reorder 0%
+dup 0%
+bind ether /net/etherU0
+add 10.0.2.15 255.255.255.0
+mtu 1500
+add 127.0.0.0 255.0.0.0 127.0.0.1
+add 10.0.2.0 255.255.255.0 10.0.2.15
+add 0.0.0.0 0.0.0.0 10.0.2.2
+525400123456
+% ping -q -n 3 -i 10 10.0.2.2
+sent 3 received 3
+% hget 10.0.2.2:{http}/big | wc
+   2000   22000  104890
+% hget -o /tmp/big http://10.0.2.2:{http}/big; hget 10.0.2.2:{http}/big | cmp /tmp/big -
+% ping -q -n 2 -i 10 -s 6000 10.0.2.2
+sent 2 received 2
+% replay /net
+/net/etherU0/ctl
+/net/ipifc/N/ctl
+% { echo etherU0 525400123457; sleep 0.1 } >/net/nic; { echo eth 525400123457 } >/net/nic; { echo etherX 525400 } >/net/nic; { echo etherX 535400123457 } >/net/nic; cat /net/nic
+echo: write error: etherU0 has a driver already
+echo: write error: bad interface name: eth
+echo: write error: not an interface: etherX 525400
+echo: write error: bad address: 535400123457
+cat: error reading /net/nic: it's no interface's
+% { echo etherX 525400123457 100 '''a card'''; cat /net/etherX/ctl; echo link up >/net/etherX/ctl; cat /net/etherX/ctl; echo short } >/net/nic
+echo: write error: an Ethernet frame is 14 to 1514 bytes
+% cat /net/etherX/ctl; echo link up >/net/etherX/ctl
+# a card
+link down
+drop 0%
+reorder 0%
+dup 0%
+echo: write error: it has no driver
+% snoopy -n 100 -f tcp /net/etherU0; echo out
+out
+% cat /net/etherU0/ctl; ping -q -n 2 -i 10 10.0.2.2
+# RNDIS/QEMU USB Network Devi
+link down
+drop 0%
+reorder 0%
+dup 0%
+sent 2 received 0
+% while(! ~ up `{cat /net/etherU0/ctl}) sleep 0.1; cat /net/etherU0/ctl; ls /net
+# RNDIS/QEMU USB Network Devi
+link up
+drop 0%
+reorder 0%
+dup 0%
+arp
+cs
+dns
+etherU0/
+etherX/
+icmp/
+ipifc/
+iproute
+ipselftab
+ndb
+nic
+tcp/
+udp/
+% sleep 3; ping -q -n 3 -i 10 10.0.2.2
+sent 3 received 3
+% exit

@@ -16,7 +16,7 @@ C (D2), statically linked (D6), built on the host until Ember's native compiler 
 #!/bin/rc
 # /lib/startup: run once by init, before the first shell.
 ramfs -s tmp; mount -c /srv/tmp /tmp         # /tmp; startup shares init's namespace, so every shell has it
-usb/start                                     # USB keyboards, mice, disks, Ethernet adapters
+if(test -e /dev/usb) usb/start                # USB keyboards, mice, disks, Ethernet adapters, as they come (usb(4))
 if(! ~ $#rootdisk 0 && ~ esp `{ls -p /dev/$rootdisk}) fatfs /dev/$rootdisk/esp /n/boot   # the EFI partition
 if(! ~ $nonet 1 && test -e /net/ether0){
     dns; cs
@@ -53,6 +53,7 @@ links.
 | `lib9p` | Writing 9P file servers: a `Srv` of operations, fids and tags handled, requests answered later, or by a process of their own (`srvwork`), flush | Plan 9's lib9p; Flare's `fsrv.em` |
 | `libgfx` | Images, drawing, blits, text, fonts, PNG, a graphical program's window ([graphics.md](graphics.md)) | Torch's |
 | `libip` | Address parsing and formatting, checksums, `ndb` lookups, DNS's and DHCP's messages | Plan 9's libip and libndb |
+| `libusb` | USB devices through `#u`: descriptors (the kernel's code), control transfers, HID report descriptors, NCM blocks | Torch's |
 | `libsec` | Hashes, AEAD, X25519, Argon2 (Monocypher); TLS client (BearSSL); Noise handshakes for `seal` | Ports (D10) |
 | `libflate` | Deflate and inflate, and gzip's CRC, for `gzip`, PNG and `tar z` | Torch's, checked against Python's `zlib` (the same size within 0.1% at `-6`) |
 | `ape` | A POSIX subset over libc for ports: `open`/`read` with `errno`, `stdio`, `fork` on `rfork`, `dirent`, `time.h`; no signals beyond mapping notes, no `mmap` | Plan 9's APE, smaller |
@@ -74,7 +75,7 @@ with what Flare couldn't fit:
 | Functions | `fn name { ... }`; `$*`, `$1`...; functions can be exported to children through `/env` (`fn#name`) |
 | Subshell | `@{ cmd }` runs in a forked rc, so `cd` and binds inside don't affect the caller |
 | Interrupts | As on Flare: at a prompt, `^C` ends the command running, rc waits for it and reprompts; `&` jobs get their own note group |
-| No `$PATH` | A name without `/` runs from `/bin`, which is a union; `bind -a $home/bin /bin` adds a personal one |
+| No `$PATH` | A name without `/` runs from `/bin`, and so does one like `usb/start` that isn't there from here; `/bin` is a union, and `bind -a $home/bin /bin` adds a personal one |
 
 `rc -i` is interactive (the console's and each window's). Line editing and history come from the terminal
 ([graphics.md](graphics.md)), not from rc.
@@ -95,7 +96,7 @@ C; then what native Torch adds. Each has a manual page (`man 1 name`).
 | Network | `ipconfig`, `ping`, `cs`, `dns`, `ndbq` (asks them), `timesync`, `listen`, `dial`, `call` (a raw TCP terminal: Plan 9's `con`, which can't be a file's name on Windows), `hget` (HTTP client; HTTPS from N13), `netstat`, `snoopy` (packet capture as text) |
 | Machines | `pair`, `import`, `export`, `carry`, `seal`, `tinderbox` |
 | Screen | `lantern`, `play`, `screenshot` (writes the framebuffer as PNG, or a window of it), `img` (shows an image in a window), `clock` |
-| Devices | `usb/start` and the USB class drivers (`usb/kb`, `usb/mouse`, `usb/disk`, `usb/ether`), `pci`, `cpuinfo`, `power` |
+| Devices | `usb/start` and the USB class drivers (`usb/kb`, `usb/mouse`, `usb/disk`, `usb/ether`, `usb/hub`), `usb/probe` (what's plugged in), `pci`, `cpuinfo`, `power` |
 | Programming | `lisp` (from Flare), `man`, and later `ec` (Ember), `as`, `ld` (N14) |
 | System | `init`, `login`, `rc`, `inst`, `sysinfo` |
 | Tests | `torture` (every limit, every table, a system-call fuzzer: Flare's, extended), `tcptest`, `nettest`, `wintest` (what a program in a window can do, and how fast), `fstest`, `replay` (the ctl replay test), and the per-call checkers (`calls`, `fcalls`, `mcalls`, `heap`, `notes`) as on Flare; `keys` (raw keys, as hex) |

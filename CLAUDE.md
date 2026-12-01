@@ -18,12 +18,13 @@ mingw32-make test-smp           the same cases on 4 CPUs (SMP=n): after any chan
 mingw32-make budget             line counts against docs/design.md §6
 mingw32-make test-vbox          the same cases in VirtualBox, BIOS and EFI (ONLY= too): before a milestone is done
 mingw32-make vbox               boot in VirtualBox (BIOS, EFI): serial logs and screens in build/vbox
-mingw32-make hosttest           TCP's engine, Hearth's shared code, libfat, libregexp, libflate, libgfx, libip, ed and diff on the host, ASan+UBSan (minutes)
+mingw32-make hosttest           TCP's engine, Hearth's shared code, libfat, libregexp, libflate, libgfx, libip, USB's descriptors, ed and diff on the host, ASan+UBSan (minutes)
 python tools/crashtest.py       Hearth in Torch, QEMU killed mid-write and booted again: 200 runs (--runs, --seed, --keep)
 python tools/crashtest.py --power     the same, the power cut instead: what the disk wasn't told to flush is lost (10 runs)
 python tools/qemu.py --headless --timeout 20 --shot build/shot.png      boot, print the serial log, save the screen
 python tools/qemu.py --headless --type "echo hi" --type exit             type at rc (4 CPUs unless --smp says)
 python tools/qemu.py --headless --smp 1 --cmdline "root=rom test=null"  boot with another kernel command line
+python tools/usbsoak.py --seed 2        USB devices plugged in and out at random while programs use them (4 CPUs, 200 turns; after any change to USB)
 python tools/qemu.py --accel whpx        with the host's acceleration (Hyper-V here): for measuring speed; the tests are emulated
 python tools/qemu.py --devhost           with build/share of the host's at /n/host (qemu.py has a network card; tests only if the case says net:)
 python tools/netpeer.py                 the host's end of the network tests, by hand: Torch reaches it at 10.0.2.2!PORT
@@ -38,7 +39,7 @@ console (a `% ` prompt on the screen and the serial line); `exit` or Ctrl+D at r
 
 The userland: `lib/libc` (with `fcall.h`, 9P messages), `lib/libbio`, `lib/lib9p` (file servers), `lib/libthread`
 (procs, threads, channels: a program using it defines `threadmain`), `lib/libhearth` (Hearth's shared code built for
-programs: `mkhearth`, `hearthck`), `lib/libfat` (FAT: `fatfs`, `mkfat`), `lib/libregexp` (`ed`), `lib/libflate` (`gzip`, PNG), `lib/libip` (addresses, ndb, DNS's and DHCP's messages), `lib/libgfx` (images, fonts, PNG, a graphical program's window); a program is `cmd/NAME.c`, or every `.c` in `cmd/NAME/` (rc). `/tmp` is a `ramfs`
+programs: `mkhearth`, `hearthck`), `lib/libfat` (FAT: `fatfs`, `mkfat`), `lib/libregexp` (`ed`), `lib/libflate` (`gzip`, PNG), `lib/libip` (addresses, ndb, DNS's and DHCP's messages), `lib/libgfx` (images, fonts, PNG, a graphical program's window), `lib/libusb` (USB devices through `#u`, HID, NCM; `kernel/port/usb/desc.c` is its too); a program is `cmd/NAME.c`, or every `.c` in `cmd/NAME/` (rc), but `cmd/usb/` is a program a file (`usb/start`). `/tmp` is a `ramfs`
 that `/lib/startup` mounts; with a network card it starts `dns`, `cs`, `ipconfig` and `timesync` too (the word `nonet` on the command line stops it).
 `lantern &` at rc starts the window system (`cmd/lantern/`): the shell on the serial line goes on, and drives it through `/n/lantern`
 (`echo new ls >/n/lantern/new`, `cat /n/lantern/1/text`, `echo m 100 50 4 >/n/lantern/mouse`). `wintest` checks and times it.
@@ -52,7 +53,7 @@ agent to review kernel changes against the design.
 ```
 docs/            the specification. design.md first (decisions D1–D16), then kernel.md, files.md, abi.md...
 kernel/port/     portable kernel. Never includes an architecture's headers. ip/ is the network (#I): tcb.c, TCP's engine, knows no
-                 kernel and is built for the host's test too
+                 kernel and is built for the host's test too. usb/ is USB (#u); desc.c, its descriptors, is shared with libusb
 kernel/x86_64/   one architecture (arm64/ comes at N11): boot path, traps, MMU
 kernel/drivers/  one file per driver; listed per architecture in mk/ARCH.mk
 kernel/include/  u.h (types) lib.h (print, mem*, str*) port.h (portable data and functions) archfns.h (what an

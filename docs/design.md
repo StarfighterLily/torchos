@@ -262,7 +262,7 @@ These need the owner's answer; the docs carry a default for each meanwhile.
 
 | | Default meanwhile |
 |-|-|
-| Which laptop exactly? 64-bit CPU? BIOS or UEFI? Its disk controller, network chip, touchpad? | Assume a 64-bit Intel laptop of about 2010 with AHCI, PS/2 keyboard and touchpad, Intel or Realtek Ethernet ([bringup.md](bringup.md)) |
+| The laptop is an HP Pavilion dv6-6c35dx ([hw/laptop.md](hw/laptop.md)): an AMD A8-3520M, so 64-bit; two USB 3 ports, two USB 2. Still to be known: BIOS or UEFI, and the PCI ids of its disk controller, network chip and USB controllers | Assume AHCI, PS/2 keyboard and touchpad, Realtek Ethernet, and AMD's chipset: xHCI for the USB 3 ports, EHCI with OHCI companions for the USB 2 ones ([bringup.md](bringup.md)) |
 | Which phone? Does its boot loader unlock? Is it supported by mainline Linux (postmarketOS)? | Assume a Qualcomm phone with fastboot and a mainline device tree |
 | C (D2) or another language? | C17 |
 | Licence for Torch's code | MIT or ISC, compatible with every library listed |

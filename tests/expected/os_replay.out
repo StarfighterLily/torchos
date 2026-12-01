@@ -52,6 +52,7 @@ history on
 /dev/fbctl
 /dev/pointerctl
 /dev/sdC0/ctl
+/dev/sdctl
 /n/seg/r/ctl
 /net/ipifc/N/ctl
 /proc/N/ctl

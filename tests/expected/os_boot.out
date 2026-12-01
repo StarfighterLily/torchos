@@ -89,6 +89,7 @@ timesync
 torture
 touch
 unmount
+usb/
 walk
 wc
 wintest
@@ -101,6 +102,9 @@ motd
 namespace
 ndb/
 startup
+usbdb
+usbdb.root
+usbether
 % cat motd | wc
       1       5      25
 % cd ..
@@ -113,6 +117,8 @@ startup
 # Its namespace is init's, so what it mounts every shell has.
 ramfs -s tmp
 mount -c /srv/tmp /tmp
+# USB keyboards, mice, disks and network adapters, as they're plugged in, if there's a controller (usb(4))
+if(test -e /dev/usb) usb/start
 # the EFI partition of the disk the root is on, if there is one (init(8) sets rootdisk; fatfs(4))
 if(! ~ $#rootdisk 0 && ~ esp `{ls -p /dev/$rootdisk}) fatfs /dev/$rootdisk/esp /n/boot
 # the network, if there's a card and the command line hasn't the word nonet: names at once, the rest as it comes up

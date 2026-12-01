@@ -1,0 +1,111 @@
+.TH USB 2
+.SH NAME
+usbopen, usbclose, usbpick, usbctl, usbif, usbfindep, usbepopen, usbget, usbput, usbunhalt, usbstring, usbwait, usbdied, hidreportdesc, hidparse, hidvalue, hidfind, ncmunpack, ncmpack \- drivers for USB devices
+.SH SYNOPSIS
+.nf
+.B #include <u.h>
+.B #include <libc.h>
+.B #include <usb.h>
+.PP
+.B Usb* usbopen(char *no)
+.B void usbclose(Usb *d)
+.B int usbpick(Usb *d, int value)
+.B int usbctl(Usb *d, char *fmt, ...)
+.B int usbif(Usb *d, int no, int alt, Uifdesc *f)
+.B int usbfindep(Uifdesc *f, int type, int in, Uepdesc *e)
+.B int usbepopen(Usb *d, Uepdesc *e)
+.B long usbget(Usb *d, int type, int req, int value, int index, void *buf, int n)
+.B int usbput(Usb *d, int type, int req, int value, int index, void *buf, int n)
+.B int usbunhalt(Usb *d, Uepdesc *e)
+.B char* usbstring(Usb *d, int i, char *buf, int n)
+.B int usbwait(char *no)
+.B void usbdied(void)
+.PP
+.B int hidreportdesc(Usb *d, Uifdesc *f, uchar *buf, int max)
+.B int hidparse(const uchar *p, int n, Hid *h)
+.B Hidfield* hidfind(Hid *h, int app, int page, int usage)
+.B int hidvalue(Hid *h, Hidfield *f, const uchar *report, int n, int *v)
+.PP
+.B int ncmunpack(const uchar *b, int n, void (*fn)(void*, const uchar*, int), void *arg)
+.B int ncmpack(uchar *to, int seq, const uchar *frame, int n, int divisor, int rem)
+.fi
+.SH DESCRIPTION
+These are for programs that drive USB devices through
+.IR usb (3),
+run as
+.IR usb (4)
+runs them, with a device's number and an interface's.
+.PP
+.I Usbopen
+opens a device and reads its descriptors;
+.B d->conf
+is the configuration it's in, or its first.
+.I Usbpick
+looks at another, without telling the device.
+.I Usbctl
+writes a command to its
+.BR ctl .
+.PP
+.I Usbif
+finds an interface of the configuration in one of its settings (the first, if
+.I alt
+is -1), and
+.I usbfindep
+its first endpoint of a type
+.RB ( Epbulk
+or
+.BR Epintr )
+and direction, which
+.I usbepopen
+opens. What else is in an interface's descriptors is from
+.B f->p
+up to
+.BR f->e ,
+each
+.IR usbdesclen (p,
+f->e) long.
+.PP
+.I Usbget
+and
+.I usbput
+do a control transfer each way; the first gives how many bytes came.
+.I Type
+is who it's for
+.RB ( Rdev ,
+.B Riface
+or
+.BR Rep )
+and whose request it is
+.RB ( Rstd ,
+.B Rclass
+or
+.BR Rvendor ).
+.I Usbunhalt
+clears a stalled endpoint's halt.
+.I Usbstring
+gives one of the device's strings as UTF-8.
+.I Usbwait
+gives a file descriptor whose read ends when the device is unplugged, and
+.I usbdied
+ends a driver whose read or write failed, saying why unless the device has gone.
+.PP
+.I Hidparse
+takes a HID interface's report descriptor apart, into the fields of its input reports;
+.I hidfind
+finds a field by what it's part of, a page and a usage, and
+.I hidvalue
+gets its value from a report.
+.PP
+.I Ncmunpack
+calls
+.I fn
+with each frame in one of NCM's blocks, and
+.I ncmpack
+makes a block of a frame.
+.SH DIAGNOSTICS
+Those that return an integer return -1, and set the error string, for an error;
+.I hidvalue
+returns 0 if the field isn't in that report.
+.SH SEE ALSO
+.IR usb (3),
+.IR usb (4)

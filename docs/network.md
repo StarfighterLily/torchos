@@ -35,6 +35,11 @@ addr  clone  ctl  ifstats  stats
 hands each frame received to `etheriq`, and its `transmit`, called by whoever has put a frame on the queue, takes as
 many as the card has room for. A packet is a `Block`, one allocation with room in front for every layer's header.
 
+A card's driver can be a program, as USB's is: whoever opens `/net/nic` and writes a name and an address to it (`etherU0 525400123457`)
+is the driver of that interface. Each write after that is a frame the card received, each read one for it to send, and `link up` or `link down`
+goes to the interface's `ctl`. When it's closed the interface stays, its link down and its conversations failing, until
+a driver of that name comes again: `#I` may have it bound, and the next adapter is probably the same one.
+
 `#I` configures IP on top. An interface is made by `clone` and set up through its `ctl`, which reads back as the
 commands that set it up (principle 4):
 

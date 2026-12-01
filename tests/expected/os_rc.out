@@ -6,9 +6,12 @@ motd
 namespace
 ndb/
 startup
+usbdb
+usbdb.root
+usbether
 done
 % ls /bin | wc -l
-     76
+     77
 % wc < /lib/motd
       1       5      25
 % echo -n no newline; echo
@@ -18,7 +21,7 @@ hi there's
 % echo '#c' # a device name, quoted
 #c
 % ls '#c' | wc -l
-     17
+     18
 % ls /nothing; echo $status
 ls: /nothing: file does not exist
 errors
@@ -28,8 +31,8 @@ Torch: light it and see.
 errors
 % wc -l /lib/motd /lib/startup
       1 /lib/motd
-     14 /lib/startup
-     15 total
+     16 /lib/startup
+     17 total
 % wc -c /nothing
 wc: /nothing: file does not exist
 % echo $status

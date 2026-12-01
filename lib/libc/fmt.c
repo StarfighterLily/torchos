@@ -14,6 +14,7 @@ struct Fmt {
 	char	*start;
 	int	fd;		/* where it goes when full; Fstring for a string, Fgrow for smprint's */
 	int	n;		/* bytes written out so far */
+	int	failed;		/* a write of them was */
 };
 
 enum {
@@ -58,7 +59,8 @@ flush(Fmt *f)
 		return;
 	}
 	if(f->fd >= 0 && f->p > f->start){
-		write(f->fd, f->start, f->p - f->start);
+		if(write(f->fd, f->start, f->p - f->start) != f->p - f->start)
+			f->failed = 1;
 		f->n += f->p - f->start;
 		f->p = f->start;
 	}
@@ -298,9 +300,10 @@ vfprint(int fd, const char *fmt, va_list ap)
 	f.e = buf + sizeof buf;
 	f.fd = fd;
 	f.n = 0;
+	f.failed = 0;
 	dofmt(&f, fmt, ap);
 	flush(&f);
-	return f.n;
+	return f.failed ? -1 : f.n;
 }
 
 int

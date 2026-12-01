@@ -1,0 +1,5 @@
+# /lib/usbdb.root: what init has usb/start drive while it looks for the root (init(8)): disks, what they may be plugged
+# into, and the keyboard it may have to ask at. As /lib/usbdb.
+3.1.1		usb/kb
+8.6.80		usb/disk
+9.*.*		usb/hub

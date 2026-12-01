@@ -19,6 +19,10 @@
  * by 32. A shorter write takes it away. Lantern draws a cursor of its own.
  * pointerctl is how the pointer moves.
  *
+ * mousein is for pointers whose drivers are programs: commands as a ctl's,
+ * m dx dy buttons, or a x y max buttons, each with how far the wheel has
+ * turned after it or not. Buttons left down when it's closed are let go of.
+ *
  * Owed: touch, with the hardware for it.
  */
 
@@ -27,9 +31,12 @@ enum {
 	Qmouse,
 	Qcursor,
 	Qpointerctl,
+	Qmousein,
 
 	Cursor16 = 8 + 2*16*16/8,
 	Cursor32 = 8 + 2*32*32/8,
+	Maxmove	= 10000,	/* no mouse moves so far in a report */
+	Maxwheel = 8,
 	Curoff	= 64,		/* a cursor's corner is no further from the pointer */
 };
 
@@ -38,6 +45,7 @@ static Dirtab mousedir[] = {
 	{"mouse",	{Qmouse, 0, QTFILE},	0,	0664},
 	{"cursor",	{Qcursor, 0, QTFILE},	0,	0664},
 	{"pointerctl",	{Qpointerctl, 0, QTFILE}, 0,	0664},
+	{"mousein",	{Qmousein, 0, QTFILE},	0,	0220},
 };
 
 static QLock mouserl;		/* one reader at a time: mouse.c has one Rendez, and a fork shares the open file */
@@ -90,6 +98,8 @@ mouseclose(Chan *c)
 		mouseopened = 0;
 		iunlock(&mouselock);
 	}
+	if(c->qid.path == Qmousein && (c->flag & COPEN) && c->aux != nil)
+		mousetrack(0, 0, 0);
 }
 
 static long
@@ -158,6 +168,50 @@ number(char **p)
 	return v;
 }
 
+/* a whole word that is a number, from -max to max */
+static int
+snumber(char *s, int max)
+{
+	int v, neg;
+
+	neg = *s == '-';
+	s += neg;
+	v = number(&s);
+	if(v < 0 || *s != 0 || v > max)
+		error(Ebadarg);
+	return neg ? -v : v;
+}
+
+/* a command written to mousein; what buttons its writer has down is kept in the Chan */
+static void
+mousein(void *arg, int nf, char **f, char *line)
+{
+	Chan *c;
+	int v[4], i, n, b, w;
+
+	c = arg;
+	n = 0;
+	if(nf > 0 && strcmp(f[0], "m") == 0)
+		n = 3;
+	else if(nf > 0 && strcmp(f[0], "a") == 0)
+		n = 4;
+	if(n == 0 || (nf != n+1 && nf != n+2))
+		errorf("unknown control message: %s", line);
+	for(i = 0; i < n; i++)
+		v[i] = snumber(f[i+1], n == 3 ? Maxmove : 65535);
+	w = nf == n+2 ? snumber(f[n+1], Maxwheel) : 0;
+	b = v[n-1];
+	if(b < 0 || b > (Bleft|Bmiddle|Bright) || (n == 4 && (v[0] < 0 || v[1] < 0 || v[0] > v[2] || v[1] > v[2])))
+		error(Ebadarg);
+	c->aux = (void*)(uintptr)b;
+	if(n == 3)
+		mousetrack(v[0], v[1], b);
+	else
+		mouseabs(v[0], v[1], v[2], b);
+	if(w != 0)
+		mousewheel(w);
+}
+
 static long
 mousewrite(Chan *c, void *buf, long n, vlong off)
 {
@@ -192,6 +246,9 @@ mousewrite(Chan *c, void *buf, long n, vlong off)
 		return n;
 	case Qpointerctl:
 		ctlwrite(c, buf, n, pointerctl, nil);
+		return n;
+	case Qmousein:
+		ctlwrite(c, buf, n, mousein, c);
 		return n;
 	}
 	error(Eperm);

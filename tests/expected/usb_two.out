@@ -1,0 +1,50 @@
+Torch x86_64
+Torch: light it and see.
+% fn size { ls -l /dev/$1/data | { read -n 1 | while(l=`{read}) echo $l(3) } }
+% while(! test -e /dev/sdU0) sleep 0.1; size sdU0; read /dev/sdU0/data
+2097152
+sector 0
+% while(! test -e /dev/sdU1) sleep 0.1; size sdU0; size sdU1; cat /dev/sdctl
+2097152
+1048576
+attach sdU0 '/n/data' 512 'QEMU QEMU HARDDISK'
+attach sdU1 '/n/data' 512 'QEMU QEMU HARDDISK'
+% while(test -e /dev/sdU0) sleep 0.1; size sdU1; cat /dev/sdctl
+1048576
+attach sdU1 '/n/data' 512 'QEMU QEMU HARDDISK'
+% while(! test -e /dev/sdU0) sleep 0.1; size sdU0; size sdU1
+3145728
+1048576
+% while(test -e /dev/sdU1 || test -e /dev/sdU0) sleep 0.1; cat /dev/sdctl
+% ramfs -m /n; cat /bin/lantern >/n/img; echo attach sdL0 /n/img >/dev/sdctl; ls /dev/sdL0
+ctl
+data
+% echo writable >/dev/sdL0/ctl; cp /lib/motd /dev/sdL0/data; read /n/img
+Torch: light it and see.
+% echo attach sdL0 /n/img >/dev/sdctl; echo attach sdL0 /bin/rc >/dev/sdctl; echo attach sdL1 /n >/dev/sdctl; echo attach sdL1 /dev/sdL0/data >/dev/sdctl; echo attach sdL1 /dev/null >/dev/sdctl; echo attach sdL1 /bin/rc 513 >/dev/sdctl
+echo: write error: sdL0 is attached already
+echo: write error: /n can't be a disk
+echo: write error: /dev/sdL0/data can't be a disk
+echo: write error: /dev/null is no size for a disk
+echo: write error: bad sector size: 513
+% echo attach sdL1 /bin/rc >/dev/sdctl; echo writable >/dev/sdL1/ctl; echo attach sdL2 /bin/rc 1024 '''it''''s''' >/dev/sdctl; cat /dev/sdctl; read /dev/sdL2/ctl; replay /dev
+echo: write error: the disk itself is read-only
+attach sdL0 '/n/img' 512 'file'
+attach sdL1 '/bin/rc' 512 'file'
+attach sdL2 '/bin/rc' 1024 'it''s'
+# model it's
+/dev/consctl
+/dev/fbctl
+/dev/pointerctl
+/dev/sdC0/ctl
+/dev/sdL0/ctl
+/dev/sdL1/ctl
+/dev/sdL2/ctl
+/dev/sdctl
+/dev/usb/ctl
+% kill ramfs; cat /dev/sdL0/data; echo x >/dev/sdL0/data
+cat: error reading /dev/sdL0/data: i/o on hungup channel
+echo: write error: i/o on hungup channel
+% for(i in 0 1 2) echo detach sdL$i >/dev/sdctl; cat /dev/sdctl; ls /dev/sdL0
+ls: /dev/sdL0: file does not exist
+% exit

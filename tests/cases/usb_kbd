@@ -1,0 +1,30 @@
+# usb_kbd: a USB keyboard (and a tablet, which VirtualBox can't be told to move) where there's no other (N9): keys through usb/kb reach the console and /dev/kbd, and a held one
+# repeats; kbdin by hand, and what's left down in it let go of.
+cmdline: root=rom
+usb: kbd tablet
+expect: torch: usb 1: [0-9a-f/]+ \w+, xhci0 port \d
+---
+while(! test -e /dev/usb/1/ep1in) sleep 0.1; while(! ~ kb `{ps} || ! ~ mouse `{ps}) sleep 0.1; sleep 0.5; ls /dev/usb /dev/usb/1
+\k e c h o spc shift-h e l l o comma spc shift-1 shift-2 shift-3 spc minus shift-minus equal shift-equal ret
+\k e c h o spc apostrophe caps_lock a b caps_lock c shift-d spc slash shift-slash semicolon apostrophe apostrophe shift-apostrophe apostrophe ret
+\k e c h o spc x y z backspace backspace shift-a left b right c home delete
+\k e c h o spc kp_1 kp_2 kp_add kp_3 kp_enter
+\k up ret
+\w300;
+read -m -n 6 /dev/kbd
+\w500;
+\K shift-a ctrl-c f1
+fn many { ~ $1 xxxx* && echo many }
+echo echo off >/dev/consctl; x=`{read}; echo echo on >/dev/consctl; many $x
+\w500;
+\hold x 1200
+\K ret
+echo 'd lalt extra' >/dev/kbdin; echo 'd nokey' >/dev/kbdin; echo x >/dev/kbdin; cat /dev/kbdin
+fn type { for(k) { echo d $k; echo u $k } }
+{ sleep 0.3; type c a t enter >/dev/kbdin } & read
+{ sleep 0.3; { echo d lshift; type c; sleep 0.1 } >/dev/kbdin; type a t enter >/dev/kbdin } & read
+# processes killed as they change its configuration: the controller's commands aren't cut short
+fn put { for(v in 0 1 0 1 0 1) echo config $v >/dev/usb/1/ctl >[2]/dev/null }
+for(i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16) { put & put & sleep 0.03; kill echo >[2]/dev/null; sleep 0.03; kill echo >[2]/dev/null; wait }
+echo config 1 >/dev/usb/1/ctl; ls /dev/usb/1; ~ kb `{ps}; echo $status
+exit

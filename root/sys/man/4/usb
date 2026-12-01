@@ -1,0 +1,134 @@
+.TH USB 4
+.SH NAME
+usb/start, usb/kb, usb/mouse, usb/disk, usb/ether, usb/hub, usb/probe \- drivers for USB devices
+.SH SYNOPSIS
+.B usb/start
+[
+.B -f
+] [
+.I drivers
+]
+.PP
+.B usb/probe
+[
+.B -v
+] [
+.I device ...
+]
+.PP
+.BR usb/kb ,
+.BR usb/mouse ,
+.BR usb/disk ,
+.BR usb/ether ,
+.B usb/hub
+.I device interface
+.SH DESCRIPTION
+.I Usb/start
+waits for USB devices
+.RB ( /dev/usb/new ,
+see
+.IR usb (3))
+and runs a driver for each, or for each of its interfaces. It's run by
+.B /lib/startup
+if there's a USB controller, and goes on in the background;
+.B -f
+keeps it in the foreground. What drives what is in
+.I drivers
+.RB ( /lib/usbdb
+if it isn't given), a line each, the first that fits:
+.IP
+.EX
+3.1.1		usb/kb
+3.*.*		usb/mouse
+0525/a4a2	usb/ether
+.EE
+.PP
+What an interface is comes first, its class, subclass and protocol in decimal,
+.B *
+being any; or what the device is, its vendor and product in hexadecimal. Then the program, in
+.B /bin
+unless it begins with a slash, and its first arguments; the device's number and the interface's are added. The device is
+put in its first configuration that has an interface with a driver. One that's in a configuration already is
+somebody's, and left to them. A driver that fails while its device is there is said so; what the device is for is then not
+to be had until it's unplugged and plugged in again.
+.PP
+A driver ends when its device is unplugged.
+.TP
+.I kb
+A keyboard, in the boot protocol, so at most six keys at once beside the modifiers. Keys go to
+.B /dev/kbdin
+(see
+.IR cons (3)).
+One that's held repeats, after 0.4 seconds, 30 times a second. The keyboard's lights aren't set.
+.TP
+.I mouse
+A mouse or a tablet: anything whose report descriptor has an X and a Y that are a mouse's or a pointer's. Where it goes, its first
+three buttons and its wheel go to
+.B /dev/mousein
+(see
+.IR mouse (3)).
+.TP
+.I disk
+A disk: a stick, a drive, or a card reader with a card in it when it's plugged in, of which the first unit is driven. It's
+.BR sdU0 ,
+or the first number that's free, in
+.IR sd (3),
+and like any disk read-only until
+.B writable
+is written to its
+.BR ctl .
+Before pulling it out, unmount what's on it; or at least write
+.B readonly
+to its
+.BR ctl ,
+which has the disk put what it has been given where it keeps it.
+.TP
+.I ether
+A network adapter of a kind USB has a standard for, ECM or NCM. It's
+.B /net/etherU0
+(see
+.IR ether (3)),
+or the first number that's free. When it's there
+.B /lib/usbether
+is run by
+.IR rc (1)
+with its name, and gives it an address, by DHCP
+.RI ( ipconfig (8)),
+unless
+.B $nonet
+is 1. When it's unplugged the interface stays, with no link, and works again when an adapter takes its place.
+.TP
+.I hub
+A hub. A USB 3 hub is two hubs, and the one for USB 2 is driven.
+.PP
+.I Usb/probe
+prints a line for each device, or for those named: its number, vendor and product, class, subclass and protocol, and the names its
+maker, the thing itself and its serial number have.
+.B -v
+adds its configurations, the one it's in marked
+.BR * ,
+and their interfaces and endpoints.
+.SH FILES
+.B /lib/usbdb
+.br
+.B /lib/usbdb.root
+what
+.IR init (8)
+has driven while it looks for the root
+.br
+.B /lib/usbether
+.SH EXAMPLES
+A stick from another system:
+.IP
+.EX
+% fatfs /dev/sdU0/p1 /n/host
+% cp /n/host/photo.png /tmp
+% unmount /n/host; rm /srv/fat.sdU0p1
+.EE
+.SH SEE ALSO
+.IR cons (3),
+.IR mouse (3),
+.IR sd (3),
+.IR ether (3),
+.IR usb (3),
+.IR usb (2)

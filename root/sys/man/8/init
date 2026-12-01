@@ -34,6 +34,16 @@ lists the Hearth file systems it found (path, name, UUID) and asks on the consol
 (an empty line, or the console's end, is
 .BR rom ).
 .PP
+If it isn't there at once, or it's to be asked for, and the machine has a USB controller,
+.I init
+runs
+.I usb/start
+with
+.BR /lib/usbdb.root ,
+which drives USB disks, hubs and keyboards
+.RI ( usb (4)),
+and waits up to 8 seconds for it (2 before asking). What that has found keeps its driver after.
+.PP
 A root that can't be found, or can't be attached, is said so and then asked for as with
 .BR ask .
 For a Hearth root,
@@ -122,12 +132,15 @@ at
 .B /lib/namespace
 .br
 .B /lib/startup
+.br
+.B /lib/usbdb.root
 .SH SEE ALSO
 .IR bind (1),
 .IR ns (1),
 .IR hearth (3),
 .IR sd (3),
-.IR fatfs (4)
+.IR fatfs (4),
+.IR usb (4)
 .SH BUGS
 A Hearth root's
 .B main

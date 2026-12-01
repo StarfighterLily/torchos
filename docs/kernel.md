@@ -17,6 +17,7 @@ kernel/
                bcache.c (the block cache) devhearth.c (#H: Hearth's trees, over the shared code)
                hearth/*.c (fmt.c the format, fs.c alloc.c inode.c dir.c, journal.c, check.c hearthck: shared with the host tools and libhearth)
                devfb.c (#v, the screen) block.c (packets) devether.c (#l) ip/*.c (#I: devip.c ipifc.c arp.c ip.c icmp.c udp.c tcp.c, tcb.c TCP's engine, netlog.c)
+               usb/*.c (usb.c what's plugged in, devusb.c #u, desc.c descriptors, shared with libusb)
                lock.c cons.c tty.c (the line discipline) kbd.c mouse.c random.c devkern.c (#k)
   x86_64/      entry.S trap.c mmu.c apic.c ioapic.c acpi.c pci.c (configuration space) hpet.c tsc.c rtc.c smp.c fpu.c
                boot-limine.c

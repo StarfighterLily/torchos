@@ -24,6 +24,7 @@ python tools/hosttest.py --dir build/hearth --root build/x86_64/root.tar --only 
 python tools/fatck.py image [--at BYTES] [--list]   check a FAT file system in an image
 python tools/crashtest.py           # Hearth in Torch: QEMU killed mid-write, booted again, checked (200 runs, ~30 min)
 python tools/crashtest.py --runs 1 --seed N --keep   # one run again: disk and logs left in build/x86_64/crash/
+python tools/usbsoak.py --seed 2    # USB devices plugged in and out at random, in use (200 turns, 4 CPUs, ~3 min): after any change to USB
 python tools/crashtest.py --power   # the power cut instead: what the disk was not told to flush is lost (QEMU blklogwrites)
 ```
 
@@ -76,6 +77,8 @@ disk: 1M                            a fresh raw disk, QEMU's drive disk0 (qemu: 
 disk: 1M gpt                        the same with a GPT over it (or mbr; entries=N for a GPT), by tools/mkpart.py
 disk: 1M ahci                       on AHCI port 1 instead (sdC1; no qemu: line needed); runs in VirtualBox too.
                                     test=sd disk=sdC1 runs sd_rw's checks on it. q35's boot disk is always sdC0
+disk: 1M usb                        on USB (sdU0; usb: disk wanted); runs in VirtualBox too
+usb: kbd tablet                     an xHCI controller with these: kbd (no PS/2 one then) tablet mouse hub net disk
 part: linux 100 599 hearth          one partition: type (esp data linux; hex byte for mbr), first, last, name;
                                     part: - [N] leaves entries empty (tests/cases/sd_gptnames)
 hearth: 1 -n main                   mkhearth (build/hearth, host) into partition 1 (or "disk"), these options
@@ -100,6 +103,8 @@ echo abd\x08c                       \xHH is that byte: \x08 backspace, \x1b[A up
 \k e c h o spc shift-a ret          keys on the PS/2 keyboard, after the next prompt (QEMU's key names)
 \K q                                the same without waiting
 \m 30 20 left                       move the mouse, with these buttons down
+\plug usb-mouse,id=m2                a USB device plugged in (QEMU's device_add); \unplug m2. QEMU only, but \unplug disk
+\hold a 900                          a key held down for 900 ms
 \M 300 200 left                     the tablet there (qemu: -device virtio-tablet-pci), with these buttons down (wheel-up too)
 \S 1024 768                         the screen's size, for \M
 \p                                  wait for the next prompt and leave it: before \K, \M or \shot, after a typed line

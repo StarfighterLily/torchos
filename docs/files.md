@@ -35,7 +35,7 @@ manage many units (disks, network interfaces, serial ports) list them as directo
 
 | Device | Usually bound at | Files |
 |-|-|-|
-| `#c` console | `/dev` | `cons`, `consctl`, `kbd` (raw keys), `kbdin` (keys from user-mode drivers), `kbmap`, `null`, `zero`, `random`, `time`, `nsec`, `sysname`, `owner`, `bootargs`, `sysstat`, `kmesg`, `kmesg.last`, `drivers`, `pid`, `ppid` |
+| `#c` console | `/dev` | `cons`, `consctl`, `kbd` (raw keys), `kbdin` (keys from user-mode drivers: lines as `kbd`'s), `kbmap`, `null`, `zero`, `random`, `time`, `nsec`, `sysname`, `owner`, `bootargs`, `sysstat`, `kmesg`, `kmesg.last`, `drivers`, `pid`, `ppid` |
 | `#e` environment | `/env` | One file per variable; shared or copied by `rfork(RFENVG)`. A value is bytes, as a file's are (rc keeps a list's elements apart with 0 bytes): a write goes at its offset, `OTRUNC` empties it, and one value holds at most 64 KB |
 | `#p` processes | `/proc` | `N/`: `status ctl ns note notepg noteid segment regs mem text fd args wait` |
 | `#s` posts | `/srv` | Open files posted under names (servers posting their end of a pipe) |
@@ -43,14 +43,14 @@ manage many units (disks, network interfaces, serial ports) list them as directo
 | `#M` mount driver | (by `mount()` only) | A 9P client per connection |
 | `#R` boot image | `/`, after the disk | The read-only files of the boot image ([storage.md](storage.md)) |
 | `#H` Hearth | `/` | `ctl`; a directory per attached file system |
-| `#S` storage | `/dev` | `sdC0/` (AHCI controller C, port 0), `sdN0/` (NVMe), `sdV0/` (virtio), `sdU0/` (USB), `sdD0/` (IDE): `ctl`, `data`, and one file per partition by GPT name (`esp`, `hearth`, `p3`...) |
+| `#S` storage | `/dev` | `sdctl` (a file made a disk: `attach name file`); `sdC0/` (AHCI controller C, port 0), `sdN0/` (NVMe), `sdV0/` (virtio), `sdU0/` (USB), `sdD0/` (IDE): `ctl`, `data`, and one file per partition by GPT name (`esp`, `hearth`, `p3`...) |
 | `#v` video | `/dev` | `fb` (the pixels), `fbctl`, `backlight` |
-| `#m` pointer | `/dev` | `mouse`, `cursor`, `pointerctl`; `touch` with the hardware for it |
+| `#m` pointer | `/dev` | `mouse`, `cursor`, `pointerctl`, `mousein` (movement from user-mode drivers); `touch` with the hardware for it |
 | `#A` audio | `/dev` | `audio`, `audioctl`, `audiostat` |
 | `#t` serial | `/dev` | `eia0`, `eia0ctl`, `eia0status`... |
-| `#l` Ethernet | `/net` | `ether0/`: `clone`, `addr`, `ctl`, `stats`, `ifstats`, `N/data`, `N/ctl`, `N/type` |
+| `#l` Ethernet | `/net` | `nic` (the card's side of an interface, for user-mode drivers); `ether0/`: `clone`, `addr`, `ctl`, `stats`, `ifstats`, `N/data`, `N/ctl`, `N/type` |
 | `#I` IP | `/net` | `ipifc/`, `iproute`, `arp`, `tcp/`, `udp/`, `icmp/`, `ndb`, `ipselftab` ([network.md](network.md)) |
-| `#u` USB | `/dev/usb` | Host controllers, devices and endpoints, for the USB drivers in user mode ([platforms.md](platforms.md)) |
+| `#u` USB | `/dev` | `usb/`, if there's a controller: `ctl`, `new` (a read waits for a device), and a directory a device, `N/`: `ctl desc wait ep0 ep1in`..., for the USB drivers in user mode ([platforms.md](platforms.md)) |
 | `#P` platform | `/dev` | `cputype`, `cpus`, `pci`, `irqs`, `power`, `acpi/` (raw tables), `platformctl` |
 | `#g` segments | `/n/seg` | Named shared memory: `mkdir` makes `name/` with `ctl` and `data`; `size N` written to `ctl` gives it its memory, at an address of its own, the same in every process; `segattach` with the name attaches it there (seg(3)) |
 | `#k` kernel | (opened as `#k/prof`) | `prof`, `profctl`; `trace`, `tracectl` to come |
@@ -156,7 +156,7 @@ bind -a '#A' /dev
 bind -a '#t' /dev
 bind -a '#S' /dev
 bind -a '#P' /dev
-bind '#u' /dev/usb
+bind -a '#u' /dev
 bind '#p' /proc
 bind -c '#s' /srv
 bind -c '#e' /env
@@ -253,7 +253,8 @@ server's whole tree over 9P without mounting anything, and one that can remove o
 sandbox that needs a server gets it mounted, not posted. `#g` goes for the same reason: its segments are one
 directory for the machine, and any program that can name one can read and write every other program's memory in it. The
 screen and the pointer (`#v`, `#m`) are the owner's: a program that could attach the one could draw anything, a prompt for a passphrase
-say, and read everything shown. `-nonet` takes `#I`, `#l` and what's at `/net` away too.
+say, and read everything shown. What drivers that are programs write to, `#c/kbdin` and `#l/nic`, goes with `#u`: a process that may not have that can't open them, or it could
+type at the shell outside. `-nonet` takes `#I`, `#l` and what's at `/net` away too.
 
 `-ro dir` mounts a read-only view of `dir` over it: `rofs`, a small file server that passes reads through to the
 tree as its own copy of the namespace shows it and refuses every change (`file system read-only`), its files showing

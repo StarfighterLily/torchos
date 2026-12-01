@@ -101,6 +101,7 @@ struct Ether {
 	char	model[KNAMELEN];
 	uchar	ea[Eaddrlen];
 	int	link;		/* is there a cable? */
+	int	gone;		/* its driver, a program, has */
 	int	mbps;		/* 0: not known */
 	int	(*start)(Ether*);	/* once there can be processes; -1 if there's no memory */
 	void	(*transmit)(Ether*);

@@ -79,6 +79,9 @@ bind -c '#p' /proc
 /n/cons
 /n/null
 ls: /dev/mouse: file does not exist
+% sandbox rc -c 'echo d a >/dev/kbdin; cat /net/nic'
+rc: /dev/kbdin: permission denied
+cat: /net/nic: permission denied
 % sandbox -ro '#c' ls
 sandbox: -ro #c: not a name from /: #c
 % ls /tmp/v

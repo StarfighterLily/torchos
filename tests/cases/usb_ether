@@ -1,0 +1,26 @@
+# usb_ether: a USB network adapter (N9): names and an address for it as it comes (/lib/usbether), a page fetched, #l's file
+# for a driver (nic) by hand; unplugged with a conversation open, and plugged in again.
+cmdline: root=rom notime
+vm: qemu
+timeout: 120
+usb: net
+peer: http
+---
+while(! ~ 10.0.2.2 `{cat /net/iproute}) sleep 0.1; ls /net; cat /net/etherU0/ctl /net/ipifc/1/ctl /net/iproute; cat /net/etherU0/addr; echo
+ping -q -n 3 -i 10 10.0.2.2
+hget 10.0.2.2:{http}/big | wc
+hget -o /tmp/big http://10.0.2.2:{http}/big; hget 10.0.2.2:{http}/big | cmp /tmp/big -
+ping -q -n 2 -i 10 -s 6000 10.0.2.2
+replay /net
+{ echo etherU0 525400123457; sleep 0.1 } >/net/nic; { echo eth 525400123457 } >/net/nic; { echo etherX 525400 } >/net/nic; { echo etherX 535400123457 } >/net/nic; cat /net/nic
+{ echo etherX 525400123457 100 '''a card'''; cat /net/etherX/ctl; echo link up >/net/etherX/ctl; cat /net/etherX/ctl; echo short } >/net/nic
+cat /net/etherX/ctl; echo link up >/net/etherX/ctl
+snoopy -n 100 -f tcp /net/etherU0; echo out
+\w1000;
+\unplug net
+cat /net/etherU0/ctl; ping -q -n 2 -i 10 10.0.2.2
+\p
+\plug usb-net,id=net2,netdev=usbnet,bus=xhci.0
+while(! ~ up `{cat /net/etherU0/ctl}) sleep 0.1; cat /net/etherU0/ctl; ls /net
+sleep 3; ping -q -n 3 -i 10 10.0.2.2
+exit

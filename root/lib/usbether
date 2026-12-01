@@ -1,0 +1,7 @@
+#!/bin/rc
+# /lib/usbether: run by usb/ether as a USB network adapter comes, with its interface's name, /net/etherU0 (usb(4)).
+# As /lib/startup does for a card: names, and an address by DHCP, unless the command line had the word nonet.
+if(! ~ $nonet 1){
+	if(! test -e /net/cs){ dns; cs }
+	ipconfig $1
+}

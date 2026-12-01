@@ -175,9 +175,9 @@ The order is the order of need: first what QEMU and VirtualBox present, then wha
 | Intel e1000 (8254x): polled on the tick, having no MSI, until `_PRT` (N10) | ✓ | ✓ (default) | | | N7 | 800 |
 | Intel e1000e (8257x and later) | ✓ | | ✓ often | | N10 | +400 |
 | Realtek RTL8169/8111 | | | ✓ often | | N10 | 800 |
-| xHCI (USB 3) | ✓ | ✓ | newer ones | (gadget is different) | N9 | 2,500 |
+| xHCI (USB 3) | ✓ | ✓ | newer ones (ours: its USB 3 ports) | (gadget is different) | N9 | 2,500 |
 | EHCI (USB 2) | ✓ | ✓ | ✓ older ones | | N10 | 1,500 |
-| USB HID, mass storage, CDC Ethernet (user mode) | ✓ | ✓ | ✓ | | N9 | 2,000 together |
+| USB HID, mass storage, CDC Ethernet, hubs (user mode) | ✓ | ✓ (no Ethernet: it has none) | ✓ | | N9 | 2,000 together |
 | virtio-gpu | ✓ | | | | N8 | 600 |
 | Bochs/VirtualBox VGA (mode setting) | ✓ (`-vga std`) | ✓ (VMSVGA, by the VGA it has too; BIOS and EFI) | | | N8 | 200 |
 | virtio-input (tablet, mouse, keyboard) | ✓ | | | | N8 | 200 |
@@ -194,11 +194,34 @@ audio interface), and has a manual page in section 3.
 
 ### USB
 
-The host controller drivers (xHCI, EHCI; OHCI and UHCI only if a target needs them) are in the kernel and serve `#u`:
-each device as a directory with its descriptors and an endpoint file per endpoint, with `ctl` files for configuration
-and transfers. The **class drivers are programs** (Plan 9's design): `usb/start` watches `#u` for devices and starts
-`usb/kb` (keyboards: events into `#c/kbd`'s layer through `/dev/kbdin`), `usb/mouse` (into `#m`), `usb/disk` (posting
-an `sdU` unit into `#S`), `usb/ether` (an `etherU0` into `#l`). A bad USB device crashes a program, not the kernel.
+The host controller drivers (xHCI, EHCI; OHCI and UHCI only if a target needs them) are in the kernel, each an `Hci` of
+functions (`include/usb.h`): give a device an address, open an endpoint, do one transfer. `port/usb/usb.c` finds out what a device is
+(its descriptors, kept whole) and keeps its configuration's endpoints; `port/usb/devusb.c` serves `#u`: each device as a directory with
+its descriptors, a `ctl` for its configuration, `ep0` for control transfers and a file for each other endpoint, a transfer to a
+read or a write (usb(3)). What devices say is parsed by `port/usb/desc.c` and nothing else in the kernel; libusb has the same code, and
+the host's `usbtest` damages it.
+
+The **class drivers are programs** (Plan 9's design): `usb/start` (usb(4)) waits for devices and runs what `/lib/usbdb` says
+drives each. A bad USB device crashes a program, not the kernel. A driver joins the rest of the system by a file whose
+writer is the device:
+
+| Program | Drives | Its file |
+|-|-|-|
+| `usb/kb` | Keyboards, in the boot protocol | `#c/kbdin`: lines as `kbd`'s, `d a`, `u a`. What a writer left down is let go of when it closes the file |
+| `usb/mouse` | Mice and tablets, by their report descriptors | `#m/mousein`: `m dx dy buttons wheel`, `a x y max buttons wheel` |
+| `usb/disk` | Disks: Bulk-Only Transport, SCSI | `#S/sdctl`: `attach sdU0 file` makes a disk of a file, here one `usb/disk` serves by 9P ([storage.md](storage.md)) |
+| `usb/ether` | ECM and NCM network adapters | `#l/nic`: opened and given a name and an address, it's the card's side of `etherU0` ([network.md](network.md)) |
+| `usb/hub` | USB 2.0 hubs | The hub's own `ctl`: `attach port speed` and `detach port`, for the kernel to find what's there |
+
+A device's number in `#u` is never used again, so a program that kept a file of one that's been unplugged finds it gone, never
+another. An unplugged device's transfers end with `i/o on hungup channel`, its `wait` file's read returns, its drivers
+exit, and what they served goes with them; `#l`'s interface stays, with no link, since `#I` may be using it, and
+the next adapter takes it up. `tools/usbsoak.py` plugs and unplugs at random while programs use what's there.
+
+xHCI (`drivers/xhci.c`): one transfer is under way on an endpoint at a time; a ring and a context page are committed for each, and a
+failed or cancelled transfer is got past by Reset or Stop Endpoint and Set TR Dequeue Pointer. The controller is taken from the
+firmware, reset, and runs on MSI or MSI-X (polled on the tick without). Not done: isochronous endpoints, streams, power management
+of links, SuperSpeed hubs (what's behind one falls back to high speed), and Intel's switching of ports from EHCI, N10's.
 
 Modern laptops' keyboards are still i8042 (PS/2) underneath, so the console works before USB; a desktop with only a USB
 keyboard needs N9 for input (until then, the firmware's "legacy USB" emulation of a PS/2 keyboard often works, and the

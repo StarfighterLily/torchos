@@ -40,10 +40,24 @@ and takes them:
 1 to 8, how many times as far a quick movement goes, and
 .B swap on
 the left and right buttons exchanged.
+.TP
+.B mousein
+For the drivers of mice that are programs
+.RI ( usb (4)).
+Written to it,
+.BI m\  "dx dy buttons"
+is a movement, down the screen if
+.I dy
+is positive, and
+.BI a\  "x y max buttons"
+a place, each number from 0 to
+.IR max ,
+across the whole screen. A number more is how many notches the wheel has turned, up if it's positive. Buttons left down are let go of when the file is closed.
 .PP
 A mouse that reports movement (PS/2, with its wheel if it has one; virtio) moves the pointer by that much,
-and the pointer stays on the screen. One that says where it is (virtio's tablet) puts it there.
+and the pointer stays on the screen. One that says where it is (virtio's tablet, USB's) puts it there.
 .SH SEE ALSO
 .IR read (1),
 .IR lantern (1),
-.IR fb (3)
+.IR fb (3),
+.IR usb (4)

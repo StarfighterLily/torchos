@@ -18,10 +18,18 @@
  * nothing here needs the big lock but walking and opening. The interface's
  * ctl makes it a bad network, for tests: frames dropped, sent twice, or
  * overtaken by the next.
+ *
+ * A card's driver can be a program (usb/ether): whoever opens nic and
+ * writes a name and an address to it is the driver of an interface of
+ * that name, each write after that being a frame the card has received
+ * and each read one for it to send. When it's closed the interface stays,
+ * with no link, for a driver to take again, since #I may be using it; its
+ * conversations fail meanwhile. It isn't for a process that may not have #u.
  */
 
 enum {
 	Qtop,
+	Qnic,
 	Qether,
 	Qaddr,
 	Qclone,
@@ -48,6 +56,7 @@ enum {
 
 typedef struct Netherf Netherf;
 struct Netherf {
+	Ether	*e;
 	int	x;		/* its number */
 	int	inuse;		/* Chans open on it (e->lk) */
 	int	type;
@@ -58,8 +67,17 @@ struct Netherf {
 	QLock	rlk;		/* one reader at a time */
 };
 
-static Ether *ethers[Nether];
-static int nether;		/* they're added at boot, before any process reads this */
+/* an interface whose driver is a program */
+typedef struct Nic Nic;
+struct Nic {
+	Ether	ether;
+	Rendez	r;		/* for a frame to send */
+	QLock	rlk;		/* one reader at a time */
+};
+
+static Ether *ethers[Nether];	/* the cards are added at boot, Nics after, by whoever holds niclk; none ever goes */
+static int nether;
+static QLock niclk;
 static char convname[KNAMELEN];	/* what ethergen gives devdir, which keeps the pointer (nothing waits between: the big lock, and dirout) */
 
 int
@@ -370,10 +388,15 @@ ethergen(Chan *c, char *name, Dirtab *tab, int ntab, int i, Dir *dp)
 	USED(tab);
 	USED(ntab);
 	t = TYPE(c->qid.path);
-	if(t == Qtop){
+	if(t == Qtop || t == Qnic){
 		if(i == DEVDOTDOT){
 			mkqid(&q, Qtop, QTDIR);
 			devdir(c, q, "#l", 0, eve, DMDIR|0555, dp);
+			return 1;
+		}
+		if(name != nil ? strcmp(name, "nic") == 0 : i-- == 0){
+			mkqid(&q, Qnic, QTFILE);
+			devdir(c, q, "nic", 0, eve, 0660, dp);
 			return 1;
 		}
 		if(name != nil)
@@ -453,6 +476,7 @@ newfile(Ether *e)
 		uncommit(Incommit);
 		error(Enomem);
 	}
+	f->e = e;
 	f->x = i;
 	f->type = Tnone;
 	f->iq.max = Inmax;
@@ -471,6 +495,13 @@ etheropen(Chan *c, int omode)
 
 	c = devopen(c, omode, nil, 0, ethergen);
 	t = TYPE(c->qid.path);
+	if(t == Qnic){
+		c->aux = nil;		/* it's no interface's yet */
+		if(!devunmasked(up, 'u')){
+			c->flag &= ~COPEN;
+			error(Eperm);
+		}
+	}
 	if(t != Qclone && t <= Qconv)
 		return c;
 	c->flag &= ~COPEN;	/* until there's nothing left to fail */
@@ -505,12 +536,218 @@ setprom(Ether *e, Netherf *f, int on)
 		e->promisc(e, on);	/* the first, or the last */
 }
 
+/* a Nic's frames to send: whoever's reading nic takes them, if there's anyone */
+static void
+nictransmit(Ether *e)
+{
+	Block *b;
+
+	if(e->gone)
+		while((b = etheroget(e)) != nil)
+			blockfree(b);
+	else
+		wakeup(&((Nic*)e->ctlr)->r);
+}
+
+/* what's reading e's conversations is to look again */
+static void
+etherwake(Ether *e)
+{
+	int i;
+
+	ilock(&e->fl);
+	for(i = 0; i < Netherfile; i++)
+		if(e->file[i] != nil)
+			wakeup(&e->file[i]->r);
+	iunlock(&e->fl);
+}
+
+static void
+nicclose(Ether *e)
+{
+	qlock(&niclk);
+	e->link = 0;
+	e->gone = 1;
+	nictransmit(e);
+	etherwake(e);
+	qunlock(&niclk);
+	print("torch: %s: gone\n", e->name);
+}
+
+static int ctlnum(char*, int, int);
+
+static int
+inuse(Ether *e)
+{
+	int i, n;
+
+	n = 0;
+	ilock(&e->fl);
+	for(i = 0; i < Netherfile; i++)
+		n += e->file[i] != nil;
+	for(i = 0; i < Npayload; i++)
+		n += e->kuser[i].f != nil;
+	iunlock(&e->fl);
+	return n;
+}
+
+/* niclk held: the interface called name, its driver gone or never there, or error */
+static Ether*
+newnic(char *name)
+{
+	Nic *n;
+	char *p;
+	int i;
+
+	if(strlen(name) >= KNAMELEN || strncmp(name, "ether", 5) != 0 || name[5] == 0)
+		errorf("bad interface name: %s", name);
+	for(p = name; *p != 0; p++)
+		if(!(*p >= 'a' && *p <= 'z') && !(*p >= 'A' && *p <= 'Z') && !(*p >= '0' && *p <= '9'))
+			errorf("bad interface name: %s", name);
+	for(i = 0; i < nether; i++)
+		if(strcmp(ethers[i]->name, name) == 0){
+			if(!ethers[i]->gone)
+				errorf("%s has a driver already", name);
+			return ethers[i];
+		}
+	if(nether == Nether){
+		/* one nobody has or uses, under another name */
+		for(i = 0; i < nether && (!ethers[i]->gone || inuse(ethers[i])); i++)
+			;
+		if(i == nether)
+			error("too many interfaces");
+		kstrcpy(ethers[i]->name, name, sizeof ethers[i]->name);
+		return ethers[i];
+	}
+	if((n = malloc(sizeof *n)) == nil)
+		error(Enomem);
+	kstrcpy(n->ether.name, name, sizeof n->ether.name);
+	n->ether.ctlr = n;
+	n->ether.n = nether;
+	n->ether.gone = 1;
+	n->ether.oq.max = Outmax;
+	n->ether.transmit = nictransmit;
+	ethers[nether] = &n->ether;
+	__atomic_thread_fence(__ATOMIC_SEQ_CST);
+	nether++;
+	return &n->ether;
+}
+
+/* name address [mbps [model]] */
+static void
+nicctl(void *arg, int nf, char **f, char *line)
+{
+	uchar ea[Eaddrlen];
+	Chan *c;
+	Ether *e;
+	int i, d, mbps;
+
+	c = arg;
+	if(nf < 2 || nf > 4 || strlen(f[1]) != 2*Eaddrlen)
+		errorf("not an interface: %s", line);
+	memset(ea, 0, sizeof ea);
+	for(i = 0; i < 2*Eaddrlen; i++){
+		d = f[1][i];
+		d = d >= '0' && d <= '9' ? d - '0' : d >= 'a' && d <= 'f' ? d - 'a' + 10 : -1;
+		if(d < 0)
+			errorf("bad address: %s", f[1]);
+		ea[i/2] = ea[i/2]<<4 | d;
+	}
+	if(ea[0] & 1)
+		errorf("bad address: %s", f[1]);
+	mbps = nf > 2 ? ctlnum(f[2], 0, 1000000) : 0;
+	qlock(&niclk);
+	if(waserror()){
+		qunlock(&niclk);
+		nexterror();
+	}
+	if(c->aux != nil)
+		error("it has a driver already");
+	e = newnic(f[0]);
+	memmove(e->ea, ea, sizeof e->ea);
+	e->mbps = mbps;
+	kstrcpy(e->model, nf > 3 ? f[3] : "a program", sizeof e->model);
+	e->gone = 0;
+	c->aux = e;
+	poperror();
+	qunlock(&niclk);
+	print("torch: %s: %s, %s\n", e->name, e->model, f[1]);
+}
+
+static long
+nicwrite(Chan *c, void *buf, long n)
+{
+	Ether *e;
+	Block *b;
+
+	e = c->aux;
+	if(e == nil){
+		ctlwrite(c, buf, n, nicctl, c);
+		return n;
+	}
+	if(n < Etherhdr || n > Ethermax + Vlantag)
+		errorf("an Ethernet frame is %d to %d bytes", Etherhdr, Ethermax);
+	if((b = blockalloc(n)) == nil)
+		error(Enomem);
+	if(waserror()){
+		blockfree(b);
+		nexterror();
+	}
+	memmove(b->rp, buf, n);
+	poperror();
+	b->wp += n;
+	etheriq(e, b);
+	return n;
+}
+
+static int
+haveout(void *a)
+{
+	return ((Ether*)a)->oq.head != nil;
+}
+
+/* the next frame for the card to send */
+static long
+nicread(Ether *e, void *buf, long n)
+{
+	Block *b;
+	Nic *x;
+
+	if(e == nil)
+		error("it's no interface's");
+	x = e->ctlr;
+	qlock(&x->rlk);
+	if(waserror()){
+		up->psstate = nil;
+		qunlock(&x->rlk);
+		nexterror();
+	}
+	up->psstate = "Ether";
+	while((b = etheroget(e)) == nil)
+		sleep(&x->r, haveout, e);
+	up->psstate = nil;
+	poperror();
+	qunlock(&x->rlk);
+	if(waserror()){
+		blockfree(b);
+		nexterror();
+	}
+	if((usize)n > BLEN(b))
+		n = BLEN(b);
+	memmove(buf, b->rp, n);
+	poperror();
+	blockfree(b);
+	return n;
+}
+
 static void
 etherclose(Chan *c)
 {
 	Netherf *f;
 	Ether *e;
 
+	if(TYPE(c->qid.path) == Qnic && (c->flag & COPEN) && c->aux != nil)
+		nicclose(c->aux);
 	if(!(c->flag & COPEN) || TYPE(c->qid.path) <= Qconv)
 		return;
 	e = ETHER(c->qid.path);
@@ -531,7 +768,7 @@ etherclose(Chan *c)
 static int
 havein(void *a)
 {
-	return ((Netherf*)a)->iq.head != nil;
+	return ((Netherf*)a)->iq.head != nil || ((Netherf*)a)->e->gone;
 }
 
 /* the next frame, as much of it as fits */
@@ -553,6 +790,8 @@ dataread(Netherf *f, void *buf, long n)
 		iunlock(&f->l);
 		if(b != nil)
 			break;
+		if(f->e->gone)
+			error(Ehungup);
 		sleep(&f->r, havein, f);
 	}
 	up->psstate = nil;
@@ -577,6 +816,8 @@ datawrite(Ether *e, void *buf, long n)
 
 	if(n < Etherhdr || n > Ethermax)
 		errorf("an Ethernet frame is %d to %d bytes", Etherhdr, Ethermax);
+	if(e->gone)
+		error(Ehungup);
 	if((b = blockalloc(n)) == nil)
 		error(Enomem);
 	if(waserror()){
@@ -610,6 +851,8 @@ etherread(Chan *c, void *buf, long n, vlong off)
 
 	if(c->qid.type & QTDIR)
 		return devdirread(c, buf, n, nil, 0, ethergen);
+	if(TYPE(c->qid.path) == Qnic)
+		return nicread(c->aux, buf, n);
 	e = ETHER(c->qid.path);
 	f = e->file[FILE(c->qid.path)];		/* a conversation's, kept by this Chan being open */
 	switch(TYPE(c->qid.path)){
@@ -617,14 +860,15 @@ etherread(Chan *c, void *buf, long n, vlong off)
 		snprint(tmp, sizeof tmp, "%02x%02x%02x%02x%02x%02x", e->ea[0], e->ea[1], e->ea[2], e->ea[3], e->ea[4], e->ea[5]);
 		return readstr(off, buf, n, tmp);
 	case Qectl:
-		k = snprint(tmp, sizeof tmp, "# %s\n# link %s", e->model, e->link ? "up" : "down");
-		if(e->link && e->mbps != 0)
+		k = snprint(tmp, sizeof tmp, "# %s\n%slink %s", e->model, e->transmit == nictransmit ? "" : "# ", e->link ? "up" : "down");
+		if(e->link && e->mbps != 0 && e->transmit != nictransmit)
 			k += snprint(tmp+k, sizeof tmp - k, " %d", e->mbps);
 		k += snprint(tmp+k, sizeof tmp - k, "\n");
 		k += pct(tmp+k, sizeof tmp - k, "drop", e->fault.drop);
 		k += pct(tmp+k, sizeof tmp - k, "reorder", e->fault.reorder);
 		pct(tmp+k, sizeof tmp - k, "dup", e->fault.dup);
-		return ctlread(c, buf, n, off, tmp, "drop N%\nreorder N%\ndup N%\n");
+		return ctlread(c, buf, n, off, tmp, e->transmit == nictransmit ?
+			"drop N%\nreorder N%\ndup N%\nlink up|down\n" : "drop N%\nreorder N%\ndup N%\n");
 	case Qifstats:
 		k = e->ifstat != nil ? e->ifstat(e, tmp, sizeof tmp) : 0;
 		tmp[k] = 0;
@@ -741,6 +985,14 @@ etherctl(void *arg, int nf, char **f, char *line)
 		e->fault.reorder = percent(f[1]);
 	else if(nf == 2 && strcmp(f[0], "dup") == 0)
 		e->fault.dup = percent(f[1]);
+	else if(nf == 2 && strcmp(f[0], "link") == 0 && e->transmit == nictransmit && strcmp(f[1], "up") == 0){
+		qlock(&niclk);
+		e->link = !e->gone;
+		qunlock(&niclk);
+		if(!e->link)
+			error("it has no driver");
+	}else if(nf == 2 && strcmp(f[0], "link") == 0 && e->transmit == nictransmit && strcmp(f[1], "down") == 0)
+		e->link = 0;
 	else
 		errorf("unknown control message: %s", line);
 }
@@ -754,8 +1006,10 @@ etherwrite(Chan *c, void *buf, long n, vlong off)
 	USED(off);
 	if(c->qid.type & QTDIR)
 		error(Eisdir);
-	e = ETHER(c->qid.path);
 	t = TYPE(c->qid.path);
+	if(t == Qnic)
+		return nicwrite(c, buf, n);
+	e = ETHER(c->qid.path);
 	if(t == Qdata)
 		return datawrite(e, buf, n);
 	if(t != Qctl && t != Qectl)

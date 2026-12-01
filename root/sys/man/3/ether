@@ -4,6 +4,7 @@ ether \- the Ethernet interfaces
 .SH SYNOPSIS
 .nf
 .B bind -a #l /net
+.B /net/nic
 .BI /net/ether n /addr
 .BI /net/ether n /clone
 .BI /net/ether n /ctl
@@ -56,7 +57,31 @@ reorder 0%
 dup 0%
 .EE
 .PP
-The drivers are for virtio-net (QEMU's) and Intel's 8254x (VirtualBox's, and QEMU's e1000). The second has no interrupt that can be routed without
+A driver can be a program, as USB's is
+.RI ( usb (4)).
+Whoever opens
+.B nic
+and writes to it a name, beginning with
+.BR ether ,
+and an address, as
+.BR addr 's,
+is that interface's driver (the speed in megabits, and what it is, may follow). Each write after that is a frame the card has received, and each read waits for
+one to send. The driver writes
+.B "link up"
+or
+.B "link down"
+to the interface's
+.BR ctl .
+When
+.B nic
+is closed the interface stays, with no link, for a driver to take again; meanwhile its conversations fail with
+.BR "i/o on hungup channel" .
+A process whose device mask has
+.B u
+(a sandbox's) can't open
+.BR nic .
+.PP
+The kernel's drivers are for virtio-net (QEMU's) and Intel's 8254x (VirtualBox's, and QEMU's e1000). The second has no interrupt that can be routed without
 ACPI's help (N10), so it's looked at on each tick, 100 times a second.
 .SH SEE ALSO
 .IR ip (3),

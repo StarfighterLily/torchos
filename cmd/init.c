@@ -21,6 +21,11 @@
  * none. The words nonet and notime on the command line set $nonet and $notime, for
  * the same.
  *
+ * A root that isn't on the machine's own disks may be on a USB one: then
+ * (and to ask, since the keyboard may be USB too) usb/start is run early,
+ * with /lib/usbdb.root's drivers, until there's a root. /lib/startup's
+ * leaves what it has found alone.
+ *
  * Where there is a file /adm/lantern, and the command line hasn't the word
  * nolantern, what runs is Lantern, whose first window runs the shell; rc
  * on the console if Lantern fails (there's no screen, say).
@@ -30,6 +35,9 @@ enum {
 	Nfound	= 32,
 	Bsize	= 4096,		/* Hearth's superblock is block 1 */
 	Ncmd	= 1024,
+	Usbms	= 8000,		/* how long a USB disk is waited for */
+	Askms	= 2000,		/* and before asking */
+	Scanms	= 100,
 };
 
 typedef struct Found Found;
@@ -42,6 +50,7 @@ struct Found {
 static Found found[Nfound];
 static int nfound;
 static uchar blk[Bsize];
+static int usbpid;		/* the early usb/start */
 static char rootdisk[64];	/* the disk the root is on, once it is */
 
 /* the value of name= on the kernel's command line, in buf; 0 if there's none */
@@ -280,6 +289,7 @@ ask(void)
 	int i;
 
 	for(;;){
+		scan();
 		print("init: Hearth file systems:%s\n", nfound == 0 ? " none" : "");
 		for(i = 0; i < nfound; i++){
 			fmtuuid(found[i].uuid, u, sizeof u);
@@ -294,21 +304,65 @@ ask(void)
 	}
 }
 
+/* drivers for USB disks and keyboards, in a namespace of the boot image's, if there's USB */
+static void
+usbstart(void)
+{
+	char *argv[] = {"/bin/usb/start", "-f", "/lib/usbdb.root", nil};
+	Dir d;
+
+	if(dirstat("#u/usb", &d) < 0)
+		return;
+	if((usbpid = rfork(RFPROC|RFFDG|RFNOTEG)) == 0){
+		newns(nil, "/lib/namespace");
+		exec(argv[0], argv);
+		fprint(2, "init: %s: %r\n", argv[0]);
+		exits("exec failed");
+	}
+}
+
+/* no more of them, but what has been found keeps its driver */
+static void
+usbstop(void)
+{
+	char buf[32];
+
+	if(usbpid <= 0)
+		return;
+	snprint(buf, sizeof buf, "#p/%d/ctl", usbpid);
+	ctl(buf, "kill");
+	sleep(Askms/10);		/* one that was just seen is being given its driver */
+}
+
+/* the root spec names, if there is one */
+static Found*
+named(char *spec)
+{
+	scan();
+	return strncmp(spec, "hearth:", 7) == 0 ? lookup(spec + 7) : nil;
+}
+
 /* the root: 1 on Hearth, 0 the boot image, whose namespace is to be cleaned yet */
 static int
-findroot(void)
+findroot1(void)
 {
 	char spec[128];
+	int ms, max;
 	Found *f;
 
 	if(!bootarg("root", spec, sizeof spec) || strcmp(spec, "rom") == 0)
 		return 0;
-	scan();
-	f = nil;
-	if(strncmp(spec, "hearth:", 7) == 0){
-		if((f = lookup(spec + 7)) == nil)
-			print("init: root=%s: not found\n", spec);
-	}else if(strcmp(spec, "ask") != 0)
+	if((f = named(spec)) == nil){
+		usbstart();
+		max = strncmp(spec, "hearth:", 7) == 0 ? Usbms : Askms;
+		for(ms = 0; usbpid > 0 && ms < max && f == nil; ms += Scanms){
+			sleep(Scanms);
+			f = named(spec);
+		}
+	}
+	if(f == nil && strncmp(spec, "hearth:", 7) == 0)
+		print("init: root=%s: not found\n", spec);
+	else if(f == nil && strcmp(spec, "ask") != 0)
 		print("init: root=%s: not a root\n", spec);
 	for(;;){
 		if(f == nil && (f = ask()) == nil)
@@ -317,6 +371,16 @@ findroot(void)
 			return 1;
 		f = nil;
 	}
+}
+
+static int
+findroot(void)
+{
+	int r;
+
+	r = findroot1();
+	usbstop();
+	return r;
 }
 
 static void

@@ -1,0 +1,26 @@
+# usb_hub: a hub, what's plugged into it, a hub behind it, and all of it unplugged at once (N9); QEMU's hub is a full speed one.
+cmdline: root=rom nonet
+vm: qemu
+timeout: 120
+usb: hub
+qemu: -netdev user,id=n1
+---
+while(! test -e /dev/usb/1/ep1in) sleep 0.1; while(! ~ hub `{ps}) sleep 0.1; sleep 0.5; cat /dev/usb/ctl /dev/usb/1/ctl
+\p
+\plug usb-mouse,id=m,bus=xhci.0,port=4.1
+\p
+while(! test -e /dev/usb/2/ep1in) sleep 0.1; cat /dev/usb/ctl
+\p
+\plug usb-hub,id=h2,bus=xhci.0,port=4.2
+while(! test -e /dev/usb/3/ep1in) sleep 0.1; sleep 1; cat /dev/usb/ctl
+\p
+\plug usb-net,id=n,netdev=n1,bus=xhci.0,port=4.2.1
+while(! ~ up `{cat /net/etherU0/ctl >[2]/dev/null}) sleep 0.1; cat /dev/usb/ctl; ipconfig -d /net/etherU0; ping -q -n 3 -i 10 10.0.2.2
+\p
+\unplug m
+while(test -e /dev/usb/2) sleep 0.1; cat /dev/usb/ctl
+cat /dev/usb/4/wait; echo out
+\w500;
+\unplug hub
+sleep 1; cat /dev/usb/ctl; ~ hub `{ps}; echo $status; cat /net/etherU0/ctl
+exit

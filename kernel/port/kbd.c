@@ -12,7 +12,8 @@
  * A key's number is its scan code in the PC's set 1 (the table in the IBM
  * PC AT Technical Reference, which every PS/2 keyboard and controller
  * still speaks), plus 0x80 for the keys added later that send an 0xE0
- * prefix. Other drivers (USB HID, at N9) translate to these.
+ * prefix. Other drivers (virtio's, USB's through #c/kbdin) translate to
+ * these.
  *
  * The map built in is the US one. Maps loaded through #c/kbmap come with
  * files, at N3; so do the keyboard's lights.
@@ -231,6 +232,18 @@ kbdkey(int key, int down)
 		consscroll(r == Kpgup ? -1 : 1);
 	else
 		ttyinput(r);
+}
+
+/* the key called by name, n bytes of it, or -1 */
+int
+kbdnamed(char *name, int n)
+{
+	int i;
+
+	for(i = 0; i < (int)nelem(keys); i++)
+		if(keys[i].name != nil && strlen(keys[i].name) == (usize)n && strncmp(keys[i].name, name, n) == 0)
+			return i;
+	return -1;
 }
 
 void

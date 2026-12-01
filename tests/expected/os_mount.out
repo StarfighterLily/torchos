@@ -54,7 +54,7 @@ read: -1 i/o on hungup channel
 ls /n: i/o on hungup channel
 unmount: 0
 mount -a: 0
-ls /n: bad badstat big err font hello late log motd namespace ndb slow startup sub w
+ls /n: bad badstat big err font hello late log motd namespace ndb slow startup sub usbdb usbdb.root usbether w
 cat /n/hello: hello, world
 create in the union: -1 mounted directory forbids creation
 ns: mount -c '#s/tmp' /tmp
@@ -85,6 +85,7 @@ bind -a '#m' /dev
 bind -a '#v' /dev
 bind -a '#P' /dev
 bind -a '#S' /dev
+bind -a '#u' /dev
 bind '#p' /proc
 bind -c '#e' /env
 bind -c '#s' /srv
@@ -144,6 +145,7 @@ bind -a '#m' /dev
 bind -a '#v' /dev
 bind -a '#P' /dev
 bind -a '#S' /dev
+bind -a '#u' /dev
 bind '#p' /proc
 bind -c '#e' /env
 bind -c '#s' /srv
@@ -153,7 +155,7 @@ bind -a '#l' /net
 mount -c '#s/tmp' /tmp
 mount -c '#|/data' /n
 % cat /proc/$pid/ns | wc -l
-     13
+     14
 % ramfs -s two
 % ls /srv
 tmp
@@ -181,6 +183,7 @@ bind -a '#m' /dev
 bind -a '#v' /dev
 bind -a '#P' /dev
 bind -a '#S' /dev
+bind -a '#u' /dev
 bind '#p' /proc
 bind -c '#e' /env
 bind -c '#s' /srv

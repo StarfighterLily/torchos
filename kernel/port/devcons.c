@@ -9,7 +9,11 @@
  * and its settings, the raw keyboard, and the small facts about the
  * machine that programs read as files.
  *
- * Owed: kbdin and kbmap (with the programs that need them).
+ * kbdin is for keyboards whose drivers are programs: what's written is
+ * lines as kbd's are, d or u and a key's name. Keys left down when it's
+ * closed are let go of. It isn't for a process that may not have #u.
+ *
+ * Owed: kbmap.
  */
 
 enum {
@@ -17,6 +21,7 @@ enum {
 	Qcons,
 	Qconsctl,
 	Qkbd,
+	Qkbdin,
 	Qnull,
 	Qzero,
 	Qrandom,
@@ -34,6 +39,7 @@ enum {
 
 	Numsize	= 12,		/* /dev/pid's width, as Plan 9's */
 	Ctlmax	= 256,		/* a write to a ctl file */
+	Nkey	= 256,		/* keys, as kbd.c counts them */
 };
 
 static Dirtab consdir[] = {
@@ -41,6 +47,7 @@ static Dirtab consdir[] = {
 	{"cons",	{Qcons, 0, QTFILE},	0,	0660},
 	{"consctl",	{Qconsctl, 0, QTFILE},	0,	0660},
 	{"kbd",		{Qkbd, 0, QTFILE},	0,	0440},
+	{"kbdin",	{Qkbdin, 0, QTFILE},	0,	0220},
 	{"null",	{Qnull, 0, QTFILE},	0,	0666},
 	{"zero",	{Qzero, 0, QTFILE},	0,	0444},
 	{"random",	{Qrandom, 0, QTFILE},	0,	0444},
@@ -107,6 +114,15 @@ consopen(Chan *c, int omode)
 		iunlock(&kbdlock);
 		kbdopen();
 	}
+	if(c->qid.path == Qkbdin){
+		/* whoever types at the console isn't confined */
+		c->flag &= ~COPEN;
+		if(!devunmasked(up, 'u'))
+			error(Eperm);
+		if((c->aux = malloc(Nkey/8)) == nil)
+			error(Enomem);
+		c->flag |= COPEN;
+	}
 	return c;
 }
 
@@ -118,6 +134,36 @@ consclose(Chan *c)
 		ilock(&kbdlock);
 		kbdopened = 0;
 		iunlock(&kbdlock);
+	}
+	if(c->qid.path == Qkbdin && (c->flag & COPEN)){
+		for(int i = 0; i < Nkey; i++)
+			if(((uchar*)c->aux)[i/8] & 1<<i%8)
+				kbdkey(i, 0);
+		free(c->aux);
+	}
+}
+
+/* lines of d or u and a key's name, and whatever else kbd's have after it */
+static void
+kbdin(uchar *held, char *s)
+{
+	char *p, *e;
+	int k;
+
+	for(; *s != 0; s = *e != 0 ? e+1 : e){
+		if((e = strchr(s, '\n')) == nil)
+			e = s + strlen(s);
+		if((s[0] != 'd' && s[0] != 'u') || s[1] != ' ')
+			error(Ebadarg);
+		for(p = s+2; p < e && *p != ' '; p++)
+			;
+		if((k = kbdnamed(s+2, p - (s+2))) < 0)
+			errorf("no such key: %s", s+2);
+		if(s[0] == 'd')
+			held[k/8] |= 1<<k%8;
+		else
+			held[k/8] &= ~(1<<k%8);
+		kbdkey(k, s[0] == 'd');
 	}
 }
 
@@ -296,6 +342,9 @@ conswrite1(Chan *c, void *buf, long n, vlong off)
 		return n;
 	case Qconsctl:
 		ctlwrite(c, buf, n, consctl, nil);
+		return n;
+	case Qkbdin:
+		kbdin(c->aux, ctlstring(tmp, buf, n));
 		return n;
 	case Qnull:
 		return n;

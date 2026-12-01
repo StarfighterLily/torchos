@@ -1,0 +1,19 @@
+Torch x86_64
+Torch: light it and see.
+% ns | read -n 4
+bind -c '#H/main' /
+bind -a '#R' /
+bind -c /bin /bin
+bind -a '#R/bin' /bin
+% cat '#H/ctl' /env/rootdisk; echo
+attach main #S/sdU0/hearth
+sdU0
+% while(! ~ kb `{ps}) sleep 0.1; sleep 0.5; ls /dev/sdU0
+ctl
+data
+hearth
+% echo hello
+hello
+% echo kept >/home/kept; cat /home/kept; cp /bin/rc /home; cmp /bin/rc /home/rc
+kept
+% exit

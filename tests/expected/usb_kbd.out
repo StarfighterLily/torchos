@@ -1,0 +1,57 @@
+Torch x86_64
+Torch: light it and see.
+% while(! test -e /dev/usb/1/ep1in) sleep 0.1; while(! ~ kb `{ps} || ! ~ mouse `{ps}) sleep 0.1; sleep 0.5; ls /dev/usb /dev/usb/1
+/dev/usb:
+1/
+2/
+ctl
+new
+/dev/usb/1:
+ctl
+desc
+ep0
+ep1in
+wait
+% echo Hello, !@# -_=+
+Hello, !@# -_=+
+% echo 'ABcD /?;''"'
+ABcD /?;'"
+% echo xbAc
+% echo 12+3
+12+3
+% echo 12+3
+12+3
+% read -m -n 6 /dev/kbd
+d lshift
+d a A
+u a
+u lshift
+d lctl
+d c
+% fn many { ~ $1 xxxx* && echo many }
+% echo echo off >/dev/consctl; x=`{read}; echo echo on >/dev/consctl; many $x
+many
+% echo 'd lalt extra' >/dev/kbdin; echo 'd nokey' >/dev/kbdin; echo x >/dev/kbdin; cat /dev/kbdin
+echo: write error: no such key: nokey
+
+echo: write error: bad arg in system call
+cat: /dev/kbdin: permission denied
+% fn type { for(k) { echo d $k; echo u $k } }
+% { sleep 0.3; type c a t enter >/dev/kbdin } & read
+cat
+cat
+% { sleep 0.3; { echo d lshift; type c; sleep 0.1 } >/dev/kbdin; type a t enter >/dev/kbdin } & read
+Cat
+Cat
+% # processes killed as they change its configuration: the controller's commands aren't cut short
+% fn put { for(v in 0 1 0 1 0 1) echo config $v >/dev/usb/1/ctl >[2]/dev/null }
+% for(i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16) { put & put & sleep 0.03; kill echo >[2]/dev/null; sleep 0.03; kill echo >[2]/dev/null; wait }
+usb/start: usb/kb 1 0: i/o on hungup channel
+% echo config 1 >/dev/usb/1/ctl; ls /dev/usb/1; ~ kb `{ps}; echo $status
+ctl
+desc
+ep0
+ep1in
+wait
+no match
+% exit
