@@ -100,6 +100,10 @@ echo abd\x08c                       \xHH is that byte: \x08 backspace, \x1b[A up
 \k e c h o spc shift-a ret          keys on the PS/2 keyboard, after the next prompt (QEMU's key names)
 \K q                                the same without waiting
 \m 30 20 left                       move the mouse, with these buttons down
+\M 300 200 left                     the tablet there (qemu: -device virtio-tablet-pci), with these buttons down (wheel-up too)
+\S 1024 768                         the screen's size, for \M
+\p                                  wait for the next prompt and leave it: before \K, \M or \shot, after a typed line
+\shot two                           the screen must become tests/expected/CASE.two.png (set the mode first: echo mode 1024 768 32 >/dev/fbctl)
 \u waiting for ^C                   wait until a program has printed this (then ^C, \e... can be typed at it)
 exit                                ends rc, and so the machine
 ```

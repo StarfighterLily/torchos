@@ -97,6 +97,14 @@ and
 to 1, for
 .BR /lib/startup .
 .PP
+Where there is a file
+.BR /adm/lantern ,
+what runs is
+.IR lantern (1),
+whose first window runs the shell, and the shell on the console if that fails; the word
+.B nolantern
+stops it.
+.PP
 .B init=
 .I path
 on the kernel's command line runs another program as process 1, in the namespace the kernel makes:

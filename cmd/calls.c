@@ -457,7 +457,7 @@ static char bsschar;
 static void
 shared(void)
 {
-	char *seg, *s2, *segs[9];
+	char *seg, *s2, *segs[25];
 	long *sem, f0, c0, c1, limit;
 	vlong t;
 	int a[2], b[2], pid, pid2, local, n;
@@ -496,11 +496,11 @@ shared(void)
 	print("over the text: %p %r\n", segattach(0, "shared", (void*)0x400000, 4096));
 	print("over the first: %p %r\n", segattach(0, "shared", seg + 4096, 4096));
 	n = 0;
-	for(int i = 0; i < 9; i++)
+	for(int i = 0; i < 25; i++)
 		if((segs[i] = segattach(0, "shared", nil, 4096)) != nil)
 			n++;
-	print("nine more: %d attached, then %r\n", n);
-	for(int i = 0; i < 9; i++)
+	print("25 more: %d attached, then %r\n", n);
+	for(int i = 0; i < 25; i++)
 		if(segs[i] != nil)
 			segdetach(segs[i]);
 

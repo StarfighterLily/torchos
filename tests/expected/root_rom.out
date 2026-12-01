@@ -13,6 +13,7 @@ readonly
 % ns
 bind '#c' /dev
 bind -a '#m' /dev
+bind -a '#v' /dev
 bind -a '#P' /dev
 bind -a '#S' /dev
 bind '#p' /proc

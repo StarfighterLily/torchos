@@ -16,12 +16,12 @@ kernel/
                pci.c (enumeration, BARs, MSI: the same wherever there is PCI) sdpart.c (GPT and MBR, for #S)
                bcache.c (the block cache) devhearth.c (#H: Hearth's trees, over the shared code)
                hearth/*.c (fmt.c the format, fs.c alloc.c inode.c dir.c, journal.c, check.c hearthck: shared with the host tools and libhearth)
-               block.c (packets) devether.c (#l) ip/*.c (#I: devip.c ipifc.c arp.c ip.c icmp.c udp.c tcp.c, tcb.c TCP's engine, netlog.c)
+               devfb.c (#v, the screen) block.c (packets) devether.c (#l) ip/*.c (#I: devip.c ipifc.c arp.c ip.c icmp.c udp.c tcp.c, tcb.c TCP's engine, netlog.c)
                lock.c cons.c tty.c (the line discipline) kbd.c mouse.c random.c devkern.c (#k)
   x86_64/      entry.S trap.c mmu.c apic.c ioapic.c acpi.c pci.c (configuration space) hpet.c tsc.c rtc.c smp.c fpu.c
                boot-limine.c
   arm64/       entry.S trap.c mmu.c gic.c timer.c dtb.c smp.c fpu.c boot-limine.c boot-linux.c
-  drivers/     virtio.c (the PCI transport, virtqueues) virtio-blk.c virtio-net.c ahci.c nvme.c ide.c e1000.c rtl8169.c xhci.c ehci.c i8042.c uart16550.c pl011.c
+  drivers/     virtio.c (the PCI transport, virtqueues) virtio-blk.c virtio-net.c ahci.c nvme.c ide.c e1000.c rtl8169.c xhci.c ehci.c i8042.c uart16550.c pl011.c bochsvga.c virtio-gpu.c virtio-input.c
                hda.c ac97.c fb.c simplefb.c ...
   include/     u.h (types), lib.h, port.h (Proc, Mach, Chan...), archfns.h, error.h, hearthsys.h (what Hearth's
                shared code is given); dat.h and fns.h per arch
@@ -134,8 +134,8 @@ A process's address space is a list of **segments** (Plan 9's), not a list of ar
 | Data | Initialised data: the image's pages, copy-on-write, so each page is copied at its first write, then private |
 | BSS | Zeros, private; extended upward by `brk` |
 | Stack | Private, grows down on fault within its reservation |
-| Shared | `segattach("shared", ...)`: anonymous memory, committed whole when attached, shared with every child `rfork` makes after (with `RFMEM` or not); or a segment of `#g`, attached by name at its own address, committed whole when it was given its size and kept while `#g` names it or any process has it. Up to 8 attached segments a process; `exec` detaches them |
-| Physical | `segattach` of a named physical range a driver offers (the framebuffer, a DMA buffer); only within the device mask |
+| Shared | `segattach("shared", ...)`: anonymous memory, committed whole when attached, shared with every child `rfork` makes after (with `RFMEM` or not); or a segment of `#g`, attached by name at its own address, committed whole when it was given its size and kept while `#g` names it or any process has it. Up to 24 attached segments a process; `exec` detaches them |
+| Physical | `segattach` of a named physical range a driver offers (so far `fb`, the screen: [graphics.md](graphics.md)); only within the device mask. It has no pages of its own and commits nothing; `segfree` refuses it |
 
 Each segment has a page table of its own (a two-level map of `Page*`), and the hardware page tables are a cache
 rebuilt from segments on a fault, so `fork`, `exec` and shared segments only touch segments. A fault looks up the

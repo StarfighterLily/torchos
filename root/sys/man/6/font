@@ -1,0 +1,21 @@
+.TH FONT 6
+.SH NAME
+font, subfont \- bitmap fonts
+.SH DESCRIPTION
+Plan 9's. A font file is text: the height and the ascent (how much of the height is above the base line), then a line for each subfont, with the first and last
+of its characters, as C numbers, the place in the subfont of the first (left out if it's 0), and the subfont's file, beside the font's.
+.PP
+A subfont is an image one bit deep (the header of five fields of 12 bytes, the first
+.BR k1 ,
+then rows, each from a whole byte, the top bit leftmost) of its characters side by side; then three fields of 12 bytes, how many
+characters there are, the height and the ascent; then six bytes for each character, and for one more: where it begins in the image (two bytes, the low one first),
+its first and last rows that aren't blank, its left bearing, and its width. One with no width isn't in the font. Torch draws a glyph as wide as it moves, so takes no notice of the bearing.
+.SH FILES
+.TP
+.B /lib/font/spleen/8x16.font
+.TP
+.B /lib/font/spleen/16x32.font
+Spleen, made from its source by
+.BR tools/mksubfont.py .
+.SH SEE ALSO
+.IR gfx (2)

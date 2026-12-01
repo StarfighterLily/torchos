@@ -40,11 +40,12 @@ enum {
 	PTEP	= 1<<0,		/* present */
 	PTEW	= 1<<1,		/* writable */
 	PTEU	= 1<<2,		/* user mode may use it */
-	PTEPWT	= 1<<3,		/* with PCD, picks the memory type: PCD alone is uncached */
+	PTEPWT	= 1<<3,		/* with PCD, picks the memory type: PCD alone is uncached, PWT alone (mmucpuinit's PAT) write-combining */
 	PTEPCD	= 1<<4,
 	PTEPS	= 1<<7,		/* this entry maps a large page */
 
 	Efer	= 0xc0000080,	/* the MSR with long mode's switches (SDM vol. 4) */
+	Patmsr	= 0x277,	/* the page attribute table (SDM vol. 3, 12.12): eight memory types, a byte each; the index is PAT, PCD and PWT */
 	Efernxe	= 1<<11,	/* honour PTENX */
 	Cr0wp	= 1<<16,	/* read-only pages are read-only to the kernel too */
 	Cr4smap	= 1<<21,	/* the kernel may not touch user pages: off, since system calls do */
@@ -59,6 +60,7 @@ enum {
 	Ext1gb	= 1<<26,
 };
 
+#define PATTYPES 0x0007040600070106ULL	/* as it is at reset, but index 1 (PWT) is write-combining, not write-through */
 #define PTENX	(1ULL<<63)			/* not executable */
 #define PTEADDR	0x000ffffffffff000ULL		/* the frame, or the next table */
 #define LVLSIZE(l)	(PGSIZE << (9*(l)))	/* what an entry at level l maps: 4 KB, 2 MB, 1 GB */
@@ -122,6 +124,8 @@ pteflags(int prot)
 		f |= nx;
 	if(prot & Mapuncached)
 		f |= PTEPCD;
+	if(prot & Mapcombine)
+		f |= PTEPWT;
 	return f;
 }
 
@@ -280,6 +284,7 @@ mmucpuinit(void)
 
 	if(nx)
 		wrmsr(Efer, rdmsr(Efer) | Efernxe);
+	wrmsr(Patmsr, PATTYPES);	/* before putcr3: none of our mappings uses index 1 yet */
 	putcr0(getcr0() | Cr0wp);
 	putcr4(getcr4() & ~Cr4smap);
 	cpuid(0, 0, &ax, &bx, &cx, &dx);
@@ -363,6 +368,8 @@ putmmu(uintptr va, uintptr pa, int prot)
 		f |= PTEW;
 	if(!(prot & Mapexec))
 		f |= nx;
+	if(prot & Mapcombine)
+		f |= PTEPWT;
 	*e = pa | f;
 	invlpg(va);
 	return 0;

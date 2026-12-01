@@ -203,8 +203,8 @@ segcreate(Chan *c, char *name, int omode, u32 perm)
 		error(Eperm);
 	if(strlen(name) > Maxelem)
 		error(Etoolong);
-	if(strcmp(name, "shared") == 0)
-		error(Eexist);		/* segattach's own class, which no name of ours may hide */
+	if(strcmp(name, "shared") == 0 || strcmp(name, "fb") == 0)
+		error(Eexist);		/* segattach's own classes, which no name of ours may hide, or be hidden by */
 	g = malloc(sizeof *g);
 	if(g == nil)
 		error(Enomem);

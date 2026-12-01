@@ -28,7 +28,7 @@ all freed: one hole, the arena: ok
 run out under limit mem, and get it all back: ok
 status 
 % ed -p 'ed% ' /lib/namespace
-451
+469
 ed% H
 ed% ,t$
 ed% ,t$
@@ -37,33 +37,33 @@ ed% ,t$
 ed% ,t$
 ed% 1,200t$
 ed% =
-616
+648
 ed% u
 ed% =
-416
+448
 ed% u
 ed% =
-616
+648
 ed% $-1,$n
-615	bind '#c' /dev
-616	bind -a '#m' /dev
+647	# '#x' names are quoted, since # starts a comment. Devices join as their milestones bring them.
+648	bind '#c' /dev
 ed% 1,2t1
 ed% 1,2m2
 ed% 2,3m0
 ed% $-2,$m1
 ed% 1,7n
 1	# /lib/namespace: the namespace every process starts from (docs/files.md, "The default namespace").
-2	# '#x' names are quoted, since # starts a comment. Devices join as their milestones bring them.
-3	bind '#c' /dev
-4	bind -a '#m' /dev
+2	# init reads it with newns, from a clean namespace whose / is the root it chose.
+3	# '#x' names are quoted, since # starts a comment. Devices join as their milestones bring them.
+4	bind '#c' /dev
 5	# init reads it with newns, from a clean namespace whose / is the root it chose.
 6	# /lib/namespace: the namespace every process starts from (docs/files.md, "The default namespace").
 7	# init reads it with newns, from a clean namespace whose / is the root it chose.
 ed% w /dev/null
-21688
+22047
 ed% Q
 % rc -c 'echo limit mem 3000000 > /proc/$pid/ctl; ed -p ''ed% '' /lib/namespace'
-451
+469
 ed% H
 ed% ,t$
 ed% ,t$

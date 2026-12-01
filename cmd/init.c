@@ -20,6 +20,10 @@
  * the disk the root is on (sdC0), for /lib/startup; the live system has
  * none. The words nonet and notime on the command line set $nonet and $notime, for
  * the same.
+ *
+ * Where there is a file /adm/lantern, and the command line hasn't the word
+ * nolantern, what runs is Lantern, whose first window runs the shell; rc
+ * on the console if Lantern fails (there's no screen, say).
  */
 
 enum {
@@ -376,7 +380,9 @@ main(int argc, char *argv[])
 {
 	char *startup[] = {"/bin/rc", "/lib/startup", nil};
 	char *shell[] = {"/bin/rc", "-i", nil};
+	char *lantern[] = {"/bin/lantern", nil};
 	char msg[ERRMAX];
+	int windows;
 	Dir d;
 
 	USED(argc);
@@ -395,8 +401,14 @@ main(int argc, char *argv[])
 		putenv("notime", "1");
 	if(dirstat("/lib/startup", &d) == 0)
 		run(startup, 0, msg, sizeof msg);
+	windows = dirstat("/adm/lantern", &d) == 0 && !bootword("nolantern");
 	for(;;){
-		run(shell, 1, msg, sizeof msg);
+		run(windows ? lantern : shell, 1, msg, sizeof msg);
+		if(windows && msg[0] != 0){
+			fprint(2, "init: lantern: %s\n", msg);
+			windows = 0;
+			continue;
+		}
 		if(!killed(msg))
 			break;
 		fprint(2, "init: rc died: %s; starting another\n", msg);

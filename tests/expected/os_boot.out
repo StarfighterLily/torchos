@@ -21,6 +21,7 @@ call
 calls
 cat
 chmod
+clock
 cmp
 count
 cp
@@ -44,11 +45,13 @@ heap
 hearthck
 hello
 hget
+img
 import
 init
 ipconfig
 keys
 kill
+lantern
 listen
 ls
 mcalls
@@ -73,6 +76,7 @@ replay
 rm
 rofs
 sandbox
+screenshot
 script
 sleep
 snoopy
@@ -87,10 +91,12 @@ touch
 unmount
 walk
 wc
+wintest
 % pwd
 /
 % cd /lib
 % ls
+font/
 motd
 namespace
 ndb/

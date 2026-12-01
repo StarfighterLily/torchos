@@ -61,7 +61,7 @@ torchos/
   cmd/             one directory or file per program: rc/ init/ ls.c ... lantern/ ip/ usb/ ash/
   root/            files for the system image as they are: lib/namespace lib/startup lib/motd lib/ndb/ lib/font/ sys/man/
   tools/           host programs: hearth/ (mkhearth hearthck, and the host's side of Hearth's shared code) mkroot mksyms
-                   hosttest.py (with fatck regexpgen flatecheck progcheck) hostlib/ u9srv.py netlog.py netpeer.py torchrun.py vbox.py
+                   hosttest.py (with fatck regexpgen flatecheck gfxcheck progcheck) hostlib/ u9srv.py netlog.py netpeer.py torchrun.py vbox.py
   tests/           cases/ expected/ host/ (unit tests built for the host) data/
   third_party/     limine/ monocypher/ bearssl/ uacpi/ lodepng/ fonts/ (each with VERSION and LICENSE)
   Makefile         top level; mk/*.mk per architecture and per part
@@ -182,7 +182,7 @@ never in UTF-8, 0xFF, which the line discipline drops.
 `make test-vbox` (`torchrun.py --vm vbox --fw all`) runs the transcript cases in VirtualBox, BIOS and EFI, two at a
 time, against the same expected transcripts as QEMU (they are recorded only in QEMU). Typing goes over the serial
 line, and `\k` keys become set-1 scan codes for VirtualBox's PS/2 keyboard. A case VirtualBox can't run is skipped
-with the reason: a warm reset that keeps memory (`reboot:`), the mouse (`\m`: `VBoxManage` can't move it), a
+with the reason: a warm reset that keeps memory (`reboot:`), the mouse (`\m`, `\M`: `VBoxManage` can't move it; `os_wm2` and `wm_flood` move it through `/n/lantern/mouse`), a
 `disk:` without `ahci` (a `disk: 1M ahci` is attached on VirtualBox's SATA port 1, as in QEMU), or a `qemu:` option other than `-smp` and `-m`. Each case gets twice its `timeout:`. The logs are
 `build/ARCH/test/NAME-vbox-FW.log`, and VirtualBox's own `build/vbox/NAME-vbox-FW-vbox.log`.
 
@@ -256,7 +256,12 @@ control keys, `\e` sends a line without waiting for a prompt (for typing at a pr
 line is that byte, which is how editing keys are typed as a terminal sends them (`\x08`, `\x1b[A`). Three more
 reach the machine's own devices through QEMU's monitor instead of the serial line: `\k e c h o spc shift-a ret`
 presses keys on the PS/2 keyboard after the next prompt (QEMU's key names; `-` joins keys held together), `\K` does
-the same without waiting, and `\m 30 20 left` moves the mouse with those buttons down. At the end, the transcript from
+the same without waiting, and `\m 30 20 left` moves the mouse with those buttons down. `\M 300 200 left` puts virtio's
+tablet (the case's `qemu:` line has `-device virtio-tablet-pci`) at a pixel of the screen, whose size `\S 1024 768` says, with those
+buttons down (`wheel-up` and `wheel-down` for a moment). None of these three waits for anything; `\p` waits for the prompt that follows the line
+before, and leaves it for the next line typed. `\shot two` is a check like the transcript: the screen must come to show, within 15 seconds,
+what `tests/expected/os_wm.two.png` does, pixel for pixel (`--update` records what it settles at). So a case with one sets the screen's mode itself, and
+keeps times and sizes off it, Lantern's windows or the console's text alike. At the end, the transcript from
 the serial line is compared with `tests/expected/os_rc.out`; a difference fails the case and prints the diff. A line
 in which the console edited what was typed (it does so with backspaces) is compared as a terminal would show it;
 every other line byte for byte.

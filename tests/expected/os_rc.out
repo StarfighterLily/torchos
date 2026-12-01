@@ -1,13 +1,14 @@
 Torch x86_64
 Torch: light it and see.
 % ls /lib; echo done
+font/
 motd
 namespace
 ndb/
 startup
 done
 % ls /bin | wc -l
-     71
+     76
 % wc < /lib/motd
       1       5      25
 % echo -n no newline; echo

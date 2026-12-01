@@ -11,7 +11,7 @@ part: data 2048 8191 tape
 part: data 8192 9215 tape2
 part: data 9216 10239 pax
 part: data 10240 11263 gnu
-tar: 1 lib/ lib/motd lib/namespace lib/ndb/ lib/ndb/common lib/ndb/local lib/startup bin/echo
+tar: 1 lib/ lib/font/ lib/font/spleen/ lib/font/spleen/16x32.0020 lib/font/spleen/16x32.0100 lib/font/spleen/16x32.0200 lib/font/spleen/16x32.0306 lib/font/spleen/16x32.0401 lib/font/spleen/16x32.2010 lib/font/spleen/16x32.2122 lib/font/spleen/16x32.2219 lib/font/spleen/16x32.2302 lib/font/spleen/16x32.2500 lib/font/spleen/16x32.2630 lib/font/spleen/16x32.2713 lib/font/spleen/16x32.2800 lib/font/spleen/16x32.2b06 lib/font/spleen/16x32.e0a0 lib/font/spleen/16x32.font lib/font/spleen/8x16.0020 lib/font/spleen/8x16.0100 lib/font/spleen/8x16.0200 lib/font/spleen/8x16.0306 lib/font/spleen/8x16.0401 lib/font/spleen/8x16.2010 lib/font/spleen/8x16.2122 lib/font/spleen/8x16.2219 lib/font/spleen/8x16.2302 lib/font/spleen/8x16.2500 lib/font/spleen/8x16.2630 lib/font/spleen/8x16.2713 lib/font/spleen/8x16.2800 lib/font/spleen/8x16.2b06 lib/font/spleen/8x16.e0a0 lib/font/spleen/8x16.font lib/motd lib/namespace lib/ndb/ lib/ndb/common lib/ndb/local lib/startup bin/echo
 tar: 2 lib/motd
 mktar: 3 pax
 mktar: 4 gnu gz

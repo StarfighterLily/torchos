@@ -1,0 +1,57 @@
+# screen_fb: #v and #m (N8): the screen's mode and what it refuses; the console laid out again; one program's at a time, and the
+# console's again after; a cursor on the console, moved by the mouse, its wheel and its ctl. On QEMU's and VirtualBox's VGA.
+cmdline: root=rom nonet
+qemu: -device virtio-tablet-pci
+expect: torch: bochs: display interface 0xb0c\d
+---
+echo mode 1024 768 32 >/dev/fbctl; cat /dev/fbctl; wc -c </dev/fb; cat /dev/backlight
+echo mode 1024 768 32 x8r8g8b8 >/dev/fbctl
+echo mode 1024 768 16 >/dev/fbctl
+echo mode 1024 768 32 r5g6b5 >/dev/fbctl
+echo mode 0 0 32 >/dev/fbctl
+echo mode 16000 16000 32 >/dev/fbctl
+echo mode 100 100 32 >/dev/fbctl
+echo mode 99999 1 32 >/dev/fbctl
+echo mode big >/dev/fbctl
+echo stride 4000 >/dev/fbctl
+echo frob >/dev/fbctl
+echo 5 >/dev/backlight
+echo blank >/dev/fbctl; cat /dev/fbctl; echo unblank >/dev/fbctl
+echo help >/dev/fbctl; cat /dev/fbctl
+echo a line that is longer than the screen of 800 by 600 pixels that this will be shown on in a moment, so that it has to be laid out again
+echo mode 800 600 32 >/dev/fbctl
+\p
+\shot smaller
+wintest fb
+\u drawn
+\shot drawn
+echo mode 640 480 32 >/dev/fbctl; echo mode 800 600 32 >/dev/fbctl
+{ echo in >/dev/fb } >/dev/fb
+rc -c 'echo devmask -v >/proc/$pid/ctl; wintest fb'
+\p
+\shot back
+cat /dev/pointerctl; echo accel 3 >/dev/pointerctl; echo swap on >/dev/pointerctl; cat /dev/pointerctl
+echo accel 9 >/dev/pointerctl
+echo swap >/dev/pointerctl
+echo accel 1 >/dev/pointerctl; echo m 400 300 >/dev/mouse; echo m >/dev/mouse; wintest cursor 16
+\p
+\S 800 600
+\shot cursor
+\M 700 60
+\shot moved
+wintest cursor 32
+\p
+\shot larger
+wintest cursor 0
+\p
+\shot gone
+# the buttons, swapped, and the wheel
+{ m=`{read -m}; n=`{read -m}; o=`{read -m}; p=`{read -m}; q=`{read -m}; echo $m(1-4) $n(1-4) $o(1-4) $p(1-4) $q(1-4) } </dev/mouse
+\w500;
+\M 100 50 left
+\M 100 50
+\M 100 50 wheel-up
+\M 100 50 right
+\w200;
+echo swap off >/dev/pointerctl
+exit

@@ -15,7 +15,8 @@ What was done, what was found, and what moved, milestone by milestone, newest la
 | N5 Disks and Hearth | Done: QEMU and VirtualBox, BIOS and UEFI: PCI enumeration (ECAM and the ports), `#P/pci`, `pci`; MSI and MSI-X (`pciintrenable`); PCI drivers; the virtio core, virtio-blk, `#S` (`ctl`, `data`, write protection); GPT and MBR partitions; AHCI; the block cache; Hearth's format and shared code, `mkhearth` and `hearthck` on the host, `make hosttest` (ASan); the journal; `#H` (attach, detach, trees, the 5-second commit, `fsync`), `chmod` `mv` `touch` `fcalls`, the crash test (`tools/crashtest.py`); root selection; Torch's own `mkhearth` and `hearthck`; `disk.img`, which boots on VirtualBox's AHCI; `libfat`, `fatfs`, `mkfat`, `/n/boot`; `libregexp`, `libflate`; `cp cmp diff df du ed gzip gunzip tar test walk`; Flare's `os_files`, `os_ed`, `os_tar` and `os_heap`'s `ed` half in native form; 200 crash runs; the disks' write caches flushed (and 20 runs of the power cut, what wasn't flushed lost); clustered writes and read-ahead; the index of large directories; files removed while open freed after a crash; the superblock's copy; `hearthck -f` |
 | N6 Every CPU | Done: QEMU (1, 2, 4 and 8 CPUs) and VirtualBox (1 and 2; this host hasn't the CPUs for more), BIOS and UEFI: the other CPUs, the big lock, run queues a CPU, stealing, ageing, `wired`; IPIs and TLB shootdown; page caches a CPU; faults, pipes, semaphores and `rendezvous` out of the big lock; `#k/prof`, `/dev/random`, `/dev/sysstat` a CPU; `spin`, `torture smp`, Flare's `os_smp`. **Owed**: ranks for the locks, checked; more of the kernel out of the big lock, as measurement says |
 | N7 The network | Done: QEMU (virtio-net, e1000) and VirtualBox (its 82540EM), BIOS and UEFI: `#l`; `#I` (ARP, IPv4, ICMP, UDP, TCP, loopback), TCP's engine fuzzed on the host; `ipconfig`, `cs`, `dns`, `ndbq`, `timesync`, `listen`, `dial`, `call`, `ping`, `netstat`, `hget`, `snoopy`; `import` and `export` unsealed, `devhost=`, `u9srv.py`; `netlog`; `nettest`, `tcptest`. **Owed**: SACK; IPv6; interrupts for the e1000 (N10's `_PRT`); a Linux peer on a bridged network |
-| N8 onwards | Not started |
+| N8 Lantern | Done: QEMU (its VGA, virtio-gpu, virtio-input) and VirtualBox (its VGA), BIOS and UEFI: `#v` (the screen as a file and a segment, modes, blanking), `#m` (the wheel, absolute devices, the console's cursor, `pointerctl`); `libgfx` with fonts and PNG, checked on the host; `lantern`, `clock`, `img`, `screenshot`, `wintest`; Flare's `os_wm` and `os_wm2` in native form, with screenshots; `/adm/lantern`. **Owed**: a proportional font and Unifont (the licence to be checked by the owner); `touch` (N12); the backlight (N10) |
+| N9 onwards | Not started |
 
 ## 2026-11-16: N0, and the first part of N1
 
@@ -2408,3 +2409,55 @@ N7, the network: `#l` with virtio-net and e1000. D9 (Torch's own TCP or lwIP) is
 ### Next
 
 N8, Lantern: `#v`, `#m`'s tablet and the cursor, `libgfx`.
+
+## 2026-11-30: N8, Lantern
+
+### Done
+
+- **`#v`** (`devfb.c`, `drivers/fb.c`): `fb`, `fbctl`, `backlight`; `segattach("fb")`, a segment of a device's memory (`Sphys`), write-combining; one owner of the
+  screen, the console drawing nothing meanwhile and itself again after; a panic and the machine's end take it back. Modes: **virtio-gpu** and
+  **`bochsvga.c`** (QEMU's VGA, and VirtualBox's on BIOS and EFI); the console's text laid out again to the new width.
+- **`#m`**: a queue of changes, so clicks aren't lost; absolute devices; the wheel (PS/2's IntelliMouse, virtio's); `cursor`, drawn by the console; `pointerctl`;
+  writing `mouse` puts the pointer somewhere. **virtio-input**: tablet, mouse, keyboard.
+- **`libgfx`**: images, shapes, blits, blending, scaling; fonts (Plan 9's, made from Spleen by `mksubfont.py`); PNG and Plan 9's images; a program's window.
+- **Lantern** (`cmd/lantern/`): as [graphics.md](graphics.md) has it, with a scroll bar, Page Up and the wheel, double clicks, `/n/lantern/kbd`, `mouse` and `stat`. **`clock`**, **`img`**,
+  **`screenshot`**, **`wintest`**. `init` runs it where `/adm/lantern` exists.
+- **The harness**: `\M`, `\S`, `\p`, `\shot` (pictures compared pixel for pixel), `qemu.py --accel`.
+- 24 attached segments a process (8 before): Lantern attaches a segment for each graphical window. A sandbox hasn't `#v` or `#m`.
+- **Tests**: `os_wm` (the keyboard and the tablet), `os_wm2` (all by `/n/lantern`, so in VirtualBox too), `wm_flood`, `screen_fb`, `screen_gpu`; `hosttest`'s `gfxtest` (drawing against a plain model, PNG against Python's).
+  Re-recorded after reading the diffs: those that list `/bin`, `/lib`, `/dev`, `/n` or a namespace, or PCI's drivers.
+- **Results**: `test-all` 201, and `os_torture`'s "one that only computes is run" once more (an old timing failure: it passes alone); `test-smp` 101; `test-vbox` 130, 72 skipped, the pictures among what passed;
+  `hosttest` 22 with three seeds. `kernel/port/` is at 84% of its budget, 600 lines of it this.
+- **Speed**, 1368 by 768, 2 CPUs: with acceleration 96 paints a second dragging a window of nearly the whole screen, 2 ms each, and 12,000 lines a second scrolling; emulated, 69 (7 ms each) and 1,500. The targets were 60 and 2,000.
+
+### Found
+
+- **`chartorune` in a `for`'s third part**: the first glyph was whatever the rune held before. Seen in the first title.
+- **`winopen` with a size**: the resize it asked for itself came back as an event, the same segment was attached again, "segment overlaps another", and the program thought its window gone.
+- **lib9p's `srv` ends holding its lock**, so what came after waited for ever; and a server's own end of the pipe, open in the process that unmounts it, makes the unmount wait for a server that has gone.
+- **`~ list word` in rc matches the list joined**: it's `~ word list` that asks whether it's there, as `/lib/startup` has it.
+- **QEMU's `screendump` pads each row of a PPM to 4 bytes**, so a screen 1366 wide came out skewed and coloured; the kernel was right.
+- A test that prints what a window shows prints its `% `, which the harness takes for the shell's: the windows in tests have another prompt.
+- **What `os_smp` on one CPU counted now and then** (N6, N7) was a child of the `spin` killed with `killtree` before it: an orphan, so nothing waits for it, its priority sunk by computing, and it's
+  run to die only when the four fresh `count`s let it. The case now gives it a moment once they've gone. (Seen by having the case print `ps`, eight at once: 8 times in 24.)
+- **rc left a block's redirection open** when the fd wasn't open before: `{ ... } >[3]file` opened the file as 3 itself, and then saved that as what to put back. Found by a window that stayed raw.
+- `net_tools` had a race of its own: `ping` and `snoopy &` printing to one console.
+- **The kernel review** found, among others: a mode change that failed for memory after the hardware had changed, whose way back freed the screen still in use (the console's memory
+  is had first now); a console cursor's offset able to overflow in the painter; a mouse left sending four-byte packets to a reader of three when a key came in the middle of asking for its wheel; a stride the
+  device says not checked against what's mapped; a panic while a command to virtio-gpu was on its way; the display's frames not committed; `mkdir '#g/fb'`. All fixed.
+- **Mutations**, 13: caught: the console not given the screen back, or not painted whole in a new mode; the mode changed while attached; a fork that copies the screen's segment; movement and clicks merged in the queue; a rune in
+  pieces lost; a window graphic for ever; no hangup; no grab; the cursor left behind; and, once the cases had grown for them, raw mode outlasting its file and a screen once attached never changing mode again. Lived: Ctrl+C not
+  ending the read itself (the note's flush does).
+
+### Accepted for now
+
+- Titles and menus are in Spleen; there's no proportional font, and runes it lacks are boxes.
+- If Lantern's first process alone is killed (not `kill lantern`, which names them all), the others keep the screen until they are too.
+- A line editor's `\b` in a window takes a rune away where the console only moves back; nothing in the tree is the worse for it.
+- 20 graphical windows. The whole text of a window is scanned for a line of its own length when it's one line.
+- The harness drops a last line that's the start of `torch: halted`: QEMU ends a moment after it's told to (`os_ed` once showed its `t`).
+- `fbctl`'s `flush` copies the whole rectangle asked; virtio-gpu's is sent by one process, a command or two a tick.
+
+### Next
+
+N9, USB: xHCI and `#u`.

@@ -84,7 +84,7 @@ length 0: 0x0 bad arg in system call
 an attribute: 0x0 bad arg in system call
 over the text: 0x0 segment overlaps another
 over the first: 0x0 segment overlaps another
-nine more: 7 attached, then too many segments
+25 more: 23 attached, then too many segments
 100 pages attached commit 100: ok; detached, given back: ok
 more than the limit: 0x0 out of memory
 RFMEM: ''; data 2, bss b, its stack not ours 1, from the child's malloc
@@ -162,7 +162,7 @@ unmount what isn't: -1 not mounted
 unmount a stranger: -1 not mounted
 bind with a bad pointer: -1 bad address in system call
 union: /n/motd 1, /n/man 1, /n/nonesuch 0
-union read: 5 entries, motd and man among them: 2
+union read: 6 entries, motd and man among them: 2
 union read after seek 0: the same
 create without MCREATE: -1 mounted directory forbids creation
 remove a mount point: -1 is a mount point

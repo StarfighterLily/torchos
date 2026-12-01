@@ -1,0 +1,32 @@
+# screen_gpu: virtio-gpu and virtio-input (N8): the console on it, its modes, blanked; Lantern on it, with virtio's keyboard and tablet.
+cmdline: root=rom nonet
+qemu: -vga virtio -device virtio-tablet-pci -device virtio-keyboard-pci
+timeout: 120
+expect: torch: virtio-gpu: 1280x800
+expect: torch: virtio-input: vinput1: a keyboard
+---
+cat /dev/fbctl
+echo mode 1366 768 32 >/dev/fbctl; cat /dev/fbctl
+echo mode 32 32 32 >/dev/fbctl
+echo mode 9000 9000 32 >/dev/fbctl
+for(i in 1 2 3 4 5 6) { echo mode 1920 1080 32 >/dev/fbctl; echo mode 640 480 32 >/dev/fbctl }
+# past what the boot said, whose times and sizes no picture could hold
+for(i in 1 2 3 4 5 6 7) { echo; echo; echo; echo; echo; echo; echo $i }
+echo mode 1024 768 32 >/dev/fbctl; echo blank >/dev/fbctl; echo unblank >/dev/fbctl; echo flush 1 2 3 >/dev/fbctl
+\p
+\shot console
+prompt=('; ' ' ') lantern &
+while(! test -e /n/lantern/1/text) sleep 0.1; while(! ~ ';' `{cat /n/lantern/1/text}) sleep 0.1
+\p
+\K e c h o spc v i r t i o spc up up h o m e kp_1 f1 end ret
+\w500;
+\M 200 100
+\M 200 100 left
+\M 300 140 left
+\M 300 140
+\M 400 300
+\shot lantern
+echo delete >/n/lantern/1/ctl; while(test -e /srv/lantern) sleep 0.1; sleep 0.3
+\p
+\shot back
+exit

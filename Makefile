@@ -51,7 +51,7 @@ ROOTFILES := $(wildcard root/* root/*/* root/*/*/* root/*/*/*/*)
 UCFLAGS	:= --target=$(TARGET) -std=c17 -ffreestanding -fno-builtin -nostdlib -fno-stack-protector -fno-pic \
 	-fno-omit-frame-pointer -fno-asynchronous-unwind-tables -O2 -g \
 	-Wall -Wextra -Werror -Wno-format-invalid-specifier -Ilib/libc/include -Ilib/libbio -Ilib/lib9p -Ilib/libthread \
-	-Ilib/libhearth -Ikernel/port/hearth -Ilib/libfat -Ilib/libregexp -Ilib/libflate -Ilib/libip -MMD -MP
+	-Ilib/libhearth -Ikernel/port/hearth -Ilib/libfat -Ilib/libregexp -Ilib/libflate -Ilib/libip -Ilib/libgfx -MMD -MP
 UASFLAGS := --target=$(TARGET) -g -Wall -Werror -Ilib/libc/include -MMD -MP
 LIBCSRC	:= $(wildcard lib/libc/*.c) $(wildcard lib/libc/$(ARCH)/*.S)
 LIBCOBJ	:= $(patsubst %,$(B)/%.o,$(basename $(filter-out %/start.S,$(LIBCSRC))))
@@ -66,16 +66,17 @@ LIBFATOBJ := $(patsubst %.c,$(B)/%.o,$(wildcard lib/libfat/*.c))
 LIBREGEXPOBJ := $(patsubst %.c,$(B)/%.o,$(wildcard lib/libregexp/*.c))
 LIBFLATEOBJ := $(patsubst %.c,$(B)/%.o,$(wildcard lib/libflate/*.c))
 LIBIPOBJ := $(patsubst %.c,$(B)/%.o,$(wildcard lib/libip/*.c))
+LIBGFXOBJ := $(patsubst %.c,$(B)/%.o,$(wildcard lib/libgfx/*.c))
 # libthread has main (a program using it has threadmain): only one without its own takes it
 ULIBS	:= $(B)/lib/lib9p.a $(B)/lib/libbio.a $(B)/lib/libthread.a $(B)/lib/libhearth.a $(B)/lib/libfat.a \
-	$(B)/lib/libregexp.a $(B)/lib/libflate.a $(B)/lib/libip.a $(B)/lib/libc.a
+	$(B)/lib/libregexp.a $(B)/lib/libgfx.a $(B)/lib/libflate.a $(B)/lib/libip.a $(B)/lib/libc.a
 # A program is cmd/NAME.c, or every .c in cmd/NAME/ for one too big for a file (rc).
 CMDS	:= $(basename $(notdir $(wildcard cmd/*.c)))
 CMDDIRS	:= $(patsubst cmd/%/,%,$(sort $(dir $(wildcard cmd/*/*.c))))
 CMDBIN	:= $(addprefix $(B)/root/bin/,$(CMDS))
 DIRBIN	:= $(addprefix $(B)/root/bin/,$(CMDDIRS))
 DIROBJ	:= $(patsubst %.c,$(B)/%.o,$(wildcard cmd/*/*.c))
-UOBJ	:= $(LIBCOBJ) $(LIBBIOOBJ) $(LIB9POBJ) $(LIBTHREADOBJ) $(LIBHEARTHOBJ) $(LIBFATOBJ) $(LIBREGEXPOBJ) $(LIBFLATEOBJ) $(LIBIPOBJ) $(CRT0) \
+UOBJ	:= $(LIBCOBJ) $(LIBBIOOBJ) $(LIB9POBJ) $(LIBTHREADOBJ) $(LIBHEARTHOBJ) $(LIBFATOBJ) $(LIBREGEXPOBJ) $(LIBFLATEOBJ) $(LIBIPOBJ) $(LIBGFXOBJ) $(CRT0) \
 	$(patsubst %,$(B)/cmd/%.o,$(CMDS)) $(DIROBJ)
 
 # Hearth's shared code (kernel/port/hearth/) built for the host too
@@ -98,6 +99,7 @@ REGEXPSRC := $(wildcard lib/libregexp/*.c) $(HOSTLIB)
 NETMSGSRC := lib/libip/ip.c lib/libip/dnsmsg.c lib/libip/dhcpmsg.c $(HOSTLIB)
 TCPSRC	:= kernel/port/ip/tcb.c
 FLATESRC := $(wildcard lib/libflate/*.c) $(HOSTLIB)
+GFXSRC	:= lib/libgfx/image.c lib/libgfx/shape.c lib/libgfx/png.c $(FLATESRC)
 
 # The output directories are made here, once, so no recipe needs mkdir.
 $(shell $(PYTHON) -c "import os,sys;[os.makedirs(d,exist_ok=True) for d in sys.argv[1:]]" $(sort $(dir $(KOBJ) $(UOBJ))) $(B)/test $(B)/root/bin $(HB))
@@ -176,6 +178,9 @@ $(B)/lib/libregexp.a: $(LIBREGEXPOBJ)
 $(B)/lib/libflate.a: $(LIBFLATEOBJ)
 	$(PYTHON) tools/mkar.py $(AR) $@ $(LIBFLATEOBJ)
 
+$(B)/lib/libgfx.a: $(LIBGFXOBJ)
+	$(PYTHON) tools/mkar.py $(AR) $@ $(LIBGFXOBJ)
+
 $(B)/lib/libip.a: $(LIBIPOBJ)
 	$(PYTHON) tools/mkar.py $(AR) $@ $(LIBIPOBJ)
 
@@ -189,7 +194,12 @@ $(CMDBIN): $(B)/root/bin/%: $(B)/cmd/%.o $(CRT0) $(ULIBS) lib/libc/$(ARCH)/user.
 $(DIRBIN): $(B)/root/bin/%: $$(subst .c,.o,$$(addprefix $(B)/,$$(wildcard cmd/$$*/*.c))) $(CRT0) $(ULIBS) lib/libc/$(ARCH)/user.ld
 	$(ULINK) $(filter-out $(CRT0),$(filter %.o,$^)) $(ULIBS)
 
-$(B)/root.tar: tools/mkroot.py $(ROOTFILES) $(CMDBIN) $(DIRBIN)
+# the fonts programs read (font(6)), made from the kernel's
+FONTSTAMP := $(B)/root/lib/font/spleen/8x16.font
+$(FONTSTAMP): tools/mksubfont.py tools/mkfont.py third_party/fonts/spleen-8x16.bdf third_party/fonts/spleen-16x32.bdf
+	$(PYTHON) tools/mksubfont.py $(B)/root/lib/font/spleen 16x32=third_party/fonts/spleen-16x32.bdf 8x16=third_party/fonts/spleen-8x16.bdf
+
+$(B)/root.tar: tools/mkroot.py $(ROOTFILES) $(CMDBIN) $(DIRBIN) $(FONTSTAMP)
 	$(PYTHON) tools/mkroot.py $@ root $(B)/root
 
 $(B)/torch.img: tools/mkimage.py $(B)/torch $(B)/root.tar
@@ -268,6 +278,9 @@ $(HB)/retest$(EXE): tests/host/retest.c $(REGEXPSRC) $(wildcard lib/libregexp/*.
 $(HB)/flatetest$(EXE): tests/host/flatetest.c $(FLATESRC) $(wildcard lib/libflate/*.h) $(HOSTLIBDEP)
 	$(HOSTCC) -std=c17 -O1 -g -Wall -Wextra -Werror -Itools/hostlib -Ilib/libflate $(SANFLAGS) -o $@ tests/host/flatetest.c $(FLATESRC)
 
+$(HB)/gfxtest$(EXE): tests/host/gfxtest.c $(GFXSRC) $(wildcard lib/libgfx/*.h) $(wildcard lib/libflate/*.h) $(HOSTLIBDEP)
+	$(HOSTCC) -std=c17 -O1 -g -Wall -Wextra -Werror -Itools/hostlib -Ilib/libflate -Ilib/libgfx $(SANFLAGS) -o $@ tests/host/gfxtest.c $(GFXSRC)
+
 $(HB)/netmsgtest$(EXE): tests/host/netmsgtest.c $(NETMSGSRC) lib/libip/ip.h $(HOSTLIBDEP)
 	$(HOSTCC) -std=c17 -O1 -g -Wall -Wextra -Werror -Itools/hostlib -Ilib/libip $(SANFLAGS) -o $@ tests/host/netmsgtest.c $(NETMSGSRC)
 
@@ -285,7 +298,7 @@ $(HB)/prog.o: tools/hostlib/prog.c tools/hostlib/prog.h $(HOSTLIBDEP)
 $(HB)/diff$(EXE) $(HB)/ed$(EXE): $(HB)/%$(EXE): cmd/%.c $(HB)/prog.o $(PROGDEP)
 	$(HOSTCC) $(PROGFLAGS) -include tools/hostlib/prog.h $(SANFLAGS) -o $@ $< $(PROGSRC) $(HB)/prog.o
 
-hosttest: $(HB)/tcptest$(EXE) $(HB)/netmsgtest$(EXE) $(HB)/diff$(EXE) $(HB)/ed$(EXE) $(HB)/retest$(EXE) $(HB)/flatetest$(EXE) $(HB)/fattest$(EXE) $(HB)/hearthtest$(EXE) $(HB)/mkhearth-san$(EXE) $(HB)/hearthck-san$(EXE) $(HB)/mkhearth$(EXE) $(HB)/hearthck$(EXE) $(B)/root.tar
+hosttest: $(HB)/gfxtest$(EXE) $(HB)/tcptest$(EXE) $(HB)/netmsgtest$(EXE) $(HB)/diff$(EXE) $(HB)/ed$(EXE) $(HB)/retest$(EXE) $(HB)/flatetest$(EXE) $(HB)/fattest$(EXE) $(HB)/hearthtest$(EXE) $(HB)/mkhearth-san$(EXE) $(HB)/hearthck-san$(EXE) $(HB)/mkhearth$(EXE) $(HB)/hearthck$(EXE) $(B)/root.tar
 	$(PYTHON) tools/hosttest.py --dir $(HB) --root $(B)/root.tar --seeds $(SEEDS)
 
 clean:

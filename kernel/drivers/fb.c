@@ -26,7 +26,17 @@
  * doesn't stop the clock: in QEMU, some runs take a slow path
  * on every store to the framebuffer, and a whole screen took 2.4 s instead
  * of 22 ms (docs/log.md, 2026-11-23).
+ *
+ * The screen may be a program's (devfb.c: fbaway): the text is then kept
+ * and not painted, until it's given back, or a panic or the machine's end
+ * takes it. And it may become another size, when a driver changes its mode
+ * (fbnewmode): the text is laid out again to the new width.
+ *
+ * A mouse cursor (#m/cursor) is drawn over the text, after it: the cells
+ * under where it was are painted again first.
  */
+
+Screen screen;
 
 enum {
 	Bg	= 0x14110f,	/* soot */
@@ -36,6 +46,7 @@ enum {
 
 	Nlines	= 2000,		/* of scrollback */
 	Overdue	= 5,		/* ticks a change waits for the idle loop before a process paints it */
+	Curmax	= 32,		/* a mouse cursor's side */
 };
 
 #define Cursor	0x80000000U	/* in a cell of shown: drawn as the cursor */
@@ -57,6 +68,18 @@ static struct {
 	int	dirty;		/* the text has changed since the last paint */
 	int	age;		/* ticks the text has been changed and not painted */
 	int	sync;		/* paint at each write: after a panic, and at the end */
+	int	away;		/* a program has the screen */
+	int	clear;		/* paint the edges, which no cell covers, too */
+
+	struct {
+		int	size;		/* 16 or 32; 0: there isn't one */
+		int	ox, oy;		/* where its corner is from the pointer */
+		uchar	clr[Curmax*Curmax/8];	/* light */
+		uchar	set[Curmax*Curmax/8];	/* dark */
+		int	drawn;		/* it's on the screen */
+		int	x, y;		/* its corner there */
+		int	dsize;
+	} cur;
 } c;
 
 /* eight bits of a colour as the framebuffer's `size` bits of it: fewer on old screens, ten on some new ones */
@@ -160,10 +183,13 @@ static void
 paintrow(int r)
 {
 	Rune *l, *s, want;
-	int base, cx;
+	int base, cx, drawn;
 
+	if(c.away || r >= c.rows)
+		return;
 	base = c.count > c.rows ? c.count - c.rows : 0;
 	base -= c.scroll;
+	drawn = 0;
 	cx = c.x < c.cols ? c.x : c.cols - 1;
 	s = c.shown + (usize)r * c.cols;
 	l = base + r < c.count ? line(base + r) : nil;
@@ -174,15 +200,91 @@ paintrow(int r)
 		if(*s != want){
 			drawrune(i, r, want & ~Cursor, want & Cursor);
 			*s = want;
+			drawn = 1;
 		}
 	}
+	if(drawn && screen.flush != nil && !c.sync)
+		screen.flush(0, r * c.font->height, c.fb->width, c.font->height, 0);
 }
 
 static void
+invalidate(void)
+{
+	memset(c.shown, 0xff, (usize)c.rows * c.cols * sizeof(Rune));	/* nothing a cell could want: everything is drawn */
+	c.clear = 1;
+	c.cur.drawn = 0;
+}
+
+/* before the rows: the edges, and what the mouse cursor covered */
+static void
+paintfirst(void)
+{
+	int x, y, w, h;
+
+	if(c.away)
+		return;
+	if(c.clear){
+		c.clear = 0;
+		x = c.cols * c.font->width;
+		y = c.rows * c.font->height;
+		fill(x, 0, c.fb->width - x, c.fb->height, c.bg);
+		fill(0, y, x, c.fb->height - y, c.bg);
+		if(screen.flush != nil && !c.sync)
+			screen.flush(0, 0, c.fb->width, c.fb->height, 0);
+	}
+	if(c.cur.drawn){
+		c.cur.drawn = 0;
+		w = c.font->width;
+		h = c.font->height;
+		for(y = c.cur.y / h; y < c.rows && y * h < c.cur.y + c.cur.dsize; y++)
+			for(x = c.cur.x / w; x < c.cols && x * w < c.cur.x + c.cur.dsize; x++)
+				if(x >= 0 && y >= 0)
+					c.shown[y * c.cols + x] = ~0U;
+	}
+}
+
+/* and after them: the cursor */
+static void
+paintlast(void)
+{
+	int mx, my, x, y, bit;
+	u32 v;
+
+	if(c.away || c.cur.size == 0)
+		return;
+	mousewhere(&mx, &my);
+	c.cur.x = mx + c.cur.ox;
+	c.cur.y = my + c.cur.oy;
+	c.cur.dsize = c.cur.size;
+	c.cur.drawn = 1;
+	for(int i = 0; i < c.cur.size * c.cur.size; i++){
+		x = c.cur.x + i % c.cur.size;
+		y = c.cur.y + i / c.cur.size;
+		bit = 0x80 >> i%8;
+		if(x < 0 || y < 0 || x >= c.cols * c.font->width || y >= c.rows * c.font->height)
+			continue;
+		if(c.cur.set[i/8] & bit)
+			v = c.bg;
+		else if(c.cur.clr[i/8] & bit)
+			v = c.fg;
+		else
+			continue;
+		setpixel((uchar*)c.fb->va + (usize)y*c.fb->stride + (usize)x*(c.fb->bpp/8), v, c.fb->bpp/8);
+	}
+	if(screen.flush != nil && !c.sync)
+		screen.flush(c.cur.x, c.cur.y, c.cur.size, c.cur.size, 0);
+}
+
+/* all of it, at once */
+static void
 paint(void)
 {
+	paintfirst();
 	for(int r = 0; r < c.rows; r++)
 		paintrow(r);
+	paintlast();
+	if(c.sync && screen.flush != nil)
+		screen.flush(0, 0, c.fb->width, c.fb->height, 1);
 }
 
 static void
@@ -307,8 +409,13 @@ fbflush(int how)
 {
 	int s;
 
-	if(c.text == nil)
+	if(c.text == nil){
+		if(how == Csync && c.away){
+			c.away = 0;
+			fill(0, 0, c.fb->width, c.fb->height, c.bg);
+		}
 		return;
+	}
 	switch(how){
 	case Ctick:
 		if(!c.dirty)
@@ -324,6 +431,9 @@ fbflush(int how)
 		consdue = 0;
 		c.dirty = 0;
 		c.age = 0;
+		s = conslock();
+		paintfirst();
+		consunlock(s);
 		for(int r = 0; r < c.rows; r++){
 			s = conslock();
 			paintrow(r);
@@ -338,11 +448,25 @@ fbflush(int how)
 			}
 			yield();
 		}
+		s = conslock();
+		paintlast();
+		consunlock(s);
 		__atomic_store_n(&conspainting, 0, __ATOMIC_RELEASE);
 		break;
 	case Csync:
 		c.sync = 1;
 		s = conslock();
+		if(screen.blanked && screen.blank != nil){
+			if(screen.flush != nil)
+				screen.flush(0, 0, 0, 0, 1);	/* first: it's how the driver hears that this is the end */
+			screen.blanked = 0;
+			screen.blank(0);
+		}
+		if(c.away){
+			/* whoever had the screen hasn't now */
+			c.away = 0;
+			invalidate();
+		}
 		paint();
 		consunlock(s);
 		break;
@@ -352,6 +476,8 @@ fbflush(int how)
 static void
 fbputs(char *s, int n)
 {
+	if(c.text == nil && c.away)
+		return;
 	for(int i = 0; i < n; i++)
 		putbyte(s[i]);
 	if(c.text != nil){
@@ -384,22 +510,95 @@ fbsize(int *w, int *h)
 }
 
 void
-fbconsinit(Fbinfo *fb)
+fbaway(int on)
+{
+	int s;
+
+	s = conslock();
+	c.away = on && !c.sync;
+	if(c.text == nil && c.fb != nil && !on)
+		fill(0, 0, c.fb->width, c.fb->height, c.bg);	/* nothing is kept to paint: an empty screen */
+	if(c.text != nil && !on){
+		invalidate();
+		changed();
+	}
+	consunlock(s);
+}
+
+void
+fbcursor(uchar *img, int size)
+{
+	int s, n;
+
+	n = size * size / 8;
+	s = conslock();
+	c.cur.size = size;
+	if(size != 0){
+		c.cur.ox = (int)(img[0] | img[1]<<8 | img[2]<<16 | (u32)img[3]<<24);
+		c.cur.oy = (int)(img[4] | img[5]<<8 | img[6]<<16 | (u32)img[7]<<24);
+		memmove(c.cur.clr, img + 8, n);
+		memmove(c.cur.set, img + 8 + n, n);
+	}
+	if(c.text != nil)
+		changed();
+	consunlock(s);
+}
+
+void
+fbcursormoved(void)
+{
+	if(c.cur.size != 0 && !c.away && c.text != nil)
+		c.dirty = 1;
+}
+
+/* the font and cells of a screen of that size; nil if there's no room for one */
+static Font*
+cells(int w, int h, int *cols, int *rows)
+{
+	Font *f;
+
+	f = w >= 2000 ? &font16x32 : &font8x16;
+	*cols = w / f->width;
+	*rows = h / f->height;
+	return *cols < 1 || *rows < 1 ? nil : f;
+}
+
+/* is it a framebuffer the console can draw on? */
+static Font*
+usable(Fbinfo *fb, int *cols, int *rows)
 {
 	if(fb->va == nil || (fb->bpp != 32 && fb->bpp != 24 && fb->bpp != 16))
-		return;
+		return nil;
 	if(fb->rsize < 1 || fb->gsize < 1 || fb->bsize < 1 || fb->rsize > 16 || fb->gsize > 16 || fb->bsize > 16)
-		return;
-	c.font = fb->width >= 2000 ? &font16x32 : &font8x16;
-	c.cols = fb->width / c.font->width;
-	c.rows = fb->height / c.font->height;
-	if(c.cols < 1 || c.rows < 1)
-		return;
-	c.fb = fb;
+		return nil;
+	return cells(fb->width, fb->height, cols, rows);
+}
+
+static void
+use(Fbinfo *fb, Font *f, int cols, int rows)
+{
+	screen.fb = *fb;
+	c.fb = &screen.fb;
+	c.font = f;
+	c.cols = cols;
+	c.rows = rows;
 	c.fg = pixel(fb, Fg);
 	c.bg = pixel(fb, Bg);
+}
+
+void
+fbconsinit(Fbinfo *fb)
+{
+	int cols, rows;
+	Font *f;
+
+	if((f = usable(fb, &cols, &rows)) == nil)
+		return;
+	screen.driver = "boot";
+	use(fb, f, cols, rows);
 	fill(0, 0, fb->width, fb->height, c.bg);
 	consadd(fbputs);
+	consflushfn = fbflush;
 }
 
 /*
@@ -409,32 +608,133 @@ fbconsinit(Fbinfo *fb)
 void
 fbconsinit2(void)
 {
-	char buf[128];
-	Rune *text, *shown;
-	usize ncell;
-	long n;
+	Fbinfo fb;
+	Fbroom *rm;
 
 	if(c.fb == nil)
 		return;
-	ncell = (usize)c.rows * c.cols;
-	text = malloc((usize)Nlines * c.cols * sizeof(Rune));
-	shown = malloc(ncell * sizeof(Rune));
-	if(text == nil || shown == nil){
-		free(text);
-		free(shown);
+	if((rm = fbroom(screen.fb.width, screen.fb.height)) == nil){
 		print("torch: fb: no memory for scrollback\n");
 		return;
 	}
-	memset(shown, 0xff, ncell * sizeof(Rune));	/* nothing a cell could want: everything is drawn once */
-	c.shown = shown;
-	c.text = text;
-	c.count = 1;
-	c.x = c.y = 0;
+	fb = screen.fb;
+	/* the framebuffer by way of a mapping made for one: faster on real hardware than the direct map */
+	fb.va = vmapcombine(fb.pa, (usize)fb.stride * fb.height);
+	if(fb.va == nil)
+		fb.va = screen.fb.va;
+	fbnewmode(&fb, rm);
+}
+
+/* what was printed so far, from kmesg */
+static void
+putkmesg(void)
+{
+	char buf[128];
+	long n;
+
 	c.more = 0;
 	for(u64 off = 0; (n = kmesgread(buf, sizeof buf, off)) > 0; off += n)
 		for(long i = 0; i < n; i++)
 			putbyte(buf[i]);
-	paint();
+}
+
+/* the rows of a text that was cols wide, put through again: longer ones wrap */
+static void
+putold(Rune *text, int top, int count, int cols)
+{
+	Rune *l;
+	int n;
+
+	for(int i = 0; i < count; i++){
+		if(i > 0)
+			newline();
+		l = text + (usize)((top + i) % Nlines) * cols;
+		for(n = cols; n > 0 && l[n-1] == 0; n--)
+			;
+		for(int j = 0; j < n; j++)
+			putrune(l[j] != 0 ? l[j] : ' ');
+	}
+}
+
+struct Fbroom {
+	Rune	*text;
+	Rune	*shown;
+	Font	*font;
+	int	cols, rows;
+};
+
+void
+fbroomfree(Fbroom *rm)
+{
+	free(rm->text);
+	free(rm->shown);
+	free(rm);
+}
+
+Fbroom*
+fbroom(int w, int h)
+{
+	Fbroom *rm;
+
+	if((rm = malloc(sizeof *rm)) == nil)
+		return nil;
+	memset(rm, 0, sizeof *rm);
+	rm->font = cells(w, h, &rm->cols, &rm->rows);
+	if(rm->font != nil){
+		rm->text = malloc((usize)Nlines * rm->cols * sizeof(Rune));
+		rm->shown = malloc((usize)rm->rows * rm->cols * sizeof(Rune));
+	}
+	if(rm->text == nil || rm->shown == nil){
+		fbroomfree(rm);
+		return nil;
+	}
+	return rm;
+}
+
+void
+fbredraw(void)
+{
+	int s;
+
+	s = conslock();
+	if(c.text != nil){
+		invalidate();
+		changed();
+	}
+	consunlock(s);
+}
+
+void
+fbnewmode(Fbinfo *fb, Fbroom *rm)
+{
+	int s, otop, ocount, ocols;
+	Rune *otext, *oshown;
+
+	s = conslock();
+	if(c.fb == nil)
+		consadd(fbputs);
+	otext = c.text;
+	oshown = c.shown;
+	otop = c.top;
+	ocount = c.count;
+	ocols = c.cols;
+	use(fb, rm->font, rm->cols, rm->rows);
+	c.text = rm->text;
+	c.shown = rm->shown;
+	c.top = 0;
+	c.count = 1;
+	c.x = c.y = 0;
+	c.scroll = 0;
+	if(otext != nil)
+		putold(otext, otop, ocount, ocols);
+	else
+		putkmesg();
+	invalidate();
 	consscrollfn = fbscroll;
 	consflushfn = fbflush;
+	changed();
+	consunlock(s);
+	free(otext);
+	free(oshown);
+	free(rm);
 }

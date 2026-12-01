@@ -35,13 +35,13 @@ KEYS
 back
 % call 127.0.0.1!9
 call: 127.0.0.1!9: connection refused
-% snoopy -q -n 4 -f icmp & sleep 0.5; ping -q -n 2 -i 200 10.0.2.2; wait
+% snoopy -q -n 4 -f icmp & sleep 0.5; ping -q -n 2 -i 200 10.0.2.2 >/tmp/p; wait; cat /tmp/p
 icmp 10.0.2.15 > 10.0.2.2 echo request seq 0 len 64
 icmp 10.0.2.2 > 10.0.2.15 echo reply seq 0 len 64
 icmp 10.0.2.15 > 10.0.2.2 echo request seq 1 len 64
 icmp 10.0.2.2 > 10.0.2.15 echo reply seq 1 len 64
 sent 2 received 2
-% snoopy -q -n 2 -f arp & sleep 0.5; echo flush >/net/arp; ping -q -n 1 10.0.2.2; wait
+% snoopy -q -n 2 -f arp & sleep 0.5; echo flush >/net/arp; ping -q -n 1 10.0.2.2 >/tmp/p; wait; cat /tmp/p
 arp who is 10.0.2.2? tell 10.0.2.15
 arp 10.0.2.2 is 52550a000202
 sent 1 received 1

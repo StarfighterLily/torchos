@@ -2,7 +2,7 @@ Torch x86_64
 Torch: light it and see.
 % pci
 0.0.0 06.00.00 8086/29c0  host bridge
-0.1.0 03.00.00 1234/1111  vga
+0.1.0 03.00.00 1234/1111  vga  bochs
 0.2.0 02.00.00 8086/10d3  ethernet
 0.3.0 06.04.00 1b36/000c  pci bridge
 0.4.0 06.04.00 1b36/000c  pci bridge

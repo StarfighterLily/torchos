@@ -51,7 +51,7 @@ links.
 | `libthread` | CSP: `proccreate`, `threadcreate` (coroutines within a process), `Channel`, `send`, `recv`, `alt` | Plan 9's libthread |
 | `libhearth` | Hearth's own code (`kernel/port/hearth/`) for programs, with a block cache over a file descriptor and `hfill` for `mkhearth -r` ([storage.md](storage.md), "In the kernel: #H") | Torch's: the kernel's, shared |
 | `lib9p` | Writing 9P file servers: a `Srv` of operations, fids and tags handled, requests answered later, or by a process of their own (`srvwork`), flush | Plan 9's lib9p; Flare's `fsrv.em` |
-| `libgfx` | Images, drawing, blits, text, fonts, PNG ([graphics.md](graphics.md)) | Torch's |
+| `libgfx` | Images, drawing, blits, text, fonts, PNG, a graphical program's window ([graphics.md](graphics.md)) | Torch's |
 | `libip` | Address parsing and formatting, checksums, `ndb` lookups, DNS's and DHCP's messages | Plan 9's libip and libndb |
 | `libsec` | Hashes, AEAD, X25519, Argon2 (Monocypher); TLS client (BearSSL); Noise handshakes for `seal` | Ports (D10) |
 | `libflate` | Deflate and inflate, and gzip's CRC, for `gzip`, PNG and `tar z` | Torch's, checked against Python's `zlib` (the same size within 0.1% at `-6`) |
@@ -94,11 +94,11 @@ C; then what native Torch adds. Each has a manual page (`man 1 name`).
 | Storage | `fatfs`, `mkfat`, `mkhearth`, `hearthck`, `ash`, `yesterday`, `inst`, `disk/part` (GPT editing), `disk/sd` (SMART and identify) |
 | Network | `ipconfig`, `ping`, `cs`, `dns`, `ndbq` (asks them), `timesync`, `listen`, `dial`, `call` (a raw TCP terminal: Plan 9's `con`, which can't be a file's name on Windows), `hget` (HTTP client; HTTPS from N13), `netstat`, `snoopy` (packet capture as text) |
 | Machines | `pair`, `import`, `export`, `carry`, `seal`, `tinderbox` |
-| Screen | `lantern`, `play`, `screenshot` (writes the framebuffer as PNG), `img` (shows an image in a window), `clock` |
+| Screen | `lantern`, `play`, `screenshot` (writes the framebuffer as PNG, or a window of it), `img` (shows an image in a window), `clock` |
 | Devices | `usb/start` and the USB class drivers (`usb/kb`, `usb/mouse`, `usb/disk`, `usb/ether`), `pci`, `cpuinfo`, `power` |
 | Programming | `lisp` (from Flare), `man`, and later `ec` (Ember), `as`, `ld` (N14) |
 | System | `init`, `login`, `rc`, `inst`, `sysinfo` |
-| Tests | `torture` (every limit, every table, a system-call fuzzer: Flare's, extended), `tcptest`, `nettest`, `fstest`, `replay` (the ctl replay test), and the per-call checkers (`calls`, `fcalls`, `mcalls`, `heap`, `notes`) as on Flare; `keys` (raw keys, as hex) |
+| Tests | `torture` (every limit, every table, a system-call fuzzer: Flare's, extended), `tcptest`, `nettest`, `wintest` (what a program in a window can do, and how fast), `fstest`, `replay` (the ctl replay test), and the per-call checkers (`calls`, `fcalls`, `mcalls`, `heap`, `notes`) as on Flare; `keys` (raw keys, as hex) |
 
 ### Writing a program
 
@@ -139,7 +139,6 @@ Each lives in `third_party/` with its version and licence, and builds against `a
 | Monocypher | Crypto (D10) |
 | BearSSL | TLS client |
 | uACPI | ACPI's AML: power, battery, lid, PCI interrupt routing, sleep ([platforms.md](platforms.md)); in the kernel |
-| lodepng | PNG |
 | Spleen, GNU Unifont | Fonts |
 | the one true awk | `awk` |
 | Lua | A scripting language for those who want one |

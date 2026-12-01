@@ -47,7 +47,7 @@ static Line *line;
 static int nline;
 
 /* what a sandbox has no use for (docs/files.md); -nonet adds the network */
-static char basemask[] = "PSgksu";
+static char basemask[] = "PSgkmsuv";
 static char netmask[] = "Il";
 static char *gonedirs[] = {"/proc", "/srv", "/net"};
 

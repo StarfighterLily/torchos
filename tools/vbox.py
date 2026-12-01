@@ -72,6 +72,7 @@ SCAN = {
     "kp_6": "4d", "kp_add": "4e", "kp_1": "4f", "kp_2": "50", "kp_3": "51", "kp_0": "52",
     "kp_decimal": "53", "f11": "57", "f12": "58",
     "kp_enter": "e0 1c", "ctrl_r": "e0 1d", "kp_divide": "e0 35", "alt_r": "e0 38", "home": "e0 47",
+    "meta_l": "e0 5b", "meta_r": "e0 5c",
     "up": "e0 48", "pgup": "e0 49", "left": "e0 4b", "right": "e0 4d", "end": "e0 4f", "down": "e0 50",
     "pgdn": "e0 51", "insert": "e0 52", "delete": "e0 53",
 }

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""hosttest.py: the host tests of TCP's engine, Hearth, libfat, libregexp, libflate, libip, ed and diff (docs/build.md, "Host unit tests").
+"""hosttest.py: the host tests of TCP's engine, Hearth, libfat, libregexp, libflate, libgfx, libip, ed and diff (docs/build.md, "Host unit tests").
 
     python tools/hosttest.py --dir build/hearth --root build/x86_64/root.tar [--seeds 8] [--steps 4000] [--only regexp]
 
@@ -14,7 +14,8 @@ Then libregexp against Python's re (regexpgen.py makes the cases) and
 libflate against its zlib (flatecheck.py), and ed and diff against what
 they should do (progcheck.py). TCP's engine talks to itself over a wire that
 loses, repeats and reorders (tcptest), and libip's DNS and DHCP parsers are
-given damaged messages (netmsgtest), for the seeds.
+given damaged messages (netmsgtest), for the seeds. libgfx's PNG against one
+written in Python (gfxcheck.py), and its drawing against a plain model.
 On Windows the sanitizers' runtime is a DLL beside clang's MinGW
 libraries, which is put on the PATH here.
 """
@@ -31,6 +32,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import fatck  # noqa: E402
 import flatecheck  # noqa: E402
+import gfxcheck  # noqa: E402
 import progcheck  # noqa: E402
 import regexpgen  # noqa: E402
 
@@ -253,7 +255,19 @@ def main():
                     print(f"FAIL  {t} {n} (exit {rc}):")
                     print("\n".join(out.strip().splitlines()[-30:]))
 
+    if a.only in (None, "gfx"):
+        for n in range(1, a.seeds + 1):
+            rc, out = run([exe(a.dir, "gfxtest"), "draw", str(n)], env)
+            if rc == 0:
+                passed += 1
+                print(f"ok    gfxtest draw {n}")
+            else:
+                failed += 1
+                print(f"FAIL  gfxtest draw {n} (exit {rc}):")
+                print("\n".join(out.strip().splitlines()[-30:]))
+
     for name, test in (("regexp", lambda: retest(a, env)),
+                       ("gfx", lambda: gfxcheck.check(exe(a.dir, "gfxtest"), env)),
                        ("flate", lambda: flatecheck.check(exe(a.dir, "flatetest"), a.root, env)),
                        ("prog", lambda: progcheck.check(a.dir, env))):
         if a.only not in (None, name):

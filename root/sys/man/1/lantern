@@ -1,0 +1,99 @@
+.TH LANTERN 1
+.SH NAME
+lantern \- windows
+.SH SYNOPSIS
+.B lantern
+[
+.B -f
+.I font
+] [
+.I command ...
+]
+.SH DESCRIPTION
+.I Lantern
+takes the screen, the keyboard and the mouse, and shows windows. The first runs
+.IR rc (1),
+or
+.B rc -c
+with the
+.IR command .
+It ends when its last window has, and the console has the screen and the keyboard back. What's typed on the serial line still goes to
+the shell there.
+.PP
+Where there is a file
+.BR /adm/lantern ,
+.IR init (8)
+runs it when the machine starts.
+.SS Text windows
+Every program that reads and writes
+.B /dev/cons
+works in a window as it does at the console, with the same line editing and history, kept for each window. What's typed
+ahead of a program is shown after its output, and can be changed until it's read. Text anywhere in the window can be selected, and
+changed too.
+.PP
+Dragging with the left button selects; a double click selects a word, or near the end of a line the line. The middle button has a menu:
+.B Cut
+and
+.B Snarf
+put the selection in the snarf buffer, which every window shares;
+.B Paste
+puts the buffer in its place;
+.B Send
+types the selection (or the buffer, if nothing is selected) at the end, and Enter. Page Up, Page Down and the wheel look back and forward: the window stays
+there as more is written, until it's brought back to the end or something is typed. In the bar at
+the left, the left button goes back and the right forward, by as many lines as the mouse is down it; the middle goes to that part of the text.
+.SS Windows
+.TP
+.B "the right button"
+has the menu:
+.BR New ,
+then a rectangle swept with any button (a click alone gives the usual size);
+.BR Resize ,
+then a window, then its rectangle;
+.BR Move ,
+then a window dragged;
+.B Delete
+and
+.BR Hide ,
+then a window. After these come the windows that are hidden, by their labels. Escape gives up.
+.TP
+.B "the left button"
+makes a window current, the one keys go to, and brings it to the top; it moves one by its title and resizes it by an edge or a corner.
+.TP
+.B "Super and Enter"
+a new window.
+.TP
+.B "Super and Tab"
+the next one.
+.TP
+.B "Super and Q"
+deletes the current one.
+.PP
+A window goes when the programs in it have all ended, or closed its console. Deleted, its programs are sent the note
+.BR hangup .
+.PP
+A program that draws (see
+.IR gfx (2))
+has its window's pixels, the keys and the mouse while it's current; the menu is then had by its title, or the desktop. The window is for text again once it ends.
+.SS Files
+Windows are files:
+.IR lantern (4).
+.EX
+% echo new -r 0 0 400 300 clock >/n/lantern/new
+% echo label build >/dev/win/ctl
+% cat /n/lantern/3/text
+.EE
+.SH FILES
+.B /lib/font/spleen/8x16.font
+.br
+.B /srv/lantern
+.br
+.B /n/lantern
+.SH SEE ALSO
+.IR clock (1),
+.IR img (1),
+.IR rc (1),
+.IR screenshot (1),
+.IR gfx (2),
+.IR fb (3),
+.IR lantern (4)

@@ -43,6 +43,7 @@
 #define Enoseg		"no such segment"
 #define Esegclass	"unknown segment class"
 #define Esoverlap	"segment overlaps another"
+#define Enoscreen	"no screen"
 #define Enovmem		"too many segments"
 #define Ediskro		"disk is read-only"
 #define Epartvers	"partition table changed"

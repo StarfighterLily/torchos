@@ -33,7 +33,6 @@ hello
 more
 % sandbox -bind '#p' /proc ns
 bind '#c' /dev
-bind -a '#m' /dev
 bind -c '#e' /env
 bind '#I' /net
 bind -a '#l' /net
@@ -71,16 +70,15 @@ rc: /lib/w: file system read-only
 % sandbox -ro / -bind /tmp/v /tmp -bind '#p' /proc ns
 mount -c '#|/data' /
 bind '#c' /dev
-bind -a '#m' /dev
 bind -c '#e' /env
 bind '#I' /net
 bind -a '#l' /net
 bind -c /tmp/v /tmp
 bind -c '#p' /proc
-% sandbox -ro / -bind /dev /n rc -c 'ls /n/cons /n/mouse /dev/mouse'
+% sandbox -ro / -bind /dev /n rc -c 'ls /n/cons /n/null /dev/mouse'
 /n/cons
-/n/mouse
-/dev/mouse
+/n/null
+ls: /dev/mouse: file does not exist
 % sandbox -ro '#c' ls
 sandbox: -ro #c: not a name from /: #c
 % ls /tmp/v
@@ -105,7 +103,6 @@ bind -a '#l' /net
 bind -c '#p' /proc
 % sandbox -nonet -bind '#p' /proc rc -c 'ns; cat /proc/$pid/ctl'
 bind '#c' /dev
-bind -a '#m' /dev
 bind -c '#e' /env
 mount -c '#s/tmp' /tmp
 bind -c '#p' /proc
@@ -114,7 +111,7 @@ wired none
 limit procs 1024
 limit fds 1024
 limit mem none
-devmask -IPSgklsu
+devmask -IPSgklmsuv
 nomount
 % sandbox -ro /nonesuch ls
 sandbox: /nonesuch: file does not exist

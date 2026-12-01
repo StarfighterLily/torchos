@@ -136,8 +136,8 @@ vafree1(Vfree **list, uintptr va, usize size)
 	*l = n;
 }
 
-void*
-vmap(uintptr pa, usize size)
+static void*
+vmapprot(uintptr pa, usize size, int prot)
 {
 	uintptr va, off;
 
@@ -148,11 +148,24 @@ vmap(uintptr pa, usize size)
 	va = vaalloc(size);
 	if(va == 0)
 		return nil;
-	if(kmap(va, pa - off, size, Mapwrite|Mapuncached) < 0){
+	if(kmap(va, pa - off, size, Mapwrite|prot) < 0){
 		vafree(va, size);
 		return nil;
 	}
 	return (void*)(va + off);
+}
+
+void*
+vmap(uintptr pa, usize size)
+{
+	return vmapprot(pa, size, Mapuncached);
+}
+
+/* for a framebuffer: written much, read little */
+void*
+vmapcombine(uintptr pa, usize size)
+{
+	return vmapprot(pa, size, Mapcombine);
 }
 
 void

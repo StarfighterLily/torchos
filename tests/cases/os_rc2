@@ -41,4 +41,5 @@ echo 'two
 echo $$
 echo )
 echo after the errors
+{ echo one >[1=3] } >[3]/tmp/x; echo two >[1=3]; cat /tmp/x
 exit

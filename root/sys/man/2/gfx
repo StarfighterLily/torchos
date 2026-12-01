@@ -1,0 +1,173 @@
+.TH GFX 2
+.SH NAME
+imgalloc, imgof, imgfree, imgfill, imgblend, imgborder, imgline, imgellipse, imgpoly, imgcopy, imgover, imgscale, imgtext, imgcell,
+fontopen, fontfree, fontwidth, pngread, pngwrite, imgread, imgwrite, winopen, winflush, winevent, winsize, winclose, kbdline \- drawing, and windows
+.SH SYNOPSIS
+.EX
+#include <u.h>
+#include <libc.h>
+#include <gfx.h>
+
+Image*  imgalloc(int w, int h)
+Image*  imgof(u32 *pix, int w, int h, int stride)
+void    imgfree(Image*)
+Rect    imgrect(Image*)
+Rect    rect(int x0, int y0, int x1, int y1)
+Rect    rectat(int x, int y, int w, int h)
+Rect    rectisect(Rect, Rect)
+Rect    rectunion(Rect, Rect)
+Rect    rectinset(Rect, int n)
+int     rectempty(Rect)
+int     recthas(Rect, int x, int y)
+
+void    imgfill(Image*, Rect, u32 c)
+void    imgblend(Image*, Rect, u32 c)
+void    imgborder(Image*, Rect, int n, u32 c)
+void    imgline(Image*, Point, Point, int wide, u32 c)
+void    imgellipse(Image*, Rect, int wide, u32 c)
+void    imgpoly(Image*, Point*, int n, u32 c)
+void    imgcopy(Image *dst, int x, int y, Image *src, Rect r)
+void    imgover(Image *dst, int x, int y, Image *src, Rect r)
+void    imgscale(Image *dst, Rect dr, Image *src, Rect sr)
+
+Font*   fontopen(char *file)
+void    fontfree(Font*)
+int     fontwidth(Font*, char *s, int n)
+int     imgtext(Image*, int x, int y, Font*, u32 c, char *s, int n)
+void    imgcell(Image*, int x, int y, Font*, Rune, u32 fg, u32 bg)
+
+Image*  pngread(int fd)
+int     pngwrite(int fd, Image*)
+Image*  imgread(int fd)
+int     imgwrite(int fd, Image*)
+
+Win*    winopen(char *label, int w, int h)
+void    winflush(Win*, Rect)
+int     winevent(Win*, Event*, long ms)
+void    winsize(Win*, int w, int h)
+void    winclose(Win*)
+int     kbdline(char *line, int *mods, Event*)
+.EE
+.SH DESCRIPTION
+An
+.B Image
+is pixels in memory, each
+.BR 0xAARRGGBB ,
+and colours are written the same way; the alpha (ff opaque) matters only to
+.I imgblend
+and
+.IR imgover .
+A
+.B Rect
+goes from x0, y0 up to but not x1, y1. Everything is clipped to the image and to its
+.BR clip .
+.PP
+.I Imgalloc
+makes one, of zeros;
+.I imgof
+one of pixels already somewhere,
+.I stride
+of them to a row.
+.I Imgline
+draws from one point to the other, with round ends if it's wider than a pixel;
+.I imgellipse
+the ellipse that fits the rectangle, its line
+.I wide
+pixels, or filled if that's 0;
+.I imgpoly
+fills a polygon (even-odd).
+.I Imgcopy
+puts part of
+.I src
+in
+.I dst
+with its corner at
+.IR x ,
+.IR y ,
+and the two may be one image;
+.I imgover
+blends it by its alpha;
+.I imgscale
+fits it to a rectangle, averaging as it shrinks and repeating pixels as it grows.
+.PP
+.I Fontopen
+reads a font
+.RI ( font (6);
+nil for the usual one).
+.I Imgtext
+draws
+.I n
+bytes of text (all of it if
+.I n
+is -1) with its top at
+.IR y ,
+and returns the
+.I x
+it got to;
+.I imgcell
+one glyph and what's behind it.
+.PP
+.I Pngread
+reads any PNG there is, and
+.I pngwrite
+writes one, with alpha if the image's
+.B alpha
+is set.
+.I Imgread
+reads a PNG or Plan 9's uncompressed image;
+.I imgwrite
+writes the latter.
+.PP
+.I Winopen
+makes this process's window of
+.IR lantern (1)'s
+a graphical one, with a label and a size (0 to leave it): its pixels are
+.IB w ->img\fR.
+What's drawn there is shown by
+.IR winflush .
+.I Winevent
+waits for something to happen, for
+.I ms
+milliseconds at most (-1 for ever), and returns 1 with it in the
+.BR Event ,
+or 0:
+.TP
+.B Ekey
+a key has gone
+.BR down ,
+or up:
+.B key
+is the character (or a
+.B K...
+for one that isn't; 0 for none),
+.B name
+the key's.
+.TP
+.B Emouse
+the pointer is at
+.BR x ,
+.B y
+in the window, with these
+.BR buttons .
+.TP
+.B Eresize
+the window has another size:
+.B img
+is another image, to be drawn from the start.
+.TP
+.B Egone
+the window has been deleted; the program should end.
+.PP
+A program calls
+.I winclose
+before it ends: it has processes of its own reading the window's files, which hold the window open.
+.I Kbdline
+makes an event of a line of
+.BR /dev/kbd 's.
+.SH SEE ALSO
+.IR lantern (1),
+.IR flate (2),
+.IR lantern (4),
+.IR font (6)
+.SH DIAGNOSTICS
+Functions that return pointers return nil, and those that return int -1, with the error string set.

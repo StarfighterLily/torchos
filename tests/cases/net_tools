@@ -27,8 +27,8 @@ call 10.0.2.2!{chat}
 \e\x1c
 echo back
 call 127.0.0.1!9
-snoopy -q -n 4 -f icmp & sleep 0.5; ping -q -n 2 -i 200 10.0.2.2; wait
-snoopy -q -n 2 -f arp & sleep 0.5; echo flush >/net/arp; ping -q -n 1 10.0.2.2; wait
+snoopy -q -n 4 -f icmp & sleep 0.5; ping -q -n 2 -i 200 10.0.2.2 >/tmp/p; wait; cat /tmp/p
+snoopy -q -n 2 -f arp & sleep 0.5; echo flush >/net/arp; ping -q -n 1 10.0.2.2 >/tmp/p; wait; cat /tmp/p
 timesync -no 10.0.2.2!{sntp} >/tmp/off; wc -l /tmp/off
 timesync -do 10.0.2.2!{sntp} >[2]/dev/null; timesync -n 127.0.0.1!1
 kill listen; kill cat; ipconfig -u; ping -q -n 1 10.0.2.2

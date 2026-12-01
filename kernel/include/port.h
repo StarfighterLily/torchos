@@ -19,6 +19,7 @@ typedef struct Pgrp	Pgrp;
 typedef struct Qid	Qid;
 typedef struct Ref	Ref;
 typedef struct Fbinfo	Fbinfo;
+typedef struct Fbroom	Fbroom;
 typedef struct Font	Font;
 typedef struct Image	Image;
 typedef struct Label	Label;
@@ -199,10 +200,12 @@ enum {
 	Mapwrite	= 1<<0,
 	Mapexec		= 1<<1,
 	Mapuncached	= 1<<2,		/* device memory */
+	Mapcombine	= 1<<3,		/* the screen's: writes may be gathered and sent together (write-combining), reads are slow */
 
 	Kstack	= 16*KB,		/* a kernel stack, with an unmapped page below it */
 };
 void*	vmap(uintptr pa, usize size);	/* map device memory, uncached; nil if it can't be done */
+void*	vmapcombine(uintptr pa, usize size);	/* a framebuffer: write-combining */
 void	vunmap(void*, usize size);
 void	vmapflush(void);	/* addresses given back that other CPUs may have cached: flushed, to be used again */
 void*	stackalloc(void);		/* a kernel stack; returns its top, or nil */
@@ -337,8 +340,9 @@ enum {
 	Sbss,
 	Sstack,
 	Sshared,	/* segattach's: anonymous memory, never copy-on-write */
+	Sphys,		/* a device's memory, at pa: the screen (segattach's "fb") */
 	Sattach	= Sstack+1,	/* Proc.seg from here on: attached segments */
-	Nattach	= 8,
+	Nattach	= 24,
 	Nseg	= Sattach + Nattach,
 
 	Ptesize	= 512,		/* pages in a Pte: 2 MB of address space */
@@ -387,6 +391,9 @@ struct Segment {
 	Lock	semalock;
 	Sema	*sema;		/* processes in semacquire on a word in it */
 	int	named;		/* #g's: its place is kept until it goes (gsegfreed) */
+	uintptr	pa;		/* Sphys: where base is; no map, no pages, nothing committed */
+	int	prot;		/* and how it's mapped */
+	void	(*freed)(Segment*);	/* and called as it goes */
 };
 
 /* a process waiting in semacquire, on its own kernel stack */
@@ -974,6 +981,7 @@ int	devallowed(Proc*, Rune dc);	/* may p attach #dc? (devmask, nomount) */
 int	devunmasked(Proc*, Rune dc);	/* is #dc outside p's device mask? */
 
 /* devseg.c: #g */
+Segment*	newphysseg(uintptr base, uintptr pa, usize len, int prot, void (*freed)(Segment*));	/* a device's memory */
 Segment*	gsegattach(char *name, uintptr va, usize len);	/* the named segment, referenced; nil if none; error if refused */
 void	gsegfreed(Segment*);	/* putseg: a #g segment's last reference has gone */
 
@@ -1249,8 +1257,23 @@ void	chachablock(u32 *key, u32 counter, u32 *nonce, u32 *out);
 void	proftick(Ureg*);	/* the clock's */
 
 /* mouse.c: the pointer, which #m serves */
-void	mousetrack(int dx, int dy, int buttons);
+enum {
+	/* buttons, as Plan 9 counts them */
+	Bleft	= 1,
+	Bmiddle	= 2,
+	Bright	= 4,
+	Bup	= 8,		/* the wheel, a notch: down and up again at once */
+	Bdown	= 16,
+};
+void	mousetrack(int dx, int dy, int buttons);	/* a relative device has moved; dy grows down the screen */
+void	mouseabs(int x, int y, int max, int buttons);	/* an absolute one is at x, y of 0 to max each way */
+void	mousewheel(int notches);	/* up is positive */
+void	mouseto(int x, int y);		/* put it there */
 int	mouseread(char *buf, int n);	/* "m x y buttons", waiting for a change */
+void	mouseflush(void);		/* forget changes not yet read */
+void	mousewhere(int *x, int *y);
+int	mousectl(int nf, char **f);	/* pointerctl: -1 if it isn't a command */
+int	mousectlread(char *buf, int n);
 
 /* a bitmap font: one cell size, glyphs sorted by rune (build/ARCH/gen/font.c) */
 struct Font {
@@ -1265,4 +1288,31 @@ extern Font font8x16, font16x32;
 void	uartinit(void);			/* drivers/uart16550.c */
 void	fbconsinit(Fbinfo*);		/* drivers/fb.c */
 void	fbconsinit2(void);		/* once there's a heap: scrollback */
+void	fbaway(int);			/* the console draws nothing (1), or has the screen back (0) */
+Fbroom*	fbroom(int w, int h);		/* what the console wants for a screen of that size; nil if there isn't the memory, or it's no size for one */
+void	fbroomfree(Fbroom*);
+void	fbnewmode(Fbinfo*, Fbroom*);	/* the screen is this now, 32 bits a pixel or as it was: the console laid out again, in that */
+void	fbredraw(void);			/* something has drawn on the screen: the console is painted whole */
+void	fbcursor(uchar *img, int size);	/* the console's mouse cursor: size 16 or 32, Plan 9's image; 0 for none */
+void	fbcursormoved(void);		/* the pointer has */
 void	fbsize(int *w, int *h);		/* the screen in pixels; 0 by 0 if there is none */
+
+/*
+ * The screen (devfb.c): the framebuffer the boot path left, until a driver
+ * that can do more has it. mode changes it, filling in *fb, or says why
+ * not; flush says what's been drawn, to one that must be told (now: at
+ * once, by spinning, the machine being at its end).
+ */
+typedef struct Screen Screen;
+struct Screen {
+	Fbinfo	fb;
+	char	*driver;	/* for fbctl: "boot", or the driver */
+	int	ram;		/* ordinary memory: cached */
+	char*	(*mode)(int w, int h, int bpp, Fbinfo *fb);
+	void	(*flush)(int x, int y, int w, int h, int now);
+	void	(*blank)(int on);
+	int	blanked;
+};
+extern Screen screen;
+Segment*	fbsegattach(uintptr va, usize len);	/* devfb.c: for segattach's "fb", at va; error if it can't be had */
+usize		fbseglen(void);		/* and how long it would be; 0 if there's no screen */

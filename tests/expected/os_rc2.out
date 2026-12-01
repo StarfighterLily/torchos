@@ -12,7 +12,7 @@ a1 b2 c3
 0
 rc: null list in concatenation
 % echo /lib/* /bin/[e-k]*
-/lib/motd /lib/namespace /lib/ndb /lib/startup /bin/echo /bin/ed /bin/export /bin/fatfs /bin/fault /bin/fcalls /bin/gunzip /bin/gzip /bin/heap /bin/hearthck /bin/hello /bin/hget /bin/import /bin/init /bin/ipconfig /bin/keys /bin/kill
+/lib/font /lib/motd /lib/namespace /lib/ndb /lib/startup /bin/echo /bin/ed /bin/export /bin/fatfs /bin/fault /bin/fcalls /bin/gunzip /bin/gzip /bin/heap /bin/hearthck /bin/hello /bin/hget /bin/img /bin/import /bin/init /bin/ipconfig /bin/keys /bin/kill
 % echo /nothing/* 'quoted*' /bin/[^a-r]?
 /nothing/* quoted* /bin/cp /bin/cs /bin/df /bin/du /bin/ed /bin/ls /bin/mv /bin/ns /bin/ps /bin/rc /bin/rm
 % echo `{echo one two; echo three}
@@ -84,4 +84,7 @@ rc: syntax error near newline
 rc: syntax error near )
 % echo after the errors
 after the errors
+% { echo one >[1=3] } >[3]/tmp/x; echo two >[1=3]; cat /tmp/x
+rc: >[1=3]: fd out of range or not open
+one
 % exit

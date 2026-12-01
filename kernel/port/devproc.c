@@ -257,6 +257,7 @@ segread(Proc *p, char *buf, int n)
 	[Sbss] = "Bss",
 	[Sstack] = "Stack",
 	[Sshared] = "Shared",
+	[Sphys] = "Phys",
 	};
 	Segment *s;
 	int k;

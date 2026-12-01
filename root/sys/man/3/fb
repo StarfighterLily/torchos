@@ -1,0 +1,69 @@
+.TH FB 3
+.SH NAME
+fb \- the screen
+.SH SYNOPSIS
+.nf
+.B bind -a #v /dev
+.B segattach(0, "fb", nil, 0)
+.fi
+.SH DESCRIPTION
+.TP
+.B fb
+the screen's pixels as they lie in memory, read and written at byte offsets: a row after another, each
+.B stride
+bytes, in the format
+.B fbctl
+says.
+.TP
+.B fbctl
+reads as
+.B "mode 1366 768 32 x8r8g8b8"
+(how many pixels wide and high, how many bits each, and their colours from the top bit down),
+.B "stride 5504"
+and, where the screen can be blanked,
+.B blank
+or
+.BR unblank .
+It takes these, and
+.BI flush\  "x y w h"\fR,
+which says what has been drawn to a display that has to be told (virtio-gpu; the others take no notice).
+.I Mode
+changes the mode where a driver can: QEMU's and VirtualBox's VGA and virtio-gpu, 32 bits a pixel. Elsewhere the screen
+keeps the one the firmware set.
+.TP
+.B backlight
+.BR none :
+no driver knows of one yet.
+.PP
+Opening
+.B fb
+to write it, or attaching it with
+.IR segattach (2),
+takes the screen from the console, which then draws nothing until it's closed or detached or the program has gone,
+and draws itself again. One program has it at a time; a second is refused with
+.BR "file in use" .
+A child has it too, until it goes or runs another program. While it's attached its mode can't be changed. Reading
+.B fb
+takes nothing from anyone
+.RI ( screenshot (1)).
+.PP
+A panic, and the machine's end, take the screen back.
+.SH EXAMPLES
+.EX
+% cat /dev/fbctl
+mode 1024 768 32 x8r8g8b8
+stride 4096
+unblank
+# driver bochs, which can change the mode
+% echo mode 1280 720 32 >/dev/fbctl
+.EE
+.SH SEE ALSO
+.IR lantern (1),
+.IR gfx (2),
+.IR segattach (2),
+.IR mouse (3)
+.SH DIAGNOSTICS
+.B "the mode can't be changed"
+(no driver that can has the screen),
+.BR "no such mode" ,
+.BR "no screen" .

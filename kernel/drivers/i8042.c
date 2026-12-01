@@ -58,6 +58,9 @@ enum {
 	Devreset = 0xff,
 	Devenable = 0xf4,	/* a keyboard: scan; a mouse: report */
 	Devdefaults = 0xf6,
+	Devrate	= 0xf3,		/* a mouse: so many reports a second, the next byte */
+	Devid	= 0xf2,		/* what it is: 0 a mouse of three-byte packets, 3 one with a wheel */
+	Wheelid	= 3,
 	Ack	= 0xfa,
 	Passed	= 0xaa,		/* a device's self-test after a reset; a mouse then sends its id, 0 */
 	Selfok	= 0x55,		/* the controller's own */
@@ -80,8 +83,9 @@ enum {
 static struct {
 	int	e0;		/* the keyboard sent 0xE0: the next code is one of the added keys */
 	int	skip;		/* bytes of Pause's sequence still to drop */
-	uchar	pkt[3];		/* the mouse packet so far */
+	uchar	pkt[4];		/* the mouse packet so far */
 	int	npkt;
+	int	wheel;		/* packets have a fourth byte: the wheel */
 } s;
 
 /* wait for the controller to take what was written; 0 if it never does */
@@ -164,6 +168,30 @@ devcmd(int aux, int b)
 	return -1;
 }
 
+static int
+mousereset(void)
+{
+	return devcmd(1, Devreset) == 0 && getwait(Resetwait) == Passed && get() == 0;
+}
+
+static int
+mouserate(int n)
+{
+	return devcmd(1, Devrate) == 0 && devcmd(1, n) == 0;
+}
+
+/*
+ * A mouse with a wheel sends packets of three bytes like any other until
+ * it's asked for reports at these three rates in turn, when its id becomes
+ * 3 and its packets have a fourth byte (Microsoft's IntelliMouse, which
+ * every wheel since follows). Defaults, set after, don't undo it.
+ */
+static int
+haswheel(void)
+{
+	return mouserate(200) && mouserate(100) && mouserate(80) && devcmd(1, Devid) == 0 && get() == Wheelid;
+}
+
 static void
 kbdbyte(int b)
 {
@@ -192,12 +220,12 @@ kbdbyte(int b)
 static void
 mousebyte(int b)
 {
-	int dx, dy, buttons;
+	int dx, dy, buttons, z;
 
 	if(s.npkt == 0 && !(b & Msync))
 		return;		/* not a packet's first byte: wait for one */
 	s.pkt[s.npkt++] = b;
-	if(s.npkt < 3)
+	if(s.npkt < (s.wheel ? 4 : 3))
 		return;
 	s.npkt = 0;
 	/* nine-bit two's complement: the sign bits are in the first byte. Up is positive, unlike the screen */
@@ -205,6 +233,12 @@ mousebyte(int b)
 	dy = s.pkt[2] - (s.pkt[0] & Myneg ? 256 : 0);
 	buttons = (s.pkt[0] & Mleft ? 1 : 0) | (s.pkt[0] & Mmiddle ? 2 : 0) | (s.pkt[0] & Mright ? 4 : 0);
 	mousetrack(dx, -dy, buttons);
+	if(s.wheel){
+		/* four bits, two's complement; towards the user is positive */
+		z = (s.pkt[3] & 0xf) >= 8 ? (s.pkt[3] & 0xf) - 16 : s.pkt[3] & 0xf;
+		if(z != 0)
+			mousewheel(-z);
+	}
 }
 
 /* both ports' interrupts come here: the status says whose byte it is */
@@ -282,11 +316,20 @@ i8042init(void)
 			print("torch: i8042: no keyboard answered; one may be plugged in later\n");
 	}
 	if(aux){
+		/* with the keyboard held back, so that a key isn't taken for the mouse's answer */
+		cmd(Kbdoff);
 		cmd(Auxon);
-		aux = devcmd(1, Devreset) == 0 && getwait(Resetwait) == Passed && get() == 0
-			&& devcmd(1, Devdefaults) == 0 && devcmd(1, Devenable) == 0;
+		aux = mousereset();
+		if(aux){
+			s.wheel = haswheel();
+			if(!s.wheel)
+				aux = mousereset();	/* it may have been taken half way: from the start, with no wheel */
+			aux = aux && devcmd(1, Devdefaults) == 0 && devcmd(1, Devenable) == 0;
+		}
 		if(!aux)
 			cmd(Auxoff);
+		if(kbd)
+			cmd(Kbdon);
 	}
 	flush();
 

@@ -1,0 +1,83 @@
+Torch x86_64
+Torch: light it and see.
+% echo mode 1024 768 32 >/dev/fbctl
+% fn text { cat /n/lantern/$1/text }
+% fn upto { while(! ~ $2 `{cat /n/lantern/$1/text}) sleep 0.1 }
+% fn new { echo new $* >/n/lantern/new; while(! test -e /n/lantern/$n/text) sleep 0.1 }
+% fn key { for(k) { echo d $k $k; echo u $k } >/n/lantern/kbd }
+% fn enter { echo d enter >/n/lantern/kbd }
+% fn ctl { { echo d lctl; echo d $1; echo u $1; echo u lctl } >/n/lantern/kbd }
+% prompt=('; ' ' ') lantern &
+% while(! test -e /n/lantern/1/text) sleep 0.1; upto 1 ';'
+% n=2 new -r 350 100 400 300
+% upto 2 ';'; key w h i l e; { echo d 9 '('; echo d 0 ')' } >/n/lantern/kbd; echo d space >/n/lantern/kbd; key e c h o; echo d space >/n/lantern/kbd; key y e s; enter; upto 2 yes; sleep 2
+% # another window answers while it goes on
+% echo current >/n/lantern/1/ctl; key e c h o; echo d space >/n/lantern/kbd; key h e r e; enter; upto 1 here; text 1; echo
+; echo here
+here
+; 
+% echo current >/n/lantern/2/ctl; sleep 1; ctl c; sleep 1; key e c h o; echo d space >/n/lantern/kbd; key s t o p p e d; enter; upto 2 stopped; echo stopped
+stopped
+% # what isn't text at all
+% key c a t; echo d space >/n/lantern/kbd; { echo d / /; echo u / } >/n/lantern/kbd; key d e v; { echo d / /; echo u / } >/n/lantern/kbd; key r a n d o m; enter; sleep 3; ctl c; sleep 2
+% key e c h o; echo d space >/n/lantern/kbd; key s a n e; enter; upto 2 sane; echo sane
+sane
+% text 2 >/tmp/t; x=`{ls -l /tmp/t}; if(test $x(3) -gt 100000 -a $x(3) -lt 1700000) echo the text keeps to its limit
+the text keeps to its limit
+% if not echo $x
+% echo delete >/n/lantern/2/ctl; sleep 0.5; ls /n/lantern
+1/
+kbd
+mouse
+new
+snarf
+stat
+% # ed, with a line edited before it's read
+% echo zero >/tmp/e; n=3 new -r 350 100 400 300 'ed /tmp/e; sleep 1000'
+% upto 3 5; key a; enter; key f i r s t; enter; key s e c o n; echo d left >/n/lantern/kbd; echo d left >/n/lantern/kbd; echo d left >/n/lantern/kbd; echo d left >/n/lantern/kbd; echo d left >/n/lantern/kbd; key x; echo d end >/n/lantern/kbd; key d; enter; key .; enter; key 1 p; enter; key w; enter; key q; enter
+% sleep 1; text 3; cat /tmp/e; echo delete >/n/lantern/3/ctl
+5
+a
+first
+xsecond
+.
+1p
+zero
+w
+19
+q
+zero
+first
+xsecond
+% # as many windows as there are; and a hundred
+% for(i in 1 2 3 4 5 6 7 8) for(j in 1 2 3 4 5 6 7 8) echo new -hide -r 0 0 100 100 cat >[2]/dev/null >/n/lantern/new >[2]/tmp/err
+% cat /tmp/err; ls /n/lantern | wc -l
+echo: write error: too many windows
+     69
+% for(w in /n/lantern/[0-9]*) if(! ~ $w */1) echo delete >$w/ctl
+% for(i in 1 2 3 4 5 6 7 8 9 10) { for(j in 1 2 3 4 5) echo new -r 0 0 100 100 echo $i >/n/lantern/new; sleep 0.5 }
+% sleep 2; ls /n/lantern; ps | wc -l
+1/
+kbd
+mouse
+new
+snarf
+stat
+     13
+% # graphical windows: more than there can be, and no harm done
+% for(i in 1 2 3 4 5) for(j in 1 2 3 4 5 6) echo new -r 0 0 120 120 clock -t 5 >/n/lantern/new
+% sleep 4; ls /n/seg | wc -l; for(w in /n/lantern/[0-9]*) if(! ~ $w */1) echo delete >$w/ctl
+     20
+% sleep 2; ls /n/lantern /n/seg; ps | wc -l
+/n/lantern:
+1/
+kbd
+mouse
+new
+snarf
+stat
+/n/seg:
+     13
+% echo delete >/n/lantern/1/ctl; while(test -e /srv/lantern) sleep 0.1; sleep 0.5; ps | wc -l
+      6
+% exit

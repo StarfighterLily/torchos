@@ -177,6 +177,8 @@ redirs(Node *r, int save)
 				setstatus("bad redirection");
 				return -1;
 			}
+			if(save)
+				pushundo(Ufd, r->fd0, nil, nil);	/* before the open, which may get that very fd */
 			if(r->type == Rwrite)
 				fd = create(name, OWRITE, 0666);
 			else if(r->type == Rappend){
@@ -194,8 +196,6 @@ redirs(Node *r, int save)
 				setstatus(err);
 				return -1;
 			}
-			if(save)
-				pushundo(Ufd, r->fd0, nil, nil);
 			if(fd != r->fd0){
 				dup(fd, r->fd0);
 				close(fd);

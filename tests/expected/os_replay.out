@@ -49,6 +49,8 @@ echo on
 history on
 % replay
 /dev/consctl
+/dev/fbctl
+/dev/pointerctl
 /dev/sdC0/ctl
 /n/seg/r/ctl
 /net/ipifc/N/ctl

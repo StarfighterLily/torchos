@@ -178,12 +178,18 @@ void	virtioblkprobe(Pcidev*);
 void	ahciprobe(Pcidev*);
 void	virtionetprobe(Pcidev*);
 void	e1000probe(Pcidev*);
+void	virtiogpuprobe(Pcidev*);
+void	bochsvgaprobe(Pcidev*);
+void	virtioinputprobe(Pcidev*);
 
 Pcidrv pcidrivers[] = {
 	{virtioblkprobe},
 	{ahciprobe},
 	{virtionetprobe},
 	{e1000probe},
+	{virtioinputprobe},
+	{virtiogpuprobe},	/* before the VGA it may be too */
+	{bochsvgaprobe},
 	{nil},
 };
 

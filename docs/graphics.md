@@ -7,20 +7,26 @@ Decision D12 in [design.md](design.md) is why everything here is drawn in softwa
 
 Every target gives Torch a linear framebuffer before the kernel starts: UEFI's GOP or the BIOS's VESA modes
 (through Limine), the phone boot loader's splash buffer (found through the device tree), QEMU's `ramfb` or
-virtio-gpu. The kernel never sets a video mode on real hardware; it uses what the firmware left (D12).
+virtio-gpu. The kernel never sets a video mode on real hardware; it uses what the firmware left (D12). A driver that can do
+more takes the screen over from what the boot left: virtio-gpu, whose screen is ordinary memory that it's told the
+changed parts of, or the VGA of QEMU and VirtualBox by the Bochs display interface (`drivers/bochsvga.c`: only where
+the framebuffer is at the start of a memory BAR of one of their displays, so its ports are touched on no other machine).
 
 | File | |
 |-|-|
 | `fb` | The pixels, read and written at byte offsets, in the format `fbctl` gives |
-| `fbctl` | Reads as `mode 1366 768 32 x8r8g8b8` and `stride 5504`; `blank`/`unblank`; `flush x y w h` for drivers that need to be told (virtio-gpu); `mode W H D` only where the driver can change modes (virtio-gpu, Bochs/VirtualBox's VGA) |
-| `backlight` | `0`–`100`, where a driver knows how (ACPI or the GPU's PWM register on laptops, the device tree's backlight on phones); read-only `none` otherwise |
+| `fbctl` | Reads as `mode 1366 768 32 x8r8g8b8`, `stride 5504` and, where a driver can, `blank` or `unblank`; `flush x y w h` for drivers that need to be told (virtio-gpu); `mode W H D` only where the driver can change modes (virtio-gpu, Bochs/VirtualBox's VGA), 32 bits a pixel, and not while the screen is attached |
+| `backlight` | `0`–`100`, where a driver knows how (ACPI or the GPU's PWM register on laptops, the device tree's backlight on phones); read-only `none` otherwise, which is everywhere so far |
 
 The framebuffer can also be attached as a segment (`segattach("fb", ...)`), which is how Lantern draws without a
-system call per pixel: a physical segment of the framebuffer's range, write-combining where the CPU allows.
+system call per pixel: a physical segment of the framebuffer's range, write-combining where the CPU allows (on x86-64
+the page attribute table's entry 1, which the kernel makes write-combining; the kernel's console writes through
+such a mapping too). Programs other than Lantern share no pixels with the screen: it must begin on a page to be attached.
 
 **One owner of the screen at a time**: opening `fb` for writing, or attaching it, takes the screen from the kernel's
 console, which draws nothing until it's given back (closed, detached, or the process gone), then redraws. That's
-Torch on Flare's `#c/vram` rule. A `panic` takes the screen back regardless.
+Torch on Flare's `#c/vram` rule. A `panic` takes the screen back regardless, as does the machine's end. A child of the process
+that attached it has it too, until it goes or runs another program. Reading `fb` takes nothing.
 
 ## The kernel's console
 
@@ -104,13 +110,13 @@ Opening `kbd` takes the keyboard from the console as `fb` takes the screen.
 
 | File | |
 |-|-|
-| `mouse` | Plan 9's format: each read gives `m x y buttons msec`, the fields padded to 12 characters, blocking until something changes. Relative devices (PS/2, USB mice, touchpads in mouse mode) are integrated into a position clipped to the screen; absolute devices (QEMU's tablet, VirtualBox's integrated pointer, touchscreens in mouse mode) set it directly |
-| `touch` | Each read gives lines `t id x y` (a finger down or moving) and `T id` (lifted), for programs that want more than one finger |
-| `cursor` | Writing a 16×16 or 32×32 image sets the kernel-drawn cursor (on the console); Lantern draws its own |
-| `pointerctl` | `accel N`, `swap on\|off` (left and right), `touch mouse\|raw` (whether a single touch also moves the mouse), `scale N` |
+| `mouse` | Plan 9's format: each read gives `m x y buttons msec`, the fields padded to 12 characters, blocking until something changes; 64 changes wait, movement alone replacing movement, so a click between reads isn't lost; the wheel is buttons 8 and 16, down and up at once; writing `m x y` puts the pointer there. Relative devices (PS/2, USB mice, touchpads in mouse mode) are integrated into a position clipped to the screen; absolute devices (virtio's tablet; later USB's, touchscreens in mouse mode) set it directly. VirtualBox's integrated pointer would need its guest device, and isn't planned |
+| `touch` | Each read gives lines `t id x y` (a finger down or moving) and `T id` (lifted), for programs that want more than one finger. Not until there's hardware for it (N12) |
+| `cursor` | Writing a 16×16 or 32×32 image (Plan 9's: an offset, then the light bits and the dark ones) sets the kernel-drawn cursor (on the console); a shorter write takes it away, and there's none to begin with. Lantern draws its own |
+| `pointerctl` | `accel N` (1 to 8: how many times as far a report of more than four counts goes), `swap on\|off` (left and right); with touch, `touch mouse\|raw` (whether a single touch also moves the mouse) and `scale N` |
 
 Touchpads on older laptops speak PS/2 mouse protocol by default, so the i8042 driver handles them as mice (two buttons,
-movement). Newer laptops' touchpads are on I²C (I²C-HID), which needs ACPI and the chipset's I²C controller: a USB mouse
+movement); a PS/2 mouse with a wheel is asked for it (IntelliMouse's three sample rates, after which its id is 3). Newer laptops' touchpads are on I²C (I²C-HID), which needs ACPI and the chipset's I²C controller: a USB mouse
 is the answer there until that driver exists ([platforms.md](platforms.md)).
 
 ## Lantern
@@ -122,26 +128,30 @@ file tree for each window. It's Plan 9's rio, by way of Torch on Flare's `wm` ([
 ### How a program sees a window
 
 Each window runs its program in a namespace of its own (`RFNAMEG`) where Lantern's files for that window are bound over
-the usual ones:
+the usual ones (a mount of `/srv/lantern` with the window's number, before `/dev`):
 
 | In the window's namespace | |
 |-|-|
 | `/dev/cons` | The window as a terminal: text written appears at the end; lines typed are read, with the line discipline's editing and history (in Lantern, per window) |
 | `/dev/consctl` | As the console's: `rawon`, `echo off`... |
-| `/dev/kbd`, `/dev/mouse`, `/dev/touch` | Events for this window only, in its coordinates, while it's current |
-| `/dev/win/ctl` | Reads as `size W H`, `move X Y`, `label TEXT`, `hidden`/`shown`, `current`; writes the same, plus `delete`, `top`, `bottom`, `flush X Y W H` |
+| `/dev/kbd`, `/dev/mouse` | Events for this window only, in its coordinates, while it's current (and `/dev/touch`, when there is one). Each is open once at a time; while `kbd` is open keys don't go to `cons` |
+| `/dev/snarf` | The snarf buffer, shared by every window |
+| `/dev/win/ctl` | Reads as `size W H` (inside, in pixels), `move X Y` (the corner of its frame), `label TEXT`, `hidden`/`shown`, `current` (if it is); writes the same, plus `delete`, `top`, `bottom`, `flush X Y W H` |
 | `/dev/win/label` | The title |
 | `/dev/win/text` | Everything the window shows as text (its scrollback included) |
-| `/dev/win/image` | The name of the window's pixel segment in `#g`, for graphical programs |
-| `/dev/win/wait` | Read blocks until the window changes (resized, moved, hidden, deleted) and says how |
+| `/dev/win/image` | The name of the window's pixel segment in `#g`, and its width and height, for graphical programs. Reading it makes the window one; when the last file open on it is closed, the window is for text again |
+| `/dev/win/wait` | Read blocks until the window changes (`resize W H`, `move X Y`, `hidden`, `shown`, `deleted`) and says how |
 
 So every text program works in a window unchanged, as on Flare: `ls`, `ed`, `rc` know nothing about windows.
 
-`/n/lantern/` (posted as `/srv/lantern`) holds `new` (write `new [-r X Y W H] [cmd args]` for a window) and a
-directory per window by number, the same files as `/dev/win`. A script can make, arrange and read windows:
+`/n/lantern/` (posted as `/srv/lantern`) holds `new` (write `new [-hide] [-r X Y W H] [cmd args]` for a window running
+`rc -c 'cmd args'`, or `rc -i`; read, it gives the number of the one made), `snarf`, and a
+directory per window by number, the same files as `/dev/win`. `kbd` and `mouse` there take lines as the devices give them
+and act on them as if they had come from there, so a script can type and click too, which is how the tests drive Lantern
+where the host can't move a mouse; `stat` counts what's been painted. A script can make, arrange and read windows:
 
 ```
-% echo new -r 0 0 800 300 tail -f /adm/log/kmesg > /n/lantern/new
+% echo new -r 0 0 800 300 tail -f /adm/log/kmesg > /n/lantern/new     # 800 by 300 inside
 % cat /n/lantern/3/text
 % echo label build > /dev/win/label
 ```
@@ -150,8 +160,8 @@ directory per window by number, the same files as `/dev/win`. A script can make,
 
 A text window is drawn by Lantern from its text. A **graphical** program draws its own pixels:
 
-1. It reads `/dev/win/image` and attaches that segment (`segattach(0, "lantern.7", 0, 0)`): the window's pixels,
-   `W × H × 4` bytes, shared with Lantern.
+1. It reads `/dev/win/image` and attaches that segment (`segattach(0, "lantern.7.1", 0, 0)`): the window's pixels,
+   `W × H × 4` bytes, shared with Lantern. (The last number goes up with each size, so a new segment is never taken for the old.)
 2. It draws into the segment with `libgfx` (below), or by hand.
 3. It writes `flush X Y W H` to `/dev/win/ctl`; Lantern copies that rectangle to the screen where the window is
    visible.
@@ -160,7 +170,16 @@ A text window is drawn by Lantern from its text. A **graphical** program draws i
 Lantern composes the screen in a back buffer (each window's visible parts, its border and title, the menu, the
 cursor), keeps damage rectangles, and copies only what changed to the framebuffer, with SSE2 or NEON copies. The
 target: dragging a full-screen window at 60 frames a second on a 2010 laptop at 1366×768; a text window scrolling at
-least 2,000 lines a second.
+least 2,000 lines a second. In QEMU with acceleration (`--accel whpx`), 2 CPUs, at 1368×768: 96 paints a second, of 2 ms
+each, and 12,000 lines; emulated, 69 and 1,500.
+
+**As built**: one program of five processes (`cmd/lantern/`). Four share its memory and one lock, lib9p's: the server, a reader each of `/dev/kbd` and
+`/dev/mouse`, and the painter, which alone has the screen and the windows' segments attached (an attached segment is
+its process's). What anyone changes marks rectangles damaged and wakes the painter, which makes each again
+from the topmost window that covers it up, in ordinary memory, and copies it out, no oftener than a tick: so a
+program writing a line at a time costs a paint a tick. A text window's cells are kept as they were last drawn and only
+those that differ are drawn. The fifth process starts the windows' programs: it's forked before the others have anything, so
+copying it costs nothing, and no window's program inherits the screen.
 
 ### Using it
 
@@ -168,7 +187,7 @@ Lantern keeps Flare `wm`'s manners, extended:
 
 | | |
 |-|-|
-| Right button | The menu: **New**, **Resize**, **Move**, **Delete**, **Hide**, then the hidden windows by label |
+| Right button (on a title or the desktop, when the window's program has the mouse) | The menu: **New**, **Resize**, **Move**, **Delete**, **Hide**, then the hidden windows by label |
 | Left button | Makes a window current and raises it; dragging the title moves it, dragging an edge or corner resizes it |
 | Middle button, in a text window | Plan 9's editing menu: **Cut**, **Paste**, **Snarf** (copy), **Send** (paste and run) |
 | Selection | Left drag selects text in any text window; the selection is the **snarf buffer** at `/dev/snarf`, shared by every window |
@@ -176,8 +195,14 @@ Lantern keeps Flare `wm`'s manners, extended:
 | Super+Tab | The next window |
 | Super+Q | Delete the current window (its processes get `hangup`) |
 
-Text in a window is editable anywhere before the last line read, as rio's is: select an earlier command, Send, and it
-runs again.
+Text in a window is editable anywhere, as rio's is: select an earlier command, Send, and it
+runs again. What's after the last line read is what's typed and not yet read (shown after the output, unlike the
+console's, which echoes nothing till it's read), and the line editing and history work there. Output with `\b` takes the rune before away, `\r` begins the line
+again (the old one stays until something else is written on it). Page Up and Page Down, the wheel and a scroll bar at the left
+look back, and the window stays there as more is written until something is typed or it's brought to the end.
+Ctrl+C while something waits for a line ends that read and keeps what was typed on the screen; otherwise what's typed ahead goes.
+
+Lantern ends with its last window. `init` runs it in the shell's place where `/adm/lantern` exists (`nolantern` on the command line stops that).
 
 **On a touchscreen** (the phone): one window is full-screen at a time; a swipe from the left edge shows the window list,
 from the bottom a keyboard drawn by Lantern (its keys become `kbd` events for the window). That's after the phone can take
@@ -187,10 +212,13 @@ touch input at all ([bringup.md](bringup.md)).
 
 `libgfx` ([userland.md](userland.md)) is the drawing library for programs: an `Image` (pixels, size, stride), rectangles,
 lines, filled and outlined shapes, blits with clipping and alpha blending, scaled blits, and text. Images load from PNG
-(`lodepng`, zlib-licensed) and Plan 9's uncompressed image format.
+and Plan 9's uncompressed image format, and are written as both. (PNG is Torch's own, on `libflate`, in 500 lines, checked against one written
+in Python on the host: `lodepng`, planned here, would have brought a second inflate.) `winopen` and `winevent` are a graphical program's
+window: its pixels, and the keys, the mouse and the resizes as events.
 
 **Fonts** are bitmaps: Spleen for monospace (console and terminals) and a proportional bitmap font for titles and menus,
-in Plan 9's subfont layout, plus GNU Unifont's glyphs as the fallback for runes the others lack (its licence's font
+in Plan 9's subfont layout (so far Spleen alone, titles and menus too, made into Plan 9's fonts at build time by
+`tools/mksubfont.py`, in `/lib/font/spleen`), plus GNU Unifont's glyphs as the fallback for runes the others lack (its licence's font
 exception allows it; checked before it's added to `third_party/`). Outline fonts and anti-aliased text are not planned
 (D12's spirit: what software rendering does well).
 

@@ -1,0 +1,98 @@
+Torch x86_64
+Torch: light it and see.
+% echo mode 1024 768 32 >/dev/fbctl
+% fn text { cat /n/lantern/$1/text }
+% fn upto { while(! ~ $2 `{cat /n/lantern/$1/text}) sleep 0.1 }
+% prompt=('; ' ' ') lantern &
+% while(! test -e /n/lantern/1/text) sleep 0.1; upto 1 ';'
+% upto 1 Hello; text 1; echo
+; echo Hello
+Hello
+; 
+% # typed ahead of cat, then a line edited, history, Ctrl+C at cat's read
+% upto 1 tTwo
+% text 1; echo
+; echo Hello
+Hello
+; cat
+one
+one
+tTwo
+tTwo
+
+; one
+one: file does not exist
+; 
+% while(! test -e /n/lantern/2/text) sleep 0.1; upto 2 ';'
+% upto 2 second; text 2; echo; cat /n/lantern/2/ctl
+; echo second
+second
+; 
+size 660 408
+move 44 44
+label rc
+shown
+current
+% cat /n/lantern/1/ctl
+size 660 408
+move 16 16
+label rc
+shown
+current
+% # the menu's New, and a window swept out from 500,400 to 900,700
+% while(! test -e /n/lantern/3/text) sleep 0.1; upto 3 ';'
+% cat /n/lantern/3/ctl
+size 392 270
+move 500 400
+label rc
+shown
+current
+% # dragged by its title; resized by its corner
+% cat /n/lantern/3/ctl
+size 294 122
+move 460 300
+label rc
+shown
+current
+% upto 3 beta
+% # a word selected by a double click and snarfed; pasted; then a line sent
+% cat /n/lantern/snarf; echo
+beta
+% text 3; echo
+; echo alpha beta
+alpha beta
+; echo beta
+beta
+; 
+% echo -n 'echo sent' >/n/lantern/snarf
+% upto 3 sent; text 3; echo
+; echo alpha beta
+alpha beta
+; echo beta
+beta
+; echo sent
+sent
+; 
+% # the wheel: back, and forward
+% # the menu's Delete, with a window picked; Super+Q; and the last shell's exit ends Lantern
+% ls /n/lantern
+1/
+2/
+kbd
+mouse
+new
+snarf
+stat
+% ls /n/lantern
+2/
+kbd
+mouse
+new
+snarf
+stat
+% while(test -e /srv/lantern) sleep 0.1; sleep 0.3; ls /n/lantern /srv; ps | wc -l
+/n/lantern:
+/srv:
+tmp
+      7
+% exit

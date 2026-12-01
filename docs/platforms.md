@@ -179,8 +179,8 @@ The order is the order of need: first what QEMU and VirtualBox present, then wha
 | EHCI (USB 2) | ✓ | ✓ | ✓ older ones | | N10 | 1,500 |
 | USB HID, mass storage, CDC Ethernet (user mode) | ✓ | ✓ | ✓ | | N9 | 2,000 together |
 | virtio-gpu | ✓ | | | | N8 | 600 |
-| Bochs/VirtualBox VGA (mode setting) | ✓ (`-vga std`) | ✓ (VBoxVGA, VMSVGA in its compatible mode) | | | N8 | 200 |
-| virtio-input (tablet) | ✓ | | | | N8 | 200 |
+| Bochs/VirtualBox VGA (mode setting) | ✓ (`-vga std`) | ✓ (VMSVGA, by the VGA it has too; BIOS and EFI) | | | N8 | 200 |
+| virtio-input (tablet, mouse, keyboard) | ✓ | | | | N8 | 200 |
 | Intel HD Audio | ✓ | ✓ | ✓ | | N13 | 1,500 |
 | AC'97 | ✓ | ✓ | ✓ older ones | | N13 | 500 |
 | uACPI glue (power, battery, lid, `_PRT`) | ✓ | ✓ | ✓ | | N10 | 800 + the library |

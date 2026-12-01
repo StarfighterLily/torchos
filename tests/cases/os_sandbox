@@ -34,7 +34,7 @@ cat /env/x
 ls /tmp
 sandbox -ro / -bind /tmp/v /tmp rc -c 'echo w >/tmp/w; ls /tmp; cat /tmp/f; echo no >/lib/w'
 sandbox -ro / -bind /tmp/v /tmp -bind '#p' /proc ns
-sandbox -ro / -bind /dev /n rc -c 'ls /n/cons /n/mouse /dev/mouse'
+sandbox -ro / -bind /dev /n rc -c 'ls /n/cons /n/null /dev/mouse'
 sandbox -ro '#c' ls
 ls /tmp/v
 sandbox -ro /tmp/v rc -c 'echo r >/tmp/r; echo v >/tmp/v/v; cd /tmp/v/d; cd ..; cd ..; pwd'

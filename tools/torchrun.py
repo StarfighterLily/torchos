@@ -67,6 +67,11 @@ A case is tests/cases/NAME: a header, a line of ---, then what to type.
                                 names for them (qcodes); - joins keys held together
     \\K q                        the same without waiting for a prompt
     \\m 30 20 left               the mouse moved by 30, 20 with these buttons down (left middle right)
+    \\M 300 200 left             the tablet (the case's qemu: line has -device virtio-tablet-pci) at 300, 200 of a
+                                screen \\S says the size of, with these buttons down (wheel-up and wheel-down too, for a moment)
+    \\S 1024 768                 what \\M counts on (default 1024 768)
+    \\p                          wait for the next prompt, and leave it for the next line typed
+    \\shot NAME                  what the screen shows must become tests/expected/CASE.NAME.png, within 15 s
     \\u waiting for ^C           wait until a program has printed this (after what was waited for before)
 
 The transcript is what the serial line carried from the kernel's banner on,
@@ -96,6 +101,7 @@ import zlib
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import fatck
+import gfxcheck
 import mkdisk
 import mkimage
 import mkpart
@@ -231,6 +237,10 @@ def transcript(raw, last=False):
     # A diagnostic is one print, a whole line, but the kernel doesn't wait for a program's line to end before it:
     # one printed in the middle of another line (a late clock check in VirtualBox) is cut out, the halves joined.
     text = re.sub(r"(?<=[^\n])torch: [^\n]*\n", "", text[at:])
+    # QEMU ends a moment after it's told to, and on a busy host the kernel's next line has begun by then
+    head, nl, tail = text.rpartition("\n")
+    if nl and tail and vbox.END.startswith(tail):
+        text = head + nl
     return "\n".join(shown(line) for line in text.split("\n") if not line.startswith("torch: "))
 
 
@@ -284,7 +294,7 @@ def unrunnable(case, vm):
         return "a disk (QEMU's drive, on a controller VirtualBox hasn't got)"
     if case.net == "virtio":
         return "virtio-net"
-    if any(line.startswith("\\m ") for line in case.script):
+    if any(line.startswith(("\\m ", "\\M ")) for line in case.script):
         return "the mouse (VBoxManage can't move it)"
     if case.cpus and case.cpus[0] > 1 and case.cpus[0] + 1 > (os.cpu_count() or 1):
         return f"{case.cpus[0]} CPUs and one to spare, more than the host has"
@@ -311,9 +321,40 @@ def vmsize(case):
     return cpus, mem
 
 
-def type_script(q, case, deadline, ports):
+def shot(q, case, name, update, work, tag):
+    """The screen must come to show what tests/expected/CASE.NAME.png does (or, with update, is what that becomes)."""
+    want = os.path.join(ROOT, "tests", "expected", f"{case.name}.{name}.png")
+    png = os.path.join(work, f"{tag}.{name}.png")
+    last, problem = None, "no screenshot"
+    end = time.time() + 15
+    while time.time() < end:
+        if not q.screenshot(png):
+            time.sleep(0.3)
+            continue
+        with open(png, "rb") as f:
+            got = f.read()
+        if update:
+            if got == last:         # it has stopped changing
+                shutil.copyfile(png, want)
+                return None
+            last = got
+            time.sleep(0.7)
+            continue
+        if not os.path.exists(want):
+            return f"no {os.path.relpath(want, ROOT)}: look at {os.path.relpath(png, ROOT)}, then --update"
+        with open(want, "rb") as f:
+            problem = gfxcheck.samepic(got, f.read())
+        if problem is None:
+            discard(png)
+            return None
+        time.sleep(0.3)
+    return f"the screen isn't {case.name}.{name}.png: {problem} ({os.path.relpath(png, ROOT)})"
+
+
+def type_script(q, case, deadline, ports, update, work, tag):
     """Type the case's lines, each after the prompt that follows the one before."""
     seen = 0
+    size = (1024, 768)
     for line in case.script:
         problem = None
         line = named(line, ports)
@@ -328,6 +369,15 @@ def type_script(q, case, deadline, ports):
             problem = q.press(line[3:])
         elif line.startswith("\\m "):
             problem = q.mouse(line[3:].split())
+        elif line == "\\p":
+            if q.wait_for(PROMPT, seen, deadline) < 0:
+                return "no prompt"
+        elif line.startswith("\\M "):
+            problem = q.tablet(line[3:].split(), size)
+        elif line.startswith("\\S "):
+            size = tuple(int(n) for n in line[3:].split())
+        elif line.startswith("\\shot "):
+            problem = shot(q, case, line[6:].strip(), update, work, tag)
         elif line.startswith("\\u "):
             # until a program says something: for typing at it once it's ready
             seen = q.wait_for(line[3:], seen, deadline)
@@ -582,7 +632,7 @@ def run1(case, fw, arch, update, vm, label, tag, ports):
                 why = "".join("    " + line for line in f)
         return label, NOSTART, why
     try:
-        problem = type_script(q, case, deadline, ports)
+        problem = type_script(q, case, deadline, ports, update, work, tag)
         status = q.wait(max(deadline - time.time(), 0.1))
         if status is None:
             # what it shows, beside what it sent

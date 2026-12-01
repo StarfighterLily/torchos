@@ -3,6 +3,7 @@ Torch: light it and see.
 % ns
 bind '#c' /dev
 bind -a '#m' /dev
+bind -a '#v' /dev
 bind -a '#P' /dev
 bind -a '#S' /dev
 bind '#p' /proc
@@ -13,10 +14,14 @@ bind '#I' /net
 bind -a '#l' /net
 mount -c '#s/tmp' /tmp
 % ls /dev
+backlight
 bootargs
 cons
 consctl
+cursor
 drivers
+fb
+fbctl
 kbd
 kmesg
 kmesg.last
@@ -26,6 +31,7 @@ null
 owner
 pci
 pid
+pointerctl
 ppid
 random
 sdC0/
@@ -57,6 +63,7 @@ status
 4/
 6/
 8/
+font/
 motd
 namespace
 ndb/
@@ -69,6 +76,7 @@ startup
 4/
 6/
 8/
+font/
 motd
 namespace
 ndb/
@@ -76,6 +84,7 @@ startup
 % ns
 bind '#c' /dev
 bind -a '#m' /dev
+bind -a '#v' /dev
 bind -a '#P' /dev
 bind -a '#S' /dev
 bind '#p' /proc
@@ -99,6 +108,7 @@ bind -a /lib /n
 4/
 6/
 8/
+font/
 motd
 namespace
 ndb/
@@ -131,6 +141,7 @@ tmp/
 % ls /n
 boot/
 host/
+lantern/
 seg/
 % bind /lib/motd /lib/startup
 % cat /lib/startup
@@ -154,6 +165,7 @@ rc: /n/y: mounted directory forbids creation
 % ls /n
 boot/
 host/
+lantern/
 seg/
 % bind /lib/namespace /n
 bind /lib/namespace /n: inconsistent mount
@@ -200,12 +212,14 @@ devmask -
 /n
 boot/
 host/
+lantern/
 seg/
      12
 % bind '#p' /n
 % rc -c 'cd /n/1; unmount /n; cd ..; ls; cd ..; pwd; ls | wc -l'
 boot/
 host/
+lantern/
 seg/
 /
      12

@@ -1,0 +1,83 @@
+Torch x86_64
+Torch: light it and see.
+% echo mode 1024 768 32 >/dev/fbctl; cat /dev/fbctl; wc -c </dev/fb; cat /dev/backlight
+mode 1024 768 32 x8r8g8b8
+stride 4096
+unblank
+# driver bochs, which can change the mode
+3145728
+none
+% echo mode 1024 768 32 x8r8g8b8 >/dev/fbctl
+% echo mode 1024 768 16 >/dev/fbctl
+echo: write error: only modes of 32 bits a pixel
+% echo mode 1024 768 32 r5g6b5 >/dev/fbctl
+echo: write error: the format is x8r8g8b8
+% echo mode 0 0 32 >/dev/fbctl
+echo: write error: bad arg in system call
+% echo mode 16000 16000 32 >/dev/fbctl
+echo: write error: out of memory
+% echo mode 100 100 32 >/dev/fbctl
+echo: write error: no such mode
+% echo mode 99999 1 32 >/dev/fbctl
+echo: write error: bad arg in system call
+% echo mode big >/dev/fbctl
+echo: write error: unknown control message: mode big
+% echo stride 4000 >/dev/fbctl
+echo: write error: the stride is 4096
+% echo frob >/dev/fbctl
+echo: write error: unknown control message: frob
+% echo 5 >/dev/backlight
+rc: /dev/backlight: permission denied
+% echo blank >/dev/fbctl; cat /dev/fbctl; echo unblank >/dev/fbctl
+mode 1024 768 32 x8r8g8b8
+stride 4096
+blank
+# driver bochs, which can change the mode
+% echo help >/dev/fbctl; cat /dev/fbctl
+mode w h d [format]
+blank
+unblank
+flush x y w h
+% echo a line that is longer than the screen of 800 by 600 pixels that this will be shown on in a moment, so that it has to be laid out again
+a line that is longer than the screen of 800 by 600 pixels that this will be shown on in a moment, so that it has to be laid out again
+% echo mode 800 600 32 >/dev/fbctl
+% wintest fb
+longer than it is: ok
+attached again: 0 file in use
+fb, to write: 0 file in use
+the mode: -1 file in use
+the mode it is: 0
+segfree: -1 bad address in system call
+read back: ok
+no more than there is: ok
+drawn
+detached: ok
+had again: ok
+while a child has it: 0 file in use
+a row: ok
+over its end: ok
+past it: -1 write beyond the screen's end
+% echo mode 640 480 32 >/dev/fbctl; echo mode 800 600 32 >/dev/fbctl
+% { echo in >/dev/fb } >/dev/fb
+rc: /dev/fb: file in use
+% rc -c 'echo devmask -v >/proc/$pid/ctl; wintest fb'
+longer than it is: ok
+segattach: mount/attach disallowed
+% cat /dev/pointerctl; echo accel 3 >/dev/pointerctl; echo swap on >/dev/pointerctl; cat /dev/pointerctl
+accel 1
+swap off
+accel 3
+swap on
+% echo accel 9 >/dev/pointerctl
+echo: write error: unknown control message: accel 9
+% echo swap >/dev/pointerctl
+echo: write error: unknown control message: swap
+% echo accel 1 >/dev/pointerctl; echo m 400 300 >/dev/mouse; echo m >/dev/mouse; wintest cursor 16
+echo: write error: bad arg in system call
+% wintest cursor 32
+% wintest cursor 0
+% # the buttons, swapped, and the wheel
+% { m=`{read -m}; n=`{read -m}; o=`{read -m}; p=`{read -m}; q=`{read -m}; echo $m(1-4) $n(1-4) $o(1-4) $p(1-4) $q(1-4) } </dev/mouse
+m 100 50 4 m 100 50 0 m 100 50 0 m 100 50 8 m 100 50 0
+% echo swap off >/dev/pointerctl
+% exit

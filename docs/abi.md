@@ -55,7 +55,7 @@ which `errstr` retrieves. There's no `errno`. Each library stub is the instructi
 | 29 | alarm | `long alarm(ulong ms)` | Posts the note `alarm`; 0 cancels; returns what was left |
 | 30 | nsec | `vlong nsec(void)` | Nanoseconds since 1970 |
 | 31 | brk | `int brk(void *addr)` | Moves the end of BSS; `sbrk` is the library's |
-| 32 | segattach | `void *segattach(int attr, char *class, void *va, usize len)` | Classes: `shared` (anonymous memory), or a `#g` name (the whole segment, at its own address: `va` nil or that address, `len` 0 or no more than its size); later `fb`, a driver's named physical range. `attr` 0. `va` nil places it below the segments already under `0x7000_0000_0000`. At most 8 attached; `exec` detaches them |
+| 32 | segattach | `void *segattach(int attr, char *class, void *va, usize len)` | Classes: `shared` (anonymous memory), or a `#g` name (the whole segment, at its own address: `va` nil or that address, `len` 0 or no more than its size); or `fb`, the screen ([graphics.md](graphics.md)). `attr` 0. `va` nil places it below the segments already under `0x7000_0000_0000`. At most 24 attached; `exec` detaches them |
 | 33 | segdetach | `int segdetach(void *va)` | |
 | 34 | segfree | `int segfree(void *va, usize len)` | Gives the whole pages in the range back; they read as zeros if touched again. Their commit stays |
 | 35 | rendezvous | `void *rendezvous(void *tag, void *value)` | Plan 9's: two processes in one rendezvous group (`RFREND`) meet on a tag and swap values; `(void*)-1` if a note interrupts |

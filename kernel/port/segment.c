@@ -73,6 +73,20 @@ newseg(int type, uintptr base, uintptr top, Plimit *tree)
 	return s;
 }
 
+/* a device's memory: there are no pages of ours in it */
+Segment*
+newphysseg(uintptr base, uintptr pa, usize len, int prot, void (*freed)(Segment*))
+{
+	Segment *s;
+
+	s = newseg(Sphys, base, base, nil);
+	s->top = base + len;
+	s->pa = pa;
+	s->prot = prot;
+	s->freed = freed;
+	return s;
+}
+
 /* free the pages in [from, to), and each Pte the range empties: one it covers, or ends at the segment's top */
 static void
 freerange(Segment *s, uintptr from, uintptr to)
@@ -106,6 +120,8 @@ putseg(Segment *s)
 		return;
 	if(s->named)
 		gsegfreed(s);
+	if(s->freed != nil)
+		s->freed(s);
 	if(s->map != nil)
 		freerange(s, s->base, s->top);
 	seguncommit(s, s->ncommit);
@@ -148,7 +164,7 @@ dupseg(Segment *s)
 	Page **from, **to, *p;
 	usize more;
 
-	if(s->type == Stext || s->type == Sshared){
+	if(s->type == Stext || s->type == Sshared || s->type == Sphys){
 		incref(&s->ref);
 		return s;
 	}
@@ -291,6 +307,8 @@ fault1(Segment *s, uintptr va, int write)
 
 	if(va >= s->top)
 		return Fbad;		/* brk moved the top while we waited for the lock */
+	if(s->type == Sphys)
+		return putmmu(va, s->pa + (va - s->base), Mapwrite | s->prot) < 0 ? Fnomem : 0;
 	if(waserror())
 		return Fnomem;
 	slot = segslot(s, va, 1);
@@ -489,7 +507,8 @@ gattach(Segment *s)
  * rfork makes from now on, with or without RFMEM. With va 0 it goes below
  * the lowest segment already placed under USEGTOP, the way down from
  * there; else at va, which must not overlap anything. Committed whole.
- * Or a segment named in #g, which has its own place and memory.
+ * Or a segment named in #g, which has its own place and memory; or "fb",
+ * the screen, whole (devfb.c).
  */
 uintptr
 ksegattach(int attr, char *class, uintptr va, usize len)
@@ -497,11 +516,20 @@ ksegattach(int attr, char *class, uintptr va, usize len)
 	char name[Maxelem+1];
 	Segment *s;
 	uintptr top;
-	int slot;
+	int slot, fb;
 
 	if(attr != 0)
 		error(Ebadarg);
-	if(strcmp(class, "shared") != 0){
+	fb = strcmp(class, "fb") == 0;
+	if(fb){
+		if(!devunmasked(up, 'v'))
+			error(Enoattach);
+		if(fbseglen() == 0)
+			error(Enoscreen);
+		if(len > fbseglen() || (va & (PGSIZE-1)))
+			error(Ebadarg);
+		len = fbseglen();
+	}else if(strcmp(class, "shared") != 0){
 		/* a copy: #g looks the name up under its lock, where the user's memory mustn't be touched */
 		if(strlen(class) > Maxelem)
 			error(Esegclass);
@@ -532,7 +560,13 @@ ksegattach(int attr, char *class, uintptr va, usize len)
 		if(overlap(va, va + len) != nil)
 			error(Esoverlap);
 	}
-	up->seg[slot] = newseg(Sshared, va, va + len, up->plimit);
+	s = fb ? fbsegattach(va, len) : newseg(Sshared, va, va + len, up->plimit);
+	if(overlap(va, va + len) != nil){
+		/* it waited, and a process sharing the BSS has grown it meanwhile */
+		putseg(s);
+		error(Esoverlap);
+	}
+	up->seg[slot] = s;
 	return va;
 }
 
@@ -567,7 +601,7 @@ ksegfree(uintptr va, usize len)
 	if(va + len < va)
 		error(Ebadarg);
 	s = seg(up, va);
-	if(s == nil || s->type == Stext || to > s->top)
+	if(s == nil || s->type == Stext || s->type == Sphys || to > s->top)
 		error(Ebadaddr);
 	if(from >= to)
 		return;

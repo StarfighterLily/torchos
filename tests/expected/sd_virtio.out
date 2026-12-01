@@ -30,7 +30,7 @@ echo: write error: disk is read-only
 echo: write error: unknown control message: frob
 % pci
 0.0.0 06.00.00 8086/29c0  host bridge
-0.1.0 03.00.00 1234/1111  vga
+0.1.0 03.00.00 1234/1111  vga  bochs
 0.2.0 02.00.00 8086/10d3  ethernet
 0.3.0 01.00.00 1af4/1001  scsi  irq msix  sdV0
 0.31.0 06.01.00 8086/2918  isa bridge

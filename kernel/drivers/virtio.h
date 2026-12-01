@@ -69,6 +69,7 @@ struct Vdev {
 Vdev*	vdevopen(Pcidev*, int type);		/* nil if it isn't a modern virtio device of that type */
 uvlong	vdevfeatures(Vdev*);			/* what the device offers */
 u8	vdevcfg8(Vdev*, int off);		/* its own configuration; 0 outside it */
+void	vdevcfgw8(Vdev*, int off, u8 v);
 u32	vdevcfg32(Vdev*, int off);
 u64	vdevcfg64(Vdev*, int off);
 int	vdevstart(Vdev*, uvlong features, int nvq, int size, char *name);	/* agree, set up queues; -1 if refused */

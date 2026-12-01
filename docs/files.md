@@ -45,7 +45,7 @@ manage many units (disks, network interfaces, serial ports) list them as directo
 | `#H` Hearth | `/` | `ctl`; a directory per attached file system |
 | `#S` storage | `/dev` | `sdC0/` (AHCI controller C, port 0), `sdN0/` (NVMe), `sdV0/` (virtio), `sdU0/` (USB), `sdD0/` (IDE): `ctl`, `data`, and one file per partition by GPT name (`esp`, `hearth`, `p3`...) |
 | `#v` video | `/dev` | `fb` (the pixels), `fbctl`, `backlight` |
-| `#m` pointer | `/dev` | `mouse`, `touch`, `cursor`, `pointerctl` (only `mouse` until N8) |
+| `#m` pointer | `/dev` | `mouse`, `cursor`, `pointerctl`; `touch` with the hardware for it |
 | `#A` audio | `/dev` | `audio`, `audioctl`, `audiostat` |
 | `#t` serial | `/dev` | `eia0`, `eia0ctl`, `eia0status`... |
 | `#l` Ethernet | `/net` | `ether0/`: `clone`, `addr`, `ctl`, `stats`, `ifstats`, `N/data`, `N/ctl`, `N/type` |
@@ -247,11 +247,13 @@ program:
 ```
 
 With no options it gives a copy of the namespace and of the environment without `#S`, `#u`, `#P`, `#k`, `#s`, `#g`,
-`/proc` and `/srv` (the devices masked, their binds and what's at the two directories taken out), and with
+`#v`, `#m`, `/proc` and `/srv` (the devices masked, their binds and what's at the two directories taken out), and with
 `nomount`. `/srv` goes because posts are one directory for the whole machine: a program that can open one has the
 server's whole tree over 9P without mounting anything, and one that can remove one can post its own in its place. A
 sandbox that needs a server gets it mounted, not posted. `#g` goes for the same reason: its segments are one
-directory for the machine, and any program that can name one can read and write every other program's memory in it. `-nonet` takes `#I`, `#l` and what's at `/net` away too.
+directory for the machine, and any program that can name one can read and write every other program's memory in it. The
+screen and the pointer (`#v`, `#m`) are the owner's: a program that could attach the one could draw anything, a prompt for a passphrase
+say, and read everything shown. `-nonet` takes `#I`, `#l` and what's at `/net` away too.
 
 `-ro dir` mounts a read-only view of `dir` over it: `rofs`, a small file server that passes reads through to the
 tree as its own copy of the namespace shows it and refuses every change (`file system read-only`), its files showing

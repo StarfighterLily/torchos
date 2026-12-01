@@ -1,0 +1,74 @@
+Torch x86_64
+Torch: light it and see.
+% cat /dev/fbctl
+mode 1280 800 32 x8r8g8b8
+stride 5120
+unblank
+# driver virtio-gpu, which can change the mode
+% echo mode 1366 768 32 >/dev/fbctl; cat /dev/fbctl
+mode 1366 768 32 x8r8g8b8
+stride 5464
+unblank
+# driver virtio-gpu, which can change the mode
+% echo mode 32 32 32 >/dev/fbctl
+echo: write error: no such mode
+% echo mode 9000 9000 32 >/dev/fbctl
+echo: write error: out of memory
+% for(i in 1 2 3 4 5 6) { echo mode 1920 1080 32 >/dev/fbctl; echo mode 640 480 32 >/dev/fbctl }
+% # past what the boot said, whose times and sizes no picture could hold
+% for(i in 1 2 3 4 5 6 7) { echo; echo; echo; echo; echo; echo; echo $i }
+
+
+
+
+
+
+1
+
+
+
+
+
+
+2
+
+
+
+
+
+
+3
+
+
+
+
+
+
+4
+
+
+
+
+
+
+5
+
+
+
+
+
+
+6
+
+
+
+
+
+
+7
+% echo mode 1024 768 32 >/dev/fbctl; echo blank >/dev/fbctl; echo unblank >/dev/fbctl; echo flush 1 2 3 >/dev/fbctl
+echo: write error: unknown control message: flush 1 2 3
+% prompt=('; ' ' ') lantern &
+% while(! test -e /n/lantern/1/text) sleep 0.1; while(! ~ ';' `{cat /n/lantern/1/text}) sleep 0.1
+% echo delete >/n/lantern/1/ctl; while(test -e /srv/lantern) sleep 0.1; sleep 0.3
+% exit

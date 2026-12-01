@@ -1,0 +1,230 @@
+Torch x86_64
+Torch: light it and see.
+% echo mode 1024 768 32 >/dev/fbctl
+% fn text { cat /n/lantern/$1/text }
+% fn upto { while(! ~ $2 `{cat /n/lantern/$1/text}) sleep 0.1 }
+% fn new { echo new $* >/n/lantern/new; while(! test -e /n/lantern/$n/text) sleep 0.1 }
+% fn key { for(k) { echo d $k $k; echo u $k } >/n/lantern/kbd }
+% lantern echo first';' cat &
+% while(! test -e /n/lantern/1/text) sleep 0.1; upto 1 first
+% ls /n/lantern; ls /n/lantern/1; cat /n/lantern/1/ctl
+1/
+kbd
+mouse
+new
+snarf
+stat
+ctl
+image
+label
+text
+wait
+size 660 408
+move 16 16
+label 'echo first; cat'
+shown
+current
+% # a window running a command, told where
+% n=2 new -r 300 200 400 200 'echo a window; ls /dev/win; cat /dev/win/ctl; cat'
+% upto 2 current; text 2
+a window
+ctl
+image
+label
+text
+wait
+size 400 200
+move 300 200
+label 'echo a window; ls /dev/win; cat /dev/win/ctl; cat'
+shown
+current
+% echo size 500 300 >/n/lantern/2/ctl; echo move 320 240 >/n/lantern/2/ctl; cat /n/lantern/2/ctl
+size 500 300
+move 320 240
+label 'echo a window; ls /dev/win; cat /dev/win/ctl; cat'
+shown
+current
+% echo 'label ''it''''s here''' >/n/lantern/2/ctl; cat /n/lantern/2/label; echo; cat /n/lantern/2/ctl
+it's here
+size 500 300
+move 320 240
+label 'it''s here'
+shown
+current
+% echo -n plain >/n/lantern/2/label; echo hidden >/n/lantern/2/ctl; cat /n/lantern/2/ctl /n/lantern/1/ctl
+size 500 300
+move 320 240
+label plain
+hidden
+size 660 408
+move 16 16
+label 'echo first; cat'
+shown
+current
+% echo shown >/n/lantern/2/ctl; echo current >/n/lantern/2/ctl; echo top >/n/lantern/2/ctl
+% key h i; echo d enter >/n/lantern/kbd; upto 2 hi; text 2 | cat >/tmp/t; tail=`{wc -l /tmp/t}; echo $tail(1)
+13
+% replay /n/lantern
+/n/lantern/N/ctl
+% echo help >/n/lantern/2/ctl; cat /n/lantern/2/ctl
+size w h
+move x y
+label text
+hidden
+shown
+current
+top
+bottom
+flush x y w h
+delete
+% # what's refused
+% echo frob >/n/lantern/2/ctl
+echo: write error: unknown control message: frob
+% echo size 9 >/n/lantern/2/ctl
+echo: write error: unknown control message: size 9
+% echo size 9000 100 >/n/lantern/2/ctl
+echo: write error: window too big
+% echo move here 5 >/n/lantern/2/ctl
+echo: write error: not a number: here
+% echo old >/n/lantern/new
+echo: write error: unknown control message: old
+% echo new -r 1 2 3 >/n/lantern/new
+echo: write error: bad rectangle
+% echo q enter >/n/lantern/kbd
+echo: write error: bad key
+% echo m 1 >/n/lantern/mouse
+echo: write error: bad mouse
+% cat /n/lantern/9/ctl
+cat: /n/lantern/9/ctl: file does not exist
+% cat </n/lantern/mouse
+rc: /n/lantern/mouse: permission denied
+% echo 4 >/n/lantern/4
+rc: /n/lantern/4: mounted directory forbids creation
+% # the least a window can be
+% n=3 new -r 0 0 1 1 sleep 100
+% cat /n/lantern/3/ctl; echo delete >/n/lantern/3/ctl; ls /n/lantern
+size 100 40
+move 0 0
+label 'sleep 100'
+shown
+current
+1/
+2/
+kbd
+mouse
+new
+snarf
+stat
+% # programs that draw: their pixels, and what happens to them
+% n=4 new -r 600 60 300 300 clock -t 36610
+% echo size 200 250 >/n/lantern/4/ctl; echo move 700 10 >/n/lantern/4/ctl
+% ls /n/seg | wc -l; key q; while(test -e /n/lantern/4/text) sleep 0.1; ls /n/seg | wc -l
+      1
+      0
+% screenshot /tmp/s.png; img -9 /tmp/s.png >/tmp/s.9; img -p /tmp/s.9 >/tmp/t.png; cmp /tmp/s.png /tmp/t.png && echo the same
+the same
+% screenshot -w 2 /tmp/w.png
+% n=5 new -r 40 400 10 10 img /tmp/w.png
+% key q; while(test -e /n/lantern/5/text) sleep 0.1
+% img /tmp/w.png
+img: no window: fd out of range or not open
+% img /lib/motd
+img: /lib/motd: not an image
+% # a window is for text again once the program that drew in it has ended
+% n=6 new -r 40 300 300 150 'echo before; img /tmp/w.png; echo after; cat'
+% key q; upto 6 after; text 6
+before
+after
+% echo delete >/n/lantern/6/ctl
+% # wait says what happens to a window
+% n=7 new -r 0 500 300 100 cat
+% cat /n/lantern/7/wait >/tmp/w &
+% sleep 0.5; echo move 5 510 >/n/lantern/7/ctl; echo size 320 110 >/n/lantern/7/ctl; echo hidden >/n/lantern/7/ctl; sleep 0.5
+% echo delete >/n/lantern/7/ctl; wait $apid; cat /tmp/w
+move 5 510
+resize 320 110
+hidden
+deleted
+% # consctl: unechoed, and raw; each till it's closed
+% n=8 new -r 0 500 400 150 '{ echo echo off >[1=3]; echo -n secret:; x=`{read}; } >[3]/dev/consctl; echo got $x; { echo rawon >[1=3]; keys; echo rawon >[1=3]; } >[3]/dev/consctl; cat'
+% upto 8 'secret:'; key s e s a m e; echo d enter >/n/lantern/kbd; upto 8 sesame; sleep 0.5; key a b; echo d up >/n/lantern/kbd; echo d lctl >/n/lantern/kbd; key d; echo u lctl >/n/lantern/kbd; key q
+% sleep 1; key o k; echo d enter >/n/lantern/kbd; upto 8 ok; sleep 0.3; text 8
+secret:got sesame
+61
+62
+ef 80 a2
+04
+ok
+ok
+% echo delete >/n/lantern/8/ctl
+% # lines longer than a window, tabs, \b and \r, and UTF-8 in pieces
+% n=9 new -r 20 350 260 300 'for(i in 1 2 3) echo -n abcdefghijklmnopqrstuvwxyz; echo; wintest text; cat'
+% text 9; echo; echo delete >/n/lantern/9/ctl
+abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyz
+pieces 日本
+bad ��(
+abXY
+up
+once
+
+return
+done
+a	b	c
+	tab
+nothing
+no newline
+% # a program using its window's files
+% echo -n >/tmp/f; n=10 new -r 20 100 300 200 'wintest files /tmp/f'
+% while(! ~ done `{cat /tmp/f}) sleep 0.2; cat /tmp/f
+no window is named 0: ok
+its size is what was asked: ok
+kbd is open once: ok
+mouse is open once: ok
+new pixels are 0: ok
+flushed outside it: ok
+ready
+mouse 36 4 0
+mouse 36 4 1
+mouse -22 -124 1
+mouse -22 -124 0
+key a down 41
+key a up 0
+key enter down a
+key enter up a
+key c down 3
+key c up 3
+resized: ok
+resized often: ok
+only one is kept: ok
+kbd is free again: ok
+a label: ok
+label a label
+done
+% n=11 new -r 20 100 300 200 wintest shapes
+% key q; while(test -e /n/lantern/11/text) sleep 0.1
+% # the menu: Delete, and the window picked
+% fn mouse { echo m $* >/n/lantern/mouse }
+% mouse 900 100 4; mouse 900 166 4; mouse 900 166 0; mouse 400 250 1; mouse 400 250 0; sleep 0.3; ls /n/lantern
+1/
+kbd
+mouse
+new
+snarf
+stat
+% # another Lantern can't have the screen
+% lantern
+lantern: the screen: file in use
+% mouse 100 20 1; mouse 200 60 1; mouse 200 60 0; cat /n/lantern/1/ctl
+size 660 408
+move 116 56
+label 'echo first; cat'
+shown
+current
+% echo delete >/n/lantern/1/ctl; while(test -e /srv/lantern) sleep 0.1; sleep 0.5; ls /n/lantern /n/seg /srv; ps | wc -l; cat /dev/fbctl | wc -l
+/n/lantern:
+/n/seg:
+/srv:
+tmp
+      6
+      4
+% exit

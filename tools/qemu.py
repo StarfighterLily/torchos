@@ -9,6 +9,7 @@
                                                  with another kernel command line (makes build/ARCH/run.img)
     python tools/qemu.py --headless --type "echo hi" --type exit
                                                  type at rc, each line at a prompt
+    python tools/qemu.py --accel whpx            with the host's acceleration, for measuring
     python tools/qemu.py --devhost               with build/share of this host's at /n/host
     python tools/qemu.py --debug                 wait for a debugger on port 1234 (gdb or lldb)
     python tools/qemu.py --log-int               log every interrupt and reset to build/qemu.log
@@ -72,9 +73,10 @@ def ppm_to_png(ppm, png):
         fields.append(data[at:end])
         at = end + 1
     width, height = int(fields[1]), int(fields[2])
+    stride = (len(data) - at) // height     # QEMU pads a row to a multiple of 4 bytes, which PPM has no word for
     raw = bytearray()
     for y in range(height):
-        raw += b"\0" + data[at + y * width * 3:at + (y + 1) * width * 3]
+        raw += b"\0" + data[at + y * stride:at + y * stride + width * 3]
 
     def chunk(kind, body):
         return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body))
@@ -95,8 +97,9 @@ class Qemu:
     """
 
     def __init__(self, image, arch="x86_64", fw="bios", smp=1, mem="512M", extra=(), workdir=None,
-                 log_int=False, debug=False, reboot=False):
+                 log_int=False, debug=False, reboot=False, accel="tcg,tb-size=128"):
         self.image = image
+        self.accel = accel
         self.arch = arch
         self.fw = fw
         self.smp = smp
@@ -119,10 +122,10 @@ class Qemu:
         exe, share = find_qemu(self.arch)
         # tb-size: QEMU otherwise commits 1 GB per machine for translated code, and four at once
         # then need more than this host has to give (seen as "allocate ... for jit buffer")
-        args = [exe, "-M", "q35", "-accel", "tcg,tb-size=128", "-m", self.mem, "-smp", str(self.smp),
+        args = [exe, "-M", "q35", "-accel", self.accel, "-m", self.mem, "-smp", str(self.smp),
                 *(["-cdrom", self.image] if self.image.lower().endswith(".iso")      # an ISO is a CD
                   else ["-drive", f"format=raw,file={self.image}"]),
-                "-vga", "std",
+                *([] if "-vga" in self.extra else ["-vga", "std"]),
                 "-device", "isa-debug-exit,iobase=0xf4,iosize=0x04"]
         if not self.reboot:
             args += ["-no-reboot"]
@@ -225,6 +228,22 @@ class Qemu:
             return f"QEMU wouldn't move the mouse: {reply}"
         return None
 
+    def tablet(self, words, size):
+        """Put the tablet at x, y of a screen of this size, with the named buttons down; a problem, or None."""
+        x, y, down = int(words[0]), int(words[1]), words[2:]
+        events = [{"type": "abs", "data": {"axis": axis, "value": (v * 32768 + n - 1) // n}}
+                  for axis, v, n in (("x", x, size[0]), ("y", y, size[1]))]
+        events += [{"type": "btn", "data": {"down": b in down, "button": b}} for b in ("left", "middle", "right")]
+        reply = self.command("input-send-event", events=events)
+        for b in down:
+            if b.startswith("wheel") and reply is not None and "error" not in reply:
+                for press in (True, False):
+                    reply = self.command("input-send-event", events=[{"type": "btn", "data": {"down": press, "button": b}}])
+        if reply is None or "error" in reply:
+            return f"QEMU wouldn't move the tablet: {reply}"
+        time.sleep(0.05)
+        return None
+
     def text(self):
         with self.lock:
             return self.output.decode("utf-8", errors="replace")
@@ -301,6 +320,7 @@ def main():
     ap.add_argument("--debug", action="store_true", help="stop at reset and wait for a debugger on port 1234")
     ap.add_argument("--nic", choices=["virtio-net-pci", "e1000", "none"], default="virtio-net-pci", help="the network card")
     ap.add_argument("--devhost", action="store_true", help="serve build/share to it (u9srv.py), for /n/host")
+    ap.add_argument("--accel", default="tcg,tb-size=128", help="whpx on Windows (Hyper-V), kvm on Linux: for measuring; the tests are emulated")
     ap.add_argument("--log-int", action="store_true", help="log interrupts and resets to build/qemu.log")
     a = ap.parse_args(argv)
 
@@ -325,7 +345,7 @@ def main():
     if not os.path.exists(image):
         sys.exit(f"qemu.py: no {image}: build first")
 
-    q = Qemu(image, a.arch, a.fw, a.smp, a.mem, extra, log_int=a.log_int, debug=a.debug)
+    q = Qemu(image, a.arch, a.fw, a.smp, a.mem, extra, log_int=a.log_int, debug=a.debug, accel=a.accel)
     if not a.headless:
         args = q.machine_args("run") + ["-serial", "stdio"]
         sys.exit(subprocess.call(args))

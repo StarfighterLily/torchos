@@ -1,0 +1,65 @@
+.TH CLOCK 1
+.SH NAME
+clock, img, screenshot, wintest \- pictures in windows, and of them
+.SH SYNOPSIS
+.B clock
+[
+.B -t
+.I seconds
+]
+.br
+.B img
+[
+.B -9p
+] [
+.I file
+]
+.br
+.B screenshot
+[
+.B -w
+.I window
+]
+.I file.png
+.br
+.B wintest
+.I what ...
+.SH DESCRIPTION
+.I Clock
+shows the time (UTC) as a clock's face in its window of
+.IR lantern (1)'s;
+with
+.BR -t ,
+that many seconds after 1970, and it doesn't go.
+.PP
+.I Img
+shows a picture, a PNG or an uncompressed Plan 9 image, from the
+.I file
+or standard input: as it is, or smaller if it wouldn't fit. With
+.B -9
+it writes it as a Plan 9 image on standard output instead, and with
+.B -p
+as a PNG; these need no window.
+.PP
+.I Q
+ends both.
+.PP
+.I Screenshot
+writes what's on the screen, or the part of it where a window is, as a PNG.
+.PP
+.I Wintest
+checks what programs in windows can do; the cases
+.B os_wm2
+and
+.B screen_fb
+run it.
+.B "wintest scroll"
+.I n
+says how many lines a second a window shows, and
+.B "wintest drag"
+.I ms
+how many times a second one is painted as it's dragged.
+.SH SEE ALSO
+.IR lantern (1),
+.IR gfx (2),
+.IR fb (3)

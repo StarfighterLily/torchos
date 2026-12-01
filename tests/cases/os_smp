@@ -26,7 +26,7 @@ kill $a; wait $a; echo $status
 echo killtree >/proc/$b/ctl; wait $b; echo $status
 for(i in 1 2 3 4) { count > /dev/null & }
 for(i in 1 2 3 4) echo still here $i
-sleep 1; kill count; wait; ps | wc -l
+sleep 1; kill count; wait; sleep 0.5; ps | wc -l
 cat /dev/random > /dev/null &
 ls /lib
 spin 4 20

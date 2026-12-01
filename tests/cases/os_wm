@@ -1,0 +1,135 @@
+# os_wm: Lantern (N8), Flare's os_wm in native form: rc in windows, typed ahead and edited on the keyboard, Ctrl+C at a read,
+# Super+Enter and Super+Tab, the menu's New and a window swept out, one dragged by its title and one resized by its corner,
+# text selected, snarfed, pasted and sent, the wheel; with QEMU's keyboard and tablet. What the screen shows is compared too.
+cmdline: root=rom nonet
+qemu: -device virtio-tablet-pci
+timeout: 180
+expect: torch: virtio-input: vinput0: a tablet
+---
+echo mode 1024 768 32 >/dev/fbctl
+fn text { cat /n/lantern/$1/text }
+fn upto { while(! ~ $2 `{cat /n/lantern/$1/text}) sleep 0.1 }
+prompt=('; ' ' ') lantern &
+while(! test -e /n/lantern/1/text) sleep 0.1; upto 1 ';'
+\p
+\shot start
+\K e c h o spc shift-h e l l o ret
+upto 1 Hello; text 1; echo
+# typed ahead of cat, then a line edited, history, Ctrl+C at cat's read
+\p
+\K c a t ret
+\w500;
+\K o n e ret t w x backspace o left left shift-t end ret
+upto 1 tTwo
+\p
+\K ctrl-c
+\w500;
+\K up up ret
+\w500;
+text 1; echo
+\p
+\K meta_l-ret
+while(! test -e /n/lantern/2/text) sleep 0.1; upto 2 ';'
+\p
+\w300;
+\K e c h o spc s e c o n d ret
+upto 2 second; text 2; echo; cat /n/lantern/2/ctl
+\p
+\K meta_l-tab
+\w500;
+cat /n/lantern/1/ctl
+\p
+\shot two
+# the menu's New, and a window swept out from 500,400 to 900,700
+\p
+\M 800 300
+\M 800 300 right
+\M 800 306 right
+\shot menu
+\M 800 306
+\M 500 400
+\M 500 400 left
+\M 700 600 left
+\M 900 700 left
+\M 900 700
+while(! test -e /n/lantern/3/text) sleep 0.1; upto 3 ';'
+cat /n/lantern/3/ctl
+# dragged by its title; resized by its corner
+\p
+\M 600 410
+\M 600 410 left
+\M 580 330 left
+\M 560 310 left
+\M 560 310
+\M 858 598
+\M 858 598 left
+\M 800 500 left
+\M 760 450 left
+\M 760 450
+\w500;
+cat /n/lantern/3/ctl
+\p
+\K e c h o spc a l p h a spc b e t a ret
+upto 3 beta
+\p
+\shot moved
+# a word selected by a double click and snarfed; pasted; then a line sent
+\p
+\M 530 358
+\M 530 358 left
+\M 530 358
+\M 530 358 left
+\M 530 358
+\M 530 358 middle
+\M 530 404 middle
+\M 530 404
+\M 530 420
+\M 530 420 left
+\M 530 420
+cat /n/lantern/snarf; echo
+\p
+\M 530 358 middle
+\M 530 384 middle
+\M 530 384
+\w300;
+\K home e c h o spc end ret
+\w300;
+text 3; echo
+echo -n 'echo sent' >/n/lantern/snarf
+\p
+\M 530 440
+\M 530 440 left
+\M 530 440
+\M 530 440 middle
+\M 530 506 middle
+\M 530 506
+upto 3 sent; text 3; echo
+\p
+\shot sent
+# the wheel: back, and forward
+\p
+\K f o r shift-9 i spc i n spc 1 spc 2 spc 3 spc 4 spc 5 spc 6 spc 7 spc 8 spc 9 shift-0 e c h o spc l i n e spc shift-4 i ret
+\w800;
+\M 600 400 wheel-up
+\M 600 400 wheel-up
+\shot back
+\M 600 400 wheel-down
+\M 600 400 wheel-down
+\shot forward
+# the menu's Delete, with a window picked; Super+Q; and the last shell's exit ends Lantern
+\p
+\M 900 100 right
+\M 900 166 right
+\M 900 166
+\M 600 400 left
+\M 600 400
+\w500;
+ls /n/lantern
+\p
+\K meta_l-q
+\w500;
+ls /n/lantern
+\p
+\K e x i t ret
+while(test -e /srv/lantern) sleep 0.1; sleep 0.3; ls /n/lantern /srv; ps | wc -l
+exit

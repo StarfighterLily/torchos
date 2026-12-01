@@ -255,6 +255,13 @@ vdevcfg8(Vdev *d, int off)
 	return r8(d->dev, off);
 }
 
+void
+vdevcfgw8(Vdev *d, int off, u8 v)
+{
+	if(d->dev != nil && off >= 0 && (u32)off < d->devlen)
+		w8(d->dev, off, v);
+}
+
 u32
 vdevcfg32(Vdev *d, int off)
 {
