@@ -32,9 +32,8 @@ cat /lib/motd
 4. **`init`** then runs `rc -i` on the console (or Lantern, if `/adm/lantern` says so, which runs rc in its first
    window), and a `login` on each serial line that `/adm/serial` names. As on Flare, a shell that dies of a note
    (killed, a fault) is replaced; one that ends of itself (`exit`, Ctrl+D) shuts the system down cleanly (Hearth
-   synced, disks flushed, `power off` written to `/dev/power`). init can't be killed and ignores notes. As built (N5)
-   init just ends, and the kernel's shutdown puts Hearth on the disk and flushes the disks (`/dev/power` is still
-   owed).
+   synced, disks flushed, the machine turned off). init can't be killed and ignores notes. As built,
+   init just ends: the kernel's shutdown puts Hearth on the disk, flushes the disks, and turns the machine off if it can ([platforms.md](platforms.md), "ACPI").
 
 There's no login at the console (one owner, [design.md](design.md) principle 1). If `/adm/keys/machine` is encrypted,
 `tinderbox` asks for the passphrase on the console at startup; without it, the machine runs but can't make sealed

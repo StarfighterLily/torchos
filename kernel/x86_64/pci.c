@@ -62,8 +62,8 @@ ecamw(uchar *p, int width, u32 v)
 	}
 }
 
-int
-pciarchinit(void)
+static int
+pcihow(void)
 {
 	u32 old, v;
 
@@ -80,6 +80,16 @@ pciarchinit(void)
 	outl(Cfgaddr, old);
 	iunlock(&cfglock);
 	return v == Cfgenable ? 0 : -1;
+}
+
+int
+pciarchinit(void)
+{
+	int how;
+
+	how = pcihow();
+	amlinit();		/* AML looks at PCI's devices, and then drivers ask it which lines theirs are wired to */
+	return how;
 }
 
 /* where bdf's registers are in ECAM, or nil if that bus isn't in the window or can't be mapped */

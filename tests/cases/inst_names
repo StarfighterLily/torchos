@@ -1,0 +1,15 @@
+# inst_names: inst (N10) in the free space of a disk whose one partition, another system's, is called esp but isn't
+# an EFI system partition. inst makes an ESP after it, so two would be called esp, and #S calls them p1 and p2 instead:
+# inst must make FAT on p2, as the kernel names it. Then the disk alone is booted.
+cmdline: root=rom nonet
+timeout: 240
+disk: 160M gpt ahci
+part: linux 2048 43007 esp
+---
+inst
+echo sdC1 | inst -u 746f7263-6869-6e73-7400-000000000003 sdC1 free
+inst
+exit
+--- boot disk
+cat /dev/sdC0/ctl
+exit

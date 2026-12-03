@@ -16,9 +16,10 @@ device numbers, what kind of thing that class is
 .BR ethernet ,
 .BR "usb xhci" ...),
 how its interrupt comes
-.RB ( "irq msi"
+.RB ( "irq msi" ,
+.B "irq msix"
 or
-.BR "irq msix" )
+.BR "irq intx" )
 once a driver has turned it on, and the driver that has it, if one does.
 .B -v
 adds each window the function asks for, as

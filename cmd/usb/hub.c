@@ -5,8 +5,8 @@
 /*
  * usb/hub: a USB 2.0 hub's driver (usb(4)), run by usb/start (Universal
  * Serial Bus Specification 2.0, 11). Its ports are powered and watched;
- * the kernel is told, by the hub's ctl, what's plugged into one, once it
- * has been reset, and what's unplugged.
+ * the kernel is told, by the hub's ctl, that something's plugged into one, which
+ * it resets and looks at, and what's unplugged.
  *
  *	usb/hub device interface
  *
@@ -17,23 +17,15 @@
 
 enum {
 	/* features of ports (11.24.2, table 11-17), and the bits of a port's status and change (table 11-21) */
-	Freset	= 4,
 	Fpower	= 8,
 	Fcconnect = 16,
-	Fcreset	= 20,
 	Sconnect = 1<<0,
 	Senable	= 1<<1,
-	Sreset	= 1<<4,
-	Slow	= 1<<9,
-	Shigh	= 1<<10,
 	Cconnect = 1<<16,
 	Cenable	= 1<<17,
-	Creset	= 1<<20,
 
 	Settle	= 100,		/* ms something's plugged in before it's reset */
 	Pause	= 20,
-	Resetms	= 500,
-	Recover	= 20,
 	Tries	= 3,
 	Maxport	= 255,
 };
@@ -94,24 +86,12 @@ plugged(int p)
 			ms = 0;
 	}
 	for(i = 0; i < Tries; i++){
-		if(feature(p, Freset, 1) < 0)
-			return;
-		for(ms = 0; ; ms += Pause){
-			sleep(Pause);
-			s = status(p);
-			if((s & Creset) || !(s & Sconnect) || ms >= Resetms)
-				break;
-		}
-		ack(p);
-		if(!(s & Sconnect))
-			return;
-		if(!(s & Senable))
-			continue;
-		sleep(Recover);
-		if(usbctl(hub, "attach %d %s", p, s & Slow ? "low" : s & Shigh ? "high" : "full") == 0){
+		if(usbctl(hub, "reset %d", p) == 0){
 			there[p] = 1;
 			return;
 		}
+		if(!(ack(p) & Sconnect))
+			return;
 	}
 	fprint(2, "usb/hub %s: port %d: %r\n", hub->no, p);
 }

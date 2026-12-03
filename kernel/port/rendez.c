@@ -146,6 +146,23 @@ tsleepkeep(Rendez *r, int (*cond)(void*), void *arg, u64 ms)
 }
 
 /*
+ * A wait for the hardware to have forgotten something, of ms at least. A
+ * note that came while the process ran ends a sleep at once, so there may
+ * be several.
+ */
+void
+waitms(u64 ms)
+{
+	Rendez r;
+	u64 end, now;
+
+	memset(&r, 0, sizeof r);
+	end = archns() + ms*1000000;
+	while((now = archns()) < end)
+		tsleepkeep(&r, return0, nil, (end - now + 999999)/1000000);
+}
+
+/*
  * QLock: a lock held across waiting. One that's taken puts the process at
  * the end of the queue, and qunlock hands the lock straight to the first
  * waiting, so nobody can take it out of turn.

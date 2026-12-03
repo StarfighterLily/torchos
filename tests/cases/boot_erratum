@@ -1,0 +1,7 @@
+# boot_erratum: a CPU of the family with the division erratum (N10, the laptop): the kernel says it has seen to it. Not a
+# virtual CPU, as far as it knows, so it has no way to end QEMU: the test restarts the machine, which ends it.
+cmdline: root=rom test=lastlog
+qemu: -cpu qemu64,vendor=AuthenticAMD,family=18,-hypervisor
+exit: 0
+expect: torch: cpu: division made safe \(erratum 665\)
+---

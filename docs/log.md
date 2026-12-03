@@ -17,7 +17,7 @@ What was done, what was found, and what moved, milestone by milestone, newest la
 | N7 The network | Done: QEMU (virtio-net, e1000) and VirtualBox (its 82540EM), BIOS and UEFI: `#l`; `#I` (ARP, IPv4, ICMP, UDP, TCP, loopback), TCP's engine fuzzed on the host; `ipconfig`, `cs`, `dns`, `ndbq`, `timesync`, `listen`, `dial`, `call`, `ping`, `netstat`, `hget`, `snoopy`; `import` and `export` unsealed, `devhost=`, `u9srv.py`; `netlog`; `nettest`, `tcptest`. **Owed**: SACK; IPv6; interrupts for the e1000 (N10's `_PRT`); a Linux peer on a bridged network |
 | N8 Lantern | Done: QEMU (its VGA, virtio-gpu, virtio-input) and VirtualBox (its VGA), BIOS and UEFI: `#v` (the screen as a file and a segment, modes, blanking), `#m` (the wheel, absolute devices, the console's cursor, `pointerctl`); `libgfx` with fonts and PNG, checked on the host; `lantern`, `clock`, `img`, `screenshot`, `wintest`; Flare's `os_wm` and `os_wm2` in native form, with screenshots; `/adm/lantern`. a proportional font, Unifont behind every font, and every image carrying the notices its third-party parts ask for. **Owed**: `touch` (N12); the backlight (N10) |
 | N9 USB | Done: QEMU (its xHCI: keyboard, mouse, tablet, disk, network adapter, hubs, each unplugged in use) and VirtualBox (its xHCI: keyboard, disk, tablet; it has no USB network adapter), BIOS and UEFI: xHCI, `#u`, `libusb`, `usb/start kb mouse disk ether hub probe`; `kbdin`, `mousein`, `sdctl`, `nic`; the root on a USB disk. **Owed**: isochronous endpoints; SuperSpeed hubs; CLEAR_TT_BUFFER; keyboards' lights; disks with several units; a real adapter of NCM's; OHCI and EHCI with N10's laptop |
-| N10 The old laptop | Surveyed, and N9's image boots on it to rc and Lantern ([hw/laptop.md](hw/laptop.md)); nothing built |
+| N10 The old laptop | **Done** ([hw/laptop.md](hw/laptop.md), runs 1 to 4): erratum 665 and the MTRRs; uACPI (INTx, power off, the button, `/dev/power`, the backlight); RTL8168; EHCI and OHCI; `inst`; `debug=step`, `debug=early`. `pair` moved to N13 |
 | N11 onwards | Not started |
 
 ## 2026-11-16: N0, and the first part of N1
@@ -2543,3 +2543,78 @@ and N10's drivers in [roadmap.md](roadmap.md) and [platforms.md](platforms.md) a
 ### Next
 
 N10: the erratum and the MTRRs; RTL8169 and `netlog`; uACPI and `_S5`.
+
+## 2026-12-01: N10, the drivers
+
+### Done
+
+- **The CPU**: erratum 665 (`arch.c`), and the MTRRs of every CPU made the first's (`mtrr.c`). `archexit` is for virtual machines alone.
+- **uACPI** 7.0.0 in `third_party/uacpi` (decided in N0's documents; built without UBSan or our warnings), `x86_64/uacpi.c` under it and `x86_64/aml.c` over it: `_PRT` and INTx (`pcilineenable`: the e1000 is polled no more),
+  `\_S5`, the power button, an embedded controller, the battery, adapter and lid (`/dev/power`, power(1)), the backlight. `acpi=off` does without.
+- **The machine's end**: process 1's, `off`, `reboot` and the power button all put the disks in order first; a machine that can be turned off is.
+- **RTL8168** (`drivers/rtl8169.c`), with QEMU's RTL8139C+ to test it by.
+- **EHCI and OHCI** (`drivers/ehci.c`, `ohci.c`), by one's handing to the other too; memory below 4 GB (`pagealloclow`); a hub's port reset by the kernel (`reset`, in place of `attach`).
+- **`debug=step` and `debug=early`**.
+- **`inst`** (`cmd/inst.c`, inst(8)): a whole disk, or the free space of a GPT beside what's there (its ESP used, another system's
+  partitions asked about); the GPT, Limine's BIOS stages in sector 0 and after both copies' entries (cut to 52), `mkfat`,
+  `mkhearth` from the boot image, the kernel and Limine on the ESP. What it copies is the running system's: `/dev/boot`
+  (`#P`'s new `boot/`, the kernel's file and the modules where the loader put them) and `/lib/limine` (made by `tools/mklimine.py`),
+  since an ISO's files can't be read. `torchrun.py`'s `--- boot disk` boots the disk a case wrote, and checks both GPT copies,
+  Hearth and the ESP after each boot.
+- **Cases**: `boot_erratum boot_step net_rtl8139 power_off usb_ehci usb_ohci usb_comp power_reboot inst_disk inst_free inst_names`.
+
+### Found
+
+- **The HP laptop's AML, run on the PC** against faked hardware, is the nearest thing to the machine: [hw/laptop.md](hw/laptop.md) has what it said. It found that AML reaches PCI's
+  configuration space as memory (which AMD wants done by `eax`), and that AML can wait for many seconds: so it's not run with the big lock held.
+- **OHCI may write back a head it read a while ago** (QEMU's does, after every look): the driver's first version wrote heads, and lost transfers. Only the tail is the driver's.
+- QEMU's OHCI stops with an unrecoverable error at a TD of more than 33 packets in a frame. Ours have 32 at most.
+- A halted EHCI QH has a next still: cleared before the halt is, or the controller goes on to it.
+- **The kernel review** found: a note that comes while a process runs ends its next `tsleepkeep` at once, so the wait for a controller to forget something (xHCI's too) could be none, and its memory be given
+  back in use (`waitms` now); an EHCI or OHCI given up on that went on doing DMA; an embedded controller written off after one slow answer; a device that failed to enumerate left enabled, to answer
+  at an address another is given; the RTL8168's interrupt lost under a flood; a line masked for a storm whose drivers weren't polled (they are, at the tick), and a storm of slow handlers that was never noticed
+  (it goes by the time they take as well); `_PTS` run with the big lock and after the disks were seen to; AMD's SYSCFG not compared between CPUs. Fixed, with the rest of it, but that there's no memory below 4 GB kept back.
+- **QEMU's OHCI never says that a device isn't there**: a transfer to one unplugged as it was being looked at took its 5 seconds, with the process that watches the ports waiting for it. A port's change ends them now. Found by `usbsoak.py`,
+  which has `--hc` for the controller.
+- `test=mem` holds the big lock for minutes, and the `acpi` process wanted it to begin (`mem_gbpages` on 4 CPUs: `biglock: stuck`): the test lets such things go first.
+- `disk_boot` and `fat_files` failed `fatck` once, in a run beside another that had been started by mistake and was making the same images. Neither has since.
+- A mouse in QEMU that's clicked and unplugged in the same moment has its click lost on OHCI, which looks every 8 ms (xHCI is told): `usb_mouse` unplugs too soon to be run there.
+- **VirtualBox 7.2 (on Hyper-V) now and then never finishes a power off the guest asked for**: 3 of 60 S5s stopped between `OFF` and `DESTROYING`, and after
+  that VBoxSVC answered nothing, so `test-vbox` waited for hours. All three were when `vbox.py` closed the serial line as the guest turned itself off
+  (and in one, sent a `poweroff` as well, which VirtualBox refused). It now waits for the machine to be off, then closes the line; a hang that happens
+  anyway fails the case and every one after it at once, saying so. Ending `VBoxSVC` lets the stuck machines go (`taskkill` isn't on Git Bash's path:
+  `Stop-Process` from PowerShell). The run after it had none. `power_off` and `power_reboot` are QEMU's: in VirtualBox every case ends in S5, and a reset boots again (both were seen to).
+
+- **On the laptop** (run 2 in [hw/laptop.md](hw/laptop.md)): EHCI and OHCI (the right ports, the camera), the RTL8168E-VL (DHCP, `hget`), the embedded
+  controller, battery, adapter, lid and backlight all work, and `torture all` passes. What it found: firmware `Notify`s every change, and uACPI
+  says so on the console when no one listens (a handler on the root now); HP's `_BQC` is wrong until the first `_BCM` (100 is set at start); the battery's
+  "holds" went from 13% to 34% when unplugged: the battery's gauge changed its estimate of what it holds (run 3's `capacity` line,
+  which `/dev/power` has now, shows the firmware's numbers), and Torch reports it as it is.
+
+- **`usb_disk`, `usb_ehci` and `usb_ohci` raced Hearth's commit**, every 5 s: they unplugged the disk with `cp /bin/ed` not synced, and
+  if the commit came before the case's next `cp`, it failed on the gone disk and the file system said it was damaged, where the
+  transcript has the `sync` failing. Both are right. `usb_ohci` on BIOS lost the race twice in one day; they sync before unplugging now.
+- **A VirtualBox disk's model is `VBOX HARDDISK`**: `inst`'s output names it, so `torchrun.py` reads it there as QEMU's.
+- **The kernel-reviewer on `inst`**: it named partitions as `#S` does only for one duplicate (`#S` finds all of them first), and
+  counted entries `#S` leaves out; a rerun on another system's `limine.conf` left the old Torch entry first. Fixed, with `inst_names`.
+
+### Results
+
+With `inst`: `test-all` 238 passed (BIOS and UEFI); `test-smp` 119; `test-vbox` 142 passed, 96 skipped; `hosttest` 63; `usbsoak.py` clean
+for 6 more seeds across `--hc xhci`, `both` and `ohci` (before `inst`, which changed no USB code). Budget: `port/` 27,875 of 30,000,
+`x86_64/` 4,285 of 8,000.
+
+### Accepted for now
+
+- **What can't be tested here**: split transactions (an EHCI's high speed hub with a slower device behind it: QEMU has no such hub), the RTL8168 itself, an embedded controller, a battery, a panel. They're the laptop's to show.
+- A transfer on EHCI or OHCI is copied, and goes 16 KB (or 32 packets) at a time.
+- An RTL8168 of a revision not in the driver's list is left alone.
+- Memory below 4 GB isn't kept back for controllers that reach no other: with none left, a USB 2 device's endpoints fail to open.
+
+### Next
+
+**N10 is done**: run 4 ([hw/laptop.md](hw/laptop.md)) installed to a second stick, booted it, pulled its plug and found Hearth clean;
+the internal disk's table was read and not written. The checklist's "`pair` with a VM" moved to N13, where `pair` is built (the
+owner's decision). Left for when there's a chance: `import` of a VM's files from the laptop. No `ash` partition from `inst` until Ash
+is built (N13). Worth doing: `inst`'s list could mark the disk the machine started from (Limine says which: the boot file's MBR id or
+GPT UUID), since two sticks of one model looked alike there. Next is N11.

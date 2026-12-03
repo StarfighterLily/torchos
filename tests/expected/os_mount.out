@@ -54,7 +54,7 @@ read: -1 i/o on hungup channel
 ls /n: i/o on hungup channel
 unmount: 0
 mount -a: 0
-ls /n: bad badstat big err font hello late log motd namespace ndb slow startup sub usbdb usbdb.root usbether w
+ls /n: bad badstat big err font hello late limine log motd namespace ndb slow startup sub usbdb usbdb.root usbether w
 cat /n/hello: hello, world
 create in the union: -1 mounted directory forbids creation
 ns: mount -c '#s/tmp' /tmp
@@ -128,10 +128,10 @@ mkdir: /tmp/x: file already exists
 % cat /tmp/nonesuch
 cat: /tmp/nonesuch: file does not exist
 % ps | wc -l
-      6
+      7
 % ramfs -m /n
 % ps | wc -l
-      7
+      8
 % echo second >/n/y
 % ls /n /tmp
 /n:
@@ -164,9 +164,9 @@ two
 % echo third >/n/z
 rc: /n/z: mounted directory forbids creation
 % mount -c /srv/two /n
-% for(i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20) if(! ~ `{ps | wc -l} 7) sleep 0.1
+% for(i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20) if(! ~ `{ps | wc -l} 8) sleep 0.1
 % ps | wc -l
-      7
+      8
 % echo third >/n/z
 % mount -a /srv/tmp /n
 % ls /n
@@ -200,7 +200,7 @@ host/
 lantern/
 seg/
 % ps | wc -l
-      7
+      8
 % ramfs -s tmp
 ramfs: post /srv/tmp: file already exists
 % mount /nonesuch /n

@@ -1,0 +1,9 @@
+Torch x86_64
+Torch: light it and see.
+% echo flub >/dev/power
+echo: write error: unknown control message: flub
+% echo help >/dev/power
+% cat /dev/power
+off
+reboot
+% echo off >/dev/power

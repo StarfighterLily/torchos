@@ -80,6 +80,15 @@ void	lapictimerhz(u32 count);	/* interrupt on Vtimer every count */
 /* ioapic.c */
 void	ioapicinit(void);
 int	ioapicenable(int irq, int vector);
+int	ioapicline(u32 gsi, int level, int low, int vector);	/* -1 if no IOAPIC has it */
+void	ioapicmask(u32 gsi);
+u32	ioapicsci(int irq, int *level, int *low);
+
+/* uacpi.c, what uACPI calls; aml.c, what calls it */
+void	uacpiwork(void);		/* what uACPI has put off, then wait for more */
+void	uacpikick(void);
+int	ecdue(void);
+void	amlinit(void);
 
 /* hpet.c */
 int	hpetinit(void);			/* 1 if there is one and it counts */
@@ -96,6 +105,13 @@ void	mmushot(void);
 
 /* arch.c */
 void	cpuinit(Mach*);
+int	virtualised(void);		/* a hypervisor says it's one */
+int	amdfamily(void);		/* 0 if it isn't AMD's */
+
+/* mtrr.c */
+void	mtrrinit(void);
+void	mtrrcpuinit(void);		/* another CPU's made the first's */
+void	mtrrsay(int cpu);		/* print whether they had to be */
 
 /* smp.c */
 void	smpinit(void);
@@ -110,7 +126,11 @@ void	tssrsp0(uintptr);
 extern usize cpusize;			/* bytes in a Cpu */
 void	trapstopped(int cpu);		/* print where a CPU was when archstop stopped it */
 int	vectorenable(int v, void (*f)(Ureg*, void*), void *arg, char *name);
+int	gsienable(u32 gsi, int level, int low, void (*f)(Ureg*, void*), void *arg, char *name);	/* an interrupt line, shared or not */
+void	linepoll(Ureg*);		/* at the first CPU's tick: those that are masked */
+int	scienable(int irq, void (*f)(Ureg*, void*), void *arg, char *name);	/* ACPI's own */
 
 /* drivers the PC always has, started by archdevices */
+int	uartkey(void);			/* a byte came, and is dropped */
 void	uartintr(void);			/* drivers/uart16550.c: take input */
 void	i8042init(void);		/* drivers/i8042.c */

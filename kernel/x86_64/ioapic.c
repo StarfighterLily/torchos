@@ -12,9 +12,9 @@
  * two registers in memory, an index and a window onto the register it
  * names. Each input has a 64-bit redirection entry (3.2.4).
  *
- * Only the sixteen ISA lines are routed here (the keyboard, the serial
- * port). PCI devices use MSI, which goes to the local APIC directly and
- * needs no routing table (docs/platforms.md).
+ * The sixteen ISA lines (the keyboard, the serial port) are routed here by
+ * the MADT, and those PCI's pins are wired to by AML's _PRT (aml.c), for
+ * devices with no MSI, which goes to the local APIC directly.
  */
 
 enum {
@@ -43,6 +43,7 @@ static struct {
 	int	n;		/* inputs */
 } ioapic[Maxioapic];
 static int nioapic;
+static Lock iol;		/* a register's index and its window, together */
 
 static u32
 ior(int i, int reg)
@@ -86,29 +87,67 @@ ioapicinit(void)
 int
 ioapicenable(int irq, int vector)
 {
-	u32 gsi, lo;
 	u16 flags;
-	int n;
+
+	/* ISA's way is edge triggered, active high, unless the firmware's table says otherwise */
+	flags = acpi.isa[irq].flags;
+	return ioapicline(acpi.isa[irq].gsi, (flags & Trigmask) == Triglevel, (flags & Polmask) == Pollow, vector);
+}
+
+/* the line the ISA interrupt is, and how it's asserted, for ACPI's own: low and level unless the MADT says otherwise (ACPI 6.5, 5.2.9) */
+u32
+ioapicsci(int irq, int *level, int *low)
+{
+	u16 flags;
+
+	*level = *low = 1;
+	if(irq >= Nisa)
+		return irq;
+	flags = acpi.isa[irq].flags;
+	if((flags & Trigmask) != 0)
+		*level = (flags & Trigmask) == Triglevel;
+	if((flags & Polmask) != 0)
+		*low = (flags & Polmask) == Pollow;
+	return acpi.isa[irq].gsi;
+}
+
+/* the IOAPIC that has the line, and which of its inputs it is in *n; -1 if none has */
+static int
+ioapicof(u32 gsi, int *n)
+{
+	for(int i = 0; i < nioapic; i++)
+		if(gsi >= ioapic[i].gsibase && gsi < ioapic[i].gsibase + ioapic[i].n){
+			*n = gsi - ioapic[i].gsibase;
+			return i;
+		}
+	return -1;
+}
+
+/* send line gsi to this CPU as vector */
+int
+ioapicline(u32 gsi, int level, int low, int vector)
+{
+	int i, n;
 
 	/* a redirection entry has eight bits for the CPU: more needs interrupt remapping, which isn't here */
-	if(lapicid() > 0xff)
+	if(lapicid() > 0xff || (i = ioapicof(gsi, &n)) < 0)
 		return -1;
-	gsi = acpi.isa[irq].gsi;
-	flags = acpi.isa[irq].flags;
-	for(int i = 0; i < nioapic; i++){
-		if(gsi < ioapic[i].gsibase || gsi >= ioapic[i].gsibase + ioapic[i].n)
-			continue;
-		/* ISA's way is edge triggered, active high, unless the firmware's table says otherwise */
-		lo = vector;
-		if((flags & Polmask) == Pollow)
-			lo |= Redlow;
-		if((flags & Trigmask) == Triglevel)
-			lo |= Redlevel;
-		n = gsi - ioapic[i].gsibase;
-		/* the destination, a local APIC id, is the top byte of the high half */
-		iow(i, Redtbl + 2*n + 1, lapicid() << 24);
-		iow(i, Redtbl + 2*n, lo);
-		return 0;
-	}
-	return -1;
+	ilock(&iol);
+	/* the destination, a local APIC id, is the top byte of the high half */
+	iow(i, Redtbl + 2*n + 1, lapicid() << 24);
+	iow(i, Redtbl + 2*n, vector | (low ? Redlow : 0) | (level ? Redlevel : 0));
+	iunlock(&iol);
+	return 0;
+}
+
+void
+ioapicmask(u32 gsi)
+{
+	int i, n;
+
+	if((i = ioapicof(gsi, &n)) < 0)
+		return;
+	ilock(&iol);
+	iow(i, Redtbl + 2*n, ior(i, Redtbl + 2*n) | Redmask);
+	iunlock(&iol);
 }

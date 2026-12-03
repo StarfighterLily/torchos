@@ -42,6 +42,7 @@ REQ static volatile struct limine_firmware_type_request fwreq = { .id = LIMINE_F
 REQ static volatile struct limine_date_at_boot_request datereq = { .id = LIMINE_DATE_AT_BOOT_REQUEST };
 REQ static volatile struct limine_executable_address_request addrreq = { .id = LIMINE_EXECUTABLE_ADDRESS_REQUEST };
 REQ static volatile struct limine_mp_request mpreq = { .id = LIMINE_MP_REQUEST };
+REQ static volatile struct limine_executable_file_request filereq = { .id = LIMINE_EXECUTABLE_FILE_REQUEST };
 
 __attribute__((used, section(".limine_requests_end")))
 static volatile LIMINE_REQUESTS_END_MARKER;
@@ -129,6 +130,13 @@ modules(void)
 		bi.nmods++;
 	}
 	bi.mods = mods;
+	/* the kernel's own file, as it is on the boot medium: kept, as the modules are, for inst */
+	if(filereq.response != nil && (f = filereq.response->executable_file) != nil){
+		bi.kfile.name = f->path;
+		bi.kfile.args = f->string;
+		bi.kfile.va = f->address;
+		bi.kfile.len = f->size;
+	}
 }
 
 /*

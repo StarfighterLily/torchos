@@ -16,7 +16,7 @@ enum {
 	 * QEMU's isa-debug-exit device (-device isa-debug-exit,iobase=0xf4,iosize=0x04):
 	 * writing v ends QEMU with status (v<<1)|1. The harness expects
 	 * Exitbase+0, which is status 33; a panic will use Exitbase+1 (35).
-	 * On machines without the device the port is unused and the write does nothing.
+	 * It's written only in a virtual machine: on a PC the port is among the FPU's.
 	 */
 	Debugexit	= 0xf4,
 	Exitbase	= 0x10,
@@ -40,12 +40,22 @@ enum {
 	Star		= 0xc0000081,	/* selectors: the kernel's at 32, the user's base at 48 */
 	Lstar		= 0xc0000082,	/* where syscall goes */
 	Sfmask		= 0xc0000084,	/* rflags bits syscall clears */
+
+	/*
+	 * AMD family 12h's erratum 665, "Integer Divide Instruction May Cause
+	 * Unpredictable Behavior" (Revision Guide for AMD Family 12h
+	 * Processors, 44739): bit 31 of DE_CFG is the fix, which firmware
+	 * should have made and Linux makes whatever it did.
+	 */
+	Decfg		= 0xc0011029,
+	Decfgdiv	= 31,
 };
 
 _Static_assert(offsetof(Mach, kstack) == 8 && offsetof(Mach, usp) == 16, "entry.S knows where these are");
 
 void syscallentry(void);
 static void fpuarchinit(void);
+static int divfix(void);
 
 int archelfmachine = 62;	/* EM_X86_64 */
 Mach *machs[Maxmach];
@@ -54,6 +64,8 @@ static Mach mach0;
 void
 archinit(void)
 {
+	if(divfix())
+		print("torch: cpu: division made safe (erratum 665)\n");
 	mach0.self = &mach0;
 	mach0.machno = 0;
 	cpuinit(&mach0);
@@ -70,6 +82,7 @@ archinit(void)
 void
 cpuinit(Mach *mp)
 {
+	divfix();
 	trapinit(mp);
 	wrmsr(Gsbase, (uintptr)mp);
 	wrmsr(Kgsbase, 0);
@@ -87,6 +100,43 @@ cpuinit(Mach *mp)
 	wrmsr(Sfmask, Flagsif | 1<<10 | 1<<8 | 1<<18 | 1<<14 | 3<<12);
 	wrmsr(Efer, rdmsr(Efer) | Efersce);
 	fpuarchinit();
+}
+
+/* cpuid 1, ecx: bit 31 is for hypervisors to say there is one */
+int
+virtualised(void)
+{
+	u32 ax, bx, cx, dx;
+
+	cpuid(1, 0, &ax, &bx, &cx, &dx);
+	return cx >> 31;
+}
+
+int
+amdfamily(void)
+{
+	u32 ax, bx, cx, dx;
+
+	cpuid(0, 0, &ax, &bx, &cx, &dx);
+	if(bx != 0x68747541 || dx != 0x69746e65 || cx != 0x444d4163)	/* AuthenticAMD */
+		return 0;
+	cpuid(1, 0, &ax, &bx, &cx, &dx);
+	return (ax >> 8 & 0xf) == 0xf ? 0xf + (ax >> 20 & 0xff) : (ax >> 8 & 0xf);
+}
+
+/* 1 if this CPU had to be told to divide properly. A virtual one is the host's to tell, and its MSR may fault */
+static int
+divfix(void)
+{
+	u64 v;
+
+	if(amdfamily() != 0x12 || virtualised())
+		return 0;
+	v = rdmsr(Decfg);
+	if(v & 1ULL<<Decfgdiv)
+		return 0;
+	wrmsr(Decfg, v | 1ULL<<Decfgdiv);
+	return 1;
 }
 
 u64
@@ -166,6 +216,7 @@ labelinit(Label *l, void *top, void (*fn)(void))
 void
 platforminit(void)
 {
+	mtrrinit();
 	acpiinit();
 	apicinit();
 	ioapicinit();
@@ -173,14 +224,40 @@ platforminit(void)
 	smpinit();
 }
 
+/*
+ * The keyboard controller asked by hand (its ports are i8042.c's, which
+ * isn't started): a key's press, not its release or the mouse's.
+ */
+void
+archwaitkey(void)
+{
+	enum { Kbdstatus = 0x64, Kbddata = 0x60, Full = 1<<0, Aux = 1<<5, Up = 0x80 };
+	u8 s, c;
+
+	for(;;){
+		s = inb(Kbdstatus);
+		if(s != 0xff && (s & Full)){
+			c = inb(Kbddata);
+			if((s & Aux) == 0 && (c & Up) == 0)
+				return;
+		}
+		if(uartkey())
+			return;
+		pause();
+	}
+}
+
 /* the PCI drivers this kernel is built with (mk/x86_64.mk's DRIVERS), offered each function pciinit finds */
 void	virtioblkprobe(Pcidev*);
 void	ahciprobe(Pcidev*);
 void	virtionetprobe(Pcidev*);
 void	e1000probe(Pcidev*);
+void	rtl8169probe(Pcidev*);
 void	virtiogpuprobe(Pcidev*);
 void	bochsvgaprobe(Pcidev*);
 void	xhciprobe(Pcidev*);
+void	ehciprobe(Pcidev*);
+void	ohciprobe(Pcidev*);
 void	virtioinputprobe(Pcidev*);
 
 Pcidrv pcidrivers[] = {
@@ -188,10 +265,13 @@ Pcidrv pcidrivers[] = {
 	{ahciprobe},
 	{virtionetprobe},
 	{e1000probe},
+	{rtl8169probe},
 	{virtioinputprobe},
 	{virtiogpuprobe},	/* before the VGA it may be too */
 	{bochsvgaprobe},
 	{xhciprobe},
+	{ehciprobe},
+	{ohciprobe},
 	{nil},
 };
 
@@ -291,6 +371,8 @@ archexit(int code)
 {
 	u64 start;
 
+	if(!virtualised())
+		return;
 	outl(Debugexit, Exitbase + code);
 	/*
 	 * QEMU ends a moment after the write, not at it: without the wait

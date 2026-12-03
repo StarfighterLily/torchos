@@ -1,0 +1,23 @@
+# inst_disk: inst (N10) takes a blank disk whole: refused until the disk's name is typed back; then the GPT with esp
+# and hearth, FAT and Hearth made, the kernel, the boot image and Limine on the ESP, Limine's BIOS stages in sector 0
+# and after both GPTs' entries. hearthck and fatck check what it made; then the disk alone is booted, by the firmware
+# the case runs under, with its root on Hearth, which is written to; inst there lists it, and won't add a second Hearth.
+cmdline: root=rom nonet
+timeout: 240
+disk: 128M ahci
+---
+inst
+echo no | inst sdC1
+inst sdC1 free
+echo sdC1 | inst -u 746f7263-6869-6e73-7400-000000000001 sdC1
+inst
+ls /dev/sdC1
+exit
+--- boot disk
+ls /dev/boot
+cat /dev/sdC0/ctl
+inst
+inst sdC0 free
+echo written >/lib/installed
+cat /lib/installed
+exit

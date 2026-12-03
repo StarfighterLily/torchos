@@ -41,7 +41,7 @@ ASFLAGS	:= --target=$(TARGET) -g -Wall -Werror -Ikernel/include -Ikernel/$(ARCH)
 
 KSRC	:= $(wildcard kernel/port/*.c) $(wildcard kernel/port/hearth/*.c) $(wildcard kernel/port/ip/*.c) $(wildcard kernel/port/usb/*.c) $(wildcard kernel/$(ARCH)/*.c) $(wildcard kernel/$(ARCH)/*.S) \
 	$(addprefix kernel/drivers/,$(DRIVERS))
-KOBJ	:= $(patsubst %,$(B)/%.o,$(basename $(KSRC))) $(B)/gen/font.o
+KOBJ	:= $(patsubst %,$(B)/%.o,$(basename $(KSRC) $(THIRDSRC))) $(B)/gen/font.o
 
 ROOTFILES := $(wildcard root/* root/*/* root/*/*/* root/*/*/*/*)
 
@@ -147,6 +147,9 @@ $(B)/gen/%.o: $(B)/gen/%.c
 
 .SECONDARY: $(B)/gen/syms.c $(B)/gen/nosyms.c $(UOBJ)
 
+$(B)/third_party/%.o: third_party/%.c
+	$(CC) $(filter-out $(DEBUGCFLAGS) -Wall -Wextra -Werror,$(CFLAGS)) -w -c -o $@ $<
+
 # user code: a more specific pattern than the kernel's, so these win
 $(B)/lib/%.o: lib/%.c
 	$(CC) $(UCFLAGS) -c -o $@ $<
@@ -213,10 +216,15 @@ $(FONTSTAMP): tools/mksubfont.py $(wildcard third_party/fonts/*.bdf third_party/
 
 # what the licences of the fonts and of Limine want said wherever they go (third_party/README)
 LICENCES := $(B)/root/sys/licence/third-party
-$(LICENCES): tools/licences.py $(wildcard third_party/limine/* third_party/fonts/LICENSE third_party/fonts/*/*)
+$(LICENCES): tools/licences.py $(wildcard third_party/limine/* third_party/uacpi/LICENSE third_party/fonts/LICENSE third_party/fonts/*/*)
 	$(PYTHON) tools/licences.py $(B)/root
 
-$(B)/root.tar: tools/mkroot.py $(ROOTFILES) $(CMDBIN) $(DIRBIN) $(FONTSTAMP) $(LICENCES)
+# Limine's files, for inst to put on a disk (docs/storage.md, "Installing")
+LIMINEROOT := $(B)/root/lib/limine/limine-bios-hdd.bin
+$(LIMINEROOT): tools/mklimine.py $(wildcard third_party/limine/*)
+	$(PYTHON) tools/mklimine.py $(B)/root/lib/limine
+
+$(B)/root.tar: tools/mkroot.py $(ROOTFILES) $(CMDBIN) $(DIRBIN) $(FONTSTAMP) $(LICENCES) $(LIMINEROOT)
 	$(PYTHON) tools/mkroot.py $@ root $(B)/root
 
 $(B)/torch.img: tools/mkimage.py tools/licences.py $(LICENCES) $(B)/torch $(B)/root.tar

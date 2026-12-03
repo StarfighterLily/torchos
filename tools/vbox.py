@@ -111,12 +111,29 @@ class Vbox:
         self.work = work
         self.env = dict(os.environ, VBOX_USER_HOME=os.path.join(work, "home"))
         os.makedirs(self.env["VBOX_USER_HOME"], exist_ok=True)
+        self.wedged = None      # why VirtualBox is past answering, once it is
 
-    def manage(self, *args, check=True):
-        r = subprocess.run([self.exe, "-q", *args], env=self.env, capture_output=True, text=True, errors="replace")
+    def manage(self, *args, check=True, timeout=600):
+        # VirtualBox 7.2 on Hyper-V now and then never finishes a machine's
+        # power off, and VBoxSVC answers nothing after: every later command
+        # would hang too, so they fail at once and the run ends
+        if self.wedged:
+            r = subprocess.CompletedProcess(args, -1, "", self.wedged)
+        else:
+            try:
+                r = subprocess.run([self.exe, "-q", *args], env=self.env, capture_output=True, text=True,
+                                   errors="replace", timeout=timeout)
+            except subprocess.TimeoutExpired:
+                self.wedge(f"VBoxManage {' '.join(args)} had no answer in {timeout} s")
+                r = subprocess.CompletedProcess(args, -1, "", self.wedged)
         if check and r.returncode != 0:
             raise RuntimeError(f"VBoxManage {' '.join(args)}:\n{r.stdout}{r.stderr}")
         return r
+
+    def wedge(self, why):
+        if not self.wedged:
+            self.wedged = (f"VirtualBox has stopped answering ({why}): ending VBoxSVC "
+                           "(Stop-Process -Name VBoxSVC) lets its machines go")
 
 
 class Machine:
@@ -149,6 +166,7 @@ class Machine:
         self.usb = usb
         self.diskusb = diskusb
         self.lost = None        # why what the machine wrote couldn't be had back, if it couldn't
+        self.hung = None        # why VirtualBox couldn't be done with the machine, if it couldn't
         self.ran = False        # the machine got as far as its serial line: what it wrote is worth having back
         self.errlog = os.path.join(vbox.work, f"{tag}-vbox.err")
         self.output = bytearray()
@@ -157,8 +175,18 @@ class Machine:
         self.started = False
         self.nudged = None      # when the serial line was last sent anything
 
-    def manage(self, *args, check=True):
-        return self.vbox.manage(*args, check=check)
+    def manage(self, *args, check=True, timeout=600):
+        return self.vbox.manage(*args, check=check, timeout=timeout)
+
+    def state(self):
+        """VirtualBox's VMState for the machine; "gone" if it has none registered, None if it couldn't be asked."""
+        r = self.manage("showvminfo", self.name, "--machinereadable", check=False, timeout=60)
+        if "Could not find a registered machine" in r.stderr:
+            return "gone"
+        for line in r.stdout.splitlines():
+            if line.startswith("VMState="):
+                return line.split("=", 1)[1].strip('"')
+        return None
 
     def start(self):
         self.remove()
@@ -291,7 +319,9 @@ class Machine:
     def hold(self, key, ms):
         """One key held down so long; a problem, or None."""
         for codes in (SCAN[key].split(), SCAN[key].split()[:-1] + [f"{int(SCAN[key].split()[-1], 16) | 0x80:02x}"]):
-            self.manage("controlvm", self.name, "keyboardputscancode", *codes)
+            r = self.manage("controlvm", self.name, "keyboardputscancode", *codes, check=False)
+            if r.returncode != 0:
+                return f"VirtualBox wouldn't hold {key}: {r.stderr.strip()}"
             time.sleep(ms / 1000)
         return None
 
@@ -301,7 +331,7 @@ class Machine:
             if part.startswith("{") and part[1:-1] in BRACED:
                 self.press(BRACED[part[1:-1]])
             elif part:
-                self.manage("controlvm", self.name, "keyboardputstring", part)
+                self.manage("controlvm", self.name, "keyboardputstring", part, check=False)
 
     def unplug(self, name):
         """Unplug the disk, the only thing VirtualBox's own USB devices let be; a problem, or None."""
@@ -313,7 +343,34 @@ class Machine:
         return self.manage("controlvm", self.name, "screenshotpng", png, check=False).returncode == 0
 
     def remove(self):
-        self.manage("controlvm", self.name, "poweroff", check=False)
+        # Torch turns the machine off itself (ACPI's S5) when it ends, and it's
+        # given a moment to: a poweroff sent meanwhile was refused, and hung.
+        # Still running after that, it's turned off; stopping (its power off
+        # begun and never finished) it's VirtualBox that has hung
+        off = ("poweroff", "aborted", "gone")
+        state = self.state()
+        with self.lock:
+            # what Torch says as it ends: but a panic halts, and never powers the machine off
+            ending = self.output.find(END.encode()) >= 0 and self.output.find(PANICKED.encode()) < 0
+        if self.ran and ending:
+            for _ in range(20):
+                if state in off or self.vbox.wedged:
+                    break
+                time.sleep(0.5)
+                state = self.state()
+        if state == "stopping":
+            for _ in range(40):
+                time.sleep(0.5)
+                state = self.state()
+                if state != "stopping":
+                    break
+            else:
+                self.vbox.wedge(f"{self.name} began to power off and never finished")
+        if state not in off:
+            self.manage("controlvm", self.name, "poweroff", check=False, timeout=60)
+        if self.vbox.wedged:
+            self.hung = self.vbox.wedged
+            return
         # VirtualBox's own log of the run says how it ran the machine
         vmlog = os.path.join(self.vbox.work, self.name, "Logs", "VBox.log")
         if os.path.exists(vmlog):
@@ -326,9 +383,12 @@ class Machine:
             self.save_disk(self.vdi, self.image)
         self.ran = False
         for _ in range(20):        # the VM's session takes a moment to let go of it
-            if self.manage("unregistervm", self.name, "--delete", check=False).returncode == 0:
+            if self.manage("unregistervm", self.name, "--delete", check=False, timeout=60).returncode == 0:
                 break
-            if "Could not find a registered machine" in self.manage("showvminfo", self.name, check=False).stderr:
+            if self.vbox.wedged:
+                self.hung = self.vbox.wedged
+                return
+            if "Could not find a registered machine" in self.manage("showvminfo", self.name, check=False, timeout=60).stderr:
                 break
             time.sleep(0.5)
         shutil.rmtree(os.path.join(self.vbox.work, self.name), ignore_errors=True)    # its logs
@@ -348,19 +408,26 @@ class Machine:
         self.lost = f"VirtualBox wouldn't give back {os.path.basename(image)} for hearthck to check"
 
     def kill(self):
+        # the serial line is closed after the machine is off: closed as the
+        # guest powered itself off, VirtualBox's power off of it hung (3 in 60)
+        if self.started:
+            self.remove()
+            self.started = False
         if self.serial:
             try:
                 self.serial.close()
             except OSError:
                 pass
-        if self.started:
-            self.remove()
-            self.started = False
         for f in (self.vdi, self.diskvdi):
             if f:
                 self.manage("closemedium", "disk", f, "--delete", check=False)
-                if os.path.exists(f):
+                try:
                     os.remove(f)
+                except FileNotFoundError:
+                    pass
+                except PermissionError:
+                    if not self.vbox.wedged:    # a hung machine keeps it, and the next run's start removes it
+                        raise
 
 
 def main():
@@ -420,6 +487,8 @@ def main():
         problem = None
         if "Torch " not in log:
             problem = "no banner on the serial line"
+        elif m.hung:
+            problem = m.hung
         elif not done:
             problem = f"still running after {a.timeout:g} s"
         for pattern in a.expect:

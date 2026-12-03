@@ -1,0 +1,30 @@
+# usb_ohci: usb_disk on an OHCI (N10), at full speed.
+cmdline: root=rom
+timeout: 120
+usbhc: ohci
+usb: disk
+disk: 8M gpt usb
+part: esp 34 4095 EFI system
+part: hearth 4096 16000 hearth
+hearth: 2 -n usb
+hearthck: no
+fat: 1
+---
+while(! test -e /dev/sdU0) sleep 0.1; ls -p /dev/sdU0
+echo x >/dev/sdU0/data
+replay /dev
+echo attach sdU0 /n/data >/dev/sdctl; echo attach sdU0 /lib/motd >/dev/sdctl; echo attach sdctl /lib/motd >/dev/sdctl; echo detach sdX9 >/dev/sdctl
+echo writable >/dev/sdU0/ctl; mkfat -n stick /dev/sdU0/esp
+fatfs -s fat /dev/sdU0/esp /n/boot; cp /bin/rc /lib/motd /n/boot; cmp /bin/rc /n/boot/rc; ls /n/boot
+echo attach usb /dev/sdU0/hearth >'#H/ctl'; bind -c '#H/usb' /n/host; cp /bin/rc /lib/motd /n/host; echo sync usb >'#H/ctl'; cmp /bin/rc /n/host/rc; ls /n/host
+fn kills { for(i in 1 2 3 4 5 6 7 8 9 10 11 12){ cat /bin/lantern >/n/host/l$i & sleep 0.02; kill cat >[2]/dev/null; wait } }
+kills; kills; echo sync usb >'#H/ctl'; rm /n/host/l*; cp /bin/ed /n/host; cmp /bin/ed /n/host/ed; cmp /bin/rc /n/host/rc; ls /n/host; echo sync usb >'#H/ctl'
+echo detach sdC0 >/dev/sdctl
+\unplug disk
+while(test -e /dev/sdU0) sleep 0.1; ls /dev/usb
+echo more >/n/boot/more
+cp /lib/motd /n/host/more; echo sync usb >'#H/ctl'
+cat /n/host/motd
+unmount /n/host; echo detach usb >'#H/ctl'; cat '#H/ctl' /dev/sdctl
+unmount /n/boot; ls /n/boot
+exit

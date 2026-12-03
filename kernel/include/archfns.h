@@ -71,6 +71,7 @@ void		fpusave(uchar*);	/* the registers, into Fpsize bytes */
 void		fpurestore(uchar*);
 void		fpureset(void);		/* the registers: the default */
 extern u64	cyclefreq;
+void		archwaitkey(void);	/* a key pressed, on whatever there is, looked for with no interrupts: at boot */
 void		archbreak(void);	/* execute a breakpoint instruction */
 void		archillegal(void);	/* execute an undefined instruction */
 
@@ -98,6 +99,27 @@ int		intrenable(int irq, void (*f)(Ureg*, void*), void *arg, char *name);
  * given (port/pci.c's pciintrenable does that). -1 if there are no more.
  */
 int		intrmsi(void (*f)(Ureg*, void*), void *arg, char *name, u64 *addr, u32 *data);
+
+/*
+ * And for the line PCI device p's pin (0 is INTA#) is wired to, as the
+ * firmware says: level triggered, and shared, so f looks whether it was its
+ * own device's, and has the device let go of it. -1 if it isn't known.
+ */
+int		archpciline(Pcidev *p, int pin, void (*f)(Ureg*, void*), void *arg, char *name);
+
+/*
+ * Power. archpower is /dev/power's facts, a line each beginning with #, at
+ * most n bytes of them. Turning the machine off is in two parts: the first
+ * may wait for other processes (-1: it can't be turned off), the second is
+ * when there are none, and returns if it did nothing. The backlight is from
+ * 0 to 100; -1 if there's none that's known.
+ */
+void		archpowerinit(void);	/* in a process, once there can be others */
+int		archpower(char *buf, int n);
+int		archpoweroffprep(void);
+void		archpoweroff(void);
+int		archbacklight(void);
+int		archsetbacklight(int);
 
 /*
  * PCI configuration space (port/pci.c does the rest). A function is named

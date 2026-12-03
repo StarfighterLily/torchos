@@ -23,8 +23,9 @@ python tools/crashtest.py       Hearth in Torch, QEMU killed mid-write and boote
 python tools/crashtest.py --power     the same, the power cut instead: what the disk wasn't told to flush is lost (10 runs)
 python tools/qemu.py --headless --timeout 20 --shot build/shot.png      boot, print the serial log, save the screen
 python tools/qemu.py --headless --type "echo hi" --type exit             type at rc (4 CPUs unless --smp says)
+python tools/qemu.py --headless --cmdline "root=rom debug=step"   a key before each step of the boot (debug=early: bars); acpi=off: no AML
 python tools/qemu.py --headless --smp 1 --cmdline "root=rom test=null"  boot with another kernel command line
-python tools/usbsoak.py --seed 2        USB devices plugged in and out at random while programs use them (4 CPUs, 200 turns; after any change to USB)
+python tools/usbsoak.py --seed 2 [--hc both|ohci]    USB devices plugged in and out at random while programs use them (4 CPUs, 200 turns; after any change to USB)
 python tools/qemu.py --accel whpx        with the host's acceleration (Hyper-V here): for measuring speed; the tests are emulated
 python tools/qemu.py --devhost           with build/share of the host's at /n/host (qemu.py has a network card; tests only if the case says net:)
 python tools/netpeer.py                 the host's end of the network tests, by hand: Torch reaches it at 10.0.2.2!PORT
@@ -54,17 +55,17 @@ agent to review kernel changes against the design.
 docs/            the specification. design.md first (decisions D1–D16), then kernel.md, files.md, abi.md...
 kernel/port/     portable kernel. Never includes an architecture's headers. ip/ is the network (#I): tcb.c, TCP's engine, knows no
                  kernel and is built for the host's test too. usb/ is USB (#u); desc.c, its descriptors, is shared with libusb
-kernel/x86_64/   one architecture (arm64/ comes at N11): boot path, traps, MMU
+kernel/x86_64/   one architecture (arm64/ comes at N11): boot path, traps, MMU; uacpi.c (what uACPI asks for) and aml.c (what's asked of it)
 kernel/drivers/  one file per driver; listed per architecture in mk/ARCH.mk
 kernel/include/  u.h (types) lib.h (print, mem*, str*) port.h (portable data and functions) archfns.h (what an
                  architecture must provide)
 lib/libc/        the C library for programs; cmd/ a program per file, built into root.tar's /bin
-tools/           host tools in Python: mkimage (torch.img) mkdisk (disk.img) mkpart (GPT, MBR) mkiso mkxorriso mkroot mkar mkfont mksyms qemu torchrun budget
+tools/           host tools in Python: mkimage (torch.img) mkdisk (disk.img) mkpart (GPT, MBR) mkiso mkxorriso mkroot mklimine (Limine's files for /lib/limine) mkar mkfont mksyms qemu torchrun budget
                  hosttest (fatck regexpgen flatecheck gfxcheck progcheck) mksubfont netpeer u9srv netlog; in C tools/hearth/ (mkhearth, hearthck, the host's hearthsys.h: Hearth's code is shared) and
                  tools/hostlib/ (u.h, libc.h: Torch's libraries built for the host's tests; prog.h: its programs)
 tests/cases/     transcript tests; tests/expected/ their recorded output; tests/host/ tests built for the host
 root/            files that go into root.tar as they are
-third_party/     limine/ (binary release) fonts/ (Spleen, unifont/, adobe-75dpi/). Not ours: don't edit. README has versions and licences
+third_party/     uacpi/ (in the kernel, without UBSan or our warnings) limine/ (binary release) fonts/ (Spleen, unifont/, adobe-75dpi/). Not ours: don't edit. README has versions and licences
 build/           everything generated
 ```
 

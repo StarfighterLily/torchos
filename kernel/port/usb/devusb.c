@@ -599,13 +599,13 @@ number(char *s)
 
 /* what's plugged into port of the hub d */
 static void
-attach(Udev *d, int port, int speed)
+resetport(Udev *d, int port)
 {
 	Udev *c;
 
 	if(d->nport == 0)
 		error("not a hub");
-	if(port < 1 || port > d->nport || speed < 0)
+	if(port < 1 || port > d->nport)
 		error(Ebadarg);
 	qlock(&d->hublk);
 	if(waserror()){
@@ -616,7 +616,7 @@ attach(Udev *d, int port, int speed)
 		usbdetach(c);	/* it was unplugged too fast to be seen */
 		usbput(c);
 	}
-	usbput(usbattach(d->hc, d, port, speed));
+	usbput(usbreset(d, port));
 	poperror();
 	qunlock(&d->hublk);
 }
@@ -630,6 +630,7 @@ detach(Udev *d, int port)
 		error(Ebadarg);
 	qlock(&d->hublk);
 	if((c = usbchild(d, port)) != nil){
+		usbportoff(d, port);
 		usbdetach(c);
 		usbput(c);
 	}
@@ -650,8 +651,8 @@ dctl(void *arg, int nf, char **f, char *line)
 		usbalt(d, number(f[1]), number(f[2]));
 	else if(nf == 4 && strcmp(f[0], "hub") == 0)
 		usbhub(d, number(f[1]), number(f[2]), number(f[3]));
-	else if(nf == 3 && strcmp(f[0], "attach") == 0)
-		attach(d, number(f[1]), usbspeednamed(f[2]));
+	else if(nf == 2 && strcmp(f[0], "reset") == 0)
+		resetport(d, number(f[1]));
 	else if(nf == 2 && strcmp(f[0], "detach") == 0)
 		detach(d, number(f[1]));
 	else

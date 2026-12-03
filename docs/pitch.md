@@ -19,8 +19,8 @@ them.
 % pair phone                          # once: both screens show 417 902, you confirm on both
 % import phone /dev /n/phone          # the phone's devices, here
 % cat /n/phone/power
-ac off
-battery 64 discharging 5h12m
+# ac off
+# battery 64 discharging 5h12m
 % import phone /home /n/phonehome     # and its files
 % cp /n/phonehome/notes/list.txt /home/notes/
 % carry phone                         # a shell on the phone, using this keyboard and screen

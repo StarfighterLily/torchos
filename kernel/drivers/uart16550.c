@@ -80,6 +80,15 @@ uartinit(void)
 	consadd(uartputs);
 }
 
+int
+uartkey(void)
+{
+	if(!present || (inb(Com1 + Lsr) & Dr) == 0)
+		return 0;
+	inb(Com1 + Data);
+	return 1;
+}
+
 static void
 uartrx(Ureg *u, void *arg)
 {

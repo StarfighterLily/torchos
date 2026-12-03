@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """usbsoak.py: USB devices plugged in and out of Torch at random, in QEMU, while programs use them.
 
-    python tools/usbsoak.py [--turns 200] [--seed 1] [--smp 4] [--keep]
+    python tools/usbsoak.py [--turns 200] [--seed 1] [--smp 4] [--hc xhci|ohci|both] [--keep]
 
 A hub, and behind it or beside it keyboards, mice, network adapters and a
 disk, come and go every few hundredths of a second to a second, some before
@@ -25,6 +25,10 @@ import qemu
 
 ROOT = qemu.ROOT
 
+# the controller, called xhci whatever it is: both is an EHCI with an OHCI for its companion
+HCS = {"xhci": ["qemu-xhci,id=xhci"], "ohci": ["pci-ohci,id=xhci,num-ports=4"],
+       "both": ["ich9-usb-ehci1,id=xhci", "pci-ohci,masterbus=xhci.0,firstport=0,num-ports=6"]}
+
 # what the shell runs while things come and go: each is started, and again when it has ended
 WORK = [
     "fn w0 { for(d in /dev/usb/[0-9]*){ cat $d/ctl $d/desc | wc >/dev/null } }",
@@ -43,20 +47,23 @@ def main():
     ap.add_argument("--turns", type=int, default=200)
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--smp", type=int, default=4)
+    ap.add_argument("--hc", choices=list(HCS), default="xhci", help="the controller")
     ap.add_argument("--keep", action="store_true", help="print the whole serial log")
     a = ap.parse_args()
     rnd = random.Random(a.seed)
     build = os.path.join(ROOT, "build", "x86_64")
     work = os.path.join(build, "test")
     os.makedirs(work, exist_ok=True)
-    tag = f"usbsoak-{a.seed}"
+    tag = f"usbsoak-{a.hc}-{a.seed}"
     image = os.path.join(work, tag + ".img")
     disk = os.path.join(work, tag + "-disk.img")
     mkimage.build(image, os.path.join(build, "torch"), [os.path.join(build, "root.tar")], "root=rom nonet",
                   limine_dir=os.path.join(ROOT, "third_party", "limine"))
     with open(disk, "wb") as f:
         f.truncate(8 << 20)
-    extra = ["-device", "qemu-xhci,id=xhci"]
+    extra = []
+    for d in HCS[a.hc]:
+        extra += ["-device", d]
     for i in range(3):
         extra += ["-netdev", f"user,id=n{i}"]
     for i in range(3):

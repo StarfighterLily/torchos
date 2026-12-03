@@ -177,19 +177,12 @@ pageinit(void)
 	print("torch: pages %lu free of %lu, page array %lu KB, commit limit %lu\n", nfree, npage, size >> 10, commitlimit);
 }
 
-/* a block from the free lists; pagelock is held */
+/* p, a free block of order o, as one of a smaller order; pagelock is held */
 static Page*
-getblock(int order)
+takeblock(Page *p, int o, int order)
 {
-	Page *p, *b;
-	int o;
+	Page *b;
 
-	for(o = order; o <= Maxorder; o++)
-		if(freelist[o].next != &freelist[o])
-			break;
-	if(o > Maxorder)
-		return nil;
-	p = freelist[o].next;
 	listdel(p);
 	/* split: keep the lower half each time, free the upper */
 	while(o > order){
@@ -201,6 +194,32 @@ getblock(int order)
 	p->owner = Ocached;	/* before the lock's let go: a free one could be joined to its buddy by another CPU */
 	nfree -= 1UL<<order;
 	return p;
+}
+
+/* a block from the free lists; pagelock is held */
+static Page*
+getblock(int order)
+{
+	int o;
+
+	for(o = order; o <= Maxorder; o++)
+		if(freelist[o].next != &freelist[o])
+			return takeblock(freelist[o].next, o, order);
+	return nil;
+}
+
+/* one whose addresses are below 4 GB */
+static Page*
+getlow(int order)
+{
+	Page *p;
+	int o;
+
+	for(o = order; o <= Maxorder; o++)
+		for(p = freelist[o].next; p != &freelist[o]; p = p->next)
+			if((usize)(p - pages) < 4*GB/PGSIZE)
+				return takeblock(p, o, order);
+	return nil;
 }
 
 /* and back; pagelock is held */
@@ -311,6 +330,16 @@ pagedrain(void)
 	}
 }
 
+static Page*
+allocated(Page *p, int owner)
+{
+	p->owner = owner;
+	p->ref = 1;
+	p->free = nil;
+	p->class = 0;
+	return p;
+}
+
 Page*
 pagealloc(int order, int owner)
 {
@@ -333,13 +362,27 @@ pagealloc(int order, int owner)
 		p = getblock(order);
 		iunlock(&pagelock);
 	}
-	if(p == nil)
+	return p == nil ? nil : allocated(p, owner);
+}
+
+/* for a device that can't be told of addresses past 4 GB */
+Page*
+pagealloclow(int order, int owner)
+{
+	Page *p;
+
+	if(order < 0 || order > Maxorder)
 		return nil;
-	p->owner = owner;
-	p->ref = 1;
-	p->free = nil;
-	p->class = 0;
-	return p;
+	ilock(&pagelock);
+	p = getlow(order);
+	iunlock(&pagelock);
+	if(p == nil){
+		pagedrain();
+		ilock(&pagelock);
+		p = getlow(order);
+		iunlock(&pagelock);
+	}
+	return p == nil ? nil : allocated(p, owner);
 }
 
 void

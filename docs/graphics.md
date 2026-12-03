@@ -16,7 +16,7 @@ the framebuffer is at the start of a memory BAR of one of their displays, so its
 |-|-|
 | `fb` | The pixels, read and written at byte offsets, in the format `fbctl` gives |
 | `fbctl` | Reads as `mode 1366 768 32 x8r8g8b8`, `stride 5504` and, where a driver can, `blank` or `unblank`; `flush x y w h` for drivers that need to be told (virtio-gpu); `mode W H D` only where the driver can change modes (virtio-gpu, Bochs/VirtualBox's VGA), 32 bits a pixel, and not while the screen is attached |
-| `backlight` | `0`–`100`, where a driver knows how (ACPI or the GPU's PWM register on laptops, the device tree's backlight on phones); read-only `none` otherwise, which is everywhere so far |
+| `backlight` | `0`–`100`, written too, where a driver knows how (ACPI's on laptops; the device tree's backlight on phones); `none` otherwise |
 
 The framebuffer can also be attached as a segment (`segattach("fb", ...)`), which is how Lantern draws without a
 system call per pixel: a physical segment of the framebuffer's range, write-combining where the CPU allows (on x86-64

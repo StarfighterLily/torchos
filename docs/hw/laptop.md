@@ -29,13 +29,13 @@ Addresses are as `lspci` has them, in hexadecimal; Torch's are decimal (`0.11.0`
 | 0.4.0 0.5.0 0.6.0 | 1022:1709 170a 170b | Bridges to buses 1, 2, 3 | MSI | Walked |
 | 0.10.0 0.10.1 | 1022:7812 | xHCI 0.96, rev 03, two of them: 2 ports at each speed, 8 vectors | MSI-X | `drivers/xhci.c`, by class |
 | 0.11.0 | 1022:7804 | AHCI 1.3, ports 0 (disk) and 2 (DVD, ATAPI), both 1.5 Gb/s | MSI | `drivers/ahci.c`, by class; the DVD is passed over |
-| 0.12.0 0.13.0 | 1022:7807 | OHCI, rev 11, 5 ports each | Line 18, pin A | **To write** |
-| 0.12.2 0.13.2 | 1022:7808 | EHCI 1.0, rev 11, 5 ports each, the OHCIs' partners | Line 17, pin B | **To write** |
+| 0.12.0 0.13.0 | 1022:7807 | OHCI, rev 11, 5 ports each | Line 18, pin A | `drivers/ohci.c`, by class |
+| 0.12.2 0.13.2 | 1022:7808 | EHCI 1.0, rev 11, 5 ports each, the OHCIs' partners | Line 17, pin B | `drivers/ehci.c`, by class |
 | 0.14.0 | 1022:780b | SMBus | | Nothing |
 | 0.14.1 | 1022:780c | IDE, with nothing on it | Line 17 | Nothing |
 | 0.14.2 | 1022:780d | HDA (speakers, headphones) | Line 16 | N13 |
 | 0.14.3 0.14.4 | 1022:780e 780f | LPC; PCI bridge (subtractive) to bus 4, empty | | |
-| 1.0.0 | 10ec:8168 rev 06 | Ethernet: RTL8168evl (XID 2c9), its PHY an RTL8211E. Registers: BAR 2 (4 KB, memory) or BAR 0 (ports); BAR 4 has the MSI-X table | MSI-X (MSI too) | **To write**: RTL8169's family |
+| 1.0.0 | 10ec:8168 rev 06 | Ethernet: RTL8168evl (XID 2c9), its PHY an RTL8211E. Registers: BAR 2 (4 KB, memory) or BAR 0 (ports); BAR 4 has the MSI-X table | MSI-X (MSI too) | `drivers/rtl8169.c` |
 | 2.0.0 | 10ec:8176 | Wi-Fi, RTL8188CE | Line 17 (MSI too) | Not supported (D15) |
 | 3.0.0 3.0.1 | 10ec:5209 | Card reader; SD host | MSI; line 19 | Nothing |
 | i8042 | | Keyboard (line 1), Synaptics touchpad 7.5 (line 12), as a PS/2 mouse | 1, 12 | `drivers/i8042.c` |
@@ -50,7 +50,7 @@ Bluetooth and the fingerprint reader it was sold with aren't on USB at all. The 
 | Left, top | xHCI 0.10.0 | xHCI (bus 3 the second time it was asked, after a reboot, which may number them otherwise: which of the two isn't settled, and nothing needs it) |
 | Right, both | EHCI 0.12.2 | OHCI 0.12.0 |
 
-So the two left ports need nothing new: a stick to boot from and a second to install to, or a stick and a mouse; the keyboard
+So the two left ports needed nothing new: a stick to boot from and a second to install to, or a stick and a mouse; the keyboard
 and the touchpad are PS/2. All four ports at once need EHCI and OHCI both. 0.13.0 and 0.13.2 have only the webcam.
 
 ## ACPI
@@ -61,30 +61,31 @@ timer `408`, GPE0 `420` (8 bytes), no PM1b, no GPE1; reset by writing `fb` to po
 battery is reached through it. The DSDT (73 KB) and two SSDTs have `_PRT` (by `_PIC`, so it must be told of the IOAPIC), `_S5`, `_BIF` and `_BST` (no
 `_BIX`), `_PSR`, `_LID`, `_BCL` and `_BCM`, `_TMP`. It asks `_OSI` for Windows up to 2012.
 
-## What N10 has to see to
+## What N10 had to see to
 
-Found by reading the survey against the kernel as N9 left it:
+Found by reading the survey against the kernel as N9 left it. Done means written and tested where there's something to test it with: none of it has
+run on this machine yet unless a run below says so.
 
 1. **Erratum 665** (family 12h): an integer division can give a wrong answer. Linux sets bit 31 of MSR `c001_1029` (DE_CFG) on every CPU of the family
-   whatever the firmware did. Torch doesn't, and should before anything else runs.
-2. **The MTRRs differ between CPUs**: Linux says the firmware set only the first's, and copies them. Torch has no MTRR code. Limine may
-   have put them right; each CPU's are to be printed and compared, then copied if they differ (with the caches off, SDM vol. 3, 12.11.8).
-3. **`_PRT`, shared level lines**: `intrenable` takes ISA lines (0 to 15) and no others. Both EHCIs and both OHCIs, with no MSI, share lines 17 and
-   18. Until they can, the drivers poll, as e1000's does.
-4. **USB from the firmware**: "USB legacy" is on. EHCI (USBLEGSUP) and OHCI (HcControl's InterruptRouting) have to be taken from it, as xHCI is.
-5. **AMD's EHCI**: Linux keeps a dummy QH on the asynchronous list for this one (SB700, SB800, Hudson), which otherwise may go on
-   using one that's been unlinked. Its isochronous fixes (the PLL's, and xHCI 0.96's chain bit in link TRBs) don't matter until there are isochronous endpoints.
+   whatever the firmware did. Done (`arch.c`): `torch: cpu: division made safe` if the firmware hadn't.
+2. **The MTRRs differ between CPUs**: Linux says the firmware set only the first's, and copies them. Done (`mtrr.c`): `torch: mtrr: cpu 1's weren't the first's, and are now`;
+   `debug=mtrr` prints the first's.
+3. **`_PRT`, shared level lines**. Done (`aml.c`, `pcilineenable`). Run on the PC against this DSDT (below) the answers are Linux's: EHCI 17, OHCI 18, the Ethernet 16.
+4. **USB from the firmware**: "USB legacy" is on. EHCI (USBLEGSUP) and OHCI (HcControl's InterruptRouting) are taken from it, as xHCI is.
+5. **AMD's EHCI**: Linux keeps a dummy QH on the periodic list for this one (SB700, SB800, Hudson). `ehci.c`'s tree always has one at each place.
+   Its isochronous fixes (the PLL's, and xHCI 0.96's chain bit in link TRBs) don't matter until there are isochronous endpoints.
 6. **xHCI 0.96** is older than QEMU's and VirtualBox's: contexts of 32 bytes, 64-bit addresses. It works: run 1.
 7. **The panel's resolution** was a worry, since BIOSes' VBE lists often lack 1366x768. This one's has it: run 1.
 8. **The reset register** is the SMI port (`b0`): never to be written by anything guessing.
-9. **`exit`**: `archexit` writes QEMU's debug exit, port `f4`, on any machine; here that's in the range ACPI gives the FPU (`f0` to `fe`). It did no harm, but is to be done
-   only in a virtual machine. And [platforms.md](../platforms.md) has Torch say it's safe to switch off, where it prints `torch: halted`.
-10. FXSAVE on this CPU (`fxsave_leak`) leaves the last x87 instruction's and operand's addresses from one process visible to the next. Minor.
+9. **`exit`** wrote QEMU's debug exit, port `f4`, which here is in the range ACPI gives the FPU (`f0` to `fe`). Done: only in a virtual machine.
+10. **AML reaches PCI's configuration space as memory** (`_PSR` does, for AMD's ALIB): by `eax`, which AMD's CPUs want. Done (`uacpi.c`).
+11. FXSAVE on this CPU (`fxsave_leak`) leaves the last x87 instruction's and operand's addresses from one process visible to the next. Minor, and not done.
 
 Not needed here: e1000e, NVMe, IDE, UHCI, Intel's switching of ports.
 
-**An order that tests early** (a suggestion): 1 and 2; boot from a left port with the drivers there are; `debug=early` and `debug=step`; the Ethernet, with `netlog`, since
-there's no serial port; uACPI and `_PRT`; `inst`; EHCI and OHCI last, as nothing in the milestone's list waits for them.
+The DSDT and SSDTs were run on the PC by uACPI with the hardware faked: they load with no error; the embedded controller (GPE `16`), `BAT0`, `AC__`, `LID_`, `PWRB`
+and the panel (`\_SB.PCI0.VGA.LCD`, levels 0 to 100 by tens; it's described three times, and only this one's adapter is there) are found; five GPEs are
+enabled, as by Linux; `_PTS(5)` runs. `_PSR` talks to AMD's power controller when the adapter's state isn't what it last saw, and waited for the faked one until it was given up on.
 
 ## The setup screen (F10 at power on, InsydeH2O)
 
@@ -153,3 +154,61 @@ Then, in the same image:
 - **`exit`** ends the processes and leaves the machine on, as expected with no `_S5`: the power button is what turns it off.
 
 Not tried: the network (no driver), anything long.
+
+### 2: 2026-12-01, N10's drivers
+
+N10's tree before it was committed (on `5cdec46`), `torch.iso` on the SanDisk stick in a left port, BIOS, `root=rom`. Up to rc on 4 CPUs again; the lines
+new since run 1:
+
+```
+torch: mtrr 4 of 8 ranges, others type 0
+torch: acpi: embedded controller at 0x62 0x66, gpe 22
+torch: acpi: aml battery adapter lid backlight
+torch: ohci0: 5 ports, intx
+torch: ehci0: 5 ports, intx
+torch: ohci1: 5 ports, intx
+torch: ehci1: 5 ports, intx
+torch: ether0: Realtek RTL8168E-VL, (its address)
+torch: usb 2: 5986/02ac high, ehci1 port 1
+```
+
+- **The CPU**: no `division made safe`, so the firmware had set DE_CFG's bit itself. No MTRRs put right: every CPU's were the first's when Torch
+  looked. Linux said they weren't; its count ("9 variable MTRRs") has TOP_MEM2 in it, so it doesn't see them as Torch does, and why it differed isn't known.
+- **USB**: a mouse in the right ports works now. The camera (`5986/02ac`) is found on EHCI at high speed.
+- **The network**: an address by DHCP (`netstat -i`), and `hget` fetched `google.com`.
+- **`torture all`**: passes.
+- **The backlight**: reads and writes work, and the panel follows. The first read said 10 with the panel at its brightest: `_BQC` says what the firmware
+  has kept, not the panel, until a `_BCM`. The kernel now sets 100 at start.
+- **Power**: `ac on`, `battery 100 full holds 13%` (Linux's survey: 7.4 Wh of 55.1 when new, 13%), `lid open`. Unplugged: `ac off`,
+  `battery 100 discharging 1h00m holds 34%`. The 34% and the round hour aren't explained: `/dev/power` now has a `capacity` line with the firmware's numbers.
+- **Notifications**: each change came as a `Notify` (`AC__`, `BAT0` 0x80 and 0x81, `LID_` 0x80, `PCI0` 0, `WMID` 0x80, HP's WMI), and uACPI said on the console
+  that no one listened. A handler on the namespace's root takes them now.
+- **Turning off**: the power button, `power off` and `exit` each turn it off, by S5 (tried again in run 3).
+
+### 3: 2026-12-02, after run 2's fixes
+
+The same, with the root's `Notify` handler, `_BCM` at start and the `capacity` line. The console says nothing when the adapter is plugged in or out
+or the lid moves; `/dev/backlight` reads 100 after boot; the power button, `power off` and `exit` each turn it off. With the lid shut the keyboard
+is ignored (the embedded controller's doing, as on most laptops): `sleep 10; power` and shutting it shows `lid closed`.
+
+The `capacity` line explains run 2's battery: `design 55080 full 19386 now 19387 rate 0` (mWh), and later `full 19429 now 19430`,
+plugged in or not. "Full" is the battery's gauge's own estimate, and it moves: Debian had it at 7398 (13%), and run 2 saw 13% until
+`Notify(BAT0, 0x81)`, which says the information changed, then 34%. "Now" a little over "full" is shown as 100. The rate is 0 whether it's
+charging or not, so no time is shown; run 2's `1h00m` was a moment when it equalled what was left. Torch says what the firmware says.
+
+### 4: 2026-12-02, `inst`
+
+N10's tree, `torch.iso` on one SanDisk Ultra (28 GB) and a second of the same model to install to, BIOS, `root=rom`.
+
+- `inst` listed `sdC0` (the internal disk, `an MBR`: its table read, its one partition seen, nothing written), `sdU0` (the stick booted
+  from, `an MBR`: the ISO's) and `sdU1`. `inst sdU1`, its name typed back: `esp` 256 MB, `hearth` 28 GB, `root=hearth:` a random UUID.
+- Booted from that stick alone (Esc, F9): `cmdline root=hearth:...`, `hearth: main: #S/sdU0/hearth, 7441920 blocks`, nothing to
+  replay; its `ctl` says `writable`, and a file written to `/lib` is there.
+- Its plug pulled while it ran (after a write, and the 5 s commit); booted again, the file written before was there (`before`); then
+  from the live stick, `hearthck /dev/sdU1/hearth`:
+  nothing to say, so clean.
+- The two sticks are the same model and size: only their names and partitions told them apart in `inst`'s list.
+- `ipconfig` had no answer from the router this time (it waits for the owner to let a new machine on, from its app); earlier boots
+  had an address. What it and the USB lines print after rc's prompt lands on the prompt's line: only how it looks.
+
+With this the checklist of [bringup.md](../bringup.md), "Laptop milestone", is done (`pair` is N13's).

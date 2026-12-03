@@ -27,7 +27,7 @@ echo: write error: the stride is 4096
 % echo frob >/dev/fbctl
 echo: write error: unknown control message: frob
 % echo 5 >/dev/backlight
-rc: /dev/backlight: permission denied
+echo: write error: no backlight
 % echo blank >/dev/fbctl; cat /dev/fbctl; echo unblank >/dev/fbctl
 mode 1024 768 32 x8r8g8b8
 stride 4096

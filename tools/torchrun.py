@@ -48,11 +48,12 @@ A case is tests/cases/NAME: a header, a line of ---, then what to type.
     mktar: 1 pax gz             partition 1 begins with an archive made by Python's tarfile (mktar()), with names
                                 too long for ustar written as pax (or gnu) says, compressed if gz is said; may repeat
     hearthck: no                not checked after the run: a case that leaves it damaged on purpose
-    net: virtio                 a network card, on QEMU's user networking: virtio (virtio-net) or e1000
-                                (VirtualBox's too, on its NAT). Without it there's none that Torch drives
+    net: virtio                 a network card, on QEMU's user networking: virtio (virtio-net), e1000
+                                (VirtualBox's too, on its NAT) or rtl8139. Without it there's none that Torch drives
     usb: kbd tablet             a USB controller (xHCI), with these plugged in: kbd (the machine then has no PS/2 keyboard),
                                 tablet, mouse, hub, net (an adapter; QEMU's only), disk (the disk: line has usb), or
                                 nothing: each has its name as its id
+    usbhc: ehci                 that controller's an EHCI, or an ohci, or both: an EHCI with an OHCI as its companion
     peer: http dns              the host's end of these services (netpeer.py), each on a port of its own:
                                 {http} in the command line or a typed line is its number, and
                                 in the transcript the number is {http} again
@@ -79,6 +80,9 @@ A case is tests/cases/NAME: a header, a line of ---, then what to type.
     \\plug usb-kbd,id=k2          a device plugged in (QEMU's device_add: driver, then properties)
     \\unplug kbd                 the one with that id unplugged; in VirtualBox only disk
     \\u waiting for ^C           wait until a program has printed this (after what was waited for before)
+    --- boot disk               the rest is typed at a second machine, started when the first has ended, from the case's
+                                disk alone (as inst leaves one); the transcript is both boots'. The disk's
+                                GPT partitions called hearth and esp are checked after each, by hearthck and fatck
 
 The transcript is what the serial line carried from the kernel's banner on,
 without the lines beginning "torch: " (boot diagnostics, which differ between
@@ -99,6 +103,7 @@ import os
 import re
 import shlex
 import shutil
+import struct
 import subprocess
 import sys
 import tarfile
@@ -125,7 +130,10 @@ TYPEMAX = 240                   # a line typed: the console drops what's typed a
 VBOX = None             # vbox.Vbox, with --vm vbox
 USB = {"kbd": "usb-kbd", "tablet": "usb-tablet", "mouse": "usb-mouse", "hub": "usb-hub,port=4", "disk": "usb-storage,drive=disk0",
        "net": "usb-net,netdev=usbnet"}
-CARDS = {"virtio": "virtio-net-pci", "e1000": "e1000"}     # net:, and QEMU's name for it
+# usbhc:, and QEMU's devices for it; what the usb: devices are plugged into is called xhci whatever it is
+HCS = {"xhci": ["qemu-xhci,id=xhci"], "ehci": ["usb-ehci,id=xhci"], "ohci": ["pci-ohci,id=xhci,num-ports=4"],
+       "both": ["ich9-usb-ehci1,id=xhci", "pci-ohci,masterbus=xhci.0,firstport=0,num-ports=6"]}
+CARDS = {"virtio": "virtio-net-pci", "e1000": "e1000", "rtl8139": "rtl8139"}     # net:, and QEMU's name for it
 
 
 class Case:
@@ -147,6 +155,7 @@ class Case:
         self.diskahci = False
         self.diskusb = False
         self.usb = None
+        self.usbhc = "xhci"
         self.table = None
         self.parts = []
         self.nent = mkpart.NENT
@@ -159,6 +168,7 @@ class Case:
         self.net = None
         self.peer = []
         self.script = []
+        self.then = []          # the script after --- boot disk, the line itself first
         with open(path, encoding="utf-8") as f:
             lines = f.read().split("\n")
         body = False
@@ -167,7 +177,12 @@ class Case:
                 if line != "":
                     if not line.startswith("\\") and len(line.encode()) > TYPEMAX:
                         sys.exit(f"{path}: a line of {len(line.encode())} bytes: Torch queues 256 keys till they're read, so no more than {TYPEMAX}: {line[:60]}...")
-                    self.script.append(line)
+                    if line.strip() == "--- boot disk":
+                        self.then = [line]
+                    elif self.then:
+                        self.then.append(line)
+                    else:
+                        self.script.append(line)
             elif line.strip() == "---":
                 body = True
             elif line.strip() == "" or line.startswith("#"):
@@ -236,6 +251,10 @@ class Case:
                     for u in self.usb:
                         if u not in USB:
                             sys.exit(f"{path}: usb: {' '.join(USB)}")
+                elif key == "usbhc":
+                    if value not in HCS:
+                        sys.exit(f"{path}: usbhc: {' or '.join(HCS)}")
+                    self.usbhc = value
                 elif key == "net":
                     if value not in CARDS:
                         sys.exit(f"{path}: net: {' or '.join(CARDS)}")
@@ -244,6 +263,8 @@ class Case:
                     self.peer = value.split()
                 else:
                     sys.exit(f"{path}: unknown header {key}")
+        if self.then and not self.disk:
+            sys.exit(f"{path}: --- boot disk with no disk: line to boot")
 
 
 def transcript(raw, last=False):
@@ -309,15 +330,17 @@ def unrunnable(case, vm):
         return None
     if case.reboot:
         return "a warm reset that keeps memory (VirtualBox clears it)"
+    if case.usbhc != "xhci":
+        return f"a USB controller that's {case.usbhc}"
     if case.usb and "net" in case.usb:
         return "a USB network adapter (VirtualBox has none)"
-    if any(line.startswith("\\plug ") or (line.startswith("\\unplug ") and line != "\\unplug disk") for line in case.script):
+    if any(line.startswith("\\plug ") or (line.startswith("\\unplug ") and line != "\\unplug disk") for line in case.script + case.then):
         return "USB devices plugged in and out"
     if case.disk and not case.diskahci and not case.diskusb:
         return "a disk (QEMU's drive, on a controller VirtualBox hasn't got)"
-    if case.net == "virtio":
-        return "virtio-net"
-    if any(line.startswith(("\\m ", "\\M ")) for line in case.script):
+    if case.net in ("virtio", "rtl8139"):
+        return CARDS[case.net]
+    if any(line.startswith(("\\m ", "\\M ")) for line in case.script + case.then):
         return "the mouse (VBoxManage can't move it)"
     if case.cpus and case.cpus[0] > 1 and case.cpus[0] + 1 > (os.cpu_count() or 1):
         return f"{case.cpus[0]} CPUs and one to spare, more than the host has"
@@ -507,6 +530,98 @@ def fatfsck(path, start, size):
     return "fatck: " + "\n    ".join(problems) if problems else None
 
 
+def gptparts(path):
+    """The partitions of the GPT in the disk image path, {name: (start, size)} in bytes, by its primary table."""
+    out = {}
+    with open(path, "rb") as f:
+        f.seek(512)
+        hdr = f.read(512)
+        if hdr[0:8] != b"EFI PART":
+            return out
+        entlba, nent, esize = struct.unpack_from("<QII", hdr, 72)
+        f.seek(entlba * 512)
+        array = f.read(nent * esize)
+    for i in range(nent):
+        e = array[i * esize:(i + 1) * esize]
+        if not any(e[0:16]):
+            continue
+        first, last = struct.unpack_from("<QQ", e, 32)
+        name = e[56:128].decode("utf-16-le", errors="replace").split("\0")[0]
+        if e[0:16] == mkpart.TYPES["esp"].bytes_le and "esp" not in out:
+            name = "esp"            # by its type, as Torch finds it, whatever it's called
+        out[name] = (first * 512, (last - first + 1) * 512)
+    return out
+
+
+def gptck(path):
+    """hearthck of the partition called hearth in the GPT of the disk image path, and fatck of the ESP: None, or what's
+    wrong."""
+    bad = gptwhole(path)
+    if bad:
+        return bad
+    parts = gptparts(path)
+    for name in ("hearth", "esp"):
+        if name not in parts:
+            return f"the disk's GPT has no {name} partition"
+    return fsck(path, *parts["hearth"]) or fatfsck(path, *parts["esp"])
+
+
+def gptwhole(path):
+    """Both of the GPT's copies whole (each header's CRC and its entries'), the backup where the primary says and with
+    the same entries: None, or what isn't (the UEFI specification, 2.10, 5.3.2)."""
+    with open(path, "rb") as f:
+        data = f.read()
+    nsect = len(data) // 512
+    arrays = []
+    for what, lba in (("primary", 1), ("backup", nsect - 1)):
+        h = bytearray(data[lba * 512:(lba + 1) * 512])
+        if h[0:8] != b"EFI PART":
+            return f"the {what} GPT header isn't there"
+        size, crc = struct.unpack_from("<II", h, 12)
+        struct.pack_into("<I", h, 16, 0)
+        if zlib.crc32(h[0:size]) != crc:
+            return f"the {what} GPT header's CRC is wrong"
+        my, alt = struct.unpack_from("<QQ", h, 24)
+        entlba, nent, esize, ecrc = struct.unpack_from("<QIII", h, 72)
+        if my != lba or alt != (nsect - 1 if lba == 1 else 1):
+            return f"the {what} GPT header is at {lba} and says {my}, its other at {alt}"
+        array = data[entlba * 512:entlba * 512 + nent * esize]
+        if zlib.crc32(array) != ecrc:
+            return f"the {what} GPT's entries' CRC is wrong"
+        arrays.append(array)
+    if arrays[0] != arrays[1]:
+        return "the GPT's two copies of its entries differ"
+    return None
+
+
+def boot_disk(case, disk, arch, fw, vm, work, tag, ports, update):
+    """The script after --- boot disk, typed at a machine booted from the case's disk alone: (problem, status, raw
+    log, the machine)."""
+    c = copy.copy(case)
+    c.script = case.then[1:]
+    c.disk, c.usb, c.net, c.boot, c.qemu = 0, None, None, "disk", []
+    tag += "-disk"
+    for attempt in range(2):        # as run1's: QEMU can die as it starts, for want of the host's memory
+        q, timeout = machine(c, disk, arch, fw, vm, work, tag, [], None)
+        deadline = time.time() + timeout
+        try:
+            q.start()
+            break
+        except (OSError, SystemExit):
+            q.kill()
+            time.sleep(5)
+    else:
+        return "the machine booted from the disk didn't start", None, "", q
+    try:
+        problem = type_script(q, c, deadline, ports, update, work, tag)
+        status = q.wait(max(deadline - time.time(), 0.1))
+        if status is None:
+            q.screenshot(os.path.join(work, tag + ".png"))
+    finally:
+        q.kill()
+    return problem, status, q.text(), q
+
+
 def mktar(path, case, where, kind, *how):
     """An archive made by Python's tarfile at the start of the place where: names, sizes and times as another system's
     tar writes them, and what Torch's must refuse."""
@@ -644,7 +759,8 @@ def run1(case, fw, arch, update, vm, label, tag, ports):
             extra += ["-device", "ide-hd,drive=disk0,bus=ide.1"]     # q35's AHCI, port 1
 
     if case.usb is not None:
-        extra += ["-device", "qemu-xhci,id=xhci"]
+        for d in HCS[case.usbhc]:
+            extra += ["-device", d]
         for u in case.usb:
             if u == "kbd":
                 extra += ["-machine", "i8042=off"]
@@ -680,14 +796,26 @@ def run1(case, fw, arch, update, vm, label, tag, ports):
             q.screenshot(os.path.join(work, tag + ".png"))
     finally:
         q.kill()
-    ended = time.time()
     raw = q.text()
     got = unnamed(transcript(raw, case.reboot), ports)
+    checked = getattr(q, "lost", None) if case.hearthck else None     # VirtualBox kept a disk to itself
+    if case.then and disk and problem is None and status == case.exit and checked is None:
+        if case.hearthck and not getattr(q, "hung", None):
+            checked = gptck(disk)
+        if checked is None and not getattr(q, "hung", None):
+            problem, status, raw2, q = boot_disk(case, disk, arch, fw, vm, work, tag, ports, update)
+            raw += raw2
+            got += unnamed(transcript(raw2), ports)
+            checked = getattr(q, "lost", None) if case.hearthck else None
+            if case.hearthck and checked is None and problem is None and status == case.exit:
+                checked = gptck(disk)
+    if vm == "vbox":
+        got = got.replace("VBOX HARDDISK", "QEMU HARDDISK")     # a disk's model is the VM's, as QEMU's transcript has it
+    ended = time.time()
     with open(os.path.join(work, tag + ".log"), "w", encoding="utf-8", newline="\n") as f:
         f.write(raw.replace("\r", ""))
     with open(os.path.join(work, tag + ".out"), "w", encoding="utf-8", newline="\n") as f:
         f.write(got)
-    checked = getattr(q, "lost", None) if case.hearthck else None     # VirtualBox kept a disk to itself
     ran = problem is None and status == case.exit and checked is None
     if case.boot == "disk" and case.hearthck and ran:
         first, last = mkdisk.hearthpart(mkdisk.SIZE_MIB)
@@ -706,6 +834,8 @@ def run1(case, fw, arch, update, vm, label, tag, ports):
     if disk:
         discard(disk)
 
+    if problem is None and getattr(q, "hung", None):
+        problem = q.hung
     if problem is None and status is None:
         problem = f"still running after {timeout:g} s"
     if problem is None and status != case.exit:

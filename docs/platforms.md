@@ -104,15 +104,23 @@ Torch reads ACPI's **static tables** itself: the RSDP, the XSDT, the **MADT** (C
 there's an i8042, which CMOS register holds the century). That's enough to boot, use every CPU, and find every PCI device.
 
 Everything else in ACPI is **AML**, bytecode in the DSDT and SSDTs: turning the machine off (`\_S5`), the battery, the AC
-adapter, the lid, the backlight, thermal zones, sleep, and the routing of PCI's legacy interrupt lines (`_PRT`). Torch
-ports **uACPI** (MIT-licensed, written to be embedded in hobby kernels) for that, at milestone N10. Until then:
+adapter, the lid, the backlight, thermal zones, sleep, and the routing of PCI's legacy interrupt lines (`_PRT`). **uACPI**
+(MIT-licensed, written to be embedded in hobby kernels; `third_party/uacpi`) runs it: `x86_64/uacpi.c` is the kernel it asks for, and
+`x86_64/aml.c` what Torch asks of it. It's started as PCI is (`pciarchinit`), before there are processes, so that drivers can have their
+lines; what interrupts put off is done later by a kernel process, `acpi`. The **embedded controller**, which a laptop's battery is
+read through, isn't uACPI's: `aml.c` drives it. AML is slow, and firmware that waits for something that isn't coming is given up on after 10 seconds, so it isn't
+run holding the big lock. Devices' memory is reached by `eax`, as AMD's CPUs want where that's PCI's configuration space.
 
-| Need | Without AML |
-|-|-|
-| PCI interrupts | MSI and MSI-X, which every PCI Express device and most PCI 2.3+ devices have; polling for the rest |
-| Reboot | The FADT reset register, then the keyboard controller's reset line, then a triple fault |
-| Power off | QEMU and VirtualBox: their documented ports. Real hardware: `\_S5` needs AML, so Torch syncs the disks and says "it's safe to switch off" |
-| Battery, lid, backlight | Not available |
+| Need | How | With `acpi=off` on the command line, or no such thing in the firmware |
+|-|-|-|
+| PCI interrupts | MSI and MSI-X, which every PCI Express device and most PCI 2.3+ devices have; else INTx, by `_PRT` | Polling, for a device with neither of the first two |
+| Reboot | The FADT reset register, then the keyboard controller's reset line, then a triple fault | The same |
+| Power off | `\_S5`, by `off` written to `/dev/power`, the power button, or the end of process 1 (in QEMU, by its exit device first) | The disks are written and Torch says it's safe to switch off |
+| Battery, adapter, lid | `/dev/power` (platform(3)): `_BIF`, `_BST`, `_PSR`, `_LID`, asked as it's read | Nothing |
+| Backlight | `/dev/backlight`: the panel with `_BCL` and `_BCM` whose graphics adapter is there (firmware describes those of every model it's for); set to 100 at start, since `_BQC` can say what firmware kept rather than the panel until a `_BCM` (HP's did) | `none` |
+
+Sleep and thermal zones aren't done. Two things of the CPU's that are firmware's to set are checked at boot: the MTRRs, which are to be the
+same on every CPU (`mtrr.c` makes them the first's), and AMD family 12h's erratum 665, in division (`arch.c`).
 
 The FADT's flag for "there is an 8042" is believed when the table is new enough to have it (revision 3): where
 it says no, the i8042 driver isn't started (`i8042=force` on the command line starts it anyway). The keyboard is
@@ -172,9 +180,9 @@ The order is the order of need: first what QEMU and VirtualBox present, then wha
 | IDE (legacy) | ✓ | ✓ (PIIX) | if set to IDE mode (ours is AHCI) | | When a machine needs it | 600 |
 | NVMe | ✓ | ✓ | newer ones (not ours) | | When a machine needs it | 900 |
 | virtio-net | ✓ | ✓ (optional) | | | N7 | 400 |
-| Intel e1000 (8254x): polled on the tick, having no MSI, until `_PRT` (N10) | ✓ | ✓ (default) | | | N7 | 800 |
+| Intel e1000 (8254x), by INTx | ✓ | ✓ (default) | | | N7 | 800 |
 | Intel e1000e (8257x and later) | ✓ | | often (not ours) | | When a machine needs it | +400 |
-| Realtek RTL8169/8111 | | | ✓ (ours: RTL8168evl) | | N10 | 800 |
+| Realtek RTL8169/8111 (tested by its relative, the RTL8139C+) | ✓ (`rtl8139`) | | ✓ (ours: RTL8168evl) | | N10 | 800 |
 | xHCI (USB 3) | ✓ | ✓ | newer ones (ours: its USB 3 ports) | (gadget is different) | N9 | 2,500 |
 | EHCI (USB 2) | ✓ | ✓ | ✓ (ours: its right ports) | | N10 | 1,500 |
 | OHCI (USB 1, EHCI's companion on AMD's chipsets) | ✓ | ✓ | ✓ (ours: the same ports) | | N10 | 900 |
@@ -195,7 +203,7 @@ audio interface), and has a manual page in section 3.
 
 ### USB
 
-The host controller drivers (xHCI, EHCI; OHCI since the laptop needs it, UHCI only if a target does) are in the kernel, each an `Hci` of
+The host controller drivers (xHCI, EHCI, OHCI; UHCI only if a target needs it) are in the kernel, each an `Hci` of
 functions (`include/usb.h`): give a device an address, open an endpoint, do one transfer. `port/usb/usb.c` finds out what a device is
 (its descriptors, kept whole) and keeps its configuration's endpoints; `port/usb/devusb.c` serves `#u`: each device as a directory with
 its descriptors, a `ctl` for its configuration, `ep0` for control transfers and a file for each other endpoint, a transfer to a
@@ -212,7 +220,7 @@ writer is the device:
 | `usb/mouse` | Mice and tablets, by their report descriptors | `#m/mousein`: `m dx dy buttons wheel`, `a x y max buttons wheel` |
 | `usb/disk` | Disks: Bulk-Only Transport, SCSI | `#S/sdctl`: `attach sdU0 file` makes a disk of a file, here one `usb/disk` serves by 9P ([storage.md](storage.md)) |
 | `usb/ether` | ECM and NCM network adapters | `#l/nic`: opened and given a name and an address, it's the card's side of `etherU0` ([network.md](network.md)) |
-| `usb/hub` | USB 2.0 hubs | The hub's own `ctl`: `attach port speed` and `detach port`, for the kernel to find what's there |
+| `usb/hub` | USB 2.0 hubs | The hub's own `ctl`: `reset port`, for the kernel to reset it and find what's there, and `detach port` |
 
 A device's number in `#u` is never used again, so a program that kept a file of one that's been unplugged finds it gone, never
 another. An unplugged device's transfers end with `i/o on hungup channel`, its `wait` file's read returns, its drivers
@@ -223,6 +231,15 @@ xHCI (`drivers/xhci.c`): one transfer is under way on an endpoint at a time; a r
 failed or cancelled transfer is got past by Reset or Stop Endpoint and Set TR Dequeue Pointer. The controller is taken from the
 firmware, reset, and runs on MSI or MSI-X (polled on the tick without). Not done: isochronous endpoints, streams, power management
 of links, SuperSpeed hubs (what's behind one falls back to high speed), and Intel's switching of ports from EHCI (the laptop is AMD's: when a machine needs it).
+
+EHCI (`drivers/ehci.c`) is USB 2's: high speed devices, and slower ones behind a high speed hub. A slower one in a port of its own is handed
+to the port's companion, which on AMD's chipsets is an OHCI (`drivers/ohci.c`) and on Intel's older ones a UHCI, not driven. Both are lists in
+memory that the controller goes round, so an endpoint's place in one is taken away, and the controller waited for, before
+what it has is touched. OHCI reaches memory below 4 GB alone and EHCI may, so what they use is there
+(`pagealloclow`) and data is copied to and from it. Not done: isochronous endpoints (AMD's, and xHCI 0.96, have workarounds that matter then).
+
+Every device answers at address 0 till it's given its own, and only xHCI can tell two apart meanwhile. So from a port's reset till then a
+lock of the controller's is held (`resetl`); which is why a hub's ports are reset by the kernel, not by `usb/hub`.
 
 Modern laptops' keyboards are still i8042 (PS/2) underneath, so the console works before USB; a desktop with only a USB
 keyboard needs N9 for input (until then, the firmware's "legacy USB" emulation of a PS/2 keyboard often works, and the

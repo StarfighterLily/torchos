@@ -60,7 +60,7 @@ torchos/
   lib/             libc libbio libregexp libthread lib9p libhearth libgfx libip libusb libsec libflate ape
   cmd/             one directory or file per program: rc/ init/ ls.c ... lantern/ ip/ usb/ ash/
   root/            files for the system image as they are: lib/namespace lib/startup lib/motd lib/ndb/ lib/font/ sys/man/
-  tools/           host programs: hearth/ (mkhearth hearthck, and the host's side of Hearth's shared code) mkroot mksyms
+  tools/           host programs: hearth/ (mkhearth hearthck, and the host's side of Hearth's shared code) mkroot mklimine mksyms
                    hosttest.py (with fatck regexpgen flatecheck gfxcheck progcheck) hostlib/ u9srv.py netlog.py netpeer.py torchrun.py vbox.py
   tests/           cases/ expected/ host/ (unit tests built for the host) data/
   third_party/     limine/ monocypher/ bearssl/ uacpi/ lodepng/ fonts/ (each with VERSION and LICENSE)
@@ -299,13 +299,17 @@ journal left to replay is refused) unless it says `hearthck: no` (`hearth_attach
 boots the case from a disk made as `disk.img` is (`mkdisk.py`, with the case's command line in its `limine.conf`, so
 `cmdline: root=hearth:746f7263-6864-6973-6b00-000000000001`) instead of a `torch.img`, and checks its Hearth with
 `hearthck` after the run the same way; VirtualBox runs such a case, and gives back what it wrote to the boot disk
-for the check (`disk_boot`).
+for the check (`disk_boot`). A script line `--- boot disk` types the rest at a second machine booted from the case's
+disk alone once the first has ended, as `inst` leaves one, and checks its GPT's `hearth` with `hearthck` and its ESP with
+`fatck` after each boot (`inst_disk`, `inst_free`).
 
 `usb: kbd tablet` gives the machine an xHCI controller with these plugged in (`kbd`, in place of the PS/2 keyboard, `tablet`, `mouse`, `hub`, `net`, which is QEMU's only, and `disk`,
 whose `disk:` line has `usb`); `\plug usb-mouse,id=m2` and `\unplug m2` in the script plug in and unplug (in VirtualBox only `\unplug disk`), and `\hold a 900`
 holds a key down.
 
-`net: virtio` (or `e1000`, which VirtualBox has too) gives the machine a network card, on QEMU's user networking or VirtualBox's NAT; a case
+`usbhc: ehci` makes the controller an EHCI, `ohci` an OHCI, and `both` an EHCI whose companion is an OHCI (QEMU's only).
+
+`net: virtio` (or `e1000`, which VirtualBox has too, or `rtl8139`) gives the machine a network card, on QEMU's user networking or VirtualBox's NAT; a case
 without it has none that Torch drives. `peer: http dns` starts those services on the host for the run (`tools/netpeer.py`), each on a
 port of its own, which the machine reaches at 10.0.2.2: `{http}` in the command line or a typed line is its number, and in the transcript the
 number is `{http}` again. Under QEMU on Windows a call from the machine to a port nothing listens on isn't refused but times out; what's refused is tested through the loopback.

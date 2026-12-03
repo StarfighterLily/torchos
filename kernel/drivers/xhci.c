@@ -357,15 +357,6 @@ cmddone(void *a)
 	return ((Xhci*)a)->cmddone;
 }
 
-static void
-wait(int ms)
-{
-	Rendez r;
-
-	memset(&r, 0, sizeof r);
-	tsleepkeep(&r, return0, nil, ms);
-}
-
 /* the command under way is done, or -1. Notes don't hurry it */
 static int
 cmdwait(Xhci *c)
@@ -406,7 +397,7 @@ cmd1(Xhci *c, u64 ptr, u32 ctl)
 			failed(c);
 			return Cdead;
 		}else
-			wait(1);
+			waitms(1);
 	ilock(&c->l);
 	w64(c->op, Crcr, ringat(&c->cmd));
 	iunlock(&c->l);
@@ -597,7 +588,7 @@ settle(Xhci *c, Xdev *d, Xep *x, int n)
 		code = setdeq(c, d, x, n);
 		if(code == Csuccess || code == Cgone || code == Cdead)
 			return;
-		wait(1);
+		waitms(1);
 	}
 	print("torch: %s: an endpoint won't stop\n", c->hci.name);
 	failed(c);
@@ -1105,16 +1096,16 @@ enable(Xhci *c, int p, int again)
 		for(ms = 0; (portsc(c, p) & Ped) == 0; ms += Pollms){
 			if((portsc(c, p) & Ccs) == 0 || ms >= Linkms)
 				return -1;
-			wait(Pollms);
+			waitms(Pollms);
 		}
 	}else{
 		portset(c, p, Pr|Prc|Pec);
 		for(ms = 0; ((v = portsc(c, p)) & Pr) || (v & Ped) == 0; ms += Pollms){
 			if((v & Ccs) == 0 || ms >= Resetms)
 				return -1;
-			wait(Pollms);
+			waitms(Pollms);
 		}
-		wait(Recoverms);
+		waitms(Recoverms);
 	}
 	portset(c, p, Changes);
 	speed = portsc(c, p)>>Pspeed & 15;
@@ -1128,7 +1119,7 @@ plugged(Xhci *c, int p)
 	int i, n, speed;
 
 	for(i = n = 0; i < Settlems && n < Bouncems; i += Pollms, n += Pollms){
-		wait(Pollms);
+		waitms(Pollms);
 		if(portsc(c, p) & Csc){
 			portset(c, p, Csc);
 			i = -Pollms;
@@ -1141,7 +1132,7 @@ plugged(Xhci *c, int p)
 		if(speed < 0){
 			if(c->usb3[p]){
 				portset(c, p, Wpr);	/* 4.19.5.1 */
-				wait(Resetms);
+				waitms(Resetms);
 			}
 			continue;
 		}

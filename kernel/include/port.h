@@ -117,6 +117,7 @@ struct Bootinfo {
 	u64	rsdp;		/* ACPI's root pointer (physical), or 0 */
 	u64	dtb;		/* the device tree (physical), or 0 */
 	Module	*mods;	int nmods;
+	Module	kfile;		/* the kernel's file as the loader found it (len 0 if it didn't say) */
 	char	*cmdline;
 	vlong	boottime;	/* seconds since 1970, or 0 if the loader doesn't know */
 	Cpuinfo	*cpus;	int ncpus;
@@ -170,6 +171,7 @@ extern usize npage;		/* frames below the top of memory, holes included */
 
 void	pageinit(void);
 Page*	pagealloc(int order, int owner);	/* 4 KB << order, contents undefined; nil if there is none */
+Page*	pagealloclow(int order, int owner);	/* below 4 GB, for a device that reaches no further; nil */
 void	pagefree(Page*);
 void	putpage(Page*);		/* one reference fewer: freed with the last */
 usize	pagesfree(void);
@@ -578,6 +580,8 @@ struct Plimit {
 extern Proc *procs;		/* every process, newest first */
 extern int nproc;
 Proc*	newproc(char *name);	/* not yet runnable; nil if there's no memory for it */
+noreturn void	poweroff(void);	/* the machine, cleanly: up is a process */
+noreturn void	reboot(void);
 Proc*	kproc(char *name, void (*fn)(void*), void *arg);	/* nil if there's no memory for it */
 noreturn void	pexit(char *msg);	/* this process ends; msg is its status, nil or "" for success */
 Proc*	pidproc(int pid);	/* nil if there's none */
@@ -655,6 +659,7 @@ void	schedtick(void);	/* the clock's */
 void	sleep(Rendez*, int (*cond)(void*), void *arg);	/* until cond(arg); error(Eintr) on a note */
 void	tsleep(Rendez*, int (*cond)(void*), void *arg, u64 ms);	/* or until ms have passed */
 void	tsleepkeep(Rendez*, int (*cond)(void*), void *arg, u64 ms);	/* the same, but no note or kill ends it */
+void	waitms(u64);		/* no less, whatever comes */
 Proc*	wakeup(Rendez*);	/* the process woken, or nil */
 int	return0(void*);
 void	qlock(QLock*);
@@ -1114,7 +1119,7 @@ struct Pcidev {
 		u8	io;
 	} mem[6];
 	char	*driver;	/* the driver that has it, or nil */
-	char	*intr;		/* how its interrupt comes, "msi" or "msix", once enabled; nil before */
+	char	*intr;		/* how its interrupt comes, "msi", "msix" or "intx", once enabled; nil before */
 	Pcidev	*next;
 };
 extern Pcidev *pcilist;
@@ -1122,6 +1127,7 @@ extern int npci;
 void	pciinit(void);		/* find them all, once, at boot, and offer each to the drivers */
 int	pcicap(Pcidev*, int id);	/* where capability id is in its configuration space, or -1 */
 int	pciintrenable(Pcidev*, void (*f)(Ureg*, void*), void *arg, char *name);	/* by MSI-X or MSI; -1 if neither */
+int	pcilineenable(Pcidev*, void (*f)(Ureg*, void*), void *arg, char *name);	/* by INTx, a line that may be shared: f has the device let go of it; -1 if that isn't known */
 void	pcienable(Pcidev*);	/* decode its BARs, memory and I/O; INTx off */
 void	pcimaster(Pcidev*, int on);	/* let it use memory (DMA), or stop it */
 

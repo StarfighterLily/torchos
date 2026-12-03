@@ -156,6 +156,7 @@ smpinit(void)
 static void
 cpumain(void)
 {
+	mtrrcpuinit();
 	if(lapicinit() < 0)
 		archhalt();
 	ipi[m->machno].id = lapicid();
@@ -226,6 +227,7 @@ archcpus(int max)
 		t = archns();
 		while(__atomic_load_n(&ncpu, __ATOMIC_ACQUIRE) == n && archns() - t < Startwait)
 			pause();
+		mtrrsay(n);
 		if(ncpu == n){
 			print("torch: cpu: the one with apic id %u didn't start\n", c->id);
 			max = n;

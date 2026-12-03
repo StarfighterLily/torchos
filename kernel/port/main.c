@@ -67,6 +67,40 @@ bootflag(char *name, char *value)
 	return bootarg(name, buf, sizeof buf) != nil && strcmp(buf, value) == 0;
 }
 
+/*
+ * A new machine's boot, a step at a time (docs/bringup.md, "First boots").
+ * debug=step says what's next and waits for a key. debug=early paints a bar
+ * across the screen at each step, for when there's nothing to read: the
+ * last says how far it got. It needs only where the screen is, not how its
+ * pixels are laid out, though the colours are then whatever they are.
+ */
+static void
+step(char *name)
+{
+	enum { Barhigh = 12 };
+	static u32 colour[] = {0xffffff, 0xff0000, 0x00ff00, 0x0000ff, 0xffff00, 0x00ffff, 0xff00ff, 0xff8000};
+	static int n;
+	Fbinfo *fb;
+	uchar *row;
+	u32 v;
+
+	if(bootflag("debug", "early")){
+		fb = &bootinfo->fb;
+		v = colour[n % nelem(colour)];
+		for(int y = n*Barhigh; fb->va != nil && y < (n + 1)*Barhigh && y < fb->height; y++){
+			row = (uchar*)fb->va + (usize)y*fb->stride;
+			for(int x = 0; x < fb->stride; x++)
+				row[x] = fb->bpp == 32 ? v >> 8*(x & 3) : 0xff;
+		}
+	}
+	n++;
+	if(!bootflag("debug", "step"))
+		return;
+	print("torch: step %d, %s: press a key\n", n, name);
+	consflush(Csync);
+	archwaitkey();
+}
+
 static void
 printmem(Bootinfo *bi)
 {
@@ -196,15 +230,23 @@ main2(void)
 	static char test[32];
 	Proc *p;
 
+	step("the console's memory");
 	fbconsinit2();
 
 	/* 4. platform, 5. time, and 6. devices, as far as there are any */
+	step("the platform");
 	platforminit();
+	step("time");
 	timeinit();
+	step("the machine's own devices");
 	archdevices();
+	step("the kernel's devices");
 	devreset();
+	step("pci");
 	pciinit();
+	step("the other cpus");
 	cpusinit();
+	step("processes");
 
 	/* 8. process 1; or a self-test in a kernel process */
 	if(bootarg("test", test, sizeof test) != nil)
@@ -230,6 +272,7 @@ main(Bootinfo *bi)
 	fbconsinit(&bi->fb);
 
 	print("Torch %s\n", archname);
+	step("traps");
 
 	/* 3. CPU (before memory, so a fault in anything later is reported) */
 	archinit();
@@ -253,8 +296,11 @@ main(Bootinfo *bi)
 	 */
 	if(bi->hhdm != KZERO)
 		panic("the loader's direct map is at %#lx, not KZERO", bi->hhdm);
+	step("memory");
 	pageinit();
+	step("paging");
 	mmuinit();
+	step("lastlog");
 	lastloginit();
 	stack = stackalloc();
 	if(stack == nil)

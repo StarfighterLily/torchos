@@ -1,0 +1,10 @@
+# power_reboot: /dev/power restarts the machine, by the FADT (N10): which ends QEMU, with status 0.
+# Not VirtualBox's: it boots Torch again, as a machine does (it was seen to).
+cmdline: root=rom nonet
+vm: qemu
+exit: 0
+expect: torch: reset through the FADT
+---
+power
+power frob
+power reboot

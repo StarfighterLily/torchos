@@ -32,8 +32,10 @@ changes the mode where a driver can: QEMU's and VirtualBox's VGA and virtio-gpu,
 keeps the one the firmware set.
 .TP
 .B backlight
-.BR none :
-no driver knows of one yet.
+How bright the panel is, from 0 to 100, and a number written makes it that, as near as the firmware has.
+It's 100 when the kernel starts: firmware can say what it last kept rather than what the panel is until it's been told once;
+.B none
+where the firmware describes no panel.
 .PP
 Opening
 .B fb

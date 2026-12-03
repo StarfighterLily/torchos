@@ -28,7 +28,7 @@ rc
 motd
 rc
 % fn kills { for(i in 1 2 3 4 5 6 7 8 9 10 11 12){ cat /bin/lantern >/n/host/l$i & sleep 0.02; kill cat >[2]/dev/null; wait } }
-% kills; kills; echo sync usb >'#H/ctl'; rm /n/host/l*; cp /bin/ed /n/host; cmp /bin/ed /n/host/ed; cmp /bin/rc /n/host/rc; ls /n/host
+% kills; kills; echo sync usb >'#H/ctl'; rm /n/host/l*; cp /bin/ed /n/host; cmp /bin/ed /n/host/ed; cmp /bin/rc /n/host/rc; ls /n/host; echo sync usb >'#H/ctl'
 ed
 motd
 rc

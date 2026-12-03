@@ -1,0 +1,7 @@
+Torch x86_64
+Torch: light it and see.
+% power
+no battery, adapter or lid that's known of
+% power frob
+usage: power [off | reboot]
+% power reboot

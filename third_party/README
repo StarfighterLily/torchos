@@ -17,6 +17,14 @@ limine/   Limine boot loader, binary release 9.6.7 (branch v9.x-binary, commit
           is from Limine's source at v9.6.7; NOTICES was gathered 2026-11-30
           from the commits its bootstrap script names).
 
+uacpi/    uACPI 7.0.0 (2026-10-16): source/, include/ and LICENSE, as in the
+          release's archive (its build files, tests and README left out),
+          sha256 of the .tar.gz GitHub makes of the tag
+          4ccdb4c06d06c54116920eb861adf3a87efd3285c762e2e6f3529b52c6d20fa5.
+          MIT (uacpi/LICENSE). https://github.com/uACPI/uACPI
+          In the kernel on x86-64: kernel/x86_64/uacpi.c is what it asks for,
+          aml.c what's asked of it.
+
 fonts/    Spleen bitmap fonts 2.2.0, 8x16 and 16x32, by Frederic Cambus.
           BSD 2-Clause (fonts/LICENSE). https://github.com/fcambus/spleen
           tools/mkfont.py turns the BDF files into the kernel's font tables.

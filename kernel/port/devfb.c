@@ -36,9 +36,10 @@ static Dirtab fbdir[] = {
 	{".",		{Qdir, 0, QTDIR},	0,	DMDIR|0555},
 	{"fb",		{Qfb, 0, QTFILE},	0,	0660},
 	{"fbctl",	{Qfbctl, 0, QTFILE},	0,	0660},
-	{"backlight",	{Qbacklight, 0, QTFILE}, 0,	0444},
+	{"backlight",	{Qbacklight, 0, QTFILE}, 0,	0664},
 };
 
+static char Enobacklight[] = "no backlight";
 static QLock fbl;		/* the mode, and who has the screen */
 static int taken;		/* somebody has it */
 static int attached;		/* by segattach */
@@ -361,6 +362,7 @@ static long
 fbread(Chan *c, void *buf, long n, vlong off)
 {
 	char tmp[Ctlmax];
+	int v;
 
 	switch((int)c->qid.path){
 	case Qdir:
@@ -372,9 +374,29 @@ fbread(Chan *c, void *buf, long n, vlong off)
 		ctlstate(tmp, sizeof tmp);
 		return ctlread(c, buf, n, off, tmp, "mode w h d [format]\nblank\nunblank\nflush x y w h\n");
 	case Qbacklight:
-		return readstr(off, buf, n, "none\n");
+		v = archbacklight();
+		if(v < 0)
+			return readstr(off, buf, n, "none\n");
+		snprint(tmp, sizeof tmp, "%d\n", v);
+		return readstr(off, buf, n, tmp);
 	}
 	error(Egreg);
+}
+
+/* a number from 0 to 100 */
+static long
+setbacklight(char *buf, long n)
+{
+	int v, i;
+
+	v = 0;
+	for(i = 0; i < n && buf[i] >= '0' && buf[i] <= '9' && v <= 100; i++)
+		v = v*10 + (buf[i] - '0');
+	if(i == 0 || v > 100 || (i < n && buf[i] != '\n'))
+		error("bad brightness: 0 to 100");
+	if(archsetbacklight(v) < 0)
+		error(Enobacklight);
+	return n;
 }
 
 static long
@@ -393,6 +415,8 @@ fbwrite(Chan *c, void *buf, long n, vlong off)
 		poperror();
 		qunlock(&fbl);
 		return n;
+	case Qbacklight:
+		return setbacklight(buf, n);
 	}
 	error(Eperm);
 }

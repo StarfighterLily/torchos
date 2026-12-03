@@ -1,0 +1,23 @@
+# inst_free: inst (N10) in the free space of a disk that has another system on it: an ESP (made FAT by mkfat here, as
+# that system would have it) and a Linux partition, which inst keeps, so the disk's name is asked for. Hearth goes in
+# the free space, as big as -s says; the ESP is the one there, given the kernel and Limine. Then the disk alone is
+# booted, with its root on Hearth.
+cmdline: root=rom nonet
+timeout: 240
+disk: 256M gpt ahci
+part: esp 2048 83967 EFI system partition
+part: linux 83968 133119 root
+---
+echo writable >/dev/sdC1/ctl
+mkfat -t 32 /dev/sdC1/esp
+echo readonly >/dev/sdC1/ctl
+inst
+echo sdC1 | inst -s 100M -u 746f7263-6869-6e73-7400-000000000002 sdC1 free
+inst
+exit
+--- boot disk
+cat /dev/sdC0/ctl
+inst
+echo written >/lib/installed
+cat /lib/installed
+exit

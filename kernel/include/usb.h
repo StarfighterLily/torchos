@@ -109,13 +109,16 @@ struct Hci {
 	void	(*epclose)(Uep*);	/* after either. lk held */
 	void	(*epreset)(Uep*);	/* its toggle, or sequence number, is 0 again. lk held. error() */
 	long	(*io)(Uep*, uchar *setup, void *buf, long n, int in, u64 ms);	/* lk held */
+	QLock	resetl;		/* held from the reset of a port till its device has its own address: they all begin at 0, which only xHCI tells apart */
 	void	*ctlr;
 	Hci	*next;
 };
 
 /* usb.c */
 void	hciadd(Hci*);
-Udev*	usbattach(Hci*, Udev *hub, int port, int speed);	/* something was plugged in there, its port reset: what it is, with a reference. error() */
+Udev*	usbattach(Hci*, Udev *hub, int port, int speed);	/* something was plugged in there, its port reset, resetl held since: what it is, with a reference. error() */
+Udev*	usbreset(Udev *hub, int port);	/* something was plugged into it: its port reset, and what it is, with a reference. error() */
+void	usbportoff(Udev *hub, int port);	/* what's there answers no more */
 void	usbdetach(Udev*);		/* it was unplugged */
 Udev*	usbdev(u32 no);			/* with a reference, or nil */
 Udev*	usbnext(u32 no);		/* the first after it: the same */

@@ -16,10 +16,10 @@
  * driver moves the tails, and the device sets DD in a descriptor when it
  * has done with it.
  *
- * These cards have no MSI as virtual machines make them, and the lines of
- * INTx can't be routed until there's ACPI's _PRT (N10): then the kernel
- * process looks at the rings on each tick instead, which is why they're
- * long.
+ * These cards have no MSI as virtual machines make them: their interrupts
+ * come by INTx. Where the firmware doesn't say which line that is (acpi=off)
+ * the kernel process looks at the rings on each tick instead, which is why
+ * they're long.
  */
 
 enum {
@@ -513,7 +513,7 @@ e1000probe(Pcidev *p)
 	}
 	pcimaster(p, 1);
 	setup(c);
-	c->intr = pciintrenable(p, intr, c, name) == 0;
+	c->intr = pciintrenable(p, intr, c, name) == 0 || pcilineenable(p, intr, c, name) == 0;
 	status(c);
 	p->driver = c->ether.name;
 }

@@ -78,6 +78,7 @@ disk: 1M gpt                        the same with a GPT over it (or mbr; entries
 disk: 1M ahci                       on AHCI port 1 instead (sdC1; no qemu: line needed); runs in VirtualBox too.
                                     test=sd disk=sdC1 runs sd_rw's checks on it. q35's boot disk is always sdC0
 disk: 1M usb                        on USB (sdU0; usb: disk wanted); runs in VirtualBox too
+usbhc: ehci                         the usb: controller is an EHCI, an ohci, or both (an EHCI with an OHCI companion); QEMU only
 usb: kbd tablet                     an xHCI controller with these: kbd (no PS/2 one then) tablet mouse hub net disk
 part: linux 100 599 hearth          one partition: type (esp data linux; hex byte for mbr), first, last, name;
                                     part: - [N] leaves entries empty (tests/cases/sd_gptnames)
@@ -111,6 +112,9 @@ echo abd\x08c                       \xHH is that byte: \x08 backspace, \x1b[A up
 \shot two                           the screen must become tests/expected/CASE.two.png (set the mode first: echo mode 1024 768 32 >/dev/fbctl)
 \u waiting for ^C                   wait until a program has printed this (then ^C, \e... can be typed at it)
 exit                                ends rc, and so the machine
+--- boot disk                       the rest is typed at a second machine booted from the case's disk alone, once the
+                                    first has ended (inst_disk, inst_free); its GPT's hearth and ESP are checked by
+                                    hearthck and fatck after each boot
 ```
 
 A case typed at rc needs `cmdline: root=rom` (the default has `test=exit`) and ends with `exit`; process 1 is then

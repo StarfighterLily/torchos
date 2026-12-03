@@ -1,0 +1,110 @@
+.TH INST 8
+.SH NAME
+inst \- install Torch on a disk
+.SH SYNOPSIS
+.B inst
+.PP
+.B inst
+[
+.B -s
+.I size
+] [
+.B -u
+.I uuid
+]
+.I disk
+[
+.B free
+]
+.SH DESCRIPTION
+.I Inst
+alone lists the disks
+.RI ( sd (3)),
+their partitions and the largest free space between them.
+.PP
+Given a disk, such as
+.BR sdU1 ,
+it installs Torch on it, from the system it runs on: a GPT with
+.B esp
+(an EFI system partition, FAT32, 256 MB, or 40 MB on a disk under 2 GB) and
+.B hearth
+(the rest), each made by
+.IR mkfat (8)
+and
+.IR mkhearth (8);
+the boot image's files on Hearth, from
+.BR /dev/boot/root.tar ;
+the kernel, the boot image and Limine on the ESP, with a
+.B limine.conf
+saying
+.BI root=hearth: uuid\fR;\fP
+and Limine's BIOS boot sector in the disk's first sector and its second stage after the entries of each of the
+GPT's two copies, which are cut to 52 to make the room. The disk boots by BIOS and by UEFI.
+Everything that was on it is lost, so it's done only once the disk's name has been typed back.
+.PP
+With
+.BR free ,
+the disk keeps its GPT and its partitions, and Hearth goes in the largest free space; the disk's EFI system
+partition, if it has one, is given the kernel and Limine (beside another system's
+.B \eEFI\eBOOT\eBOOTX64.EFI
+it's put in
+.BR \eEFI\etorch ,
+which the firmware's boot menu can choose), and if it hasn't, one is made in the free space too. A disk with
+partitions another system made is asked for by name, as for the whole disk; a GPT using an entry past the 52nd
+can't be added to.
+.PP
+.B -s
+makes Hearth that size at most
+.RB ( K ,
+.B M
+or
+.B G
+after the number multiplies); 64 MB is the least.
+.B -u
+gives its UUID, which is otherwise random.
+.PP
+The kernel and the modules it copies are the ones the machine was started from
+.RB ( /dev/boot ,
+.IR platform (3)),
+and Limine's files are
+.BR /lib/limine :
+an installed system can install another.
+.SH EXAMPLES
+.EX
+% inst
+sdC0	ST98823AS, 74 GB, an MBR
+sdU0	SanDisk Ultra, 28 GB, an MBR
+sdU1	USB DISK, 7 GB, empty
+% inst sdU1
+inst: everything on sdU1 (USB DISK, 7 GB) will be lost.
+Type its name to go on: sdU1
+.EE
+.SH FILES
+.TF /lib/limine/limine-bios-hdd.bin
+.TP
+.B /dev/boot
+the kernel and the boot image
+.TP
+.B /lib/limine/limine-bios-hdd.bin
+Limine's BIOS boot sector and second stage
+.TP
+.B /lib/limine/limine-bios.sys
+its third stage
+.TP
+.B /lib/limine/BOOTX64.EFI
+Limine for UEFI
+.SH SEE ALSO
+.IR sd (3),
+.IR platform (3),
+.IR mkfat (8),
+.IR mkhearth (8)
+.br
+docs/storage.md, "Installing"
+.SH DIAGNOSTICS
+The exit status is the error, if it couldn't be installed. A disk that fails part of the way through is left as far
+as it got: run it again.
+.SH BUGS
+An
+.B ash
+partition isn't made: Ash isn't there yet.
+A disk with sectors other than 512 bytes isn't installed to.

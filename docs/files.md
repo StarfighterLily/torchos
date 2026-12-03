@@ -51,7 +51,7 @@ manage many units (disks, network interfaces, serial ports) list them as directo
 | `#l` Ethernet | `/net` | `nic` (the card's side of an interface, for user-mode drivers); `ether0/`: `clone`, `addr`, `ctl`, `stats`, `ifstats`, `N/data`, `N/ctl`, `N/type` |
 | `#I` IP | `/net` | `ipifc/`, `iproute`, `arp`, `tcp/`, `udp/`, `icmp/`, `ndb`, `ipselftab` ([network.md](network.md)) |
 | `#u` USB | `/dev` | `usb/`, if there's a controller: `ctl`, `new` (a read waits for a device), and a directory a device, `N/`: `ctl desc wait ep0 ep1in`..., for the USB drivers in user mode ([platforms.md](platforms.md)) |
-| `#P` platform | `/dev` | `cputype`, `cpus`, `pci`, `irqs`, `power`, `acpi/` (raw tables), `platformctl` |
+| `#P` platform | `/dev` | `cputype`, `cpus`, `pci`, `irqs`, `power`, `boot/` (the kernel and modules as the loader found them), `acpi/` (raw tables), `platformctl` |
 | `#g` segments | `/n/seg` | Named shared memory: `mkdir` makes `name/` with `ctl` and `data`; `size N` written to `ctl` gives it its memory, at an address of its own, the same in every process; `segattach` with the name attaches it there (seg(3)) |
 | `#k` kernel | (opened as `#k/prof`) | `prof`, `profctl`; `trace`, `tracectl` to come |
 

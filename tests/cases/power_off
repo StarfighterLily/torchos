@@ -1,0 +1,12 @@
+# power_off: /dev/power turns the machine off by ACPI (N10): QEMU ends with status 0, where exit would have it 33.
+# Not VirtualBox's: it has no debug exit, and every case's end is an ACPI power off there, this one's no different.
+cmdline: root=rom nonet
+vm: qemu
+exit: 0
+expect: torch: acpi: aml
+expect: torch: halted
+---
+echo flub >/dev/power
+echo help >/dev/power
+cat /dev/power
+echo off >/dev/power

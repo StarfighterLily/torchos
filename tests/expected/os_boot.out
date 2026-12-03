@@ -48,6 +48,7 @@ hget
 img
 import
 init
+inst
 ipconfig
 keys
 kill
@@ -67,6 +68,7 @@ notes
 ns
 pci
 ping
+power
 ps
 pwd
 ramfs
@@ -98,6 +100,7 @@ wintest
 % cd /lib
 % ls
 font/
+limine/
 motd
 namespace
 ndb/

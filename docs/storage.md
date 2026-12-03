@@ -573,5 +573,18 @@ moment is left as it is, and so is one attached after. `#S` then flushes each di
 On the first real laptop, Torch is installed to a USB stick or a second disk only, never to the internal disk
 ([bringup.md](bringup.md)).
 
-Until `inst` exists, the build makes the disk it would leave: `disk.img` ([build.md](build.md)), a GPT with `esp`
-(40 MB here) and `hearth`, Limine's BIOS stage 2 in the GPT as step 5 says, and `root=hearth:UUID`.
+What `inst` copies comes from the running system, not from the boot medium, which it can't always read (an ISO's
+files are in ISO 9660, and its FAT image holds Limine's EFI program alone): the kernel and the modules from
+`/dev/boot` (`#P`, [files.md](files.md): the files the loader loaded, kept where it put them), and Limine's from
+`/lib/limine` in the boot image (`limine-bios-hdd.bin`, the boot sector and stage 2 that Limine's release has only as a
+C header, `limine-bios.sys` and `BOOTX64.EFI`). So a system `inst` installed can install another. As built (N10):
+`inst disk` takes the whole disk, after its name is typed back; `inst disk free` puts Hearth in the largest free space of
+the disk's GPT, beside the ESP it has (the kernel and Limine go there; beside another's `\EFI\BOOT\BOOTX64.EFI` Limine's
+goes in `\EFI\torch`, and `inst` says to choose it from the firmware's menu) or a new one, asking for the name if another
+system's partitions are there; `-s` limits Hearth's size, `-u` gives its UUID. The ESP is 256 MB, or 40 MB on a disk
+under 2 GB. `limine.conf` is replaced only if `inst` wrote it (its first line says so); another's has Torch's entry
+added. No `ash` partition yet: Ash isn't built.
+
+Before `inst` existed the build made the disk it would leave, and still does for the tests that boot one:
+`disk.img` ([build.md](build.md)), a GPT with `esp` (40 MB here) and `hearth`, Limine's BIOS stage 2 in the GPT as step 5
+says, and `root=hearth:UUID`.

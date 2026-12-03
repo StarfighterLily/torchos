@@ -32,7 +32,7 @@ bind -a '#l' /net
 mount -c '#s/tmp' /tmp
 mount -c '#s/share' /n
 % ps | wc -l
-      7
+      8
 % ramfs -s share
 ramfs: post /srv/share: file already exists
 % rc -c 'echo nomount >/proc/$pid/ctl; mount /srv/share /tmp/m'
@@ -56,9 +56,9 @@ mount: open /srv/share: file does not exist
 one
 two
 % ps | wc -l
-      7
+      8
 % unmount /n
-% for(i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20) if(! ~ `{ps | wc -l} 6) sleep 0.1
+% for(i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20) if(! ~ `{ps | wc -l} 7) sleep 0.1
 % ps | wc -l
-      6
+      7
 % exit

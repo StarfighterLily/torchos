@@ -569,6 +569,65 @@ family(char *msg)
 		wakeup(&parent->waitr);
 }
 
+/*
+ * The machine's end, the files and disks seen to: off if it can be, which
+ * in a virtual machine told to end by itself (archexit) comes second. Two
+ * may come here, the power button's process and init: the first does it.
+ */
+static void
+onlyone(void)
+{
+	static int begun;
+
+	while(__atomic_exchange_n(&begun, 1, __ATOMIC_ACQ_REL))
+		waitms(60000);
+}
+
+/* whether it can be turned off. It waits, and others run: so it's before the disks are seen to */
+static int
+halting(void)
+{
+	onlyone();
+	return archpoweroffprep() == 0;
+}
+
+static noreturn void
+halt(int off, int can)
+{
+	archstop();		/* what's running on the other CPUs goes no further */
+	consseize();		/* one of them may have been painting */
+	consflush(Csync);
+	if(!off)
+		archexit(0);
+	print("torch: halted%s\n", can ? "" : ": it's safe to switch off");
+	if(can){
+		archpoweroff();
+		print("torch: it won't go off, but it's safe to switch it off\n");
+	}
+	archhalt();
+}
+
+void
+poweroff(void)
+{
+	int can;
+
+	can = halting();
+	devshutdown();
+	halt(1, can);
+}
+
+void
+reboot(void)
+{
+	onlyone();
+	devshutdown();
+	archstop();
+	consseize();
+	consflush(Csync);
+	archreset();
+}
+
 void
 pexit(char *msg)
 {
@@ -576,7 +635,9 @@ pexit(char *msg)
 	Chan *c;
 	Waitq *wq;
 	Pgrp *pg;
+	int canoff;
 
+	canoff = 0;
 	kstrcpy(buf, msg != nil ? msg : "", sizeof buf);
 	/* nothing done on the way out is cut short: a close may wait (N4's 9P clunk) */
 	up->killed = 0;
@@ -599,8 +660,10 @@ pexit(char *msg)
 	c = up->dot;
 	up->dot = nil;
 	cclose(c);
-	if(up == initproc)
+	if(up == initproc){
+		canoff = halting();
 		devshutdown();	/* with its files closed, so the root can be marked clean */
+	}
 	freesegs(up);
 	mmurelease(up);
 	if(up == initproc){
@@ -608,12 +671,7 @@ pexit(char *msg)
 		if(conscol() != 0)
 			print("\n");
 		print("torch: init ended: %s\n", buf[0] ? buf : "ok");
-		archstop();		/* what's running on the other CPUs goes no further */
-		consseize();		/* one of them may have been painting */
-		consflush(Csync);
-		archexit(0);
-		print("torch: halted\n");
-		archhalt();
+		halt(0, canoff);
 	}
 	unlimit(up);			/* before the parent hears: it may fork again at once */
 	if(!up->kp)

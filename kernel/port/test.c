@@ -221,6 +221,9 @@ memtest(void)
 	u64 shape;
 	long n, n2;
 
+	/* all of this is done with the big lock, for minutes when there's much memory: the kernel's other processes begin first */
+	waitms(200);
+
 	/*
 	 * Stacks first, until a round leaves memory as the round before did:
 	 * page tables for the vmap region are made on the way and kept, so

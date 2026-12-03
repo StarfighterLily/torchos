@@ -81,8 +81,8 @@ A process whose device mask has
 (a sandbox's) can't open
 .BR nic .
 .PP
-The kernel's drivers are for virtio-net (QEMU's) and Intel's 8254x (VirtualBox's, and QEMU's e1000). The second has no interrupt that can be routed without
-ACPI's help (N10), so it's looked at on each tick, 100 times a second.
+The kernel's drivers are for virtio-net (QEMU's), Intel's 8254x (VirtualBox's, and QEMU's e1000), and Realtek's RTL8168 of some revisions, with the RTL8139C+ (QEMU's rtl8139).
+A card whose interrupt can't be had is looked at on each tick, 100 times a second.
 .SH SEE ALSO
 .IR ip (3),
 .IR snoopy (8)

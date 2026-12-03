@@ -50,8 +50,8 @@ contents are lost. The ISO's command line is `root=rom`, the live system: nothin
 In the firmware setup: Secure Boot off; in BIOS machines, USB boot on; leave SATA mode alone. Then pick the stick from
 the one-time boot menu (often F12, F9, Esc or F2 at power-on).
 
-Each boot stage prints a line before it starts, on the screen (and the serial line, which laptops rarely have), so a
-hang shows where:
+Each boot stage prints a line as it ends, on the screen (and the serial line, which laptops rarely have), so a
+hang shows about where, and with `debug=step` each is named before it begins:
 
 ```
 torch: boot limine uefi
@@ -68,11 +68,11 @@ torch: init
 | Symptom | Likely cause | Next step |
 |-|-|-|
 | Limine's menu never appears | Boot mode or Secure Boot | Check both; try the other of BIOS/UEFI if the firmware has both |
-| Limine's menu, then a black screen | The kernel faulted before the console, or the framebuffer format is new to it | Boot with `debug=early`: the kernel paints coloured bars at each step before the console exists, so the last bar shows how far it got |
+| Limine's menu, then a black screen | The kernel faulted before the console, or the framebuffer format is new to it | Boot with `debug=early`: the kernel paints a coloured bar at each step (`step` in `port/main.c`), whatever the screen's format, so the last bar shows how far it got |
 | Stops at a step | That step's code, on this hardware | Boot with `debug=step` (waits for a key after each step) and take a photo of the screen |
 | Reboots by itself | A triple fault (x86's answer to a fault with no handler) | `debug=early`; then `lastlog` (below) |
 | Panic message | The panic screen shows registers, a backtrace with names, and the last `kmesg` lines | Photograph it; it's also in `lastlog` |
-| No keyboard | A USB-only keyboard without the firmware's PS/2 emulation | Turn on "Legacy USB support" in the firmware; from N9 a keyboard on an xHCI (USB 3) port works |
+| No keyboard | A USB-only keyboard without the firmware's PS/2 emulation | Turn on "Legacy USB support" in the firmware; a USB keyboard works once `usb/start` runs |
 | Boots, but no disk or network | No driver yet for that controller | `cat /dev/pci` and `cat /dev/drivers` say which, by vendor and device ID |
 
 ### Getting logs off a machine with no serial port
@@ -93,7 +93,8 @@ torch: init
 - It boots from the stick by its firmware's native mode (and by the other, if it has both), on all its CPUs.
 - The keyboard and touchpad (or a USB mouse) work in the console and in Lantern, at the panel's resolution.
 - Torch reads the internal disk's partition table and never writes it.
-- The wired network gets an address by DHCP; `hget` fetches a page; `pair` with a VM works.
+- The wired network gets an address by DHCP; `hget` fetches a page. (`pair` with a VM is N13's, where `pair` is built;
+  `import` of a VM's files is worth a try on the laptop meanwhile, but isn't needed for this.)
 - Torch installs to a second USB stick or disk (`inst`), boots from it, survives a pulled plug with `hearthck` clean.
 - With uACPI: the power button and `power off` turn it off; the battery shows in `/dev/power`; the lid is seen.
 - `torture all` passes on it.

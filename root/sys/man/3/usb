@@ -53,12 +53,8 @@ It's a hub, with so many ports, a think time of its translator's, and (1) a tran
 .IR usb/hub 's
 to say, as are the next two.
 .TP
-.BI attach\  "port speed"
-Something has been plugged into that port of the hub, and the port reset:
-.BR low ,
-.B full
-or
-.BR high .
+.BI reset\  port
+Something has been plugged into that port of the hub. The kernel resets the port and finds out what it is.
 .TP
 .BI detach\  port
 It has been unplugged.

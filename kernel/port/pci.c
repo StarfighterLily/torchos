@@ -26,6 +26,7 @@ enum {
 	Pcirid	= 0x08,		/* revision, then programming interface, subclass, class */
 	Pcihdr	= 0x0e,		/* header type; bit 7: the device has more than one function */
 	Pcibar0	= 0x10,
+	Pciintpin = 0x3d,	/* 1 to 4, INTA# to INTD#; 0 none */
 	Pcisecbus = 0x19,	/* a bridge's: the bus behind it */
 	Pcicapptr = 0x34,	/* the first capability */
 
@@ -189,7 +190,7 @@ onelink(Pcidev *p)
 void
 pcienable(Pcidev *p)
 {
-	/* INTx is never used here: its routing needs ACPI's _PRT (docs/kernel.md, "Interrupts") */
+	/* INTx is off unless pcilineenable puts it on */
 	pcicfgw(p->bdf, Pcicmd, 2, pcicfgr(p->bdf, Pcicmd, 2) | Cmdmem | Cmdio | Cmdintxoff);
 }
 
@@ -301,6 +302,31 @@ pciintrenable(Pcidev *p, void (*f)(Ureg*, void*), void *arg, char *name)
 		p->intr = "msi";
 	}
 	pcicfgw(p->bdf, Pcicmd, 2, pcicfgr(p->bdf, Pcicmd, 2) | Cmdbme | Cmdintxoff);
+	return 0;
+}
+
+/*
+ * The same by the function's INTx pin, for one with no MSI: the line it's
+ * wired to is the architecture's to find (docs/kernel.md, "Interrupts").
+ * Others may be wired to the same: a driver's function has its INTx off
+ * unless it's here, and one that has no driver, and may have been left with
+ * something to say, has it turned off.
+ */
+int
+pcilineenable(Pcidev *p, void (*f)(Ureg*, void*), void *arg, char *name)
+{
+	Pcidev *q;
+	int pin;
+
+	if(p->intr != nil || (pin = pcicfgr(p->bdf, Pciintpin, 1)) < 1 || pin > 4)
+		return -1;
+	for(q = pcilist; q != nil; q = q->next)
+		if(q->intr == nil && q->hdr == Hdrdev)
+			pcicfgw(q->bdf, Pcicmd, 2, pcicfgr(q->bdf, Pcicmd, 2) | Cmdintxoff);
+	if(archpciline(p, pin - 1, f, arg, name) < 0)
+		return -1;
+	p->intr = "intx";
+	pcicfgw(p->bdf, Pcicmd, 2, pcicfgr(p->bdf, Pcicmd, 2) & ~Cmdintxoff);
 	return 0;
 }
 

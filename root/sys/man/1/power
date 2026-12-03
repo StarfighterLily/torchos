@@ -1,0 +1,24 @@
+.TH POWER 1
+.SH NAME
+power \- the battery, and turning the machine off
+.SH SYNOPSIS
+.B power
+[
+.B off
+|
+.B reboot
+]
+.SH DESCRIPTION
+.I Power
+prints what
+.B /dev/power
+says of the adapter, the batteries and the lid.
+.B power off
+turns the machine off and
+.B power reboot
+starts it again, what's unwritten being written first
+.RI ( platform (3)).
+.SH FILES
+.B /dev/power
+.SH SEE ALSO
+.IR platform (3)

@@ -1,0 +1,32 @@
+# boot_step: debug=step names each of boot's steps and waits for a key before it (N10).
+cmdline: root=rom debug=step
+vm: qemu
+expect: torch: step 1, traps: press a key
+expect: torch: step 12, processes: press a key
+---
+\u torch: step 1,
+\e
+\u torch: step 2,
+\e
+\u torch: step 3,
+\e
+\u torch: step 4,
+\e
+\u torch: step 5,
+\e
+\u torch: step 6,
+\e
+\u torch: step 7,
+\e
+\u torch: step 8,
+\e
+\u torch: step 9,
+\e
+\u torch: step 10,
+\e
+\u torch: step 11,
+\e
+\u torch: step 12,
+\e
+echo hello
+exit

@@ -59,13 +59,18 @@ def limine():
             + read("limine", "LICENSE") + "\n" + read("limine", "3RDPARTY.md") + "\n" + read("limine", "NOTICES"))
 
 
+def uacpi():
+    return ("uACPI 7.0.0, by Daniil Tatianin: https://github.com/uACPI/uACPI\n"
+            "In the kernel: it runs the firmware's ACPI programs.\n\n" + read("uacpi", "LICENSE"))
+
+
 FONTS = {"spleen": spleen, "unifont": unifont, "sans": sans}
 
 
 def text():
     parts = ["Torch's images have these in them that others wrote, under the licences given here. Nothing here\n"
              "is the licence of Torch's own code.\n"]
-    for f in (spleen, unifont, sans, limine):
+    for f in (spleen, unifont, sans, uacpi, limine):
         parts.append(RULE + f())
     return "\n".join(parts)
 

@@ -1,5 +1,5 @@
 Torch x86_64
-proc: #p lists it and 0 others: ok
+proc: #p lists it and 1 others: ok
 proc: its status names ktest: ok
 proc: its noteid reads a number: ok
 proc: note reached the child: ok

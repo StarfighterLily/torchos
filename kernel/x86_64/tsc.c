@@ -38,7 +38,6 @@ enum {
 	Invariant = 1<<8,		/* the TSC's rate never changes */
 };
 
-#define Hypervisor	0x80000000U	/* cpuid 1, ecx: this is a virtual machine */
 #define Cpuidpower	0x80000007U	/* the cpuid leaf whose edx has Invariant */
 
 static int usetsc;
@@ -112,6 +111,8 @@ static void
 clockintr(Ureg *u, void *arg)
 {
 	USED(arg);
+	if(m->machno == 0)
+		linepoll(u);
 	if(m->machno != 0)
 		;		/* the first CPU looks after the clock */
 	else if(!usetsc)
@@ -187,8 +188,7 @@ clockinit(void)
 		panic("the clock can't be calibrated: tsc %llu Hz, apic timer %llu Hz", tschz, apichz);
 	steady = tsc[Rounds-1] - tsc[0] <= tschz / 100;
 
-	cpuid(1, 0, &ax, &bx, &cx, &dx);
-	guest = (cx & Hypervisor) != 0;
+	guest = virtualised();
 	cpuid(0x80000000, 0, &ax, &bx, &cx, &dx);
 	invariant = 0;
 	if(ax >= Cpuidpower){

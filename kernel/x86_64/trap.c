@@ -72,6 +72,7 @@ struct Vctl {
 };
 
 static Vctl *vctl[256];
+static int newvector(void);
 
 extern uchar trapstubs[];
 void gdtload(Tabptr*, u64 cs, u64 ds);
@@ -196,6 +197,124 @@ intrenable(int irq, void (*f)(Ureg*, void*), void *arg, char *name)
 }
 
 /*
+ * The machine's interrupt lines by their numbers among all of them (GSIs),
+ * for PCI's pins: the first sixteen have their vectors, and each of the
+ * rest is given one when a device is first found on it. A line is shared
+ * by as many devices as are wired to it, each of whose handlers looks
+ * whether it was its own. One that nobody answers for would interrupt for
+ * ever: it's masked, and its handlers called at each tick instead.
+ */
+enum {
+	Nline	= 32,
+	Storm	= 100000,	/* a second: more than any device's */
+};
+static struct Iline {
+	u32	gsi;
+	int	v;
+	int	masked;
+	u32	ticks, n;	/* when a second of counting began, and how many since */
+	u64	busy;		/* and cycles spent on them */
+} lines[Nline];
+static int nline, nmasked;
+
+int
+gsienable(u32 gsi, int level, int low, void (*f)(Ureg*, void*), void *arg, char *name)
+{
+	static Lock lk;
+	struct Iline *l;
+	int irq, v, isnew;
+
+	isnew = 0;
+	ilock(&lk);
+	for(l = lines; l < lines + nline && l->gsi != gsi; l++)
+		;
+	if(l == lines + nline){
+		/* a line that's an ISA interrupt's has its vector */
+		for(irq = 0; irq < Nisa && acpi.isa[irq].gsi != gsi; irq++)
+			;
+		if(nline == Nline || (v = irq < Nisa ? Virq + irq : newvector()) < 0){
+			iunlock(&lk);
+			return -1;
+		}
+		isnew = 1;
+		l->gsi = gsi;
+		l->v = v;
+		nline++;
+	}
+	v = l->v;
+	iunlock(&lk);
+	if(vectorenable(v, f, arg, name) < 0)
+		return -1;
+	return isnew ? ioapicline(gsi, level, low, v) : 0;
+}
+
+int
+scienable(int irq, void (*f)(Ureg*, void*), void *arg, char *name)
+{
+	int level, low;
+	u32 gsi;
+
+	gsi = ioapicsci(irq, &level, &low);
+	return gsienable(gsi, level, low, f, arg, name);
+}
+
+/* at an interrupt on a line's vector, all of whose handlers have been called */
+static void
+stormy(int v, u64 took)
+{
+	struct Iline *l;
+
+	for(l = lines; l < lines + nline; l++)
+		if(l->v == v){
+			if((u32)(m->ticks - l->ticks) >= HZ){
+				l->ticks = m->ticks;
+				l->n = 0;
+				l->busy = 0;
+			}
+			l->n++;
+			l->busy += took;
+			if(!l->masked && (l->n >= Storm || l->busy > cyclefreq/5*2)){
+				ioapicmask(l->gsi);
+				l->masked = 1;
+				nmasked++;
+				print("torch: interrupt line %u won't stop: masked\n", l->gsi);
+			}
+			return;
+		}
+}
+
+void
+linepoll(Ureg *u)
+{
+	struct Iline *l;
+	Vctl *c;
+
+	if(nmasked == 0)
+		return;
+	for(l = lines; l < lines + nline; l++)
+		if(l->masked)
+			for(c = vctl[l->v]; c != nil; c = c->next)
+				c->f(u, c->arg);
+}
+
+static Lock vecl;
+
+/* one of those devices are given; -1 when they've run out */
+static int
+newvector(void)
+{
+	static int next = Vmsi;
+	int v;
+
+	ilock(&vecl);
+	v = next;
+	if(v < Vtimer)
+		next++;
+	iunlock(&vecl);
+	return v < Vtimer ? v : -1;
+}
+
+/*
  * A vector of its own for a message-signalled interrupt, delivered to this
  * CPU's local APIC: the device writes *data to *addr (Intel SDM vol. 3,
  * 11.11: the address is 0xFEE, the destination's APIC ID and physical
@@ -208,20 +327,11 @@ intrenable(int irq, void (*f)(Ureg*, void*), void *arg, char *name)
 int
 intrmsi(void (*f)(Ureg*, void*), void *arg, char *name, u64 *addr, u32 *data)
 {
-	static Lock lk;		/* next, for drivers starting on several CPUs */
-	static int next = Vmsi;
 	u32 id;
 	int v;
 
 	id = lapicid();
-	if(id > 0xff)
-		return -1;
-	ilock(&lk);
-	v = next;
-	if(v < Vtimer)
-		next++;
-	iunlock(&lk);
-	if(v >= Vtimer)
+	if(id > 0xff || (v = newvector()) < 0)
 		return -1;
 	if(vectorenable(v, f, arg, name) < 0)
 		return -1;		/* the vector is lost: there was no memory for its handler */
@@ -235,6 +345,7 @@ intr(Ureg *u)
 {
 	static int complained;
 	Vctl *c;
+	u64 t;
 	int v;
 
 	v = u->type;
@@ -249,9 +360,12 @@ intr(Ureg *u)
 	if((v >= Vpic && v < Vpic + 16) || v == Vspurious)
 		return;
 	m->intrlevel++;
+	t = rdtsc();
 	for(c = vctl[v]; c != nil; c = c->next)
 		c->f(u, c->arg);
 	m->intrlevel--;
+	if(v < Vtimer)
+		stormy(v, rdtsc() - t);
 	if(vctl[v] == nil && complained++ < 8)
 		print("torch: interrupt on vector %d, which nothing asked for\n", v);
 	lapiceoi();

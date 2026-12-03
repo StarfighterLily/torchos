@@ -35,10 +35,11 @@ still here 2
 still here 3
 still here 4
 % sleep 1; kill count; wait; sleep 0.5; ps | wc -l
-      6
+      7
 % cat /dev/random > /dev/null &
 % ls /lib
 font/
+limine/
 motd
 namespace
 ndb/

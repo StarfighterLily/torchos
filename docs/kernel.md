@@ -428,8 +428,10 @@ it, otherwise MSI, with a vector of its own, which the architecture's `intrmsi` 
 device is to write (on x86-64, vectors 64 to 239 to this CPU's local APIC). Handlers run with interrupts off on the
 CPU that took them, do the least they can (read the status, acknowledge, `wakeup` a `Rendez`), and leave the rest to
 a **kproc**, a kernel process the driver started (`kproc("ether0", etherproc, ctlr)`). PCI devices use MSI or MSI-X wherever they
-have it: legacy INTx routing needs ACPI's `_PRT` method, which needs an AML interpreter ([platforms.md](platforms.md),
-"ACPI"). A device with neither is polled: by what waits on it (a virtio request, every millisecond), or by its kproc
+have it. A driver of one that may not asks then for `pcilineenable`, its INTx pin: ACPI's `_PRT` says which line of the IOAPIC's that's wired to
+([platforms.md](platforms.md), "ACPI"). A line is shared by whatever is wired to it, so such a handler looks whether its device
+interrupted, and has it let go of the line; functions with no driver have their INTx turned off, and a line
+that won't stop is masked. A device whose line isn't known is polled: by what waits on it (a virtio request, every millisecond), or by its kproc
 on the tick. A wait for a device that holds a buffer (`tsleepkeep`) isn't cut short by a note or kill, which are
 kept for after, since the next request would reuse what the device still has.
 

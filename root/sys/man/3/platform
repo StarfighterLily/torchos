@@ -5,10 +5,22 @@ platform \- what the machine is made of
 .nf
 .B bind -a #P /dev
 .B /dev/pci
+.B /dev/power
+.B /dev/boot/
 .fi
 .SH DESCRIPTION
 .B #P
 serves what the kernel found when it started.
+.PP
+.B boot
+has the files the boot loader loaded, read-only and as they were on the boot medium: the kernel
+.RB ( torch )
+and each module
+.RB ( root.tar ,
+the boot image),
+by the last element of their path there.
+.IR Inst (8)
+copies them to the disk it installs to.
 .PP
 .B pci
 has a line for each PCI function, in order of address:
@@ -22,10 +34,11 @@ The fields are the bus, device and function; the class, subclass and
 programming interface, in hexadecimal; the vendor and device numbers;
 .B irq
 and how the function's interrupt comes,
-.B msi
+.BR msi ,
+.B msix
 or
-.BR msix ,
-once a driver has turned it on;
+.B intx
+(a line that may be shared), once a driver has turned it on;
 then each window a base address register asks for, as
 .BI bar n,
 .B io
@@ -48,5 +61,51 @@ on the kernel's command line uses the ports anyway. The kernel says
 which, and how many functions it found, on the line
 .B torch: pci
 as it starts.
+.PP
+.B power
+reads as what the firmware says of the machine's power, each line a fact beginning with
+.BR # ,
+of those there are:
+.IP
+.EX
+# ac on
+# battery 64 charging 1h05m holds 13%
+# capacity mWh design 55080 full 7398 now 4734 rate 9150
+# lid open
+.EE
+.PP
+A battery's line has its charge as a percentage of what it can hold now; whether it's
+.BR charging ,
+.B discharging
+or
+.BR full ;
+how long that will take, if the firmware says how fast; and what it can hold now as a percentage of what it could when new, if that's less.
+The
+.B capacity
+line after it has the numbers that came from, as the firmware gave them: its unit
+.RB ( mWh
+or
+.BR mAh ,
+the rate in mW or mA), what it held when new, what it holds now when full, what it has, and how fast it's charging or discharging;
+.B ?
+where the firmware doesn't know.
+Written, it takes
+.TP
+.B off
+The machine is turned off: file systems put on their disks, the disks told to write what they've kept, then the power. If it can't be,
+the kernel says that it's safe to switch off.
+.TP
+.B reboot
+The same, but that it starts again.
+.PP
+The power button does
+.BR off .
+None of it but
+.B reboot
+works with
+.B acpi=off
+on the kernel's command line.
 .SH SEE ALSO
-.IR pci (1)
+.IR power (1),
+.IR pci (1),
+.IR inst (8)

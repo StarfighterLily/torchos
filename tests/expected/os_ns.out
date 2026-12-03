@@ -16,6 +16,7 @@ bind -a '#l' /net
 mount -c '#s/tmp' /tmp
 % ls /dev
 backlight
+boot/
 bootargs
 cons
 consctl
@@ -35,6 +36,7 @@ owner
 pci
 pid
 pointerctl
+power
 ppid
 random
 sdC0/
@@ -68,6 +70,7 @@ status
 6/
 8/
 font/
+limine/
 motd
 namespace
 ndb/
@@ -84,6 +87,7 @@ usbether
 6/
 8/
 font/
+limine/
 motd
 namespace
 ndb/
@@ -120,6 +124,7 @@ bind -a /lib /n
 6/
 8/
 font/
+limine/
 motd
 namespace
 ndb/
@@ -201,7 +206,7 @@ limit fds 1024
 limit mem none
 devmask -ep
 ls: #p: mount/attach disallowed
-      6
+      7
 % rc -c 'echo nomount >/proc/$pid/ctl; bind ''#c'' /n; bind /sys /n; ls /n; cat /proc/$pid/ctl'
 bind #c /n: mount/attach disallowed
 licence/

@@ -472,6 +472,104 @@ usbattach(Hci *hc, Udev *hub, int port, int speed)
 	return d;
 }
 
+/*
+ * A hub's port (USB 2.0, 11.24.2). It's the kernel that resets it, and not
+ * the hub's driver, for resetl's sake: the drivers of two hubs know nothing
+ * of each other.
+ */
+enum {
+	Fcenable = 1,		/* PORT_ENABLE, PORT_RESET: the features, and the bits in the status */
+	Fcreset	= 4,
+	Fccreset = 20,		/* C_PORT_RESET; 16 fewer, in the change */
+	Pconnect = 1<<0,
+	Penable	= 1<<1,
+	Plow	= 1<<9,
+	Phigh	= 1<<10,
+	Preset	= 1<<20,
+	Rother	= 3,
+	Rgetstatus = 0,
+	Rsetfeature = 3,
+	Hubresetms = 500,
+	Hubpausems = 10,
+	Hubrecoverms = 20,
+};
+
+static u32
+portstatus(Udev *hub, int port, uchar *buf)
+{
+	uchar s[8];
+
+	usbsetup(s, Rd2h|Rclass|Rother, Rgetstatus, 0, port, 4);
+	if(usbctl(hub, s, buf) != 4)
+		error("usb: short status");
+	return buf[0] | buf[1]<<8 | buf[2]<<16 | (u32)buf[3]<<24;
+}
+
+static void
+portfeature(Udev *hub, int port, int req, int feature)
+{
+	uchar s[8];
+
+	usbsetup(s, Rh2d|Rclass|Rother, req, feature, port, 0);
+	usbctl(hub, s, nil);
+}
+
+static int
+resetport(Udev *hub, int port, uchar *buf)
+{
+	u32 v;
+	int ms;
+
+	portfeature(hub, port, Rsetfeature, Fcreset);
+	for(ms = 0; ; ms += Hubpausems){
+		waitms(Hubpausems);
+		v = portstatus(hub, port, buf);
+		if((v & Pconnect) == 0)
+			error("nothing's there");
+		if(v & Preset)
+			break;
+		if(ms >= Hubresetms)
+			error("the port won't reset");
+	}
+	portfeature(hub, port, Rclearfeature, Fccreset);
+	if((v & Penable) == 0)
+		error("the port isn't enabled");
+	waitms(Hubrecoverms);
+	return v & Plow ? Ulow : v & Phigh ? Uhigh : Ufull;
+}
+
+/* as far as can be told: the hub may have gone */
+void
+usbportoff(Udev *hub, int port)
+{
+	if(waserror())
+		return;
+	portfeature(hub, port, Rclearfeature, Fcenable);
+	poperror();
+}
+
+Udev*
+usbreset(Udev *hub, int port)
+{
+	uchar *buf;
+	Udev *d;
+
+	if((buf = malloc(4)) == nil)
+		error(Enomem);
+	qlock(&hub->hc->resetl);
+	if(waserror()){
+		usbportoff(hub, port);	/* it isn't to answer at an address another may be given */
+		qunlock(&hub->hc->resetl);
+		free(buf);
+		nexterror();
+	}
+	d = usbattach(hub->hc, hub, port, resetport(hub, port, buf));
+	poperror();
+	qunlock(&hub->hc->resetl);
+	free(buf);
+	return d;
+}
+
 void
 usbdetach(Udev *d)
 {
