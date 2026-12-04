@@ -368,7 +368,7 @@ linkin(Ehci *c, Eep *x)
 	h = x->intr ? &c->tree[(1<<x->level) - 1 + x->leaf] : &c->async;
 	x->next = h->next;
 	x->qh->link = h->qh->link;
-	__atomic_thread_fence(__ATOMIC_SEQ_CST);
+	coherence();
 	h->qh->link = qhlink(x);
 	h->next = x;
 	x->linked = 1;
@@ -390,7 +390,7 @@ unlink(Ehci *c, Eep *x)
 		return;
 	h->next = x->next;
 	h->qh->link = x->qh->link;
-	__atomic_thread_fence(__ATOMIC_SEQ_CST);
+	coherence();
 	if(c->dead)
 		return;
 	if(x->intr){
@@ -492,11 +492,11 @@ start(Ehci *c, Eep *x, uchar *s, long n, int in)
 	/* 4.10.2: it goes on to next, seeing the overlay neither active nor halted, with nothing left to move. If it was halted, it has a next already */
 	q->o.next = Term;
 	q->o.alt = Term;
-	__atomic_thread_fence(__ATOMIC_SEQ_CST);
+	coherence();
 	q->o.token &= Toggle;
-	__atomic_thread_fence(__ATOMIC_SEQ_CST);
+	coherence();
 	q->o.next = pa32(x->td[0]);
-	__atomic_thread_fence(__ATOMIC_SEQ_CST);
+	coherence();
 }
 
 static int

@@ -1,5 +1,7 @@
 # pci_legacy: the machine of pci_list, its functions found through the PC's ports 0xCF8 and 0xCFC (pci=legacy, N5):
 # the same list.
+# PCI's configuration ports are the PC's.
+arch: x86_64
 cmdline: root=rom pci=legacy debug=pci
 vm: qemu
 qemu: -device pcie-root-port,id=rp1,chassis=1 -device virtio-rng-pci,bus=rp1 -device pcie-root-port,id=rp2,chassis=2 -device pcie-pci-bridge,id=br1,bus=rp2 -device virtio-rng-pci,bus=br1,addr=1

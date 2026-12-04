@@ -188,7 +188,7 @@ sysexec(u64 *a)
 	poperror();
 	free(buf);
 	free(argv);
-	return 0;
+	return uregresult(up->ureg);	/* the new program's: on AArch64 the result register is argc's */
 }
 
 static long

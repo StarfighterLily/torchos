@@ -158,9 +158,13 @@ qemu-system-x86_64 -M q35 -m 1G -smp 4 -cdrom build/x86_64/torch.iso \
 ```
 
 - UEFI adds `-drive if=pflash,format=raw,readonly=on,file=$(QEMU_SHARE)/edk2-x86_64-code.fd`.
-- AArch64: `qemu-system-aarch64 -M virt,gic-version=3 -cpu cortex-a72 -m 1G -smp 4 -bios
-  $(QEMU_SHARE)/edk2-aarch64-code.fd -device ramfb -drive if=none,id=d0,file=build/arm64/torch.img,format=raw
-  -device virtio-blk-pci,drive=d0 -serial stdio -device qemu-xhci -device usb-kbd -device usb-tablet`.
+- AArch64 (`qemu.py --arch arm64`, `make run ARCH=arm64`): `qemu-system-aarch64 -M virt,gic-version=3,acpi=off
+  -cpu cortex-a72 -m 1G -smp 4 -bios $(QEMU_SHARE)/edk2-aarch64-code.fd -device ramfb
+  -drive if=none,id=boot,file=build/arm64/torch.img,format=raw -device virtio-blk-pci,drive=boot
+  -semihosting-config enable=on,target=native -serial stdio`. `acpi=off`, or EDK2 hands on ACPI's tables and not
+  the device tree. `virt` has no `isa-debug-exit`: the kernel ends QEMU by semihosting's `SYS_EXIT`, with the
+  status the PC's device would give (33, or 35 for a panic), and only on `virt` (its device tree's root says
+  `linux,dummy-virt`): elsewhere the instruction is undefined.
 - Acceleration on Windows: `-accel whpx` uses the Windows Hypervisor Platform where enabled; tests use the default
   (TCG), which is slower but the same everywhere.
 - **Host files**: `make run DEVHOST=1` (`qemu.py --devhost`) adds `devhost=10.0.2.2!5640` to the command line and serves
@@ -347,7 +351,21 @@ make test UPDATE=1         # re-record expected output for cases that already ha
 make test-all              # x86-64 BIOS and UEFI (arm64 from N11): before calling any change done
 make test-smp              # the same cases on 4 CPUs (SMP=n), BIOS: before calling any change to the kernel done
 make test-vbox             # the same cases in VirtualBox, BIOS and EFI: with test-all, the full matrix, before a milestone is done
+make test ARCH=arm64       # the same cases on QEMU's virt machine, by UEFI (test-all and test-smp too)
 ```
+
+On AArch64 the cases are compared with the same transcripts, whose banner says `Torch arm64` for the occasion. Where the
+architecture makes a real difference (it has no divide trap, no `NT` flag) the case has `tests/expected/arm64/NAME.out` of its
+own, which `UPDATE=1` writes only when the transcript isn't x86-64's (and removes when it is again): so far, what counts
+processes (the PC has `acpi`'s kernel process), lists disks (AArch64's boot disk is virtio's `sdV0`, q35's AHCI's `sdC0`)
+or faults on purpose. A case that needs what only a PC has (its PS/2 keyboard and mouse, a BIOS, a `-cpu` or `-M` of QEMU's)
+is skipped, saying why, as is one whose header says `arch: x86_64` (about the PC's machine: its TSC, PCI's ports, the Bochs VGA)
+or `arch: arm64`; and a header line named `KEY@ARCH:` (`expect@x86_64: torch: acpi`) is that architecture's alone. On `virt`
+a case's AHCI disk is port 1 of an `ich9-ahci` of its own, its virtio disk is found before the boot image (which `qemu.py`
+puts in PCI's last slot), the screen is ramfb (EDK2's framebuffer for Limine; a case that changes the mode asks for
+`qemu@arm64: -device virtio-gpu-pci`, which Torch drives and EDK2 doesn't), and
+there's no network card unless the case asks for one (`virt`'s default is a virtio-net). Cases have twice their timeout:
+AArch64 is emulated more slowly here than x86-64.
 
 Cases that write a disk get a fresh copy of `disk.img`, and `hearthck` of it is appended to their output, as Flare's
 `--disk-tool check` was. (As built: a case's own disk, made each run, with `hearth:` for a file system on it, or `boot: disk`, which

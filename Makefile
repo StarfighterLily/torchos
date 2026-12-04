@@ -112,7 +112,7 @@ $(shell $(PYTHON) -c "import os,sys;[os.makedirs(d,exist_ok=True) for d in sys.a
 
 .PHONY: all kernel iso run run-uefi run-iso run-disk debug test test-all test-smp test-vbox vbox budget hosttest clean
 
-all: $(B)/torch.img $(B)/disk.img
+all: $(B)/torch.img $(B)/disk.img $(ARCHALL)
 
 iso: $(B)/torch.iso
 
@@ -132,6 +132,10 @@ $(B)/gen/syms.c: $(B)/torch.nosyms tools/mksyms.py
 
 $(B)/torch: $(KOBJ) $(B)/gen/syms.o kernel/$(ARCH)/kernel.ld
 	$(LINK) $(B)/gen/syms.o
+
+# the kernel made flat: on AArch64 that's a Linux arm64 Image (kernel/arm64/head.S)
+$(B)/Image: $(B)/torch
+	llvm-objcopy -O binary $(B)/torch $@
 
 $(B)/%.o: %.c
 	$(CC) $(CFLAGS) -c -o $@ $<
@@ -220,19 +224,19 @@ $(LICENCES): tools/licences.py $(wildcard third_party/limine/* third_party/uacpi
 	$(PYTHON) tools/licences.py $(B)/root
 
 # Limine's files, for inst to put on a disk (docs/storage.md, "Installing")
-LIMINEROOT := $(B)/root/lib/limine/limine-bios-hdd.bin
+LIMINEROOT := $(B)/root/lib/limine/$(LIMINEEFI)
 $(LIMINEROOT): tools/mklimine.py $(wildcard third_party/limine/*)
-	$(PYTHON) tools/mklimine.py $(B)/root/lib/limine
+	$(PYTHON) tools/mklimine.py --arch $(ARCH) $(B)/root/lib/limine
 
 $(B)/root.tar: tools/mkroot.py $(ROOTFILES) $(CMDBIN) $(DIRBIN) $(FONTSTAMP) $(LICENCES) $(LIMINEROOT)
 	$(PYTHON) tools/mkroot.py $@ root $(B)/root
 
 $(B)/torch.img: tools/mkimage.py tools/licences.py $(LICENCES) $(B)/torch $(B)/root.tar
-	$(PYTHON) tools/mkimage.py --out $@ --kernel $(B)/torch --module $(B)/root.tar --cmdline "root=rom"
+	$(PYTHON) tools/mkimage.py --arch $(ARCH) --out $@ --kernel $(B)/torch --module $(B)/root.tar --cmdline "root=rom"
 
 # GPT: the ESP and a Hearth partition made by the host's mkhearth from root.tar (root=hearth:UUID)
 $(B)/disk.img: tools/mkdisk.py tools/licences.py $(LICENCES) tools/mkimage.py tools/mkpart.py $(B)/torch $(B)/root.tar $(HB)/mkhearth$(EXE)
-	$(PYTHON) tools/mkdisk.py --out $@ --kernel $(B)/torch --module $(B)/root.tar --mkhearth $(HB)/mkhearth$(EXE)
+	$(PYTHON) tools/mkdisk.py --arch $(ARCH) --out $@ --kernel $(B)/torch --module $(B)/root.tar --mkhearth $(HB)/mkhearth$(EXE)
 
 # xorriso is third-party source built for the host, once: make clean leaves build/host alone.
 $(XORRISO):

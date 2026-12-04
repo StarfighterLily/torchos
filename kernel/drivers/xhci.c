@@ -313,14 +313,14 @@ put(Ring *r, u64 ptr, u32 status, u32 ctl, int hold)
 	t[0] = ptr;
 	t[1] = ptr>>32;
 	t[2] = status;
-	__atomic_thread_fence(__ATOMIC_SEQ_CST);
+	coherence();
 	t[3] = ctl | (hold ? r->cycle ^ Cycle : r->cycle);
 	if(++r->enq == Ntrb-1){
 		t = &r->trb[4*r->enq];
 		t[0] = pagepa(r->page);
 		t[1] = (u64)pagepa(r->page)>>32;
 		t[2] = 0;
-		__atomic_thread_fence(__ATOMIC_SEQ_CST);
+		coherence();
 		t[3] = Tlink<<10 | Toggle | (ctl & Chain) | r->cycle;
 		r->enq = 0;
 		r->cycle ^= Cycle;
@@ -330,9 +330,9 @@ put(Ring *r, u64 ptr, u32 status, u32 ctl, int hold)
 static void
 ringgo(Ring *r, int first)
 {
-	__atomic_thread_fence(__ATOMIC_SEQ_CST);
+	coherence();
 	r->trb[4*first + 3] ^= Cycle;
-	__atomic_thread_fence(__ATOMIC_SEQ_CST);
+	coherence();
 }
 
 static void
@@ -503,7 +503,7 @@ events(Xhci *c)
 		e = &c->ev.trb[4*c->evat];
 		if((e[3] & Cycle) != c->ev.cycle)
 			break;
-		__atomic_thread_fence(__ATOMIC_SEQ_CST);
+		coherence();
 		switch(e[3]>>10 & 63){
 		case Etransfer:
 			transferred(c, e);

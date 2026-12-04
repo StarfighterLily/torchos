@@ -10,7 +10,8 @@ USB stick:
     sector 0        Limine's BIOS stage 1, and an MBR partition table
     sectors 1..     Limine's BIOS stage 2, in the gap before the partition
     1 MiB..         one FAT32 partition:
-                        /EFI/BOOT/BOOTX64.EFI           Limine for UEFI
+                        /EFI/BOOT/BOOTX64.EFI           Limine for UEFI (BOOTAA64.EFI with --arch arm64,
+                                                        which has no BIOS stages)
                         /boot/limine/limine-bios.sys    Limine for BIOS, stage 3
                         /boot/limine/limine.conf
                         /boot/torch                     the kernel
@@ -241,26 +242,29 @@ def limine_conf(cmdline, modules, timeout):
     return "\n".join(lines).encode()
 
 
-def bootfiles(kernel, modules, cmdline, timeout, limine_dir):
-    """What the boot partition holds, {path: bytes}: Limine for both firmwares, its configuration, Torch."""
+def bootfiles(kernel, modules, cmdline, timeout, limine_dir, arch="x86_64"):
+    """What the boot partition holds, {path: bytes}: Limine for the arch's firmwares, its configuration, Torch."""
     def read(path):
         with open(path, "rb") as f:
             return f.read()
 
-    files = {
-        "EFI/BOOT/BOOTX64.EFI": read(os.path.join(limine_dir, "BOOTX64.EFI")),
-        "boot/limine/limine-bios.sys": read(os.path.join(limine_dir, "limine-bios.sys")),
+    if arch == "arm64":
+        files = {"EFI/BOOT/BOOTAA64.EFI": read(os.path.join(limine_dir, "BOOTAA64.EFI"))}
+    else:
+        files = {"EFI/BOOT/BOOTX64.EFI": read(os.path.join(limine_dir, "BOOTX64.EFI")),
+                 "boot/limine/limine-bios.sys": read(os.path.join(limine_dir, "limine-bios.sys"))}
+    files.update({
         "boot/limine/limine.conf": limine_conf(cmdline, modules, timeout),
         "boot/torch": read(kernel),
         "boot/licences.txt": licences.text().encode(),
-    }
+    })
     for m in modules:
         files["boot/" + os.path.basename(m)] = read(m)
     return files
 
 
-def build(out, kernel, modules, cmdline, timeout=0, limine_dir="third_party/limine", size_mib=64):
-    files = bootfiles(kernel, modules, cmdline, timeout, limine_dir)
+def build(out, kernel, modules, cmdline, timeout=0, limine_dir="third_party/limine", size_mib=64, arch="x86_64"):
+    files = bootfiles(kernel, modules, cmdline, timeout, limine_dir, arch)
     nsect = size_mib * MIB // SECTOR
     vol = fat32(files, nsect - PART_START, PART_START, "TORCH")
 
@@ -287,8 +291,9 @@ def main():
     ap.add_argument("--timeout", type=int, default=0, help="seconds Limine's menu waits")
     ap.add_argument("--limine", default="third_party/limine")
     ap.add_argument("--size", type=int, default=64, help="image size in MiB")
+    ap.add_argument("--arch", default="x86_64", help="x86_64 (BIOS and UEFI) or arm64 (UEFI)")
     a = ap.parse_args()
-    build(a.out, a.kernel, a.module, a.cmdline, a.timeout, a.limine, a.size)
+    build(a.out, a.kernel, a.module, a.cmdline, a.timeout, a.limine, a.size, a.arch)
 
 
 if __name__ == "__main__":

@@ -16,6 +16,8 @@ A case is tests/cases/NAME: a header, a line of ---, then what to type.
     cmdline: root=rom test=exit the kernel's command line (this is the default)
     fw: bios                    only this firmware (default: whichever is asked for)
     vm: qemu                    only this virtual machine: for a transcript that shows its hardware
+    arch: x86_64                only this architecture: for a case about its machine (q35's AHCI, the PC's ports)
+    expect@arm64: torch: gic    any header line with @ARCH after its name is for that architecture alone
     timeout: 60                 seconds for the whole case (default 60)
     exit: 35                    the status QEMU must end with (default 33; 35 is a panic)
     reboot: yes                 a reset restarts the machine instead of ending QEMU; the
@@ -60,7 +62,8 @@ A case is tests/cases/NAME: a header, a line of ---, then what to type.
     boot: disk                  (default img: a torch.img) boot a disk made as disk.img is (mkdisk.py: GPT, ESP, Hearth from
                                 root.tar, UUID mkdisk.UUID) with the case's cmdline, instead of a
                                 torch.img; its Hearth is checked after the run as hearth:'s is, and
-                                its ESP as fat:'s is
+                                its ESP as fat:'s is; or (arm64 only) linux: the kernel as a Linux
+                                Image by QEMU's -kernel, with root.tar as its ramdisk and no firmware
     ---
     echo hello                  typed on the serial line after the next "% " prompt
     echo abd\\x08c               \\xHH anywhere in a typed line is that byte (here a backspace)
@@ -92,6 +95,15 @@ end through isa-debug-exit with the case's status.
 
 Each run leaves build/ARCH/test/NAME-FW.log (the raw serial log) and .out
 (the transcript).
+
+With --arch arm64 the cases run on QEMU's virt machine (qemu.py), by UEFI
+alone, against the same transcripts: the banner says "Torch arm64" where
+x86-64's says "Torch x86_64", and where AArch64 differs otherwise (it has no
+divide trap) tests/expected/arm64/NAME.out is its own. A case needing what
+only a PC has (its PS/2 keyboard and mouse, q35's AHCI, a CPU or machine of
+QEMU's -cpu or -M) is skipped, saying so. A case's AHCI disk is on port 1 of a
+controller of its own, and its virtio disk is found before the boot image
+(qemu.py), so both are named as on q35.
 """
 import argparse
 import concurrent.futures
@@ -126,6 +138,7 @@ BANNER = "Torch "
 NOSTART = "QEMU didn't start"
 SKIP = "skip"
 SMP = 1                         # --smp
+ARCH = "x86_64"                 # --arch
 TYPEMAX = 240                   # a line typed: the console drops what's typed ahead of its reader past 256 keys
 VBOX = None             # vbox.Vbox, with --vm vbox
 USB = {"kbd": "usb-kbd", "tablet": "usb-tablet", "mouse": "usb-mouse", "hub": "usb-hub,port=4", "disk": "usb-storage,drive=disk0",
@@ -145,6 +158,7 @@ class Case:
         self.cmdline = "root=rom test=exit"
         self.fw = None
         self.vm = None
+        self.arch = None
         self.timeout = 60.0
         self.exit = qemu.EXIT_OK
         self.reboot = False
@@ -192,6 +206,9 @@ class Case:
                 key, value = key.strip(), value.strip()
                 if not sep:
                     sys.exit(f"{path}: not a header line: {line}")
+                key, at, arch = key.partition("@")
+                if at and arch != ARCH:
+                    continue            # another architecture's
                 if key == "qemu":
                     self.qemu += shlex.split(value)
                 elif key == "cpus":
@@ -202,6 +219,8 @@ class Case:
                     self.fw = value
                 elif key == "vm":
                     self.vm = value
+                elif key == "arch":
+                    self.arch = value
                 elif key == "timeout":
                     self.timeout = float(value)
                 elif key == "exit":
@@ -241,8 +260,8 @@ class Case:
                 elif key == "hearthck":
                     self.hearthck = value != "no"
                 elif key == "boot":
-                    if value not in ("img", "disk"):
-                        sys.exit(f"{path}: boot: img or disk")
+                    if value not in ("img", "disk", "linux"):
+                        sys.exit(f"{path}: boot: img, disk or linux")
                     self.boot = value
                 elif key == "clock":
                     self.clock = float(value)
@@ -326,6 +345,10 @@ def unrunnable(case, vm):
     """Why case can't run in vm, or None. QEMU runs everything; VirtualBox lacks a few of its tools."""
     if case.vm not in (None, vm):
         return f"{case.vm}'s hardware (vm: {case.vm})"
+    if case.arch not in (None, ARCH):
+        return f"{case.arch}'s machine (arch: {case.arch})"
+    if ARCH != "x86_64":
+        return unrunnable_arm(case)
     if vm == "qemu":
         return None
     if case.reboot:
@@ -351,6 +374,21 @@ def unrunnable(case, vm):
             opts.pop(0)
         else:
             return f"QEMU's {o}"
+    return None
+
+
+def unrunnable_arm(case):
+    """Why case can't run on QEMU's virt machine, or None: what it lacks of a PC's."""
+    lines = case.script + case.then
+    if case.fw == "bios":
+        return "a BIOS (fw: bios)"
+    if any(line.startswith(("\\k ", "\\K ", "\\hold ")) for line in lines) and "kbd" not in (case.usb or []):
+        return "a PC's PS/2 keyboard"
+    if any(line.startswith("\\m ") for line in lines):
+        return "a PC's PS/2 mouse"
+    for o in ("-cpu", "-M", "-vga"):
+        if o in case.qemu:
+            return f"QEMU's {o} {case.qemu[case.qemu.index(o) + 1]}"
     return None
 
 
@@ -696,8 +734,10 @@ def machine(case, image, arch, fw, vm, work, tag, extra, disk):
                             diskusb=case.diskusb), case.timeout * 2
     # QEMU's CPUs are host threads, which several cases at once must share
     cpus = case.cpus[0] if case.cpus else SMP
+    linux = (os.path.join(ROOT, "build", arch, "root.tar"), case.cmdline) if case.boot == "linux" else None
+    # another architecture is emulated more slowly here than the host's own: twice the time
     return qemu.Qemu(image, arch, fw, smp=cpus, mem="512M", extra=case.qemu + extra, workdir=work,
-                     reboot=case.reboot), case.timeout * (2 if cpus > 1 else 1)
+                     reboot=case.reboot, linux=linux), case.timeout * (2 if cpus > 1 else 1) * (1 if arch == "x86_64" else 2)
 
 
 def run(case, fw, arch, update, vm="qemu"):
@@ -735,12 +775,14 @@ def run1(case, fw, arch, update, vm, label, tag, ports):
         cmdline += f" cpus={case.cpus[0]}"      # machine() gives it one more
     image = os.path.join(work, tag + ".img")
     limine = os.path.join(ROOT, "third_party", "limine")
-    if case.boot == "disk":
+    if case.boot == "linux":
+        shutil.copyfile(os.path.join(build, "Image"), image)
+    elif case.boot == "disk":
         mkdisk.build(image, os.path.join(build, "torch"), [os.path.join(build, "root.tar")], hearthtool("mkhearth"),
-                     cmdline=cmdline, limine_dir=limine)
+                     cmdline=cmdline, limine_dir=limine, arch=arch)
     else:
         mkimage.build(image, os.path.join(build, "torch"), [os.path.join(build, "root.tar")], cmdline,
-                      limine_dir=limine)
+                      limine_dir=limine, arch=arch)
     extra = []
     if case.net:
         extra += ["-netdev", "user,id=net0", "-device", CARDS[case.net] + ",netdev=net0"]
@@ -755,14 +797,16 @@ def run1(case, fw, arch, update, vm, label, tag, ports):
         extra += ["-drive", f"file={disk},if=none,id=disk0,format=raw" + (",readonly=on" if case.diskro else "")]
         if case.diskusb and "disk" not in (case.usb or []):
             sys.exit(f"{case.name}: a disk of USB's wants usb: disk")
-        if case.diskahci:
+        if case.diskahci and arch != "x86_64":
+            extra += ["-device", "ich9-ahci,id=ahci", "-device", "ide-hd,drive=disk0,bus=ahci.1"]   # port 1, as on q35
+        elif case.diskahci:
             extra += ["-device", "ide-hd,drive=disk0,bus=ide.1"]     # q35's AHCI, port 1
 
     if case.usb is not None:
         for d in HCS[case.usbhc]:
             extra += ["-device", d]
         for u in case.usb:
-            if u == "kbd":
+            if u == "kbd" and arch == "x86_64":
                 extra += ["-machine", "i8042=off"]
             if u == "net":
                 extra += ["-netdev", "user,id=usbnet"]
@@ -858,19 +902,44 @@ def run1(case, fw, arch, update, vm, label, tag, ports):
     if problem is not None:
         return label, problem, f"    the log is build/{arch}/test/{tag}.log\n"
 
-    expected_path = os.path.join(ROOT, "tests", "expected", case.name + ".out")
+    expected_path, expected = expected_for(case, arch)
     if update:
+        if arch != "x86_64":
+            # only where it differs from x86-64's
+            common = os.path.join(ROOT, "tests", "expected", case.name + ".out")
+            if os.path.exists(common) and bannered(open(common, encoding="utf-8").read(), arch) == got:
+                if os.path.exists(expected_path) and expected_path != common:
+                    os.remove(expected_path)
+                return label, None, "the same as x86_64's"
+            expected_path = os.path.join(ROOT, "tests", "expected", arch, case.name + ".out")
+            os.makedirs(os.path.dirname(expected_path), exist_ok=True)
         with open(expected_path, "w", encoding="utf-8", newline="\n") as f:
             f.write(got)
         return label, None, "recorded"
-    if not os.path.exists(expected_path):
+    if expected is None:
         return label, "no tests/expected file: look at the .out, then --update", ""
-    with open(expected_path, encoding="utf-8") as f:
-        expected = f.read()
     if got != expected:
         diff = difflib.unified_diff(expected.split("\n"), got.split("\n"), "expected", "got", lineterm="")
         return label, "the transcript differs", "\n".join("    " + d for d in diff) + "\n"
     return label, None, ""
+
+
+def bannered(text, arch):
+    """x86-64's transcript with the banner another architecture's would have."""
+    return re.sub(r"^Torch x86_64$", f"Torch {arch}", text, flags=re.M)
+
+
+def expected_for(case, arch):
+    """Where case's transcript for arch is, and what it is (None if there's none)."""
+    common = os.path.join(ROOT, "tests", "expected", case.name + ".out")
+    own = os.path.join(ROOT, "tests", "expected", arch, case.name + ".out")
+    if arch != "x86_64" and os.path.exists(own):
+        with open(own, encoding="utf-8") as f:
+            return own, f.read()
+    if not os.path.exists(common):
+        return common, None
+    with open(common, encoding="utf-8") as f:
+        return common, bannered(f.read(), arch)
 
 
 def runs(case):
@@ -898,8 +967,9 @@ def main():
     ap.add_argument("-j", type=int, default=None, help="cases at once (default 4 in QEMU, 2 in VirtualBox)")
     a = ap.parse_args()
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-    global SMP
+    global SMP, ARCH
     SMP = a.smp
+    ARCH = a.arch
     if a.j is None:
         a.j = min(4 if a.vm == "qemu" else 2, os.cpu_count() or 1)
     if a.update and a.vm != "qemu":
@@ -916,7 +986,9 @@ def main():
         sys.exit(f"torchrun.py: no case named {a.only}*")
     cases = [r for c in cases for r in runs(c)]
     fws = ["bios", "uefi"] if a.fw == "all" else [a.fw]
-    jobs = [(c, fw) for c in cases for fw in fws if c.fw in (None, fw)]
+    if a.arch != "x86_64":
+        fws = ["uefi"]          # its machine has no BIOS: unrunnable_arm skips a case that says fw: bios
+    jobs = [(c, fw) for c in cases for fw in fws if c.fw in (None, fw) or a.arch != "x86_64"]
     if a.update:
         # one recording per case: the transcript is the same on every firmware, or it's a bug
         jobs = [(c, fw) for c, fw in jobs if fw == fws[0] and (not c.cpus or c.tag == f"{c.name}-{max(c.allcpus)}cpu")]

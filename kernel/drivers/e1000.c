@@ -206,7 +206,7 @@ transmit(Ether *e)
 		n++;
 	}
 	if(n > 0){
-		__atomic_thread_fence(__ATOMIC_SEQ_CST);
+		coherence();
 		w32(c, Tdt, c->tdt);
 	}
 	iunlock(&c->txl);
@@ -243,7 +243,7 @@ receive(E1000 *c)
 	int n;
 
 	d = &c->rd[c->rdh];
-	__atomic_thread_fence(__ATOMIC_SEQ_CST);	/* DD before the rest of it */
+	coherence();	/* DD before the rest of it */
 	b = c->rx[c->rdh];
 	n = d->len;
 	if((d->status & Reop) == 0 || (d->errs & Rerrs) || n > Rbuf){
@@ -294,7 +294,7 @@ e1000proc(void *a)
 			n++;
 			/* all but the one just filled are the device's: the tail is the last it may have */
 			if(n % 16 == 0 || n == Etherround || (c->rd[(c->rdh + 1) % Nrx].status & Rdd) == 0){
-				__atomic_thread_fence(__ATOMIC_SEQ_CST);
+				coherence();
 				w32(c, Rdt, c->rdh);
 			}
 			c->rdh = (c->rdh + 1) % Nrx;

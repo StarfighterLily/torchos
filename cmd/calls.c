@@ -134,6 +134,7 @@ errors(void)
 	print("create /: %d %r\n", create("/", OWRITE, 0666));
 	print("notify with a handler in the kernel: %d %r\n", notify((void(*)(void*, char*))0xffffffff80000000UL));
 	print("notify with a handler past user memory: %d %r\n", notify((void(*)(void*, char*))0x800000000000UL));
+#ifdef __x86_64__
 	{
 		/* NT set by popf, then a system call: iretq with NT set would fault in the kernel */
 		u64 f;
@@ -144,6 +145,7 @@ errors(void)
 		__asm__ volatile("pushfq; popq %0" : "=r"(f));
 		print("a call with NT set: back, NT %s\n", f & (1<<14) ? "still set" : "cleared");
 	}
+#endif
 }
 
 /* free pages, from /dev/sysstat's memory line, after fifty children have run hello quietly */
@@ -247,11 +249,22 @@ procs(void)
 	}
 
 	/*
-	 * Fifty children, each running hello: memory must come back to what
-	 * it was. The first round may keep page tables for kernel stacks, as
-	 * the kernel keeps them; the second must leave nothing.
+	 * Fifty children, each running hello, a round at a time: memory must
+	 * come back to what it was. The first rounds may keep page tables for
+	 * kernel stacks, as the kernel keeps them: with several CPUs a stack's
+	 * address is used again only once 4 MB of them have been flushed
+	 * (docs/kernel.md, "TLB maintenance"), so a page in two rounds till
+	 * then. Two rounds the same, within eight, and none was lost.
 	 */
-	print("children leave nothing behind: %s\n", freeafter() == freeafter() ? "ok" : "bad");
+	{
+		long was, now;
+		int i;
+
+		was = freeafter();
+		for(i = 0; i < 8 && (now = freeafter()) != was; i++)
+			was = now;
+		print("children leave nothing behind: %s\n", i < 8 ? "ok" : "bad");
+	}
 
 	/* brk: a megabyte more, written all through, then given back */
 	top = (char*)((((uintptr)&end) + 4095) & ~4095UL);
@@ -645,7 +658,7 @@ shared(void)
 	}
 	print("semacquire interrupted: %s\n", waitfor(pid));
 	print("unaligned: %d %r\n", semacquire((long*)(seg + 1), 0));
-	print("in the text: %d %r\n", semacquire((long*)main, 0));
+	print("in the text: %d %r\n", semacquire((long*)((uintptr)main & ~7UL), 0));	/* aligned: AArch64's functions may be only to 4 */
 	print("semrelease of -1: %ld %r\n", semrelease(sem, -1));
 
 	/* Lock: four RFMEM children add to one counter, each 2000 times */
@@ -909,10 +922,71 @@ harmonic(int n, double k)
 	return s;
 }
 
+/*
+ * The FP rounding mode, and a register programs here hardly use (xmm9,
+ * v9), by architecture: round to nearest, toward zero, and down.
+ */
+enum {
+#ifdef __x86_64__
+	Rnear	= 0x1f80,	/* MXCSR, every exception masked */
+	Rzero	= 0x7f80,
+	Rdown	= 0x3f80,
+	Rmask	= 0x7f80,
+#else
+	Rnear	= 0,		/* FPCR's RMode, bits 23:22 */
+	Rzero	= 3<<22,
+	Rdown	= 2<<22,
+	Rmask	= 3<<22,
+#endif
+};
+
 static void
-setmxcsr(u32 v)
+setround(u32 v)
 {
+#ifdef __x86_64__
 	__asm__ volatile("ldmxcsr %0" : : "m"(v));
+#else
+	__asm__ volatile("msr fpcr, %0" : : "r"((u64)v));
+#endif
+}
+
+static u32
+getround(void)
+{
+#ifdef __x86_64__
+	u32 v;
+
+	__asm__ volatile("stmxcsr %0" : "=m"(v));
+	return v;
+#else
+	u64 v;
+
+	__asm__ volatile("mrs %0, fpcr" : "=r"(v));
+	return v;
+#endif
+}
+
+static void
+setreg9(u64 v)
+{
+#ifdef __x86_64__
+	__asm__ volatile("movq %0, %%xmm9" : : "r"(v) : "xmm9");
+#else
+	__asm__ volatile("fmov d9, %0" : : "r"(v) : "v9");
+#endif
+}
+
+static u64
+getreg9(void)
+{
+	u64 v;
+
+#ifdef __x86_64__
+	__asm__ volatile("movq %%xmm9, %0" : "=r"(v));
+#else
+	__asm__ volatile("fmov %0, d9" : "=r"(v));
+#endif
+	return v;
 }
 
 /*
@@ -929,7 +1003,7 @@ fpu(void)
 	want = harmonic(3000000, 1.0);
 	pid = rfork(RFPROC|RFFDG);
 	if(pid == 0){
-		setmxcsr(0x7f80);		/* round toward zero, exceptions masked */
+		setround(Rzero);
 		cwant = harmonic(3000000, 3.0);
 		for(int i = 0; i < 4; i++)
 			if(harmonic(3000000, 3.0) != cwant)
@@ -959,19 +1033,20 @@ fpusleep(void)
 
 	pid = rfork(RFPROC|RFFDG);
 	if(pid == 0){
-		__asm__ volatile("movq %0, %%xmm9" : : "r"(1UL) : "xmm9");
+		setreg9(1);
 		for(int i = 0; i < 10; i++){
 			harmonic(1000000, 3.0);
 			sleep(0);
 		}
 		exits(nil);
 	}
-	setmxcsr(0x3f80);		/* round down */
-	__asm__ volatile("movq %0, %%xmm9" : : "r"(0x123456789abcdefUL) : "xmm9");
+	setround(Rdown);
+	setreg9(0x123456789abcdefUL);
 	sleep(50);
-	__asm__ volatile("movq %%xmm9, %0; stmxcsr %1" : "=r"(v), "=m"(csr));
-	setmxcsr(0x1f80);
-	print("its registers kept through a sleep: %s\n", v == 0x123456789abcdefUL && (csr & 0x7f80) == 0x3f80 ? "ok" : "lost");
+	v = getreg9();
+	csr = getround();
+	setround(Rnear);
+	print("its registers kept through a sleep: %s\n", v == 0x123456789abcdefUL && (csr & Rmask) == Rdown ? "ok" : "lost");
 	waitfor(pid);
 }
 
@@ -995,16 +1070,28 @@ fatal(char *what)
 			((void(*)(void))buf)();
 		else if(strcmp(what, "divide") == 0)
 			print("%d\n", 100 / zero);	/* not 1/zero, which clang makes a comparison */
+#ifdef __x86_64__
 		else if(strcmp(what, "illegal") == 0)
 			__asm__ volatile("ud2");
 		else if(strcmp(what, "breakpoint") == 0)
 			__asm__ volatile("int3");
-		else if(strcmp(what, "kernel") == 0)
-			*(volatile char*)0xffffffff80000000UL = 0;
 		else if(strcmp(what, "bad call") == 0){
 			register long rax __asm__("rax") = 999;
 			__asm__ volatile("syscall" : "+r"(rax) : : "rcx", "r11", "memory");
-		}else if(strcmp(what, "deep") == 0)
+		}
+#else
+		else if(strcmp(what, "illegal") == 0)
+			__asm__ volatile("udf #0");
+		else if(strcmp(what, "breakpoint") == 0)
+			__asm__ volatile("brk #0");
+		else if(strcmp(what, "bad call") == 0){
+			register long x8 __asm__("x8") = 999;
+			__asm__ volatile("svc #0" : : "r"(x8) : "x0", "memory");
+		}
+#endif
+		else if(strcmp(what, "kernel") == 0)
+			*(volatile char*)0xffffffff80000000UL = 0;
+		else if(strcmp(what, "deep") == 0)
 			print("%d\n", deep(0));
 		exits("survived");
 	}

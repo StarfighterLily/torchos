@@ -1,5 +1,7 @@
 # screen_fb: #v and #m (N8): the screen's mode and what it refuses; the console laid out again; one program's at a time, and the
 # console's again after; a cursor on the console, moved by the mouse, its wheel and its ctl. On QEMU's and VirtualBox's VGA.
+# The Bochs VGA's modes: AArch64's display here is virtio-gpu, whose are os_wm2's and wm_flood's.
+arch: x86_64
 cmdline: root=rom nonet
 qemu: -device virtio-tablet-pci
 expect: torch: bochs: display interface 0xb0c\d

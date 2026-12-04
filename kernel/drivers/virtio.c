@@ -14,7 +14,8 @@
  *
  * Every number the device sees is little-endian, as the CPUs Torch runs on
  * are. The rings are in ordinary memory, which the device reads and writes
- * coherently on a PC; a fence orders our writes to them before telling it.
+ * coherently on the machines here (QEMU's virt says dma-coherent); coherence()
+ * orders our writes to them before telling it.
  */
 
 enum {
@@ -388,9 +389,8 @@ fail:
 /*
  * Give the device a chain of n descriptors (2.7.13). They go in the
  * table's first n places: one chain at a time, so nothing else is there.
- * The fences put the writes to the rings before the device is told
- * (2.7.13.3.1); on x86 that covers the uncached write to notify too, but
- * AArch64 (N11) will want a barrier that orders device memory.
+ * The barriers put the writes to the rings before the device is told
+ * (2.7.13.3.1), the uncached write to notify among them.
  */
 void
 vqput(Vq *q, Vdesc *chain, int n)
@@ -412,9 +412,9 @@ vqput(Vq *q, Vdesc *chain, int n)
 	}
 	idx = q->avail[1];
 	q->avail[2 + idx % q->size] = 0;
-	__atomic_thread_fence(__ATOMIC_SEQ_CST);
+	coherence();
 	q->avail[1] = idx + 1;
-	__atomic_thread_fence(__ATOMIC_SEQ_CST);
+	coherence();
 	*q->notify = q->idx;
 }
 
@@ -448,7 +448,7 @@ vqwait(Vq *q)
 		}
 		tsleepkeep(&q->r, vqdone, q, q->dev->intr ? 100 : 1);
 	}
-	__atomic_thread_fence(__ATOMIC_SEQ_CST);	/* its idx before the element it counts */
+	coherence();	/* its idx before the element it counts */
 	elem = (volatile u32*)(q->used + 2);
 	len = elem[2*(q->lastused % q->size) + 1];
 	q->lastused++;
@@ -466,14 +466,14 @@ vqadd(Vq *q, int slot, u64 pa, u32 len, int flags)
 	q->desc[slot].next = 0;
 	idx = q->avail[1];
 	q->avail[2 + idx % q->size] = slot;
-	__atomic_thread_fence(__ATOMIC_SEQ_CST);	/* the buffer and its place before the count (2.7.13.3.1) */
+	coherence();	/* the buffer and its place before the count (2.7.13.3.1) */
 	q->avail[1] = idx + 1;
 }
 
 void
 vqkick(Vq *q)
 {
-	__atomic_thread_fence(__ATOMIC_SEQ_CST);
+	coherence();
 	if((q->used[0] & Unonotify) == 0)
 		*q->notify = q->idx;
 }
@@ -492,7 +492,7 @@ vqget(Vq *q, u32 *len)
 
 	if(!vqdone(q))
 		return -1;
-	__atomic_thread_fence(__ATOMIC_SEQ_CST);	/* its idx before the element it counts */
+	coherence();	/* its idx before the element it counts */
 	elem = (volatile u32*)(q->used + 2);
 	id = elem[2*(q->lastused % q->size)];
 	*len = elem[2*(q->lastused % q->size) + 1];
@@ -505,5 +505,5 @@ void
 vqintr(Vq *q, int on)
 {
 	q->avail[0] = on && q->dev->intr ? 0 : Anointr;
-	__atomic_thread_fence(__ATOMIC_SEQ_CST);	/* before the caller's last look at the used ring */
+	coherence();	/* before the caller's last look at the used ring */
 }

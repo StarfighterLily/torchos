@@ -1,7 +1,8 @@
 # trap_null: a write through a nil pointer in the kernel is a panic naming the address (N1).
 cmdline: root=rom test=null
 exit: 35
-expect: torch: pc  [0-9a-f]{16} cs  0008
+expect@x86_64: torch: pc  [0-9a-f]{16} cs  0008
+expect@arm64: torch: pc  [0-9a-f]{16} psr [0-9a-f]{8} esr 96
 expect: torch:   [0-9a-f]{16} nullwrite\+0x
 expect: torch:   [0-9a-f]{16} kerneltest\+0x
 ---

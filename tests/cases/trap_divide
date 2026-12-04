@@ -1,4 +1,6 @@
 # trap_divide: dividing by zero in the kernel is a panic (N1).
+# AArch64's division by zero doesn't trap (its quotient is 0): os_calls shows it.
+arch: x86_64
 cmdline: root=rom test=divide
 exit: 35
 expect: torch:   [0-9a-f]{16} divide\+0x

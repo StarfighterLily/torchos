@@ -1,0 +1,7 @@
+Torch arm64
+Torch: light it and see.
+% echo hello
+hello
+% ls /bin/rc
+/bin/rc
+% exit

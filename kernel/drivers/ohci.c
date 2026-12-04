@@ -265,7 +265,7 @@ look(Ohci *c, Oep *x)
 	head = x->ed->head;
 	if((head & ~15U) != x->ed->tail && (head & Halted) == 0)
 		return;
-	__atomic_thread_fence(__ATOMIC_SEQ_CST);
+	coherence();
 	for(i = 0; i < x->n; i++){
 		t = x->td[(x->pos + i) % Ntd];
 		cc = t->ctl>>Tcc;
@@ -398,7 +398,7 @@ linkin(Ohci *c, Oep *x)
 	h = listof(c, x);
 	x->next = h->next;
 	x->ed->next = h->ed->next;
-	__atomic_thread_fence(__ATOMIC_SEQ_CST);
+	coherence();
 	h->ed->next = pa32(x->ed);
 	h->next = x;
 	x->linked = 1;
@@ -426,7 +426,7 @@ unlink(Ohci *c, Oep *x)
 		h->next = x->next;
 		h->ed->next = x->ed->next;
 	}
-	__atomic_thread_fence(__ATOMIC_SEQ_CST);
+	coherence();
 	if(en != 0){
 		w32(c, x->type == Epctl ? Ctlcur : Bulkcur, 0);
 		w32(c, Control, r32(c, Control) | en);
@@ -457,7 +457,7 @@ stop(Ohci *c, Oep *x, int code)
 				x->done = 0;
 		}
 		x->ed->head = x->ed->tail | (x->ed->head & Carry);
-		__atomic_thread_fence(__ATOMIC_SEQ_CST);
+		coherence();
 		x->ed->ctl &= ~Eskip;
 		iunlock(&c->l);
 	}
@@ -510,9 +510,9 @@ start(Ohci *c, Oep *x, uchar *s, long n, int in)
 	c->busy = x;
 	if(x->ed->head & Halted)
 		x->ed->head = x->ed->tail | (x->ed->head & Carry);	/* the last failed */
-	__atomic_thread_fence(__ATOMIC_SEQ_CST);
+	coherence();
 	x->ed->tail = pa32(x->td[(x->pos + x->n) % Ntd]);
-	__atomic_thread_fence(__ATOMIC_SEQ_CST);
+	coherence();
 	if(x->type == Epctl)
 		w32(c, Cmdstatus, Clf);
 	else if(x->type == Epbulk)
@@ -747,7 +747,7 @@ ohciepreset(Uep *ep)
 	waitms(Forget);
 	ilock(&c->l);
 	x->ed->head = x->ed->tail;	/* no toggle, nor halt */
-	__atomic_thread_fence(__ATOMIC_SEQ_CST);
+	coherence();
 	x->ed->ctl &= ~Eskip;
 	iunlock(&c->l);
 	qunlock(&c->schedl);

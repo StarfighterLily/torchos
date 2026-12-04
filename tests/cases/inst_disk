@@ -15,9 +15,9 @@ ls /dev/sdC1
 exit
 --- boot disk
 ls /dev/boot
-cat /dev/sdC0/ctl
+cat /dev/$rootdisk/ctl
 inst
-inst sdC0 free
+inst $rootdisk free
 echo written >/lib/installed
 cat /lib/installed
 exit

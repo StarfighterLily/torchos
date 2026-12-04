@@ -21,7 +21,8 @@ kernel/
                lock.c cons.c tty.c (the line discipline) kbd.c mouse.c random.c devkern.c (#k)
   x86_64/      entry.S trap.c mmu.c apic.c ioapic.c acpi.c pci.c (configuration space) hpet.c tsc.c rtc.c smp.c fpu.c
                boot-limine.c
-  arm64/       entry.S trap.c mmu.c gic.c timer.c dtb.c smp.c fpu.c boot-limine.c boot-linux.c
+  arm64/       entry.S (vectors, labels, FP registers) arch.c trap.c mmu.c gic.c (v2 and v3) timer.c dtb.c pci.c smp.c
+               boot-limine.c boot-linux.c
   drivers/     virtio.c (the PCI transport, virtqueues) virtio-blk.c virtio-net.c ahci.c nvme.c ide.c e1000.c rtl8169.c xhci.c ehci.c i8042.c uart16550.c pl011.c bochsvga.c virtio-gpu.c virtio-input.c
                hda.c ac97.c fb.c simplefb.c ...
   include/     u.h (types), lib.h, port.h (Proc, Mach, Chan...), archfns.h, error.h, hearthsys.h (what Hearth's
@@ -99,7 +100,9 @@ uses it and turns nil into the error `out of memory`.
 **The vmap region** holds what must be virtually contiguous but needn't be physically: kernel stacks (each 16 KB
 with an unmapped guard page below, so an overflow faults instead of corrupting the neighbour), and device memory
 (`vmap(pa, size)` for MMIO, uncached). A stack that overflows faults on its guard page; on x86 that arrives as a
-double fault on a stack of its own and is reported as `panic: kernel stack overflow`. One guard page catches
+double fault on a stack of its own and is reported as `panic: kernel stack overflow`; on AArch64, whose exception would push onto the same stack again, the
+kernel's synchronous vector first asks the MMU (`AT S1E1W`) whether the room below the stack pointer can be written,
+and if not takes the exception on a stack of its own, to the same panic. One guard page catches
 frames up to 4 KB, so kernel functions keep large buffers off the stack.
 
 **The kernel image** is mapped at its link address with its text read-only and executable, its read-only data and
@@ -123,7 +126,10 @@ high half.
 | `0xFFFF_FFFF_8000_0000` | The kernel image (the top 2 GB, so `-mcmodel=kernel` addressing works) |
 
 AArch64 uses the same layout: `TTBR0_EL1` maps the user half, `TTBR1_EL1` the kernel half, and the kernel image is
-linked at the same top-2 GB address.
+linked at the same top-2 GB address. The direct map alone is elsewhere, at `0xFFFF_0000_0000_0000`, the bottom of
+`TTBR1_EL1`'s half, since that's where Limine puts it there and it can't be asked for another (`KZERO` is the
+architecture's, in `port.h`). A process's tables are its own root in `TTBR0_EL1`; the kernel's are never copied into
+them. User mappings are not global, and all of them go with one `TLBI ASIDE1` (every process is ASID 0 for now).
 
 ### Segments
 
@@ -358,6 +364,8 @@ entry from user mode), ARM through `TPIDR_EL1`. Up to 64 CPUs (`MAXMACH`), so a 
 
 **Inter-processor interrupts**: reschedule (there's a process for that CPU to run, or a note for the one it's running),
 TLB shootdown, and stop, an NMI, for a panic and the machine's end: each CPU halts where it is, and a panic says where that was.
+On AArch64 they're the GIC's software-generated interrupts, and ARM has no NMI: a CPU spinning with its interrupts off
+isn't stopped, and a panic says so.
 
 ### Locks
 

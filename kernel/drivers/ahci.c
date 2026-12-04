@@ -390,7 +390,7 @@ command(Port *p, int cmd, uvlong lba, u32 nsec, uintptr pa, u32 len, int write, 
 	ilock(&p->isl);		/* what the interrupt found of the last command, it has put in by now */
 	p->is = 0;
 	iunlock(&p->isl);
-	__atomic_thread_fence(__ATOMIC_SEQ_CST);	/* the table before the port is told */
+	coherence();	/* the table before the port is told */
 	w32(p->r, Pci, 1);
 
 	start = archns();
@@ -403,7 +403,7 @@ command(Port *p, int cmd, uvlong lba, u32 nsec, uintptr pa, u32 len, int write, 
 		if(up != nil)
 			tsleepkeep(&p->rz, portdone, p, p->c->intr ? 100 : 1);
 	}
-	__atomic_thread_fence(__ATOMIC_SEQ_CST);	/* what the disk wrote, after it said it's done */
+	coherence();	/* what the disk wrote, after it said it's done */
 	if(p->c->failed)
 		return Eahci;
 	ok = (p->is & Iserrs) == 0 && (r32(p->r, Ptfd) & (Tfderr|Tfddf)) == 0 && (r32(p->r, Pci) & 1) == 0;
@@ -530,10 +530,6 @@ portinit(Ctlr *c, int i, int unit)
 			say(c, "a device that won't talk", i);
 		return;
 	}
-	if(r32(r, Psig) != Sigata){
-		say(c, "not a disk", i);
-		return;
-	}
 	p = malloc(sizeof *p);
 	pg = pagealloc(0, Okernel);
 	if(p == nil || pg == nil){
@@ -564,6 +560,15 @@ portinit(Ctlr *c, int i, int unit)
 	snprint(p->unit.name, sizeof p->unit.name, "sdC%d", unit);
 	if(spinfor(r, Ptfd, Tfdbsy|Tfddrq, 0, Readyms) < 0){
 		say(c, "the disk stays busy", i);
+		goto stop;
+	}
+	/*
+	 * The signature is the device's first FIS (10.1.2): a controller
+	 * firmware has never started may take it only once FIS receive is
+	 * on (QEMU's does), so it's looked at now and not before.
+	 */
+	if(r32(r, Psig) != Sigata){
+		say(c, "not a disk", i);
 		goto stop;
 	}
 	c->port[i] = p;

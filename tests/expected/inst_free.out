@@ -24,7 +24,7 @@ sdC1	QEMU HARDDISK, 256 MB
 % exit
 Torch x86_64
 Torch: light it and see.
-% cat /dev/sdC0/ctl
+% cat /dev/$rootdisk/ctl
 # model QEMU HARDDISK
 # sectors 524288 512
 # partitions esp root hearth

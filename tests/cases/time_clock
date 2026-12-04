@@ -1,6 +1,8 @@
 # time_clock: the clock keeps time with the machine's real-time clock, the tick is HZ, and the date is the host's (N2).
 cmdline: root=rom test=clock
+boot@arm64: linux
 clock: 60
 timeout: 90
-expect: torch: time \d+ from the real-time clock
+expect@x86_64: torch: time \d+ from the real-time clock
+expect@arm64: torch: time \d+ from the (real-time clock|loader)
 ---

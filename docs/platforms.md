@@ -74,6 +74,14 @@ timeout: 3
 
 (Key names follow the Limine version pinned in `third_party/limine/`; its `CONFIG.md` is the reference when they move.)
 
+On AArch64 Limine (`BOOTAA64.EFI`, UEFI alone) differs in three ways the kernel has to meet. It puts the direct map at
+`0xFFFF_0000_0000_0000`, the bottom of `TTBR1_EL1`'s half, so that's `KZERO` there ([kernel.md](kernel.md)). It enters
+the kernel, and each CPU it starts, at EL1 on `SP_EL0`, with `SP_EL1` whatever firmware left: `_start` and `apentry`
+(`arm64/entry.S`) make the loader's stack `SP_EL1`'s, which every trap at EL1 is taken on. And that stack is in its
+identity map, in `TTBR0_EL1`'s half, which is left until the CPU is on a stack of the kernel's. The device tree is
+EDK2's, which hands one on only when there's no ACPI for it to (QEMU's `virt` with `acpi=off`); the kernel reads it in
+place (`dtb.c`), before there's memory, since the console's UART is found in it.
+
 The same files make a hybrid ISO that boots by BIOS and UEFI from a CD image in a VM or `dd`'d to a USB stick, and a
 raw disk image with an ESP ([build.md](build.md)). Secure Boot must be off: Limine and Torch aren't signed.
 
@@ -90,6 +98,13 @@ address, at EL1 or EL2. The entry code:
 3. Fills `Bootinfo` from the device tree: memory and reserved regions (the boot loader's splash buffer among them),
    `/chosen` (`bootargs` as the command line; `linux,initrd-start` and `-end`, where the loader put the ramdisk, which
    for Torch is `root.tar`), the `simple-framebuffer` node if there is one.
+
+As built (`arm64/head.S`, `arm64/boot-linux.c`): steps 1 and 2 are in assembly with the MMU off, mapping only the image
+(at its link address, and where it is, for the moment the MMU comes on) and the device tree, in 2 MB blocks; step 3 is
+C, which adds the direct map of the memory the tree lists. A `no-map` reserved region is left out of the memory map
+altogether. Other CPUs are started by PSCI's `CPU_ON` at `linuxapentry`. QEMU's `-kernel` is the way it's tested
+(`boot_linux`, entered at EL2 too). Not done: PCI's BARs, which on this path no firmware has placed, so PCI devices
+are found but not driven (UEFI's are); and the `spin-table` enable method of older phones.
 
 On Android the kernel and `root.tar` are packed into a boot image with `mkbootimg` (the kernel, the ramdisk, the device
 tree, the command line, the header version the phone's loader expects) and started with `fastboot boot`, which loads it
@@ -161,7 +176,7 @@ loader left running, or what a mainline Linux device tree documents completely (
 | Controller | Local APIC per CPU (xAPIC or x2APIC); IOAPICs for legacy lines; MSI/MSI-X to the local APICs directly. The 8259 PICs are masked at boot | GICv2 or GICv3 (distributor, redistributors, CPU interface); MSIs through the GICv3 ITS later |
 | Tick and timers | The local APIC timer, calibrated against the HPET or PIT | The generic timer (`CNTV`) |
 | Clock | TSC (invariant, on real hardware, and watched against the HPET) or HPET ([kernel.md](kernel.md), "Time") | `CNTVCT_EL0` |
-| Wall time at boot | CMOS RTC | Device tree RTC (PL031 on QEMU); otherwise `timesync` |
+| Wall time at boot | CMOS RTC | The loader's time, else the device tree's RTC (PL031 on QEMU); otherwise `timesync` |
 | Starting CPUs | Limine starts them, and each spins until it's sent into the kernel (`cpus=N` limits how many; the rest are halted); Torch's own INIT-SIPI later only if needed | Limine, or PSCI `CPU_ON` |
 
 ## Drivers
@@ -193,7 +208,7 @@ The order is the order of need: first what QEMU and VirtualBox present, then wha
 | Intel HD Audio | ✓ | ✓ | ✓ | | N13 | 1,500 |
 | AC'97 | ✓ | ✓ | ✓ older ones | | N13 | 500 |
 | uACPI glue (power, battery, lid, `_PRT`) | ✓ | ✓ | ✓ | | N10 | 800 + the library |
-| PL011 UART, GIC, generic timer, PL031 RTC | ✓ (`virt`) | | | GIC, timer | N11 | 1,500 |
+| PL011 UART, GIC (v2 and v3), generic timer, PL031 RTC | ✓ (`virt`) | | | GIC, timer | N11 | 1,500 |
 | simple-framebuffer | ✓ | | | ✓ | N11 | 100 |
 | Phone: buttons, touch, USB gadget | | | | ✓ | N12 | device-specific |
 

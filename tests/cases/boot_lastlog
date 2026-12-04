@@ -1,5 +1,7 @@
 # boot_lastlog: after a warm reset, the kernel has what the boot before printed (N1).
 # The first boot finds no log, says so and resets; the second finds that line in lastlog.
+# EDK2 for AArch64 uses the memory kmesg is in as the machine boots again: nothing survives a reset there.
+arch: x86_64
 cmdline: root=rom test=lastlog
 reboot: yes
 expect: lastlog: none; restarting

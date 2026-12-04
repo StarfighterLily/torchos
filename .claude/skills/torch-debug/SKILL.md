@@ -62,6 +62,13 @@ its `IP` to `llvm-symbolizer`. (Two `CPU Reset` lines at the top of the log are 
 
 A hang with no exception: add `--shot build/shot.png` to see the screen, and use the debugger to see where it is.
 
+**On AArch64** (`--arch arm64`) the log is `Taking exception N [Data Abort] on CPU 0` followed by `ESR`, `FAR`, `ELR`
+lines; `grep -n -A6 "Taking exception" build/qemu.log` and look for `ELR 0xffffffff8...`. ESR's top six bits (the
+first number) are the class: 0x25 a data abort in the kernel, 0x21 an instruction abort, 0x15 a system call; the low
+bits of the second say which fault (0x04-0x07 translation at level 0-3, 0x0c-0x0f permission). The same exception
+over and over at `vectors+0x204` (ELR) is the vector's own push faulting: the stack pointer is bad (`FAR` is where
+it points). `llvm-symbolizer -e build/arm64/torch` turns ELR into a line.
+
 **Slow, or a case that times out without hanging**: sample the machine while it runs, from a Python script that
 starts `qemu.Qemu` as `tools/torchrun.py` does, types at it with `q.send(b"...\r")`, and asks QEMU's monitor every
 fraction of a second: `q.command("human-monitor-command", **{"command-line": "info registers"})` (RIP, and RFL: bit

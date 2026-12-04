@@ -1,0 +1,11 @@
+# boot_gicv2: AArch64 on a GICv2 (N11): QEMU's virt with gic-version=2, where the CPU interface is memory and SGIs
+# go by the distributor; the other CPUs, their timers and the UART's interrupt by it.
+arch: arm64
+cpus: 1 4
+cmdline: root=rom
+qemu: -machine gic-version=2
+expect: torch: gic v2, \d+ interrupts
+---
+echo hello
+sleep 0.2; echo slept
+exit

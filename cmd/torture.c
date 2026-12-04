@@ -1400,7 +1400,9 @@ toinit(void)
 	ok = postnote(PNPROC, 1, "hangup") == 0;
 	ok &= pctl(1, "kill") == 0;
 	ok &= postnote(PNPROC, 1, "sys: trap: not really") == 0;
-	sleep(100);
+	/* its handler runs first: a while, on a slow machine (AArch64's emulated here) */
+	for(int i = 0; i < 20 && strcmp(pstate(1), "Await") != 0; i++)
+		sleep(100);
 	ok &= strcmp(pstate(1), "Await") == 0;
 	check("hangup, kill and a sys: note to process 1: it waits on", ok);
 }

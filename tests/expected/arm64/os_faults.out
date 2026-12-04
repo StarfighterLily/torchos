@@ -1,0 +1,26 @@
+Torch arm64
+Torch: light it and see.
+% fault read; ~ $status 'sys: trap: fault read addr=0x0 pc=0x'* && echo read: ok
+read: ok
+% fault write; ~ $status 'sys: trap: fault write addr=0x4'* && echo write: ok
+write: ok
+% fault jump; ~ $status 'sys: trap: fault exec addr=0x0 pc=0x0' && echo jump: ok
+jump: ok
+% fault priv; echo $status
+sys: trap: illegal instruction
+% fault illegal; echo $status
+sys: trap: illegal instruction
+% fault divide; echo $status
+0
+fault: divide: still here
+no fault
+% fault brk; ~ $status 'sys: trap: fault read addr=0x'* && echo brk: ok
+brk: ok
+% fault stack; ~ $status 'sys: trap: fault write addr=0x'* && echo stack: ok
+stack: ok
+% fault nonesuch; echo $status
+fault: nonesuch: no such fault
+usage
+% echo the shell is still here
+the shell is still here
+% exit

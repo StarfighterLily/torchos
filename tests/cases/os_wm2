@@ -1,6 +1,7 @@
 # os_wm2: Lantern by its files (N8), Flare's os_wm2 in native form: /n/lantern's new, a window's ctl, label, text, wait and
 # image; the programs that draw; consctl; the menu worked through /n/lantern/mouse; what's refused; nothing left at the end.
 # Everything comes by /n/lantern, so it runs wherever Torch does.
+qemu@arm64: -device virtio-gpu-pci
 cmdline: root=rom nonet
 timeout: 180
 ---

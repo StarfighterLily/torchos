@@ -18,7 +18,8 @@ What was done, what was found, and what moved, milestone by milestone, newest la
 | N8 Lantern | Done: QEMU (its VGA, virtio-gpu, virtio-input) and VirtualBox (its VGA), BIOS and UEFI: `#v` (the screen as a file and a segment, modes, blanking), `#m` (the wheel, absolute devices, the console's cursor, `pointerctl`); `libgfx` with fonts and PNG, checked on the host; `lantern`, `clock`, `img`, `screenshot`, `wintest`; Flare's `os_wm` and `os_wm2` in native form, with screenshots; `/adm/lantern`. a proportional font, Unifont behind every font, and every image carrying the notices its third-party parts ask for. **Owed**: `touch` (N12); the backlight (N10) |
 | N9 USB | Done: QEMU (its xHCI: keyboard, mouse, tablet, disk, network adapter, hubs, each unplugged in use) and VirtualBox (its xHCI: keyboard, disk, tablet; it has no USB network adapter), BIOS and UEFI: xHCI, `#u`, `libusb`, `usb/start kb mouse disk ether hub probe`; `kbdin`, `mousein`, `sdctl`, `nic`; the root on a USB disk. **Owed**: isochronous endpoints; SuperSpeed hubs; CLEAR_TT_BUFFER; keyboards' lights; disks with several units; a real adapter of NCM's; OHCI and EHCI with N10's laptop |
 | N10 The old laptop | **Done** ([hw/laptop.md](hw/laptop.md), runs 1 to 4): erratum 665 and the MTRRs; uACPI (INTx, power off, the button, `/dev/power`, the backlight); RTL8168; EHCI and OHCI; `inst`; `debug=step`, `debug=early`. `pair` moved to N13 |
-| N11 onwards | Not started |
+| N11 AArch64 | **In progress**: QEMU's `virt` by UEFI (Limine on EDK2) and as a Linux Image (`-kernel`, from EL2 too), 1 and 4 CPUs, GICv2 and v3; every case passes there or is skipped saying why. **Owed**: MSI (the ITS), BARs on the Linux path, the `usb_ohci` flake |
+| N12 onwards | Not started |
 
 ## 2026-11-16: N0, and the first part of N1
 
@@ -2618,3 +2619,89 @@ the internal disk's table was read and not written. The checklist's "`pair` with
 owner's decision). Left for when there's a chance: `import` of a VM's files from the laptop. No `ash` partition from `inst` until Ash
 is built (N13). Worth doing: `inst`'s list could mark the disk the machine started from (Limine says which: the boot file's MBR id or
 GPT UUID), since two sticks of one model looked alike there. Next is N11.
+
+
+## 2026-12-03: N11, AArch64, the first part
+
+### Done
+
+- **`kernel/arm64/`**, 3,300 lines (budget 8,000): exception vectors and the trap frame (`entry.S`), traps, system calls
+  and notes (`trap.c`), the MMU (`mmu.c`: the kernel's tables in TTBR1, each process's in TTBR0, ASID 0 and not global),
+  GICv2 and GICv3 (`gic.c`), the generic timer (`timer.c`), the device tree read in place (`dtb.c`), PCI by ECAM and
+  `interrupt-map` (`pci.c`), the other CPUs and SGIs (`smp.c`), PSCI, semihosting for QEMU's exit (`arch.c`).
+  Drivers: `pl011.c`, `pl031.c`; every PCI driver but the Bochs VGA's builds for it. `make ARCH=arm64`.
+- **Two ways in.** Limine on EDK2 (`boot-limine.c`), and the **Linux arm64 Image** (`head.S`, `boot-linux.c`): the
+  header, down from EL2, boot tables with the MMU off, the direct map from the device tree's memory less its
+  reservations, the ramdisk as `root.tar`, a simple-framebuffer, CPUs by PSCI's `CPU_ON`. `build/arm64/Image` is the
+  kernel made flat; `qemu.py --arch arm64 --linux` boots it by `-kernel`, and the case `boot_linux` does, at EL2, on 1
+  and 4 CPUs. That's the roadmap's "rehearsing the phone's path". `boot_gicv2` runs on `virt`'s GICv2.
+- **The userland for AArch64**: libc's `start.S`, `syscall.S`, `setjmp.S` (a `jmp_buf` of 21 words now), libthread's
+  first context; `calls`, `fault`, `spin` with each architecture's instructions. Everything else built unchanged.
+- **The harness**: `torchrun.py --arch arm64` (`make test ARCH=arm64`) against the same transcripts, the banner swapped;
+  `tests/expected/arm64/NAME.out` where AArch64 really differs, written by `UPDATE=1` only then; `arch:` and
+  `KEY@ARCH:` header lines; twice the timeout. `mkimage.py`, `mkdisk.py`, `mklimine.py` take `--arch`; `inst` installs
+  whichever Limine `/lib/limine` has, and BIOS stages only if it has them.
+- **`coherence()`** (Plan 9's name) in `archfns.h`: the drivers' DMA barriers, a fence on x86-64 and `dsb sy` here.
+
+### Found
+
+- **Limine on AArch64 puts the direct map at `0xFFFF_0000_0000_0000`** (TTBR1's bottom), not x86-64's: `KZERO` is now
+  the architecture's (`port.h`, kernel.md). It **enters at EL1 on `SP_EL0`**, with `SP_EL1` whatever firmware left: the
+  first IRQ went to a stack nobody had mapped, and every exception after it to the same. `_start` and `apentry` make the
+  loader's stack `SP_EL1`'s. Its TTBR0 maps nothing the kernel needs.
+- **EDK2 hands on a device tree only without ACPI** (`-M virt,acpi=off`); it keeps the PL031 for its runtime services and
+  marks it disabled there (so under UEFI the time is the loader's); it won't boot from AHCI; it gives a framebuffer for
+  ramfb, not for virtio-gpu or `bochs-display`.
+- **`exec`'s result overwrote `argc`**: on AArch64 the result register is `x0`, where `argc` goes. `sysexec` returns
+  the new registers' own, as `noted` already did. Every program saw no arguments, and rc printed nothing.
+- **The PL011 lost input** after about 64 bytes typed at once: clearing its receive interrupt after draining the FIFO
+  lost one that came between, and QEMU raises it again only as the FIFO stops being empty. The interrupt clears itself
+  as the FIFO's read; only the timeout's is cleared now, first.
+- **AHCI read a port's signature before turning on FIS receive.** Firmware had always started the controller first; on
+  `virt` EDK2 never touches a second one, and its disks were "not a disk". Fixed for any untouched controller.
+- **QEMU's `virt` adds a virtio-net when no network is named** (q35's default is an e1000e Torch doesn't drive): `qemu.py`
+  says `-nic none`. `/cpus/cpu-map` and `/reserved-memory`'s grandchildren stopped loops that wanted only children.
+- **clang omits frame records in leaf functions on AArch64** despite `-fno-omit-frame-pointer`: a panic's backtrace
+  skipped the leaf's caller. `-mno-omit-leaf-frame-pointer`.
+- **The kernel review** found, among others: a kernel stack overflow hung (the vector's push faulted again, for ever: the
+  vector now asks the MMU first, `AT S1E1W`, and goes to a stack of its own); firmware's reserved ranges (the flash, the
+  RTC) were in the direct map as cacheable memory (they're left out; the device tree is mapped on its own); the boot
+  path's global identity entries could outlive the switch into user mode (a full flush when the loader's TTBR0 goes);
+  the switch to the kernel's tables and a copy-on-write `putmmu` without break-before-make (the switch now runs at its
+  physical address from a one-page TTBR0 of its own, with TTBR1's walks off); the device tree parser trusting lengths;
+  SGIs to an Aff0 past 15; PSCI's clobbers; TPIDR_EL0 shared between processes (kept in the FP area's spare words);
+  the I-cache synced by address on a VIPT one. All fixed. Not done: EL2 entry where `HCR_EL2.E2H` is fixed at 1.
+- **`os_calls`' "children leave nothing behind"** expected the second round of fifty children to leave nothing; with
+  several CPUs on a slow machine the vmap region's page tables grow for four rounds, until freed stack addresses are
+  used again (they wait for 4 MB to be flushed). Bounded, not a leak; the case now wants two rounds alike within eight.
+- `torture`'s note to process 1 looked 100 ms after: on AArch64 its handler was still running. It waits up to 2 s.
+- `os_proc` failed once on x86-64 UEFI (`init Ready` for `Await`) while an AArch64 build loaded the host; six runs after
+  passed.
+
+### Results
+
+- AArch64 (`make test ARCH=arm64`): 106 passed, 0 failed, 17 skipped, at 1 CPU and at 4 (`--smp 4`); then
+  `boot_gicv2`, 2 more. 22 cases have a transcript of AArch64's own (`tests/expected/arm64/`; and `boot_linux` and
+  `boot_gicv2`, which are AArch64's alone), each diff read: process
+  counts (no `acpi` process), the boot disk's name, the PCI list, the divide trap, `inst`'s EFI file.
+- x86-64: `test-smp` 119 passed; `test-all` 232 passed, 8 skipped (AArch64's), and 6 that ran out of
+  time while the run cut short by the session's end still had QEMUs going (`disk_boot`, `fat_files`, `time_tsc`,
+  `usb_disk`), each passing alone on both firmwares after. Not run since these changes: `test-vbox` (the AHCI driver's
+  change touches VirtualBox's disk) and `hosttest`.
+- Budget: `kernel/arm64/` 3,235 of 8,000; `port/` unchanged at 27,875.
+
+### Accepted for now
+
+- **No MSI**: AArch64 wants the GICv3's ITS; PCI devices use INTx through the interrupt map. `pci_intr` is x86-64's.
+- **The Linux path places no BARs**, so its PCI devices are found but not driven; no `spin-table` CPUs.
+- `lastlog` doesn't survive a reset under EDK2, which uses that memory as it starts (`boot_lastlog` is x86-64's).
+- `usb_ohci` on AArch64 now and then has `cp` to the unplugged disk fail at once rather than at the `sync` after
+  (seen twice in about ten runs): which of the file system's blocks are still cached when the disk goes. Not yet
+  understood.
+- Cases skipped on AArch64, each saying why: the PC's PS/2 keyboard and mouse, `-cpu`/`-M` cases, q35's AHCI boot disk,
+  the TSC, PCI's ports, the Bochs VGA's modes, the divide trap.
+
+### Next
+
+N11: the GICv3 ITS for MSI; BARs on the Linux path; `torture all` on AArch64 by hand; the `usb_ohci` flake. Then
+N12, the phone.

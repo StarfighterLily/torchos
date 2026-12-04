@@ -1,0 +1,48 @@
+Torch arm64
+Torch: light it and see.
+% inst
+sdC1	QEMU HARDDISK, 128 MB, empty
+sdV0	virtio-blk, 64 MB, an MBR
+% echo no | inst sdC1
+inst: everything on sdC1 (QEMU HARDDISK, 128 MB) will be lost.
+Type its name to go on: inst: not installed
+% inst sdC1 free
+inst: sdC1: no GPT that's whole to add to: inst sdC1 takes the whole disk
+% echo sdC1 | inst -u 746f7263-6869-6e73-7400-000000000001 sdC1
+inst: everything on sdC1 (QEMU HARDDISK, 128 MB) will be lost.
+Type its name to go on: inst: /dev/sdC1/esp: FAT
+inst: /dev/sdC1/hearth: Hearth, from the boot image
+inst: /dev/sdC1/esp: the kernel and Limine
+inst: Torch is on sdC1, root=hearth:746f7263-6869-6e73-7400-000000000001
+% inst
+sdC1	QEMU HARDDISK, 128 MB
+	esp	40 MB
+	hearth	86 MB
+sdV0	virtio-blk, 64 MB, an MBR
+% ls /dev/sdC1
+ctl
+data
+esp
+hearth
+% exit
+Torch arm64
+Torch: light it and see.
+% ls /dev/boot
+root.tar
+torch
+% cat /dev/$rootdisk/ctl
+# model virtio-blk
+# sectors 262144 512
+# partitions esp hearth
+# write cache
+writable
+% inst
+sdV0	virtio-blk, 128 MB
+	esp	40 MB
+	hearth	86 MB
+% inst $rootdisk free
+inst: sdV0: has a partition called hearth already
+% echo written >/lib/installed
+% cat /lib/installed
+written
+% exit

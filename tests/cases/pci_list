@@ -1,6 +1,8 @@
 # pci_list: the PCI functions on QEMU's q35, found through ECAM (N5) and listed by pci(1). Two root ports, one with a
 # virtio device behind it, the other with a PCI Express to PCI bridge behind it and a virtio device behind that:
 # the walk follows bridges two deep, and the virtio devices' 64-bit BARs are measured (debug=pci shows them; OVMF puts them above 4G).
+# The list is q35's.
+arch: x86_64
 cmdline: root=rom debug=pci
 vm: qemu
 qemu: -device pcie-root-port,id=rp1,chassis=1 -device virtio-rng-pci,bus=rp1 -device pcie-root-port,id=rp2,chassis=2 -device pcie-pci-bridge,id=br1,bus=rp2 -device virtio-rng-pci,bus=br1,addr=1

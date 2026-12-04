@@ -1,0 +1,132 @@
+Torch arm64
+Torch: light it and see.
+% mkdir /tmp/v /tmp/v/d
+% echo hello >/tmp/v/f
+% rofs -m /n /tmp/v
+% ls /n
+d/
+f
+% cat /n/f
+hello
+% echo x >/n/f
+rc: /n/f: file system read-only
+% echo y >/n/g
+rc: /n/g: file system read-only
+% echo z >>/n/f
+rc: /n/f: file system read-only
+% rm /n/f
+rm: /n/f: file system read-only
+% mkdir /n/e
+mkdir: /n/e: file system read-only
+% cd /n/d
+% cd ..
+% pwd
+/n
+% ls
+d/
+f
+% cd /
+% unmount /n
+% echo more >>/tmp/v/f
+% cat /tmp/v/f
+hello
+more
+% sandbox -bind '#p' /proc ns
+bind '#c' /dev
+bind -c '#e' /env
+bind '#I' /net
+bind -a '#l' /net
+mount -c '#s/tmp' /tmp
+bind -c '#p' /proc
+% sandbox ls /proc /srv
+/proc:
+/srv:
+% sandbox rc -c 'cat ''#c/pid'''
+cat: #c/pid: mount/attach disallowed
+% sandbox bind '#e' /n
+bind #e /n: mount/attach disallowed
+% sandbox mount /srv/tmp /n
+mount: open /srv/tmp: file does not exist
+% sandbox unmount /tmp
+unmount: mount/attach disallowed
+% sandbox bind /lib /n
+% sandbox -ro / rc -c 'echo z >/tmp/z; echo z >>/tmp/v/f; mkdir /lib/x; echo console >/dev/cons; x=kept; ls /env/x'
+rc: /tmp/z: file system read-only
+rc: /tmp/v/f: file system read-only
+mkdir: /lib/x: file system read-only
+console
+/env/x
+% cat /env/x
+cat: /env/x: file does not exist
+% ls /tmp
+v/
+% sandbox -ro / -bind /tmp/v /tmp rc -c 'echo w >/tmp/w; ls /tmp; cat /tmp/f; echo no >/lib/w'
+d/
+f
+w
+hello
+more
+rc: /lib/w: file system read-only
+% sandbox -ro / -bind /tmp/v /tmp -bind '#p' /proc ns
+mount -c '#|/data' /
+bind '#c' /dev
+bind -c '#e' /env
+bind '#I' /net
+bind -a '#l' /net
+bind -c /tmp/v /tmp
+bind -c '#p' /proc
+% sandbox -ro / -bind /dev /n rc -c 'ls /n/cons /n/null /dev/mouse'
+/n/cons
+/n/null
+ls: /dev/mouse: file does not exist
+% sandbox rc -c 'echo d a >/dev/kbdin; cat /net/nic'
+rc: /dev/kbdin: permission denied
+cat: /net/nic: permission denied
+% sandbox -ro '#c' ls
+sandbox: -ro #c: not a name from /: #c
+% ls /tmp/v
+d/
+f
+w
+% sandbox -ro /tmp/v rc -c 'echo r >/tmp/r; echo v >/tmp/v/v; cd /tmp/v/d; cd ..; cd ..; pwd'
+rc: /tmp/v/v: file system read-only
+/tmp
+% ls /tmp
+r
+v/
+% sandbox -ro / -ro /dev rc -c 'echo c >/dev/cons; ls /dev/cons'
+rc: /dev/cons: file system read-only
+/dev/cons
+% sandbox -ro / -ro /dev -bind '#p' /proc ns
+mount -c '#|/data' /
+mount -c '#|/data' /dev
+bind -c '#e' /env
+bind '#I' /net
+bind -a '#l' /net
+bind -c '#p' /proc
+% sandbox -nonet -bind '#p' /proc rc -c 'ns; cat /proc/$pid/ctl'
+bind '#c' /dev
+bind -c '#e' /env
+mount -c '#s/tmp' /tmp
+bind -c '#p' /proc
+pri 8
+wired none
+limit procs 1024
+limit fds 1024
+limit mem none
+devmask -IPSgklmsuv
+nomount
+% sandbox -ro /nonesuch ls
+sandbox: /nonesuch: file does not exist
+% sandbox -bind /nonesuch /n ls
+sandbox: /nonesuch: file does not exist
+% sandbox -bind /lib/motd /n ls
+sandbox: /lib/motd: not a directory
+% sandbox -ro
+usage: sandbox [-nonet] [-ro dir]... [-bind new old]... cmd [arg...]
+% sandbox /bin/nonesuch
+sandbox: /bin/nonesuch: file does not exist
+% for(i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20) if(! ~ `{ps | wc -l} 7) sleep 0.1
+% ps | wc -l
+      6
+% exit

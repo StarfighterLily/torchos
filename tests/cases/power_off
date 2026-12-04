@@ -3,7 +3,7 @@
 cmdline: root=rom nonet
 vm: qemu
 exit: 0
-expect: torch: acpi: aml
+expect@x86_64: torch: acpi: aml
 expect: torch: halted
 ---
 echo flub >/dev/power

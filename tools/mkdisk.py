@@ -91,7 +91,7 @@ def hearthpart(size_mib):
 
 
 def build(out, kernel, modules, mkhearth, uuid=UUID, cmdline=None, timeout=0, limine_dir="third_party/limine",
-          size_mib=SIZE_MIB, fstime=TIME):
+          size_mib=SIZE_MIB, fstime=TIME, arch="x86_64"):
     if cmdline is None:
         cmdline = f"root=hearth:{uuid}"
     nsect = size_mib * MIB // SECTOR
@@ -102,7 +102,7 @@ def build(out, kernel, modules, mkhearth, uuid=UUID, cmdline=None, timeout=0, li
     disk = bytearray(nsect * SECTOR)
     mkpart.gpt(disk, [("esp", ESP_START, espend, "esp"), ("hearth", first, last, "hearth")])
 
-    files = mkimage.bootfiles(kernel, modules, cmdline, timeout, limine_dir)
+    files = mkimage.bootfiles(kernel, modules, cmdline, timeout, limine_dir, arch)
     vol = mkimage.fat32(files, espend - ESP_START + 1, ESP_START, "TORCH")
     disk[ESP_START * SECTOR:ESP_START * SECTOR + len(vol)] = vol
 
@@ -118,7 +118,8 @@ def build(out, kernel, modules, mkhearth, uuid=UUID, cmdline=None, timeout=0, li
     os.remove(fs)
     disk[first * SECTOR:first * SECTOR + len(data)] = data
 
-    limine_gpt_install(disk, limine_dir)
+    if arch != "arm64":                     # UEFI alone there: no BIOS stages
+        limine_gpt_install(disk, limine_dir)
     with open(out, "wb") as f:
         f.write(disk)
 
@@ -134,8 +135,9 @@ def main():
     ap.add_argument("--timeout", type=int, default=0, help="seconds Limine's menu waits")
     ap.add_argument("--limine", default="third_party/limine")
     ap.add_argument("--size", type=int, default=SIZE_MIB, help="image size in MiB")
+    ap.add_argument("--arch", default="x86_64", help="x86_64 (BIOS and UEFI) or arm64 (UEFI)")
     a = ap.parse_args()
-    build(a.out, a.kernel, a.module, a.mkhearth, a.uuid, a.cmdline, a.timeout, a.limine, a.size)
+    build(a.out, a.kernel, a.module, a.mkhearth, a.uuid, a.cmdline, a.timeout, a.limine, a.size, arch=a.arch)
 
 
 if __name__ == "__main__":

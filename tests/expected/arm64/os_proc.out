@@ -1,0 +1,57 @@
+Torch arm64
+Torch: light it and see.
+% ps | wc -l
+      6
+% for(f in /proc/*/status) { s=`{cat $f}; if(~ $s(1) rc) echo $s(1) $s(3); if(! ~ $s(1) rc) echo $s(1) $s(2) $s(3) }
+init Await 0
+ramfs Pipe 3
+rc 1
+% sleep 100 &
+% for(f in /proc/*/status) { s=`{cat $f}; if(~ $s(1) sleep) echo $s(1) $s(2) }
+sleep Sleep
+% kill sleep
+% wait; echo $status
+kill
+% sleep 100 &
+% kill $apid
+% wait; echo $status
+kill
+% kill 999
+kill: 999: file does not exist
+% kill nonesuch
+kill: nonesuch: no such process
+% sleep 100 &
+% echo alarm > /proc/$apid/note
+% wait; echo $status
+alarm
+% count > /dev/null &
+% echo hangup > /proc/$apid/notepg
+% wait; echo $status
+hangup
+% sleep 100 &
+% 
+% echo 'after ^C:' $status
+after ^C: 
+% { sleep 100; echo not this } &
+% sleep 2
+% 
+% for(f in /proc/*/status) { x=`{cat $f}; if(~ $x(1) sleep) echo still $x(1) $x(2) }
+still sleep Sleep
+still sleep Sleep
+% kill sleep; wait
+not this
+% count 3
+1
+2
+3
+% ls /proc/1
+ctl
+note
+noteid
+notepg
+ns
+segment
+status
+% echo `{cat /proc/1/noteid}
+1
+% exit

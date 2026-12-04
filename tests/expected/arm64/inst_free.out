@@ -1,0 +1,42 @@
+Torch arm64
+Torch: light it and see.
+% echo writable >/dev/sdC1/ctl
+% mkfat -t 32 /dev/sdC1/esp
+% echo readonly >/dev/sdC1/ctl
+% inst
+sdC1	QEMU HARDDISK, 256 MB
+	esp	40 MB
+	root	24 MB
+	free	190 MB
+sdV0	virtio-blk, 64 MB, an MBR
+% echo sdC1 | inst -s 100M -u 746f7263-6869-6e73-7400-000000000002 sdC1 free
+inst: sdC1 (QEMU HARDDISK, 256 MB) has another system's partitions; they'll be kept.
+Type its name to go on: inst: /dev/sdC1/hearth: Hearth, from the boot image
+inst: /dev/sdC1/esp: the kernel and Limine
+inst: Torch is on sdC1, root=hearth:746f7263-6869-6e73-7400-000000000002
+% inst
+sdC1	QEMU HARDDISK, 256 MB
+	esp	40 MB
+	root	24 MB
+	hearth	100 MB
+	free	90 MB
+sdV0	virtio-blk, 64 MB, an MBR
+% exit
+Torch arm64
+Torch: light it and see.
+% cat /dev/$rootdisk/ctl
+# model virtio-blk
+# sectors 524288 512
+# partitions esp root hearth
+# write cache
+writable
+% inst
+sdV0	virtio-blk, 256 MB
+	esp	40 MB
+	root	24 MB
+	hearth	100 MB
+	free	90 MB
+% echo written >/lib/installed
+% cat /lib/installed
+written
+% exit

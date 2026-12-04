@@ -252,13 +252,13 @@ transmit(Ether *e)
 		d = &c->td[c->tdt];
 		d->addr = PADDR(b->rp);
 		d->vlan = 0;
-		__atomic_thread_fence(__ATOMIC_SEQ_CST);
+		coherence();
 		d->opts = Own | (c->tdt == c->ntx - 1 ? Eor : 0) | Fs | Ls | n;
 		c->tx[c->tdt] = b;
 		c->tdt = next;
 	}
 	if(c->tdh != c->tdt){
-		__atomic_thread_fence(__ATOMIC_SEQ_CST);
+		coherence();
 		w8(c, c->rev == Cplus ? Tppoll8139 : Tppoll, Npq);
 	}
 	iunlock(&c->txl);
@@ -314,7 +314,7 @@ receive(Rtl *c)
 
 	d = &c->rd[c->rdh];
 	opts = d->opts;
-	__atomic_thread_fence(__ATOMIC_SEQ_CST);	/* Own before the frame */
+	coherence();	/* Own before the frame */
 	b = c->rx[c->rdh];
 	n = opts & (c->rev == Cplus ? 0x1fff : 0x3fff);
 	if((opts & (Fs|Ls)) != (Fs|Ls) || (opts & (c->rev == Cplus ? Rres8139 : Rres)) || n > Rbuf || n <= Crclen){
@@ -329,7 +329,7 @@ receive(Rtl *c)
 	c->rx[c->rdh] = nb;
 	d->addr = PADDR(nb->rp);
 	d->vlan = 0;
-	__atomic_thread_fence(__ATOMIC_SEQ_CST);
+	coherence();
 	d->opts = Own | (c->rdh == c->nrx - 1 ? Eor : 0) | Rbuf;
 	c->rdh = (c->rdh + 1) % c->nrx;
 	if(b != nil)

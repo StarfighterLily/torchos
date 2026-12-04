@@ -291,6 +291,13 @@ archpause(void)
 	pause();
 }
 
+/* a PC's devices see memory as its CPUs do: a fence is enough */
+void
+coherence(void)
+{
+	__atomic_thread_fence(__ATOMIC_SEQ_CST);
+}
+
 enum {
 	Rdrand	= 1<<30,	/* cpuid 1, ecx (SDM vol. 1, 7.3.17) */
 };

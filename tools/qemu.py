@@ -12,6 +12,7 @@
     python tools/qemu.py --accel whpx            with the host's acceleration, for measuring
     python tools/qemu.py --devhost               with build/share of this host's at /n/host
     python tools/qemu.py --debug                 wait for a debugger on port 1234 (gdb or lldb)
+    python tools/qemu.py --arch arm64 --linux    the arm64 kernel as a Linux Image (QEMU's -kernel), no firmware
     python tools/qemu.py --log-int               log every interrupt and reset to build/qemu.log
     python tools/qemu.py -- -device qemu-xhci    anything after -- goes to QEMU as it is
 
@@ -97,8 +98,9 @@ class Qemu:
     """
 
     def __init__(self, image, arch="x86_64", fw="bios", smp=1, mem="512M", extra=(), workdir=None,
-                 log_int=False, debug=False, reboot=False, accel="tcg,tb-size=128"):
+                 log_int=False, debug=False, reboot=False, accel="tcg,tb-size=128", linux=None):
         self.image = image
+        self.linux = linux          # arm64: (initrd, command line) to boot image, an Image, as Linux, with no firmware
         self.accel = accel
         self.arch = arch
         self.fw = fw
@@ -120,6 +122,8 @@ class Qemu:
     def machine_args(self, tag):
         """The machine, as docs/build.md has it."""
         exe, share = find_qemu(self.arch)
+        if self.arch == "arm64":
+            return self.arm64_args(exe, share)
         # tb-size: QEMU otherwise commits 1 GB per machine for translated code, and four at once
         # then need more than this host has to give (seen as "allocate ... for jit buffer")
         args = [exe, "-M", "q35", "-accel", self.accel, "-m", self.mem, "-smp", str(self.smp),
@@ -137,6 +141,33 @@ class Qemu:
             shutil.copyfile(os.path.join(share, "edk2-i386-vars.fd"), nvram)
             args += ["-drive", f"if=pflash,format=raw,readonly=on,file={os.path.join(share, 'edk2-x86_64-code.fd')}",
                      "-drive", f"if=pflash,format=raw,file={nvram}"]
+        if self.log_int:
+            args += ["-d", "int,cpu_reset", "-D", os.path.join(ROOT, "build", "qemu.log")]
+        if self.debug:
+            args += ["-s", "-S"]
+        return args + self.extra
+
+    def arm64_args(self, exe, share):
+        """QEMU's virt machine with EDK2, which is UEFI alone: the image on virtio-blk, ramfb for a screen,
+        semihosting for the kernel's exit (kernel/arm64/arch.c). No ACPI, so EDK2 hands on the device tree."""
+        if share is None:
+            sys.exit("qemu.py: can't find QEMU's edk2-aarch64-code.fd")
+        args = [exe, "-M", "virt,gic-version=3,acpi=off", "-cpu", "cortex-a72", "-accel", self.accel,
+                "-m", self.mem, "-smp", str(self.smp), "-semihosting-config", "enable=on,target=native",
+                "-nic", "none"]         # virt's default card is a virtio-net Torch drives, where q35's isn't: a network only if asked for
+        if self.linux:
+            # the Linux arm64 boot protocol (kernel/arm64/head.S): QEMU loads the Image, the ramdisk and a device tree
+            args += ["-kernel", self.image, "-initrd", self.linux[0], "-append", self.linux[1]]
+        else:
+            # the image in PCI's last slot, so a case's own virtio disk is found first and named sdV0, as on q35,
+            # where the image is on AHCI (EDK2 for AArch64 won't boot from AHCI)
+            args += ["-bios", os.path.join(share, "edk2-aarch64-code.fd"),
+                     "-drive", f"if=none,id=boot,format=raw,file={self.image}", "-device", "virtio-blk-pci,drive=boot,addr=0x1f",
+                     # ramfb, which EDK2 gives Limine as its framebuffer; or, if asked for, virtio-gpu, which EDK2
+                     # doesn't but Torch drives, and whose mode can be changed as q35's -vga std's can
+                     *([] if "virtio-gpu-pci" in " ".join(self.extra) else ["-device", "ramfb"])]
+        if not self.reboot:
+            args += ["-no-reboot"]
         if self.log_int:
             args += ["-d", "int,cpu_reset", "-D", os.path.join(ROOT, "build", "qemu.log")]
         if self.debug:
@@ -308,7 +339,10 @@ class Qemu:
     def screenshot(self, png):
         """The screen as a PNG. Only while QEMU is running."""
         ppm = os.path.abspath(png) + ".ppm"
-        reply = self.command("screendump", filename=ppm.replace("\\", "/"))
+        try:
+            reply = self.command("screendump", filename=ppm.replace("\\", "/"))
+        except OSError:
+            return False        # it ended as it was asked: a case that ran out of time just then
         if reply is None or "error" in reply or not os.path.exists(ppm):
             return False
         ppm_to_png(ppm, png)
@@ -350,6 +384,7 @@ def main():
     ap.add_argument("--devhost", action="store_true", help="serve build/share to it (u9srv.py), for /n/host")
     ap.add_argument("--accel", default="tcg,tb-size=128", help="whpx on Windows (Hyper-V), kvm on Linux: for measuring; the tests are emulated")
     ap.add_argument("--log-int", action="store_true", help="log interrupts and resets to build/qemu.log")
+    ap.add_argument("--linux", action="store_true", help="arm64: boot build/arm64/Image as Linux would be, with root.tar as its ramdisk and no firmware")
     a = ap.parse_args(argv)
 
     build = os.path.join(ROOT, "build", a.arch)
@@ -365,15 +400,19 @@ def main():
         import netpeer
         host = netpeer.Peer(["9p"])
         a.cmdline = f"{a.cmdline or 'root=rom'} devhost=10.0.2.2!{host.ports['9p']}"
-    if a.cmdline is not None:
+    linux = None
+    if a.linux:
+        image = os.path.join(build, "Image")
+        linux = (os.path.join(build, "root.tar"), a.cmdline or "root=rom")
+    elif a.cmdline is not None:
         import mkimage
         image = os.path.join(build, "run.img")
         mkimage.build(image, os.path.join(build, "torch"), [os.path.join(build, "root.tar")], a.cmdline,
-                      limine_dir=os.path.join(ROOT, "third_party", "limine"))
+                      limine_dir=os.path.join(ROOT, "third_party", "limine"), arch=a.arch)
     if not os.path.exists(image):
         sys.exit(f"qemu.py: no {image}: build first")
 
-    q = Qemu(image, a.arch, a.fw, a.smp, a.mem, extra, log_int=a.log_int, debug=a.debug, accel=a.accel)
+    q = Qemu(image, a.arch, a.fw, a.smp, a.mem, extra, log_int=a.log_int, debug=a.debug, accel=a.accel, linux=linux)
     if not a.headless:
         args = q.machine_args("run") + ["-serial", "stdio"]
         sys.exit(subprocess.call(args))

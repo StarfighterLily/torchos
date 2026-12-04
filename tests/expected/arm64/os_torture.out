@@ -1,0 +1,173 @@
+Torch arm64
+Torch: light it and see.
+% torture all; echo status $status
+procs: its ctl: pri 8;wired none;limit procs 1024;limit fds 1024;limit mem none;devmask -
+procs: written back as it reads: ok
+procs: limit procs -1: bad limit: limit procs -1
+procs: limit procs many: bad limit: limit procs many
+procs: limit mem lots: bad limit: limit mem lots
+procs: limit mem 4x: bad limit: limit mem 4x
+procs: limit mem 99999999999999999999: bad limit: limit mem 99999999999999999999
+procs: limit cpu 3: bad limit: limit cpu 3
+procs: pri 12: bad priority: 12
+procs: pri 2 3: unknown control message: pri 2 3
+procs: frobnicate: unknown control message: frobnicate
+procs: pri 4, and its child's: ok
+procs: limit procs 16: children made: 16, then limit procs 16 reached
+procs: and one more: limit procs 16 reached
+procs: raising it to 17: limit procs is 16: it can be lowered, not raised
+procs: children released and waited for: 16
+procs: then made again: 16, then limit procs 16 reached
+procs: limit procs 4 inside limit procs 8: the inner tree: 4, then limit procs 4 reached
+procs: and the outer, holding the inner's 5: 3 more, then limit procs 8 reached
+procs: limit procs 10 set with 6 alive, 3 of them in a tree of their own: 4 more, then limit procs 10 reached
+procs: 100 children ended unwaited, then each waited for once: ok
+procs: 200 children ended before any wait: ends kept: 128, then no living children
+procs: 20 orphans end with nobody waiting, and are gone: ok
+procs: a tree of 4, two of them orphans: 4
+procs: killtree: kill
+procs: all of it gone: ok
+procs: a fork bomb in limit procs 64 is held to it: ok
+procs: after it, a file opens, a pipe carries and a child runs: ok
+procs: killtree: kill
+procs: all of it gone: ok
+procs: children until the first process's tree is full: more than 1000: ok
+procs: and then: limit procs 1024 reached
+procs: released, and waited for, and gone: ok
+procs: after it, a file opens, a pipe carries and a child runs: ok
+procs: limit procs 16 twice: the same memory free after each: ok
+fds: opened until the table is full: 1021, then limit fds 1024 reached
+fds: closed, the next open is: 3
+fds: limit fds 10: opened: 7, then limit fds 10 reached
+fds: dup to 9: 9
+fds: dup to 10: limit fds 10 reached
+fds: dup to 1<<30: limit fds 10 reached
+fds: dup to -2: fd out of range or not open
+fds: dup of 500: fd out of range or not open
+fds: pipe with one fd left: limit fds 10 reached
+fds: 100 of them, and the one left is still free: ok
+fds: raising it to 11: limit fds is 10: it can be lowered, not raised
+fds: a child has it, and lowers its own: ok
+fds: which leaves this one's: ok
+fds: close -1: fd out of range or not open
+fds: close 1023: fd out of range or not open
+fds: close 1<<30: fd out of range or not open
+fds: read 500: fd out of range or not open
+fds: write -5: fd out of range or not open
+fds: fd2path 9999: fd out of range or not open
+fds: a fork with 1024 open: the child's copy: ok
+fds: the parent's still open: ok
+fds: a thousand files of six kinds, open at once: ok
+fds: after it, a file opens, a pipe carries and a child runs: ok
+fds: a thousand files twice: the same memory free after each: ok
+pipes: pipes until the table is full: 510, then limit fds 1024 reached
+pipes: each carries its own: ok
+pipes: a megabyte through, written in 997s: ok
+pipes: read in 4093s: 1048576 bytes, the same
+pipes: a write with no reader: the note and the error: sys: write on closed pipe; i/o on hungup channel
+pipes: a read with no writer: the end of the file: ok
+pipes: a writer on a full pipe: Pipe
+pipes: when its reader closes: sys: write on closed pipe
+pipes: a writer on a full pipe, after an alarm: interrupted
+pipes: what it wrote before is there to read: 65536
+pipes: 20 writers and a reader: a million bytes, 50,000 from each: ok
+pipes: after it, a file opens, a pipe carries and a child runs: ok
+pipes: 510 pipes twice: the same memory free after each: ok
+notes: notes posted to one busy in its handler: 32, then note not posted
+notes: and kill, with its queue full: kill
+notes: 20 notes as fast as they go, then stop: 20 in order
+notes: hangup to a group of 11: the 10 that don't catch it end: 10
+notes: a group of 11: 11
+notes: killgrp: kill
+notes: all of it gone: ok
+notes: asleep, it is in: Sleep
+notes: killed asleep: kill
+notes: reading an empty pipe, it is in: Pipe
+notes: killed reading an empty pipe: kill
+notes: writing a full pipe, it is in: Pipe
+notes: killed writing a full pipe: kill
+notes: waiting for its child, it is in: Await
+notes: killed waiting for its child: kill
+notes: killed spinning: kill
+notes: killed spinning in its note handler: kill
+notes: asleep in its note handler, it is in: Sleep
+notes: killed asleep in its note handler: kill
+notes: 50 alarms, each caught: 50
+notes: a note of 300 bytes: write too long for a control file
+notes: and of 200: what the handler gets of it: 127
+notes: a note to one that ended since its note was opened: process does not exist
+notes: a note to a pid that never was: file does not exist
+notes: hangup, kill and a sys: note to process 1: it waits on: ok
+notes: after it, a file opens, a pipe carries and a child runs: ok
+notes: notes and kills twice: the same memory free after each: ok
+mem: all that's left can be committed: ok
+mem: then a page more: out of memory
+mem: committed: everything: 0
+mem: the image cache gave up what no process runs: ok
+mem: a process can't be made: out of memory
+mem: a pipe can't be made: out of memory
+mem: a file opens: ok
+mem: the process made before writes on all it shared: ok
+mem: and what filled memory is still there: ok
+mem: brk back, the child gone: more than that can be committed again: ok
+mem: after it, a file opens, a pipe carries and a child runs: ok
+mem: filling memory twice: the same memory free after each: ok
+mem: limit mem 4m: ctl reads: limit mem 4194304
+mem: written back as it reads: ok
+mem: a 1 MB shared segment attached and detached, each time given back: 8
+mem: the heap grows, by less than 4 MB, what it already had counted: ok
+mem: then: limit mem 4194304 reached
+mem: a process can't be made: limit mem 4194304 reached
+mem: nor a shared segment: limit mem 4194304 reached
+mem: raising it to 5m: limit mem is 4194304: it can be lowered, not raised
+mem: or to none: limit mem is 4194304: it can be lowered, not raised
+mem: brk back: the same again: ok
+mem: limit mem 4096k, the same, taken: ok
+mem: limit mem 1m, below what it holds, taken: ok
+mem: brk to where the heap ends: ok
+mem: but a page more: limit mem 1048576 reached
+mem: after it, a file opens, a pipe carries and a child runs: ok
+mem: limit mem 2m inside limit mem 8m: the inner tree grows: less than 2 MB, limit mem 2097152 reached
+mem: and the outer, holding the inner's 2 MB, less than 6 MB: ok
+mem: then: limit mem 8388608 reached
+mem: the inner tree gone: more than 1 MB more: ok
+mem: limit mem 4m set with a child holding 3 MB: less than 1 MB more: ok
+mem: then: limit mem 4194304 reached
+mem: the child: ok
+mem: the child gone, more than 2 MB: ok
+mem: limit mem 4m set with a child holding 3 MB in a tree of its own: less than 1 MB more: ok
+mem: then: limit mem 4194304 reached
+mem: the child: ok
+mem: the child gone, more than 2 MB: ok
+mem: a #g segment's maker, outside the tree of one that attached it and set limit procs 1: has 3 children: ok
+mem: and the one that attached it: ok
+mem: a stack recursing in limit mem 1m: sys: limit mem reached: stack
+mem: a program runs in limit mem 1m: ok
+mem: after it, a file opens, a pipe carries and a child runs: ok
+mem: limit mem 4m twice: the same memory free after each: ok
+smp: a counter under a lock, four at once: ok
+smp: semaphores handed back and forth: ok
+smp: rendezvous, a thousand each: ok
+smp: a number round a ring of pipes: ok
+smp: and as far as it should: ok
+smp: a pipe's reader and writer noted all the while: ok
+smp: names looked up, bound and changed by four: ok
+smp: a page written while children are made, seen to change by: 0
+smp: and of what its writers wrote, lost: 0
+smp: a page given back while another writes it, found in new memory: 0
+smp: calls into memory another is giving back: ok
+smp: processes spinning on other CPUs, killed and noted: ok
+smp: a hundred execs, four at once: ok
+smp: heaps grown, forked, written and given back: ok
+smp: files made, read and removed: ok
+smp: wired to one CPU after another: ok
+smp: calls made wired to each CPU are made there: ok
+smp: one that only computes is run among those that always wait: ok
+smp: wired 64: bad cpu: 64
+smp: wired no: bad cpu: no
+smp: after it, a file opens, a pipe carries and a child runs: ok
+smp: execs and heaps twice: the same memory free after each: ok
+status 
+% ps | wc -l
+      6
+% exit

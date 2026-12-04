@@ -1,0 +1,59 @@
+Torch arm64
+Torch: light it and see.
+% ls /dev/$rootdisk
+ctl
+data
+esp
+hearth
+% x=`{cat /dev/$rootdisk/ctl}
+% echo $x($#x)
+writable
+% cat '#H/ctl'
+attach main #S/sdV0/hearth
+% x=`{ls -l /bin/ls}
+% echo $x(1) $x(2)
+-rwx H
+% echo kept > /home/note
+% cat /home/note
+kept
+% ls /home
+note
+% echo $rootdisk
+sdV0
+% ls -p /srv
+fat.sdV0esp
+tmp
+% ls -p /n/boot /n/boot/boot /n/boot/EFI/BOOT
+/n/boot:
+EFI/
+boot/
+/n/boot/boot:
+licences.txt
+limine/
+root.tar
+torch
+/n/boot/EFI/BOOT:
+BOOTAA64.EFI
+% cat /n/boot/boot/limine/limine.conf
+timeout: 0
+
+/Torch
+    protocol: limine
+    path: boot():/boot/torch
+    module_path: boot():/boot/root.tar
+    cmdline: root=hearth:746f7263-6864-6973-6b00-000000000001
+% cat /n/boot/boot/root.tar > /tmp/root.tar
+% mkhearth -s 24M -r /n/boot/boot/root.tar /tmp/h && hearthck /tmp/h && echo the boot image, whole
+the boot image, whole
+% cat /tmp/root.tar > /n/boot/boot/new.tar
+% mv /n/boot/boot/new.tar /n/boot/boot/root.tar
+% ~ `{wc -c < /tmp/root.tar} `{wc -c < /n/boot/boot/root.tar} && echo same length
+same length
+% echo kept > /n/boot/note
+% cat /n/boot/NOTE
+kept
+% ls -p /n/boot
+EFI/
+boot/
+note
+% exit

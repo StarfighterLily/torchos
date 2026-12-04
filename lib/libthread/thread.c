@@ -84,14 +84,22 @@ newthread(Proc *p, void (*fn)(void*), void *arg, usize stack)
 	t->proc = p;
 	snprint(t->name, sizeof t->name, "thread %d", t->id);
 	/*
-	 * As if threadstart had been called: the stack pointer 8 below a
-	 * 16-byte boundary, on a return address of 0 that ends backtraces.
+	 * As if threadstart had been called, in setjmp.S's jmp_buf: on
+	 * x86-64 the stack pointer 8 below a 16-byte boundary, on a return
+	 * address of 0 that ends backtraces; on AArch64 at the boundary, the
+	 * link register threadstart and the frame pointer 0.
 	 */
 	sp = (uintptr*)(((uintptr)t->stk + stack) & ~(uintptr)15);
+#ifdef __x86_64__
 	*--sp = 0;
 	t->ctx[1] = 0;			/* rbp: the outermost frame */
 	t->ctx[6] = (uintptr)sp;
 	t->ctx[7] = (uintptr)threadstart;
+#else
+	t->ctx[10] = 0;			/* x29 */
+	t->ctx[11] = (uintptr)threadstart;	/* x30, where longjmp returns */
+	t->ctx[12] = (uintptr)sp;
+#endif
 	lock(&p->lock);
 	t->allnext = p->threads;
 	p->threads = t;

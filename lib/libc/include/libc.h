@@ -198,8 +198,11 @@ char*	strcat(char*, const char*);
 int	getfields(char*, char**, int, int, const char*);
 int	tokenize(char*, char**, int);	/* rc's quoting: '' a quote, spaces split */
 
-/* setjmp.S: the registers a call keeps, the stack pointer, the return address */
-typedef uintptr jmp_buf[8];
+/*
+ * setjmp.S: the registers a call keeps, the stack pointer, the return
+ * address: 8 words on x86-64, 21 on AArch64 (x19-x30, sp, d8-d15).
+ */
+typedef uintptr jmp_buf[21];
 int	setjmp(jmp_buf) __attribute__((returns_twice));
 noreturn void	longjmp(jmp_buf, int);
 

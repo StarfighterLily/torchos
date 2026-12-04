@@ -30,7 +30,7 @@ Torch: light it and see.
 % ls /dev/boot
 root.tar
 torch
-% cat /dev/sdC0/ctl
+% cat /dev/$rootdisk/ctl
 # model QEMU HARDDISK
 # sectors 262144 512
 # partitions esp hearth
@@ -40,7 +40,7 @@ writable
 sdC0	QEMU HARDDISK, 128 MB
 	esp	40 MB
 	hearth	86 MB
-% inst sdC0 free
+% inst $rootdisk free
 inst: sdC0: has a partition called hearth already
 % echo written >/lib/installed
 % cat /lib/installed

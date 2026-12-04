@@ -1,6 +1,8 @@
 # pci_intr: PCI interrupts by message (N5). QEMU's edu device raises three by MSI, each taken by its handler and
 # acknowledged; a virtio device's MSI-X table gets its first entry (read back: nothing makes it fire before a virtio
 # driver); enabling twice, a function with neither, and the vectors running out are each refused.
+# MSI on AArch64 wants the GICv3's ITS, not yet built.
+arch: x86_64
 cmdline: root=rom test=pciintr
 vm: qemu
 qemu: -device edu -device virtio-rng-pci

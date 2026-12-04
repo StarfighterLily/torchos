@@ -38,9 +38,15 @@ keep(u64 x, u64 was)
 {
 	u64 v;
 
+#ifdef __x86_64__
 	__asm__ volatile("movq %0, %%xmm9" : : "r"(was) : "xmm9");
 	sleep(0);
 	__asm__ volatile("movq %%xmm9, %0" : "=r"(v));
+#else
+	__asm__ volatile("fmov d9, %0" : : "r"(was) : "v9");
+	sleep(0);
+	__asm__ volatile("fmov %0, d9" : "=r"(v));
+#endif
 	return x + v;
 }
 

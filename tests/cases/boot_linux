@@ -1,0 +1,14 @@
+# boot_linux: the AArch64 kernel as a Linux arm64 Image (N11), the way a phone's boot loader starts it: QEMU's -kernel,
+# root.tar its ramdisk, a device tree and no firmware; down to EL1 (with virtualization=on QEMU enters at EL2), the other
+# CPUs started by PSCI. x86-64 has no such way in, and skips it.
+boot: linux
+arch: arm64
+cpus: 1 4
+cmdline: root=rom
+qemu: -machine virtualization=on
+expect: torch: boot linux
+expect: torch: cpus (1 running of 1|4 running of 4)
+---
+echo hello
+ls /bin/rc
+exit

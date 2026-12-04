@@ -1,5 +1,7 @@
 # pci_intr_ports: pci_intr with configuration space reached through the ports 0xCF8 and 0xCFC (pci=legacy, N5): MSI
 # and MSI-X set up by those writes work the same.
+# PCI's configuration ports are the PC's.
+arch: x86_64
 cmdline: root=rom test=pciintr pci=legacy
 vm: qemu
 qemu: -device edu -device virtio-rng-pci

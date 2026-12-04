@@ -15,6 +15,8 @@ mingw32-make run-disk           boot disk.img in QEMU (it keeps what's written: 
 mingw32-make test               transcript tests in QEMU, BIOS        ONLY=name-or-prefix   UPDATE=1 to record
 mingw32-make test-all           the same on BIOS and UEFI: run before calling anything done
 mingw32-make test-smp           the same cases on 4 CPUs (SMP=n): after any change to the kernel
+mingw32-make ARCH=arm64         the same for AArch64 (build/arm64/: torch.img for UEFI, Image for Linux's boot protocol)
+mingw32-make test ARCH=arm64    the cases on QEMU's virt by UEFI; tests/expected/arm64/NAME.out where AArch64 differs
 mingw32-make budget             line counts against docs/design.md §6
 mingw32-make test-vbox          the same cases in VirtualBox, BIOS and EFI (ONLY= too): before a milestone is done
 mingw32-make vbox               boot in VirtualBox (BIOS, EFI): serial logs and screens in build/vbox
@@ -27,6 +29,8 @@ python tools/qemu.py --headless --cmdline "root=rom debug=step"   a key before e
 python tools/qemu.py --headless --smp 1 --cmdline "root=rom test=null"  boot with another kernel command line
 python tools/usbsoak.py --seed 2 [--hc both|ohci]    USB devices plugged in and out at random while programs use them (4 CPUs, 200 turns; after any change to USB)
 python tools/qemu.py --accel whpx        with the host's acceleration (Hyper-V here): for measuring speed; the tests are emulated
+python tools/qemu.py --arch arm64 --headless --cmdline "root=rom test=exit"     QEMU's virt, EDK2, Limine
+python tools/qemu.py --arch arm64 --linux --headless --type exit    the Image by QEMU's -kernel (root.tar the initrd), no firmware
 python tools/qemu.py --devhost           with build/share of the host's at /n/host (qemu.py has a network card; tests only if the case says net:)
 python tools/netpeer.py                 the host's end of the network tests, by hand: Torch reaches it at 10.0.2.2!PORT
 python tools/vbox.py --cmdline root=rom --type "echo hi" --type exit     type at rc in VirtualBox
@@ -55,7 +59,8 @@ agent to review kernel changes against the design.
 docs/            the specification. design.md first (decisions D1–D16), then kernel.md, files.md, abi.md...
 kernel/port/     portable kernel. Never includes an architecture's headers. ip/ is the network (#I): tcb.c, TCP's engine, knows no
                  kernel and is built for the host's test too. usb/ is USB (#u); desc.c, its descriptors, is shared with libusb
-kernel/x86_64/   one architecture (arm64/ comes at N11): boot path, traps, MMU; uacpi.c (what uACPI asks for) and aml.c (what's asked of it)
+kernel/x86_64/   one architecture: boot path, traps, MMU; uacpi.c (what uACPI asks for) and aml.c (what's asked of it)
+kernel/arm64/    the other (N11): head.S (the Linux Image's entry) entry.S boot-limine.c boot-linux.c, dtb.c (the device tree), gic.c
 kernel/drivers/  one file per driver; listed per architecture in mk/ARCH.mk
 kernel/include/  u.h (types) lib.h (print, mem*, str*) port.h (portable data and functions) archfns.h (what an
                  architecture must provide)

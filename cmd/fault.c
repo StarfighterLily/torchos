@@ -42,10 +42,17 @@ main(int argc, char *argv[])
 		*(volatile char*)main = 0;
 	else if(strcmp(how, "jump") == 0)
 		((void(*)(void))(uintptr)zero)();
+#ifdef __x86_64__
 	else if(strcmp(how, "priv") == 0)
 		__asm__ volatile("hlt");
 	else if(strcmp(how, "illegal") == 0)
 		__asm__ volatile("ud2");
+#else
+	else if(strcmp(how, "priv") == 0)
+		__asm__ volatile("msr daifset, #2");
+	else if(strcmp(how, "illegal") == 0)
+		__asm__ volatile("udf #0");
+#endif
 	else if(strcmp(how, "divide") == 0)
 		print("%d\n", 7 / zero);
 	else if(strcmp(how, "brk") == 0)

@@ -143,7 +143,7 @@ may change the `Ureg`; `noted(NCONT)` resumes with it, `noted(NDFLT)` exits with
 
 | `Ureg`, x86-64 | `Ureg`, AArch64 |
 |-|-|
-| `ax bx cx dx si di bp r8`–`r15`, `type`, `error`, `pc`, `cs`, `flags`, `sp`, `ss` (64-bit each) | `r0`–`r30`, `sp`, `pc`, `psr`, `type` (64-bit each) |
+| `ax bx cx dx si di bp r8`–`r15`, `type`, `error`, `pc`, `cs`, `flags`, `sp`, `ss` (64-bit each) | `r0`–`r30`, `sp`, `pc`, `psr`, `type`, `esr` (64-bit each: 36, so the stack stays 16-byte aligned below it) |
 
 A handler may change general registers, `pc`, `sp`, and the condition flags; any change to privilege or interrupt bits is
 ignored. FPU and SIMD state isn't in the `Ureg`: the kernel saves it around the handler.
@@ -157,7 +157,7 @@ Notes the system sends:
 | `alarm` | Its `alarm` expired |
 | `kill` | Sent by `/proc/n/ctl`'s `kill`, `killgrp` or `killtree`; can't be caught |
 | `sys: trap: fault read addr=0x0 pc=0x401234` | A fault (also `fault write`, `fault exec`) |
-| `sys: trap: divide error`, `sys: trap: illegal instruction`, `sys: trap: breakpoint`... | Other traps |
+| `sys: trap: divide error`, `sys: trap: illegal instruction`, `sys: trap: breakpoint`... | Other traps (AArch64's division by zero doesn't trap: the quotient is 0) |
 | `sys: out of memory: stack` | The stack couldn't grow (see [kernel.md](kernel.md), "Commit") |
 | `sys: limit mem reached: stack` | The stack couldn't grow for its process tree's `limit mem` (see [kernel.md](kernel.md), "Limits") |
 | `sys: out of memory: fault addr=0x... pc=0x...` | No frame for a page already committed: the kernel has used more than its floor |

@@ -46,9 +46,14 @@ typedef struct Ureg	Ureg;		/* the registers saved by a trap: each architecture's
 
 /*
  * The address space, the same on both architectures (docs/kernel.md,
- * "The address spaces"): user below, kernel from KZERO up.
+ * "The address spaces"): user below, kernel from KZERO up. The direct map
+ * is where Limine puts it, which on AArch64 is the bottom of TTBR1's half.
  */
-#define KZERO	0xffff800000000000UL	/* the direct map: physical address 0 */
+#ifdef __aarch64__
+#define KZERO	0xffff000000000000UL	/* the direct map: physical address 0 */
+#else
+#define KZERO	0xffff800000000000UL
+#endif
 #define VMAP	0xffffc00000000000UL	/* the vmap region: kernel stacks, device memory */
 #define VMAPSIZE	(64*GB)
 

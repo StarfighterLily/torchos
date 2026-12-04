@@ -559,7 +559,7 @@ static void
 bootfiles(char *uuid, int newesp)
 {
 	Dir *dirs;
-	char *conf, *old, *s, *e, from[128], to[128];
+	char *conf, *old, *s, *e, *efi, from[128], to[128];
 	long n, i;
 	int fd, k, ours;
 
@@ -609,20 +609,25 @@ bootfiles(char *uuid, int newesp)
 	}
 	free(dirs);
 	snprint(conf + k, 2*Confmax - k, "    cmdline: root=hearth:%s\n", uuid);
-	copy("/lib/limine/limine-bios.sys", "/n/boot/boot/limine/limine-bios.sys");
+	if(exists("/lib/limine/limine-bios.sys"))
+		copy("/lib/limine/limine-bios.sys", "/n/boot/boot/limine/limine-bios.sys");
 	copy("/sys/licence/third-party", "/n/boot/boot/licences.txt");
 	writefile("/n/boot/boot/limine/limine.conf", conf);
 	free(conf);
 	free(old);
-	if(!exists("/n/boot/EFI/BOOT/BOOTX64.EFI")){
-		mkdir("/n/boot/EFI");
+	/* Limine for UEFI under the name the firmware looks for on this architecture */
+	efi = exists("/lib/limine/BOOTX64.EFI") ? "BOOTX64.EFI" : "BOOTAA64.EFI";
+	snprint(from, sizeof from, "/lib/limine/%s", efi);
+	snprint(to, sizeof to, "/n/boot/EFI/BOOT/%s", efi);
+	mkdir("/n/boot/EFI");
+	if(!exists(to)){
 		mkdir("/n/boot/EFI/BOOT");
-		copy("/lib/limine/BOOTX64.EFI", "/n/boot/EFI/BOOT/BOOTX64.EFI");
+		copy(from, to);
 	}else{
-		mkdir("/n/boot/EFI");
 		mkdir("/n/boot/EFI/torch");
-		copy("/lib/limine/BOOTX64.EFI", "/n/boot/EFI/torch/BOOTX64.EFI");
-		print("inst: the ESP starts another system by UEFI: choose \\EFI\\torch\\BOOTX64.EFI in the firmware's boot menu for Torch\n");
+		snprint(to, sizeof to, "/n/boot/EFI/torch/%s", efi);
+		copy(from, to);
+		print("inst: the ESP starts another system by UEFI: choose \\EFI\\torch\\%s in the firmware's boot menu for Torch\n", efi);
 	}
 }
 
@@ -675,7 +680,7 @@ main(int argc, char **argv)
 	vlong want;
 	uvlong first, room, espfirst, esplast, hfirst, hlast, loca, locb, bents, n2;
 	long nblob, sizea, sizeb, k;
-	int whole, other, fd, i, nent, slot, newesp;
+	int whole, other, fd, i, nent, slot, newesp, bios;
 
 	want = 0;
 	uuidstr[0] = 0;
@@ -738,23 +743,31 @@ main(int argc, char **argv)
 	if(room == 0 || hlast < hfirst || hlast - hfirst + 1 < Hearthmin)
 		fail("%s: no room: Hearth wants 64 MB, and a new ESP %d MB", d.name, d.nsect >= 2048*Mib ? 256 : 40);
 
-	/* Limine's stages, and how much of each GPT's entries they leave */
-	if((fd = open("/lib/limine/limine-bios-hdd.bin", OREAD)) < 0)
-		fail("/lib/limine/limine-bios-hdd.bin: %r");
+	/*
+	 * Limine's BIOS stages, and how much of each GPT's entries they
+	 * leave; a system without them (AArch64's, UEFI alone) keeps all 128.
+	 */
 	if((blob = malloc(128*1024)) == nil)
 		fail("no memory");
-	nblob = read(fd, blob, 128*1024);
-	close(fd);
-	if(nblob <= Sect || nblob >= 128*1024)
-		fail("/lib/limine/limine-bios-hdd.bin: not Limine's stages");
-	n2 = nblob - Sect;
-	k = (n2 + Sect-1) / Sect;
-	sizea = (k/2)*Sect + (k%2 ? Sect : 0);
-	sizeb = (k/2)*Sect;
-	loca = ((2 + Arraysect)*Sect - sizea) & ~(uvlong)(Sect-1);
 	bents = d.nsect - 1 - Arraysect;
-	locb = ((bents + Arraysect)*Sect - sizeb) & ~(uvlong)(Sect-1);
-	nent = (loca/Sect - 2) * (Sect/Entsize);
+	bios = (fd = open("/lib/limine/limine-bios-hdd.bin", OREAD)) >= 0;
+	if(bios){
+		nblob = read(fd, blob, 128*1024);
+		close(fd);
+		if(nblob <= Sect || nblob >= 128*1024)
+			fail("/lib/limine/limine-bios-hdd.bin: not Limine's stages");
+		n2 = nblob - Sect;
+		k = (n2 + Sect-1) / Sect;
+		sizea = (k/2)*Sect + (k%2 ? Sect : 0);
+		sizeb = (k/2)*Sect;
+		loca = ((2 + Arraysect)*Sect - sizea) & ~(uvlong)(Sect-1);
+		locb = ((bents + Arraysect)*Sect - sizeb) & ~(uvlong)(Sect-1);
+		nent = (loca/Sect - 2) * (Sect/Entsize);
+	}else{
+		n2 = sizea = sizeb = 0;
+		loca = locb = 0;
+		nent = Maxent;
+	}
 	if(d.maxslot >= nent)
 		fail("%s: its GPT uses entry %d, and Limine's stage 2 leaves %d", d.name, d.maxslot + 1, nent);
 
@@ -823,11 +836,13 @@ main(int argc, char **argv)
 		fail("%s: %r", line);
 	header(h, whole ? nil : d.hdr, d.nsect-1, 1, d.firstuse, d.lastuse, bents, nent, crc32(0, a, nent*Entsize));
 	memset(a + nent*Entsize, 0, Arraysect*Sect - nent*Entsize);
-	memmove(a + (locb - bents*Sect), blob + Sect + sizea, n2 - sizea);
+	if(bios)
+		memmove(a + (locb - bents*Sect), blob + Sect + sizea, n2 - sizea);
 	wr(&d, a, Arraysect*Sect, bents);
 	wr(&d, h, Sect, d.nsect-1);
 	memset(a + nent*Entsize, 0, Arraysect*Sect - nent*Entsize);
-	memmove(a + (loca - 2*Sect), blob + Sect, sizea);
+	if(bios)
+		memmove(a + (loca - 2*Sect), blob + Sect, sizea);
 	header(h, whole ? nil : d.hdr, 1, d.nsect-1, d.firstuse, d.lastuse, 2, nent, crc32(0, a, nent*Entsize));
 	wr(&d, a, Arraysect*Sect, 2);
 	wr(&d, h, Sect, 1);
@@ -843,13 +858,16 @@ main(int argc, char **argv)
 		mbr[511] = 0xAA;
 	}else
 		memmove(mbr, d.mbr, Sect);
-	memmove(blob + 218, mbr + 218, 6);	/* what Limine's boot sector keeps: a disk's timestamp */
-	memmove(blob + 440, mbr + 440, 70);	/* the disk's signature and the partition table */
-	put16(blob + 0x1A4, sizea);
-	put16(blob + 0x1A6, sizeb);
-	put64(blob + 0x1A8, loca);
-	put64(blob + 0x1B0, locb);
-	wr(&d, blob, Sect, 0);
+	if(bios){
+		memmove(blob + 218, mbr + 218, 6);	/* what Limine's boot sector keeps: a disk's timestamp */
+		memmove(blob + 440, mbr + 440, 70);	/* the disk's signature and the partition table */
+		put16(blob + 0x1A4, sizea);
+		put16(blob + 0x1A6, sizeb);
+		put64(blob + 0x1A8, loca);
+		put64(blob + 0x1B0, locb);
+		wr(&d, blob, Sect, 0);
+	}else
+		wr(&d, mbr, Sect, 0);
 	if(fsync(d.fd) < 0)
 		fail("%s: %r", line);
 	close(d.fd);

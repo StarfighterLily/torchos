@@ -20,6 +20,8 @@ exits with QEMU's status (124 at the timeout, which is normal for a kernel that 
 |-|-|
 | The screen | `--shot build/shot.png`, then Read the PNG. Taken at the timeout, so QEMU must still be running: don't combine with `test=...`, which ends the machine first |
 | UEFI instead of BIOS | `--fw uefi` (allow 15 s more; OVMF is slow under emulation) |
+| AArch64 (QEMU's virt, EDK2, Limine; build with `make ARCH=arm64`) | `--arch arm64` (UEFI only; semihosting ends it as isa-debug-exit would) |
+| AArch64 as a Linux Image (QEMU's `-kernel`, root.tar the initrd, no firmware) | `--arch arm64 --linux`; `-- -machine virtualization=on` enters at EL2 |
 | Another kernel command line | `--cmdline "root=rom debug=mem"` (builds `build/x86_64/run.img` with it) |
 | A self-test | `--cmdline "root=rom test=null"`: runs that branch of `kerneltest()` and ends the machine (33 clean, 35 panic) |
 | One CPU, less memory | `--smp 1 --mem 256M` (defaults: 4 CPUs, 1G) |

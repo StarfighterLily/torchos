@@ -1,0 +1,204 @@
+Torch arm64
+calls: files
+read /lib/motd: 25 bytes: Torch: light it and see.
+read at the end: 0
+seek to 7: 7; then 5 bytes: light
+fd2path: /lib/motd
+dup: 4; pread of it at 0: Torch
+stat /lib/motd: 68 bytes, length 25
+stat with 10 bytes of room: 2 (the size it needs: 68)
+chdir /lib, open motd: /lib/motd
+calls: errors
+open /nonesuch: -1 file does not exist
+open /lib/motd to write: -1 file system read-only
+read fd 99: -1 fd out of range or not open
+close fd 99: -1 fd out of range or not open
+read into nil: -1 bad address in system call
+read into the text: -1 bad address in system call
+open of a name at 0x10: -1 bad address in system call
+open of a name in the kernel: -1 bad address in system call
+write a negative count: -1 bad arg in system call
+seek fd 1 to -5: -1 bad arg in system call
+exec /lib/motd: -1 permission denied
+exec /nonesuch: -1 file does not exist
+exec /bin (a directory): -1 permission denied
+exec with argv at 0x10: -1 bad address in system call
+exec with an argument at 0x10: -1 bad address in system call
+await with no children: -1 no living children
+pipe into nil: -1 bad address in system call
+werrstr then %r: set by werrstr
+create /: -1 file already exists
+notify with a handler in the kernel: -1 bad address in system call
+notify with a handler past user memory: -1 bad address in system call
+calls: processes
+in the child
+child ended: bye
+a child's success: ''
+hello, world
+argv[0] hello
+argv[1] one
+argv[2] two words
+hello ended: ''
+hello, world
+argv[0] /bin/hello
+argv[1] -x
+argv[2] /bin/script
+argv[3] a
+script ended: ''
+hello, world
+argv[0] /bin/hello
+argv[1] -x
+argv[2] /bin/script
+script with no arguments ended: ''
+after the child wrote: P
+sleep 100: ok
+pid in Tos and /dev/pid agree: ok
+children leave nothing behind: ok
+brk up a megabyte: 0; written; brk back: 0
+brk below BSS: -1 bad arg in system call
+calls: memory
+copy-on-write: the child's end: ''
+the parent's pages after: PARENT P kernel
+the parent reads into a shared page: mine, the child's end: ''
+150 children writing on shared pages, twice: free the same ok, committed the same ok
+commit: a limit, and less than it committed: ok
+brk past the limit: -1 out of memory
+and nothing committed for it: ok
+brk up three fifths of what's left: 0
+rfork then: -1 out of memory
+brk back: 0; rfork: ''
+exec with 8 pages left: out of memory
+then recursion: 'sys: out of memory: stack'
+all of it given back: ok
+calls: shared
+segattach: ok
+a child writes in it: ''; the parent sees child
+a second goes below it: ok
+segfree of part of a page: 0, kept: third page
+segfree of the page: 0, reads zeros: ok
+segdetach: 0; again: -1 no such segment
+writing it after: 'sys: trap: fault write'
+class nonesuch: 0x0 unknown segment class
+length 0: 0x0 bad arg in system call
+an attribute: 0x0 bad arg in system call
+over the text: 0x0 segment overlaps another
+over the first: 0x0 segment overlaps another
+25 more: 23 attached, then too many segments
+100 pages attached commit 100: ok; detached, given back: ok
+more than the limit: 0x0 out of memory
+RFMEM: ''; data 2, bss b, its stack not ours 1, from the child's malloc
+the child's sbrk: '' past the break
+tsemacquire on a page an RFMEM child gives back: -1 bad address in system call; the child: ''
+the child attached above the break: y; brk past it: -1 out of memory
+copy-on-write beside RFMEM: ''; the parent's word 2
+rendezvous: waiting: Rendez; the parent got 100, the child 'got 200'
+two groups don't meet: '-1 interrupted' '-1 interrupted'
+semacquire of 0, not waiting: 0
+semrelease: 1; semacquire: 1; now 0
+a child waiting: Semacquire; released: '', left 0
+tsemacquire for 100 ms: 0, waited ok
+semacquire interrupted: '-1 interrupted'
+unaligned: -1 bad arg in system call
+in the text: -1 bad address in system call
+semrelease of -1: -1 bad arg in system call
+four processes counting under a Lock: 8000; canlock now 1, then 0
+calls: gseg
+gseg: a name nothing has: 0x0 unknown segment class
+made: 0; no size yet: 0x0 segment has no size yet
+sized: 11, three pages committed: ok
+a child attaches it by name: ''; so do we: ok, at the child's address: ok, reading from the child
+in /proc/n/segment: Shared   0000700000000000 0000700000003000    2
+data reads from the child; a write to data is in memory: by data
+data read into the segment itself: 8 from the
+reading at the end: 0; writing there: -1 write beyond the segment's end; across it: -1 write beyond the segment's end
+attached twice: 0x0 segment overlaps another
+at another address: 0x0 bad arg in system call
+longer than it is: 0x0 bad arg in system call
+an attribute: 0x0 bad arg in system call
+with #g in the device mask: '0x0 mount/attach disallowed, a name nothing has: 0x0 mount/attach disallowed'
+a segment made read-only: its mode 500; it can't be sized: -1 permission denied
+removed: 0; its memory still reads from the child; the name: 0x0 unknown segment class
+a new pool: committed 3+1: ok; attached beside the old: ok
+the old detached, its memory given back: ok; a third goes where the old was: ok, and is empty: ok
+all gone, all given back: ok
+more than can be committed: -1 out of memory; ctl reads size 0
+65 made: 64, then #g: 64 segments already
+calls: pipes
+pipe: 0; one way; the other
+pipe's ends: #|/data #|/data1
+100 KB through a pipe: 102400 bytes, the same, then end of file: 0
+write to a pipe with no reader: 'sys: write on closed pipe'
+floating point in two processes at once: the same; the child: ''
+its registers kept through a sleep: ok
+calls: faults
+nil: 'sys: trap: fault read addr=0x0'
+text: 'sys: trap: fault write'
+data exec: 'sys: trap: fault exec'
+0
+divide: survived
+illegal: 'sys: trap: illegal instruction'
+breakpoint: 'sys: trap: breakpoint'
+kernel: 'sys: trap: fault write addr=0xffffffff80000000'
+bad call: 'sys: bad sys call'
+deep: 'sys: trap: fault write'
+calls: proc
+dirread #p lists this process: ok
+status names calls: ok
+kill via ctl: kill
+notepg caught: ping
+calls: env
+env: /env/home reads: ok
+env: RFENVG copies: ok
+env: an open variable after RFENVG: ''
+env: RFCENVG starts empty: ''
+env: shared by default: ok
+env: /env lists what's left: ok
+calls: names
+bind a file on a directory: -1 inconsistent mount
+bind -a a file: -1 inconsistent mount
+bind a bad flag: -1 bad arg in system call
+bind a bad flag: -1 bad arg in system call
+unmount what isn't: -1 not mounted
+unmount a stranger: -1 not mounted
+bind with a bad pointer: -1 bad address in system call
+union: /n/motd 1, /n/man 1, /n/nonesuch 0
+union read: 11 entries, motd and man among them: 2
+union read after seek 0: the same
+create without MCREATE: -1 mounted directory forbids creation
+remove a mount point: -1 is a mount point
+a union read into 10 bytes: -1 stat buffer too small
+shared by default: /n/motd 0
+RFNAMEG child: ''
+RFNAMEG copies: /n/man 1
+RFCNAMEG: ''
+RFNOMNT, and no unmount or RFCNAMEG under it: 'mount/attach disallowed'
+unmounted: /n/man 0
+calls: srv
+srv: the child wrote: through a post; it ended: ''
+srv: the post opened is the pipe: #|/data1
+srv: create it again: -1 file already exists
+srv: a directory: -1 permission denied
+srv: open before anything is posted: -1 post not ready: nothing written to it yet
+srv: not a number: -1 bad arg in system call
+srv: a bad fd: -1 fd out of range or not open
+srv: a post posted: -1 can't post a post
+srv: posted: 1
+srv: posted twice: -1 already posted
+srv: opened to write, posted to read: -1 permission denied
+srv: opened to read: the motd
+srv: removed: 0
+srv: a 0400 post opened to write: -1 permission denied
+srv: and to read: ok
+srv: an ORCLOSE post: 1
+srv: its descriptor closed: 0
+srv: /srv/calls removed: 0; the pipe's reader reads 0
+calls: image
+image: three shells share one text, which the cache holds too: ok
+image: their data, BSS and stacks are their own: ok
+image: the shells gone, rc stays cached: ok
+image: a new program, run twice, is one image more: ok
+image: written, the next run is a new image: ok
+image: those running the old one keep it: ok
+image: run again, the old one goes: ok
+image: a file that isn't a program: 'bad executable'; no image left of it: ok
+calls: done

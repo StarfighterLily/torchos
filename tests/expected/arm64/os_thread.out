@@ -1,0 +1,22 @@
+Torch arm64
+Torch: light it and see.
+% threads
+threadmain is thread 1, named thread 1
+received: 1 2 3 4 5
+a 0
+b 0
+a 1
+b 1
+a 2
+b 2
+nbsend: 1 1 1 0; nbrecv: 1(1) 1(2) 1(3) 0(0)
+alt: 1 got 7; again, not waiting: 2
+proccreate: thread ok, in another process ok
+the adder's sum of 1 to 100: 5050, from its process: ok
+1000 round trips between procs: 1000
+fifty threads in another proc sent: 1275
+threads: done
+% for(i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20) if(! ~ `{ps | wc -l} 7) sleep 0.1
+% ps | wc -l
+      6
+% exit

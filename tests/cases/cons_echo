@@ -1,9 +1,11 @@
 # cons_echo: rc reads lines typed on the serial line through the line discipline, which echoes them (N2, at rc
 # since N3); read takes one line of what is typed and leaves the rest.
 cmdline: root=rom
-expect: torch: acpi \d: \d+ tables, [1-9] cpus, [1-9]\d* ioapics
-expect: torch: clock (tsc|hpet), timed by the (hpet|pit)
-expect: torch: i8042: keyboard
+expect@x86_64: torch: acpi \d: \d+ tables, [1-9] cpus, [1-9]\d* ioapics
+expect@x86_64: torch: clock (tsc|hpet), timed by the (hpet|pit)
+expect@arm64: torch: gic v[23], \d+ interrupts
+expect@arm64: torch: clock: the generic timer at \d+ Hz
+expect@x86_64: torch: i8042: keyboard
 ---
 echo hello, world
 echo   blanks   between   words

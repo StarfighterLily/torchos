@@ -1,0 +1,35 @@
+Torch arm64
+Torch: light it and see.
+% ls /dev/sdV0
+ctl
+data
+% cat /dev/sdV0/ctl
+# model virtio-blk
+# sectors 2048 512
+# write cache
+readonly
+% read /dev/sdV0/data
+sector 0
+% echo hello >/dev/sdV0/data
+echo: write error: disk is read-only
+% echo writable >/dev/sdV0/ctl
+% cat /dev/sdV0/ctl
+# model virtio-blk
+# sectors 2048 512
+# write cache
+writable
+% echo hello >/dev/sdV0/data
+% read -n 3 /dev/sdV0/data
+hello
+ 0
+......................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................
+% echo readonly >/dev/sdV0/ctl
+% echo again >/dev/sdV0/data
+echo: write error: disk is read-only
+% echo frob >/dev/sdV0/ctl
+echo: write error: unknown control message: frob
+% pci
+0.0.0 06.00.00 1b36/0008  host bridge
+0.1.0 01.00.00 1af4/1001  scsi  sdV0
+0.31.0 01.00.00 1af4/1001  scsi  sdV1
+% exit

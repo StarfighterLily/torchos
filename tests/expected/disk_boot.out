@@ -1,11 +1,11 @@
 Torch x86_64
 Torch: light it and see.
-% ls /dev/sdC0
+% ls /dev/$rootdisk
 ctl
 data
 esp
 hearth
-% x=`{cat /dev/sdC0/ctl}
+% x=`{cat /dev/$rootdisk/ctl}
 % echo $x($#x)
 writable
 % cat '#H/ctl'

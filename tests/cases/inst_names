@@ -11,5 +11,5 @@ echo sdC1 | inst -u 746f7263-6869-6e73-7400-000000000003 sdC1 free
 inst
 exit
 --- boot disk
-cat /dev/sdC0/ctl
+cat /dev/$rootdisk/ctl
 exit

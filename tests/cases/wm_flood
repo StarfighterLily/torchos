@@ -1,6 +1,7 @@
 # wm_flood: Lantern with programs that write without end (N8; on Flare, cat /dev/random & stopped the machine): other windows
 # answer meanwhile, Ctrl+C stops it, its text keeps to its limit, and a program of no manners is got rid of. Then ed, whole,
 # in a window, by its keys; and windows made and deleted until there are no more to be had, and a hundred times over.
+qemu@arm64: -device virtio-gpu-pci
 cmdline: root=rom nonet
 timeout: 240
 ---

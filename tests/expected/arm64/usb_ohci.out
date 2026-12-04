@@ -1,0 +1,49 @@
+Torch arm64
+Torch: light it and see.
+% while(! test -e /dev/sdU0) sleep 0.1; ls -p /dev/sdU0
+ctl
+data
+esp
+hearth
+% echo x >/dev/sdU0/data
+echo: write error: disk is read-only
+% replay /dev
+/dev/consctl
+/dev/fbctl
+/dev/pointerctl
+/dev/sdU0/ctl
+/dev/sdV0/ctl
+/dev/sdctl
+/dev/usb/N/ctl
+/dev/usb/ctl
+% echo attach sdU0 /n/data >/dev/sdctl; echo attach sdU0 /lib/motd >/dev/sdctl; echo attach sdctl /lib/motd >/dev/sdctl; echo detach sdX9 >/dev/sdctl
+echo: write error: sdU0 is attached already
+echo: write error: bad disk name: sdctl
+echo: write error: sdX9 isn't attached
+% echo writable >/dev/sdU0/ctl; mkfat -n stick /dev/sdU0/esp
+% fatfs -s fat /dev/sdU0/esp /n/boot; cp /bin/rc /lib/motd /n/boot; cmp /bin/rc /n/boot/rc; ls /n/boot
+motd
+rc
+% echo attach usb /dev/sdU0/hearth >'#H/ctl'; bind -c '#H/usb' /n/host; cp /bin/rc /lib/motd /n/host; echo sync usb >'#H/ctl'; cmp /bin/rc /n/host/rc; ls /n/host
+motd
+rc
+% fn kills { for(i in 1 2 3 4 5 6 7 8 9 10 11 12){ cat /bin/lantern >/n/host/l$i & sleep 0.02; kill cat >[2]/dev/null; wait } }
+% kills; kills; echo sync usb >'#H/ctl'; rm /n/host/l*; cp /bin/ed /n/host; cmp /bin/ed /n/host/ed; cmp /bin/rc /n/host/rc; ls /n/host; echo sync usb >'#H/ctl'
+ed
+motd
+rc
+% echo detach sdC0 >/dev/sdctl
+echo: write error: sdC0 isn't attached
+% while(test -e /dev/sdU0) sleep 0.1; ls /dev/usb
+ctl
+new
+% echo more >/n/boot/more
+rc: /n/boot/more: i/o on hungup channel
+% cp /lib/motd /n/host/more; echo sync usb >'#H/ctl'
+echo: write error: i/o on hungup channel
+% cat /n/host/motd
+Torch: light it and see.
+% unmount /n/host; echo detach usb >'#H/ctl'; cat '#H/ctl' /dev/sdctl
+echo: write error: i/o on hungup channel
+% unmount /n/boot; ls /n/boot
+% exit

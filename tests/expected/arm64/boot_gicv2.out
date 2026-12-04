@@ -1,0 +1,7 @@
+Torch arm64
+Torch: light it and see.
+% echo hello
+hello
+% sleep 0.2; echo slept
+slept
+% exit

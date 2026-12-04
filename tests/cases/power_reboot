@@ -3,7 +3,7 @@
 cmdline: root=rom nonet
 vm: qemu
 exit: 0
-expect: torch: reset through the FADT
+expect@x86_64: torch: reset through the FADT
 ---
 power
 power frob

@@ -7,14 +7,17 @@
 # and one made, and fatck.py checks it after the run. VirtualBox runs it too.
 boot: disk
 cmdline: root=hearth:746f7263-6864-6973-6b00-000000000001
-expect: torch: sdC0: gpt esp 2048 83968
-expect: torch: sdC0: gpt hearth 83968 260096
+expect@x86_64: torch: sdC0: gpt esp 2048 83968
+expect@arm64: torch: sdV0: gpt esp 2048 83968
+expect@x86_64: torch: sdC0: gpt hearth 83968 260096
+expect@arm64: torch: sdV0: gpt hearth 83968 260096
 expect: (?s)\A(?!.*using the backup)
-expect: torch: hearth: main: #S/sdC0/hearth
+expect@x86_64: torch: hearth: main: #S/sdC0/hearth
+expect@arm64: torch: hearth: main: #S/sdV0/hearth
 expect: torch: hearth: main: clean
 ---
-ls /dev/sdC0
-x=`{cat /dev/sdC0/ctl}
+ls /dev/$rootdisk
+x=`{cat /dev/$rootdisk/ctl}
 echo $x($#x)
 cat '#H/ctl'
 x=`{ls -l /bin/ls}

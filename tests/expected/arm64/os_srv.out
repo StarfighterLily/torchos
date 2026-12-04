@@ -1,0 +1,64 @@
+Torch arm64
+Torch: light it and see.
+% ramfs -s share
+% ls /srv
+share
+tmp
+% mount -c /srv/share /n
+% echo one >/n/a
+% mkdir /n/d /n/d/e
+% echo deep >/n/d/e/f
+% mkdir /tmp/m
+% @{ mount -c /srv/share /tmp/m; ls /tmp/m; echo two >>/tmp/m/a; ns | wc -l }
+a
+d/
+     15
+% cat /n/a
+one
+two
+% ns
+bind '#c' /dev
+bind -a '#m' /dev
+bind -a '#v' /dev
+bind -a '#P' /dev
+bind -a '#S' /dev
+bind -a '#u' /dev
+bind '#p' /proc
+bind -c '#e' /env
+bind -c '#s' /srv
+bind -c '#g' /n/seg
+bind '#I' /net
+bind -a '#l' /net
+mount -c '#s/tmp' /tmp
+mount -c '#s/share' /n
+% ps | wc -l
+      7
+% ramfs -s share
+ramfs: post /srv/share: file already exists
+% rc -c 'echo nomount >/proc/$pid/ctl; mount /srv/share /tmp/m'
+mount /srv/share /tmp/m: mount/attach disallowed
+% rc -c 'echo devmask -M >/proc/$pid/ctl; mount /srv/share /tmp/m'
+mount /srv/share /tmp/m: mount/attach disallowed
+% rm /n/d
+rm: /n/d: directory not empty
+% rm -r /n/d
+% rm /n/nonesuch
+rm: /n/nonesuch: file does not exist
+% rm -f /n/nonesuch
+% ls /n
+a
+% rm /srv/share
+% ls /srv
+tmp
+% mount /srv/share /tmp/m
+mount: open /srv/share: file does not exist
+% cat /n/a
+one
+two
+% ps | wc -l
+      7
+% unmount /n
+% for(i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20) if(! ~ `{ps | wc -l} 7) sleep 0.1
+% ps | wc -l
+      6
+% exit

@@ -8,6 +8,7 @@ extern uintptr archlowmem;		/* physical memory below this is never allocated */
 void		archinit(void);		/* this CPU's traps and tables; called once the console works */
 void		archidle(void);		/* turn interrupts on and wait for one, with no gap between; returns with them on */
 void		archpause(void);	/* in a loop waiting for another CPU */
+void		coherence(void);	/* memory a device shares and its registers: what's before, before what's after */
 int		splhi(void);		/* interrupts off; returns what splx needs to put things back */
 void		spllo(void);		/* interrupts on */
 void		splx(int);
