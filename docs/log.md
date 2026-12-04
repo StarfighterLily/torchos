@@ -19,7 +19,8 @@ What was done, what was found, and what moved, milestone by milestone, newest la
 | N9 USB | Done: QEMU (its xHCI: keyboard, mouse, tablet, disk, network adapter, hubs, each unplugged in use) and VirtualBox (its xHCI: keyboard, disk, tablet; it has no USB network adapter), BIOS and UEFI: xHCI, `#u`, `libusb`, `usb/start kb mouse disk ether hub probe`; `kbdin`, `mousein`, `sdctl`, `nic`; the root on a USB disk. **Owed**: isochronous endpoints; SuperSpeed hubs; CLEAR_TT_BUFFER; keyboards' lights; disks with several units; a real adapter of NCM's; OHCI and EHCI with N10's laptop |
 | N10 The old laptop | **Done** ([hw/laptop.md](hw/laptop.md), runs 1 to 4): erratum 665 and the MTRRs; uACPI (INTx, power off, the button, `/dev/power`, the backlight); RTL8168; EHCI and OHCI; `inst`; `debug=step`, `debug=early`. `pair` moved to N13 |
 | N11 AArch64 | **In progress**: QEMU's `virt` by UEFI (Limine on EDK2) and as a Linux Image (`-kernel`, from EL2 too), 1 and 4 CPUs, GICv2 and v3; every case passes there or is skipped saying why. **Owed**: MSI (the ITS), BARs on the Linux path, the `usb_ohci` flake |
-| N12 onwards | Not started |
+| N12 The phone | **Deferred** until a phone that unlocks and enters AArch64: none of the three on hand does ([hw/phones.md](hw/phones.md)). Rehearsed in QEMU meanwhile (roadmap.md, N12) |
+| N13 onwards | Not started |
 
 ## 2026-11-16: N0, and the first part of N1
 
@@ -2705,3 +2706,41 @@ GPT UUID), since two sticks of one model looked alike there. Next is N11.
 
 N11: the GICv3 ITS for MSI; BARs on the Linux path; `torture all` on AArch64 by hand; the `usb_ohci` flake. Then
 N12, the phone.
+
+## 2026-12-04: Alcatel 5041C hardware survey; 64-bit entry path verdict
+
+### Done
+- Surveyed the Alcatel 5041C (TCL "U50A_ATT", AT&T) over ADB and mtkclient: SoC MT6739WM (4× Cortex-A53, ARMv8-A,
+  64-bit capable), ~1.9 GB RAM, GICv3, ARM arch timer, PSCI (SMC, psci-0.2), MTK UART 0x11002000, MUSB OTG
+  0x11200000, 15 GB eMMC GPT. Bootloader U8MAD0D0CT00 locked, verified boot green, efuse_status=1.
+- Read-only BROM dump via mtkclient (boot.img, lk/lk2, tee1=ATF, seccfg, odmdtbo; hw/alcatel-5041c/dump/). Nothing
+  written to the phone.
+
+### Found
+- The stock chain above ATF is entirely AArch32: the kernel in boot.img is a 32-bit ARM zImage, LK is a 32-bit ARM
+  binary, and tee1.bin (ARM Trusted Firmware, "atf") is the only 64-bit component, at EL3. ATF is signed and the
+  secure-boot fuses are blown, so SCR_EL3.RW locks Non-secure EL1 into AArch32 and cannot be changed.
+
+### Verdict
+- No writable 64-bit entry path exists on the Alcatel 5041C:
+  - Android boot.img via fastboot boot: not viable — LK (AArch32) enters the kernel AArch32; a Torch arm64 Image
+    would crash.
+  - mtkclient BROM-executed payload: unproven — no evidence it establishes an AArch64 Non-secure EL1 context;
+    SCR_EL3 is writable only from EL3 (signed ATF).
+  - Modify ATF: not viable — signed, fuses block flashing.
+- The hardware itself is a clean match for Torch's existing arm64 port (PSCI, GICv3, armv8-timer; board DTB at
+  hw/alcatel-5041c/dump/board.dtb), so the SoC bring-up would not start from zero — but a 64-bit entry remains
+  blocked at the architectural level by signed ATF, not by the unlock.
+- Full survey and per-machine log: docs/hw/alcatel-5041c.md; phones.md updated (gating problem resolved: not
+  viable; no write to attempt).
+
+### Accepted for now
+- The Alcatel is not a viable 64-bit Torch boot target via its stock boot chain. A 64-bit phone port, if desired,
+  requires either an unproven BROM-payload AArch64 context or a different, better-documented unlockable phone /
+  Raspberry Pi 4.
+
+### Next
+- N12 is deferred until there is agreeable hardware: a phone that unlocks and enters a kernel in AArch64
+  (roadmap.md, design.md §7). Nothing is to be written to the phones on hand. Work resumes with N11's remainder (the
+  ITS, BARs on the Linux path, the `usb_ohci` flake), then N13; the phone's touch is rehearsed on QEMU's
+  `virtio-multitouch` (graphics.md, `#m/touch`).

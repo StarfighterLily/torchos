@@ -262,7 +262,7 @@ These need the owner's answer; the docs carry a default for each meanwhile. (Whi
 
 | | Default meanwhile |
 |-|-|
-| Which phone? Does its boot loader unlock? Is it supported by mainline Linux (postmarketOS)? | Assume a Qualcomm phone with fastboot and a mainline device tree |
+| Which phone? Does its boot loader unlock? Is it supported by mainline Linux (postmarketOS)? | The three on hand were surveyed 2026-12-04 and none will do ([hw/phones.md](hw/phones.md)): no unlock, or an AArch32-only chain under signed ATF. N12 waits for a phone that unlocks and enters AArch64; assume a Qualcomm phone with fastboot and a mainline device tree |
 | C (D2) or another language? | C17 |
 | Licence for Torch's code | MIT or ISC, compatible with every library listed |
 | How early does self-hosting (D14) matter? | Last (N14) |

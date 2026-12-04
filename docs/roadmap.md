@@ -28,7 +28,7 @@ Flare's milestones).
 | N9 | USB | QEMU, VirtualBox | 7,000 |
 | N10 | The old laptop | Laptop | 6,000 + uACPI |
 | N11 | AArch64 | QEMU `virt` | 6,000 |
-| N12 | The phone | Phone | device-specific |
+| N12 | The phone (deferred: no suitable phone yet) | Phone | device-specific |
 | N13 | Pairing, Ash, audio, TLS | Everything | 9,000 + ports |
 | N14 | Building Torch on Torch | Everything | 15,000 + ports |
 
@@ -175,6 +175,15 @@ RTL8169, EHCI and OHCI; and what else it found there. uACPI: power off, the powe
 allows.
 
 **Done when**: as [bringup.md](bringup.md) says, with the log in `docs/hw/phone.md`.
+
+**Deferred (2026-12-04) until there is agreeable hardware**: a phone whose boot loader unlocks and that can enter a
+kernel in AArch64. None of the three on hand qualifies ([hw/phones.md](hw/phones.md)): the Alcatel 5041C and the LG
+SP200 can't be unlocked, and the Alcatel's signed ATF enters everything above it in AArch32
+([hw/alcatel-5041c.md](hw/alcatel-5041c.md)); the Samsung J3 Prime has no OEM unlock at all. Work goes on with N11's
+remainder, N13 and N14 meanwhile; N13's and N14's "Everything" means the machines there are. What of the phone can be
+rehearsed in QEMU's `virt` is done there: the Linux Image entry with a device tree (N11, steps 1 to 3 of
+[bringup.md](bringup.md)'s), and `#m/touch` with Lantern's touch mode on QEMU's `virtio-multitouch`, so steps 8 and 9
+on a phone need only its controller's driver.
 
 ## N13: Pairing, Ash, audio, TLS
 
