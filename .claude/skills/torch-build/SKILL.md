@@ -5,7 +5,9 @@ description: Build Torch and run its tests. Use when compiling the kernel, runni
 
 # Building and testing Torch
 
-Run from the repository root. `make` on this host is `mingw32-make`.
+Run from the repository root. `make` on this host is `mingw32-make`, LLVM-MinGW's (`E:\LLVM-MinGW-UCRT\bin`, on the
+`PATH`). The Makefile finds both LLVMs itself
+(`E:\LLVM` compiles Torch, `E:\LLVM-MinGW-UCRT` the host's programs; docs/build.md, "The host as it is").
 
 ## The loop
 
@@ -34,7 +36,7 @@ python tools/crashtest.py --power   # the power cut instead: what the disk was n
 Hearth's code (`kernel/port/hearth/`) is built twice: into the kernel and for the host (`build/hearth/`: `mkhearth`,
 `hearthck`, `hearthtest`), each with its own `hearthsys.h`. A change to it is done when the kernel builds *and*
 `hosttest` passes. One failing seed is rerun alone: `build/hearth/hearthtest.exe SEED STEPS` (with
-`E:\LLVM\x86_64-w64-mingw32\bin` on the `PATH` for the ASan DLL); it prints the phase and step it failed at.
+`E:\LLVM-MinGW-UCRT\x86_64-w64-mingw32\bin` on the `PATH` for the ASan DLL); it prints the phase and step it failed at.
 Names the kernel defines as macros (`m`, `up`) can't be variables there.
 
 Build output is long because every compile line is echoed; pipe through `grep -v "^clang --target"` or `tail` to see

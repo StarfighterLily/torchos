@@ -1,7 +1,7 @@
 # Torch: the build. docs/build.md is the manual for this file.
 #
 #	make                kernel, libc, the programs in cmd/, root.tar, torch.img, disk.img
-#	make iso            torch.iso, the same as a hybrid ISO (builds xorriso first: needs Cygwin on Windows)
+#	make iso            torch.iso, the same as a hybrid ISO (builds xorriso first: needs Cygwin's gcc on Windows, then only its DLLs)
 #	make test           the transcript tests in QEMU (BIOS)    ONLY=name  UPDATE=1
 #	make test-all test-smp       the same on BIOS and UEFI
 #	make test-smp       the same on 4 CPUs (SMP=n), BIOS    ONLY=name
@@ -19,9 +19,17 @@
 
 ARCH	?= x86_64
 PYTHON	?= python
-CC	:= clang
-LD	:= ld.lld
-AR	:= llvm-ar
+# Two LLVMs (docs/build.md, "The host as it is"), neither on the PATH on Windows: LLVM_DIR (E:\LLVM, the
+# official release) compiles Torch; LLVM_MINGW_DIR (E:\LLVM-MinGW-UCRT) builds the host's programs, and has
+# the sanitizers' runtime for MinGW. Set either in the environment to move it; empty means the PATH's.
+LLVM_DIR ?= $(if $(wildcard E:/LLVM/bin/clang.exe),E:/LLVM)
+LLVM_MINGW_DIR ?= $(if $(wildcard E:/LLVM-MinGW-UCRT/bin/clang.exe),E:/LLVM-MinGW-UCRT)
+LLVMBIN	:= $(if $(LLVM_DIR),$(LLVM_DIR)/bin/)
+CC	:= $(LLVMBIN)clang
+LD	:= $(LLVMBIN)ld.lld
+AR	:= $(LLVMBIN)llvm-ar
+OBJCOPY	:= $(LLVMBIN)llvm-objcopy
+NM	:= $(LLVMBIN)llvm-nm
 B	:= build/$(ARCH)
 XORRISO	:= build/host/xorriso.exe
 
@@ -87,8 +95,8 @@ UOBJ	:= $(LIBCOBJ) $(LIBBIOOBJ) $(LIB9POBJ) $(LIBTHREADOBJ) $(LIBHEARTHOBJ) $(LI
 # Hearth's shared code (kernel/port/hearth/) built for the host too
 # (docs/storage.md, "In the kernel: #H"): mkhearth and hearthck, and the
 # host test, with the sanitizers. tools/hosttest.py puts their runtime
-# on the PATH where the host needs it (Windows).
-HOSTCC	:= clang
+# (beside HOSTCC) on the PATH where the host needs it (Windows).
+HOSTCC	:= $(if $(LLVM_MINGW_DIR),$(LLVM_MINGW_DIR)/bin/)clang
 HB	:= build/hearth
 EXE	:= $(if $(filter Windows_NT,$(OS)),.exe,)
 HOSTCFLAGS := -std=c17 -O1 -g -Wall -Wextra -Werror -Itools/hearth -Ikernel/port/hearth
@@ -128,14 +136,14 @@ $(B)/gen/nosyms.c: tools/mksyms.py
 	$(PYTHON) tools/mksyms.py --empty $@
 
 $(B)/gen/syms.c: $(B)/torch.nosyms tools/mksyms.py
-	$(PYTHON) tools/mksyms.py $(B)/torch.nosyms $@
+	$(PYTHON) tools/mksyms.py --nm $(NM) $(B)/torch.nosyms $@
 
 $(B)/torch: $(KOBJ) $(B)/gen/syms.o kernel/$(ARCH)/kernel.ld
 	$(LINK) $(B)/gen/syms.o
 
 # the kernel made flat: on AArch64 that's a Linux arm64 Image (kernel/arm64/head.S)
 $(B)/Image: $(B)/torch
-	llvm-objcopy -O binary $(B)/torch $@
+	$(OBJCOPY) -O binary $(B)/torch $@
 
 $(B)/%.o: %.c
 	$(CC) $(CFLAGS) -c -o $@ $<
@@ -307,6 +315,11 @@ $(HB)/retest$(EXE): tests/host/retest.c $(REGEXPSRC) $(wildcard lib/libregexp/*.
 $(HB)/flatetest$(EXE): tests/host/flatetest.c $(FLATESRC) $(wildcard lib/libflate/*.h) $(HOSTLIBDEP)
 	$(HOSTCC) -std=c17 -O1 -g -Wall -Wextra -Werror -Itools/hostlib -Ilib/libflate $(SANFLAGS) -o $@ tests/host/flatetest.c $(FLATESRC)
 
+# classic zlib's deflate, flatetest's yardstick for size (the host's Python may have zlib-ng); third-party, so plain
+ZLIBSRC	:= $(addprefix third_party/zlib/,adler32.c crc32.c deflate.c trees.c zutil.c)
+$(HB)/zsize$(EXE): tests/host/zsize.c $(ZLIBSRC)
+	$(HOSTCC) -std=c17 -O2 -g -Ithird_party/zlib -o $@ tests/host/zsize.c $(ZLIBSRC)
+
 $(HB)/gfxtest$(EXE): tests/host/gfxtest.c $(GFXSRC) $(wildcard lib/libgfx/*.h) $(wildcard lib/libflate/*.h) $(HOSTLIBDEP)
 	$(HOSTCC) -std=c17 -O1 -g -Wall -Wextra -Werror -Itools/hostlib -Ilib/libflate -Ilib/libgfx $(SANFLAGS) -o $@ tests/host/gfxtest.c $(GFXSRC)
 
@@ -334,8 +347,8 @@ $(HB)/prog.o: tools/hostlib/prog.c tools/hostlib/prog.h $(HOSTLIBDEP)
 $(HB)/diff$(EXE) $(HB)/ed$(EXE): $(HB)/%$(EXE): cmd/%.c $(HB)/prog.o $(PROGDEP)
 	$(HOSTCC) $(PROGFLAGS) -include tools/hostlib/prog.h $(SANFLAGS) -o $@ $< $(PROGSRC) $(HB)/prog.o
 
-hosttest: $(HB)/usbtest$(EXE) $(HB)/fonttest$(EXE) $(HB)/gfxtest$(EXE) $(HB)/tcptest$(EXE) $(HB)/netmsgtest$(EXE) $(HB)/diff$(EXE) $(HB)/ed$(EXE) $(HB)/retest$(EXE) $(HB)/flatetest$(EXE) $(HB)/fattest$(EXE) $(HB)/hearthtest$(EXE) $(HB)/mkhearth-san$(EXE) $(HB)/hearthck-san$(EXE) $(HB)/mkhearth$(EXE) $(HB)/hearthck$(EXE) $(B)/root.tar
-	$(PYTHON) tools/hosttest.py --dir $(HB) --fonts $(B)/root/lib/font --root $(B)/root.tar --seeds $(SEEDS)
+hosttest: $(HB)/usbtest$(EXE) $(HB)/fonttest$(EXE) $(HB)/gfxtest$(EXE) $(HB)/tcptest$(EXE) $(HB)/netmsgtest$(EXE) $(HB)/diff$(EXE) $(HB)/ed$(EXE) $(HB)/retest$(EXE) $(HB)/flatetest$(EXE) $(HB)/zsize$(EXE) $(HB)/fattest$(EXE) $(HB)/hearthtest$(EXE) $(HB)/mkhearth-san$(EXE) $(HB)/hearthck-san$(EXE) $(HB)/mkhearth$(EXE) $(HB)/hearthck$(EXE) $(B)/root.tar
+	$(PYTHON) tools/hosttest.py --hostcc $(HOSTCC) --dir $(HB) --fonts $(B)/root/lib/font --root $(B)/root.tar --seeds $(SEEDS)
 
 clean:
 	$(PYTHON) -c "import os,shutil;[shutil.rmtree(e.path,True) if e.is_dir() else os.remove(e.path) for e in os.scandir('build') if e.name!='host']"

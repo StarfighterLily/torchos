@@ -7,6 +7,8 @@ description: Debug the Torch kernel in QEMU. Use when the kernel panics, faults,
 
 Start with the cheapest thing that could show the cause. In order:
 
+The `llvm-` tools and `lldb` below are LLVM-MinGW's (`E:\LLVM-MinGW-UCRT\bin`, on the `PATH`).
+
 ## 1. Read the panic
 
 A fault in the kernel prints, on the serial line and the screen:
@@ -86,7 +88,10 @@ the log's 2026-11-23 entry found the console painting inside the tick handler. K
 you suspect in a global the same way (`archns()` before and after), rather than guessing from samples. And time each
 command of a case alone before blaming the slow one: the slowness may depend on what ran before it.
 
-## 4. The debugger (lldb; this host's gdb can't read ELF)
+## 4. The debugger (LLVM-MinGW's lldb)
+
+`E:\LLVM-MinGW-UCRT\bin\lldb` reads both architectures and brings its own Python. `E:\LLVM\bin\lldb` crashes at
+start unless Python's own directory is on the `PATH`, and `E:\mingw64-ucrt`'s gdb reads x86-64 ELF but not AArch64.
 
 Scripted, so it works without a terminal. Start QEMU stopped at reset, in the background, then attach:
 

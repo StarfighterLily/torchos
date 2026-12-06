@@ -24,17 +24,28 @@ from source by `make` on first use. Everything else third-party is source in `th
 MSYS2's UCRT64 shell or Git Bash both work for running `make`; WSL2 works too (and gives ASan for host tests, below),
 but VirtualBox and WSL2 then share the Hyper-V hypervisor, which slows VirtualBox down.
 
-### The host as it is (2026-11-16)
+### The host as it is (2026-12-06)
 
 The table above is the full set. What the owner's PC has today is less, and the build is arranged to need only that:
 
 | Have | Where |
 |-|-|
-| clang 22, lld, llvm-objcopy, llvm-nm, llvm-symbolizer, lldb, and `mingw32-make` | LLVM-MinGW in `E:\LLVM\bin` |
+| LLVM 23.1.7, the official release for Windows: clang, lld, llvm-objcopy, llvm-nm, llvm-ar | `E:\LLVM` (the Makefile's `LLVM_DIR`): compiles and links Torch, both architectures |
+| LLVM-MinGW 23.1.7 (UCRT): clang for Windows programs with ASan's and UBSan's runtimes, `mingw32-make`, llvm-symbolizer, llvm-objdump, lldb with its own Python | `E:\LLVM-MinGW-UCRT` (the Makefile's `LLVM_MINGW_DIR`): the host's programs (`mkhearth`, `hearthck`, the host tests), `make`, debugging |
+| MinGW-Builds GCC 16.2 (UCRT), with `gdb` and another `mingw32-make` | `E:\mingw64-ucrt`: not used by the build; its gdb reads x86-64 ELF |
 | QEMU 11.1 with EDK2 firmware | `E:\qemu` (`tools/qemu.py` finds it there, on the `PATH`, or in `QEMU_DIR`) |
-| Python 3.13, git | |
-| Cygwin with `gcc-core`, `binutils`, `make`, `libiconv-devel`, `zlib-devel` | `C:\cygwin64` (`CYGWIN_DIR` overrides): only to build and run xorriso |
+| VirtualBox 7.2 | `E:\VirtualBox` (below) |
+| Python 3.15 (the Python install manager: `python` and `py` on the `PATH`), Git for Windows 2.56 (`E:\Git`) | |
+| Cygwin's runtime: `cygwin1.dll`, `cygz.dll`, `cygiconv-2.dll` (no gcc) | `E:\cygwin64` (`CYGWIN_DIR` overrides; `C:\cygwin64` is looked in too): only to run xorriso |
 
+- **`E:\LLVM-MinGW-UCRT\bin` is on the `PATH`, `E:\LLVM\bin` isn't**, so `clang`, `lldb` and the `llvm-` tools by
+  name are LLVM-MinGW's. The Makefile finds `E:\LLVM` and `E:\LLVM-MinGW-UCRT` itself (`LLVM_DIR` and
+  `LLVM_MINGW_DIR` in the environment move them; empty means the `PATH`'s clang), and passes its tools to the
+  `tools/*.py` that run one (`mksyms.py --nm`, `hosttest.py --hostcc`). Two are needed because the official release
+  has the sanitizers' runtimes only for MSVC's ABI and there is no Visual Studio here, while LLVM-MinGW's clang alone
+  would do everything: `make LLVM_DIR=E:/LLVM-MinGW-UCRT` builds Torch with it.
+- **Python's zlib is zlib-ng** (Python 3.14 and later on Windows). `libflate`'s host test still uses it for what any
+  zlib must agree on, but measures size against classic zlib, `third_party/zlib` built into `build/hearth/zsize`.
 - **`make` is `mingw32-make`.** The Makefile's recipes are plain program invocations with no shell syntax, so they
   run the same from Git Bash, PowerShell and cmd; anything needing more is a `tools/*.py`.
 - **No mtools**, so the everyday boot medium is **`torch.img`**, a raw disk image made by `tools/mkimage.py` (below).
@@ -44,11 +55,16 @@ The table above is the full set. What the owner's PC has today is less, and the 
   Windows itself: it is a POSIX program, so it is compiled with Cygwin's gcc into `build/host/xorriso.exe` and
   needs Cygwin's DLLs to run, which `mkxorriso.py` and `mkiso.py` see to by putting Cygwin's `bin` on the `PATH` of
   that one program. The source is configured outside itself, in `build/host/xorriso`. Nothing else in the build
-  uses Cygwin, and `make` alone doesn't need it.
+  uses Cygwin, and `make` alone doesn't need it. Today's Cygwin has only the runtime, which is enough to run the
+  `xorriso.exe` already built; building it again (after deleting `build/host`) needs `gcc-core`, `binutils`, `make`,
+  `libiconv-devel` and `zlib-devel` added with Cygwin's `setup-x86_64.exe`.
 - **Limine's host utility isn't built or run**: `mkimage.py` writes Limine's BIOS stages into the image itself.
 - **VirtualBox is in `E:\VirtualBox`** (7.2), not on the `PATH`: `tools/vbox.py` finds it there (`VBOX_DIR`
   overrides). It is a Python program like the other tools, not the `vbox.sh` first planned.
-- **Debugging uses lldb**: the MinGW gdb on this PC can't read ELF files.
+- **Debugging uses LLVM-MinGW's lldb** (`E:\LLVM-MinGW-UCRT\bin\lldb`), which reads both architectures' ELF and
+  brings its own Python. The official release's `lldb` stops at once without `python3.dll`: it runs only with
+  Python's own directory (`%LOCALAPPDATA%\Python\pythoncore-3.15-64`) on the `PATH`. `E:\mingw64-ucrt`'s gdb reads
+  x86-64 ELF but not AArch64.
 
 ## The source
 
@@ -233,7 +249,7 @@ each run.
 
 | | |
 |-|-|
-| Source-level, the kernel | `make debug` starts QEMU with `-s -S` (a GDB server on port 1234, stopped at reset); `gdb-multiarch build/x86_64/torch -ex 'target remote :1234'`, or with lldb: `lldb build/x86_64/torch -o 'gdb-remote 1234'`. Breakpoints on kernel functions work from the first instruction |
+| Source-level, the kernel | `make debug` starts QEMU with `-s -S` (a GDB server on port 1234, stopped at reset); `gdb-multiarch build/x86_64/torch -ex 'target remote :1234'`, or with lldb (on this PC LLVM-MinGW's: above): `lldb build/x86_64/torch -o 'gdb-remote 1234'`. Breakpoints on kernel functions work from the first instruction |
 | An address from a panic | `llvm-symbolizer -e build/x86_64/torch -f -p 0xffffffff80001bfb` gives the function, file and line |
 | QEMU's view | `-d int,cpu_reset -D build/qemu.log` logs every interrupt and reset (triple faults show here); the monitor's `info registers`, `info mem`, `info tlb`, `info pic` |
 | Torch's view | `kmesg`, `lastlog`, the panic screen, `#k/prof`, `#k/trace`, `/dev/sysstat`, `/proc/n/` ([kernel.md](kernel.md), "Debugging the kernel") |
@@ -388,7 +404,7 @@ booted disk's ESP, by `tools/fatck.py`; and `tar:` partitions, Flare's tapes, by
 
 | | |
 |-|-|
-| **Host unit tests** (`make hosttest`) | Libraries and Hearth built for the host: `libregexp` against Python's `re` (`retest`'s generator, from Flare), 9P message packing and unpacking, the ctl parsers, `print`'s verbs, Hearth under random operations with `hearthck` after each batch and after simulated crashes (writes dropped at a random point, then replay). With ASan and UBSan, which LLVM-MinGW has on Windows too (`tools/hosttest.py` puts its DLL on the `PATH`). Built so far: `tests/host/hearthtest.c` (random operations against a model, I/O errors injected, a damaged block, a fragmented disk, large directories against a table of what's in them, files removed while open when the machine stops at each write, every write of the superblock torn, damage of every kind mended by `hearthck -f` (and what it didn't hit unchanged), then crashes: each round's writes logged, the disk rebuilt from the first K of them for crash points K (often with the next torn: some of its sectors, if it's metadata), replayed (sometimes with the replay itself crashed), `hearthck`, and compared with the model as of the last commit to reach the disk, each file block old or that file's newer data; `SEEDS=n` seeds, 8 by default) and `mkhearth -r root.tar` checked by `hearthck` and made twice to the same bytes. `tests/host/fattest.c`, the same for `libfat` (built with Torch's `libc` replaced by `tools/hostlib/`), on FAT12, FAT16 and FAT32 in memory: random operations against a model, then the volume checked and its files compared by `tools/fatck.py` (a checker written apart from `libfat`); the writes of 300 operations logged and the volume checked as a machine stopped at about 250 points among them would leave it (40 for FAT32), and as a power cut would (all before the last flush, any sectors since); random damage to the boot sector, FAT and directories, everything then read and changed; transfers that fail. `python tools/hosttest.py --dir build/hearth --root build/x86_64/root.tar --only fat` is these alone. `retest` and `flatetest`, the same for `libregexp` and `libflate`: thousands of random patterns and strings with the answers Python's `re` gives (`tools/regexpgen.py`), and what libflate makes given to `zlib`, what `zlib` makes given to libflate, whole, damaged and cut short, the two to agree (`tools/flatecheck.py`). **Programs** are built for the host as well, behind `tools/hostlib/prog.h` (what they use of libc, on the host's): `diff`, whose output is applied and must make the second file, and on small files be as short as can be; and `ed`, typed at random against a model of it written from its manual page (`tools/progcheck.py`) |
+| **Host unit tests** (`make hosttest`) | Libraries and Hearth built for the host: `libregexp` against Python's `re` (`retest`'s generator, from Flare), 9P message packing and unpacking, the ctl parsers, `print`'s verbs, Hearth under random operations with `hearthck` after each batch and after simulated crashes (writes dropped at a random point, then replay). With ASan and UBSan, which LLVM-MinGW has on Windows too (`tools/hosttest.py` puts its DLL on the `PATH`). Built so far: `tests/host/hearthtest.c` (random operations against a model, I/O errors injected, a damaged block, a fragmented disk, large directories against a table of what's in them, files removed while open when the machine stops at each write, every write of the superblock torn, damage of every kind mended by `hearthck -f` (and what it didn't hit unchanged), then crashes: each round's writes logged, the disk rebuilt from the first K of them for crash points K (often with the next torn: some of its sectors, if it's metadata), replayed (sometimes with the replay itself crashed), `hearthck`, and compared with the model as of the last commit to reach the disk, each file block old or that file's newer data; `SEEDS=n` seeds, 8 by default) and `mkhearth -r root.tar` checked by `hearthck` and made twice to the same bytes. `tests/host/fattest.c`, the same for `libfat` (built with Torch's `libc` replaced by `tools/hostlib/`), on FAT12, FAT16 and FAT32 in memory: random operations against a model, then the volume checked and its files compared by `tools/fatck.py` (a checker written apart from `libfat`); the writes of 300 operations logged and the volume checked as a machine stopped at about 250 points among them would leave it (40 for FAT32), and as a power cut would (all before the last flush, any sectors since); random damage to the boot sector, FAT and directories, everything then read and changed; transfers that fail. `python tools/hosttest.py --dir build/hearth --root build/x86_64/root.tar --only fat` is these alone. `retest` and `flatetest`, the same for `libregexp` and `libflate`: thousands of random patterns and strings with the answers Python's `re` gives (`tools/regexpgen.py`), and what libflate makes given to `zlib`, what `zlib` makes given to libflate, whole, damaged and cut short, the two to agree, and libflate's deflate no more than 6% (and 64 bytes) bigger than classic zlib's at each level (`tools/flatecheck.py`; `tests/host/zsize.c` is classic zlib, from `third_party/zlib`, since Python's may be zlib-ng). **Programs** are built for the host as well, behind `tools/hostlib/prog.h` (what they use of libc, on the host's): `diff`, whose output is applied and must make the second file, and on small files be as short as can be; and `ed`, typed at random against a model of it written from its manual page (`tools/progcheck.py`) |
 | **Replay test** | Boots, reads every control file in the namespace, writes each back, reads again: the reads must match ([files.md](files.md), principle 4) |
 | **torture** | On Torch: every table and limit filled and checked to fail cleanly and recover, as on Flare (fds, channels, pipes, processes, mount entries, memory, commit and copy-on-write, stacks, zombies and orphans, posts, mounts, exec with bad files, notes); `torture fuzz` makes random system calls with hostile arguments in sandboxed children |
 | **Parser fuzzing** | `fatfs` (`fattest`'s damage, above), `#R`'s tar reader, the ELF loader, the 9P server library, PNG, the DHCP and DNS clients, fed mutated inputs on the host (libFuzzer where available, a simple mutator otherwise). Built so far: `fattest`'s, and `tests/host/netmsgtest.c` for DNS and DHCP (`libip`), and `tests/host/usbtest.c` for USB's descriptors (the kernel's `desc.c`), HID report descriptors and NCM blocks (`libusb`) |

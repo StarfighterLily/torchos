@@ -102,14 +102,24 @@ build/           everything generated
 
 ## Host quirks (Windows)
 
-- Tools: clang/lld/llvm-* and `mingw32-make` are in `E:\LLVM\bin`; QEMU is in `E:\qemu` (`tools/qemu.py` finds it;
+- Tools (docs/build.md, "The host as it is"): two LLVM 23.1.7s. `E:\LLVM` (the official release, not on the
+  `PATH`) compiles Torch; `E:\LLVM-MinGW-UCRT` (on the `PATH`) builds the host's programs (its ASan and UBSan
+  runtimes are the only ones for MinGW here) and has `mingw32-make`, `llvm-symbolizer`, `llvm-objdump` and the
+  `lldb` to use, so `clang` by name is LLVM-MinGW's. The Makefile finds both itself (`LLVM_DIR`, `LLVM_MINGW_DIR`
+  override) and hands their tools to the `tools/*.py` that need one: a tool script never runs `clang` or `llvm-*`
+  from the `PATH`. If `mingw32-make` isn't found, the shell predates the `PATH` (2026-12-06): restart the editor. Neither `E:\LLVM\bin\lldb` (it needs Python's own
+  directory on the `PATH` for `python3.dll`) nor `E:\mingw64-ucrt`'s gdb (no AArch64) is the one to use.
+  QEMU is in `E:\qemu` (`tools/qemu.py` finds it;
   `QEMU_DIR` overrides). VirtualBox is in `E:\VirtualBox` (`tools/vbox.py` finds it; `VBOX_DIR`
-  overrides). There is no `mtools`, which is why the image is a raw disk made by `tools/mkimage.py`.
+  overrides). Python is 3.15, from the Python install manager. There is no `mtools`, which is why the image is a raw
+  disk made by `tools/mkimage.py`.
 - xorriso (for `make iso`) is built from `third_party/xorriso-1.5.8` by `tools/mkxorriso.py` with Cygwin's gcc
-  (`C:\cygwin64`; `CYGWIN_DIR` overrides) into `build/host/`, which `make clean` keeps. It is a Cygwin program:
-  run it through `mkxorriso.run()` or with Cygwin's `bin` on the `PATH`, and give it relative paths, not `E:\...`.
-  From Git Bash a lone `/` argument is rewritten to Git's directory before xorriso sees it.
-- In the Bash tool, `\\` inside a command (heredocs included) arrives as a single `\`, and a heredoc holding an
+  into `build/host/`, which `make clean` keeps. Cygwin is in `E:\cygwin64` (`CYGWIN_DIR` overrides) with only its
+  runtime now, enough to run that `xorriso.exe` but not to build it again: **don't delete `build/host`**. It is a
+  Cygwin program: run it through `mkxorriso.run()` or with Cygwin's `bin` on the `PATH`, and give it relative paths,
+  not `E:\...`. From Git Bash a lone `/` argument is rewritten to Git's directory before xorriso sees it.
+- **A 0-byte `.exe` "runs" in Git Bash**: bash takes it for an empty script and exits 0 with no output. When a tool
+  prints nothing at all, check its size before believing it (an earlier LLVM in `E:\LLVM` had lost `clang.exe` so).- In the Bash tool, `\\` inside a command (heredocs included) arrives as a single `\`, and a heredoc holding an
   apostrophe can fail to parse. A Python script given in a heredoc loses its backslashes too (`'\\''` became `''`). Don't patch source that contains backslashes (every C string with `\n`) with a
   shell heredoc or `sed`: use the Edit tool, or Write a script file and run that.
 - Python on Windows writes `\r\n` unless told not to, and in cp1252: a script that rewrites a source file opens it

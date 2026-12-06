@@ -2,7 +2,10 @@
 """mksyms.py: the kernel's own symbol table, for panic's backtraces.
 
     python tools/mksyms.py --empty out.c          a table with nothing in it, for the first link
-    python tools/mksyms.py kernel-elf out.c       the table for that kernel's functions
+    python tools/mksyms.py [--nm NM] kernel-elf out.c   the table for that kernel's functions
+
+NM is the llvm-nm to run (the Makefile passes its own: on Windows LLVM
+isn't on the PATH); llvm-nm on the PATH by default.
 
 The kernel is linked twice. The first link, with the empty table, fixes every
 function's address; this reads them (with llvm-nm) and writes the real table;
@@ -24,11 +27,17 @@ HEAD = """/* made by tools/mksyms.py: do not edit */
 
 
 def main():
-    if len(sys.argv) != 3:
+    args = sys.argv[1:]
+    nm = "llvm-nm"
+    if len(args) == 4 and args[0] == "--nm":
+        nm = args[1]
+        args = args[2:]
+    if len(args) != 2:
         sys.exit(__doc__)
+    sys.argv[1:] = args
     syms = []
     if sys.argv[1] != "--empty":
-        out = subprocess.run(["llvm-nm", "-n", "--defined-only", sys.argv[1]],
+        out = subprocess.run([nm, "-n", "--defined-only", sys.argv[1]],
                              check=True, capture_output=True, text=True).stdout
         for line in out.splitlines():
             parts = line.split()

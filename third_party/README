@@ -52,8 +52,20 @@ fonts/adobe-75dpi/
           (COPYING; each file's comments say the same). Its typeface's name is
           a trademark of Linotype's, so in Torch the font is called sans.
 
+zlib/     zlib 1.4 (2026-11-05): the library's own .c and .h files, LICENSE
+          and README, as in zlib-1.4.tar.gz (its build files, tests,
+          examples, contrib/ and ports left out), whose signature by Mark
+          Adler (key 5ED46A6721D365587791E2AA783FCD8E58BCAFBA) was checked,
+          sha256 02dd159783677a749c04adbdd02b55b8a2bcc7e054f51b76b549199a916ad584.
+          zlib licence (zlib/LICENSE). https://zlib.net/
+          A host tool only, in no image: its deflate (adler32.c crc32.c
+          deflate.c trees.c zutil.c) is built into build/hearth/zsize, the
+          yardstick for libflate's size in make hosttest (tools/flatecheck.py),
+          since the host's Python may have zlib-ng in place of zlib.
+
 What each of these wants said goes into every image Torch's build makes:
 tools/licences.py puts them in /boot/licences.txt on the boot medium and
 /sys/licence/third-party in root.tar, and each font's beside it, in
 /lib/font/*/LICENCE. Anything added here that ends up in an image is added
-there. xorriso is not in any image: it's a host tool, under the GPL.
+there. xorriso is not in any image: it's a host tool, under the GPL. Nor is
+zlib.

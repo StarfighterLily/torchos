@@ -97,7 +97,7 @@ static char wname[64] = "w", madename[64];
 static uchar wdata[Datamax];
 static int spid;		/* the first server, mounted at /n through most of it */
 static long wlen;
-static int nflush, nwrite, nversion;
+static int nflush, nwrite;
 static uchar mbuf[Msize], rbuf[Msize];
 static char buf[Datamax];
 static char hello[] = "hello, world\n";
@@ -278,7 +278,6 @@ serve(int fd, int how)
 			rerror(fd, &t, "bad request");
 			continue;
 		case Tversion:
-			nversion++;
 			r.msize = t.msize < Msize ? t.msize : Msize;
 			r.version = how == Sbadversion ? "9P3000" : "9P2000";
 			break;

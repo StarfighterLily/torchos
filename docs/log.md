@@ -2744,3 +2744,65 @@ N12, the phone.
   (roadmap.md, design.md §7). Nothing is to be written to the phones on hand. Work resumes with N11's remainder (the
   ITS, BARs on the Linux path, the `usb_ohci` flake), then N13; the phone's touch is rehearsed on QEMU's
   `virtio-multitouch` (graphics.md, `#m/touch`).
+
+## 2026-12-06: the host's toolchain again
+
+The PC's tools were set up again, and not as before. What changed, and what the build does about it (build.md, "The
+host as it is", rewritten):
+
+### Found
+- **`E:\LLVM` had lost `clang.exe`**: the old LLVM-MinGW 22 there had a 0-byte `clang.exe` (dated 2026-12-05).
+  Git Bash runs an empty `.exe` as an empty script, exit 0, no output: `clang --version` "worked" and printed
+  nothing, and the compiles that make runs failed with `Error -1` (Windows refuses it). `E:\LLVM` is now the official
+  LLVM 23.1.7 for Windows. Its clang targets MSVC by default, which doesn't matter to Torch (`--target` is always
+  given), but it has the sanitizers' runtimes for MSVC only, and there is no Visual Studio: it can't build the host's
+  programs with ASan, or link them at all without a MinGW to lean on.
+- So the host's programs have their own LLVM: **LLVM-MinGW 23.1.7 (UCRT) in `E:\LLVM-MinGW-UCRT`**, with
+  `libclang_rt.asan_dynamic-x86_64.dll`, `mingw32-make`, and an `lldb` that brings its own Python. Neither LLVM is on
+  the `PATH` (and `E:\LLVM\bin` never was, in this setup), so the Makefile finds them: `LLVM_DIR` (default `E:/LLVM`)
+  for `CC LD AR OBJCOPY NM`, `LLVM_MINGW_DIR` (default `E:/LLVM-MinGW-UCRT`) for `HOSTCC`; each empty, as on Linux,
+  means the `PATH`'s. `mksyms.py` takes `--nm`, and `hosttest.py --hostcc` finds the ASan DLL beside the clang that
+  built the tests, not beside whichever `clang` is on the `PATH`. LLVM-MinGW's clang alone builds Torch too
+  (`LLVM_DIR=E:/LLVM-MinGW-UCRT`, tried on arm64).
+- **The official `lldb` crashes at start** (`could not load 'python3.dll'`): Python now comes from the Python install
+  manager, which doesn't put Python's own directory on the `PATH`. LLVM-MinGW's `lldb` is the one to use; it reads
+  AArch64's ELF as well. `E:\mingw64-ucrt` (MinGW-Builds GCC 16.2) has a gdb that now reads x86-64 ELF, but not
+  AArch64's.
+- **Cygwin moved to `E:\cygwin64`, with only its runtime** (no gcc, no make). `build/host/xorriso.exe` couldn't start
+  (`cygz.dll`) until `mkxorriso.py` looked there; it runs now, and `make iso` works. Rebuilding xorriso needs Cygwin's
+  `gcc-core binutils make libiconv-devel zlib-devel` again, so `build/host` is to be kept.
+- **clang 23 warns of a global set and never read** (`-Wunused-but-set-global`): `mcalls`'s `nversion` was counted
+  and never shown. Removed.
+- **`fat_files` depended on the size of `/bin/rc`**: it appended `rc` nine times to a 1 MB FAT12 volume and printed
+  each refusal, so how many fitted was in the transcript; clang 23's `rc` fit one fewer. The appends now go on with
+  their errors discarded, and one more append after them must say `file system full`: the same checks, with no
+  size in the transcript.
+- `net_http` failed once under UEFI (`connection refused` from the host's server) and passed alone: the host's
+  network peer, not the change.
+- Python 3.15 and Git for Windows 2.56 (`E:\Git`, its UCRT64 build) needed nothing.
+
+- **`libflate`'s host test fails against Python 3.15's zlib, which on Windows is zlib-ng 1.3.1**: at -4 and -6,
+  21 random inputs come out more than 6% + 64 bytes bigger than zlib-ng's (by up to 40%), though in all libflate's
+  -6 is smaller (2,537,844 bytes to 2,567,153). libflate built with GCC 16 gives the same bytes as with clang 23:
+  the yardstick moved, not the code. So size is now measured against classic zlib: zlib 1.4 in `third_party/zlib`
+  (its signature checked), whose deflate `tests/host/zsize.c` runs for `flatecheck.py`. Python's zlib, whichever it
+  is, still answers for inflating, CRCs and damaged streams, where all zlibs agree. Vendored rather than taken from a
+  system: some Linux distributions ship zlib-ng as zlib too.
+- `E:\LLVM-MinGW-UCRT\bin` and Python went on the user's `PATH` afterwards, so `mingw32-make` and LLVM-MinGW's tools
+  run by name (in a shell started since).
+- **`hosttest.py` run by hand, in a shell from before that `PATH`, failed every sanitized test with exit 3221225781**
+  (0xC0000135: a DLL not found) and nothing else said: it looked for the ASan DLL beside the `PATH`'s `clang` only.
+  Without `--hostcc` it now finds LLVM-MinGW as the Makefile does (`LLVM_MINGW_DIR`, then `E:/LLVM-MinGW-UCRT`), and
+  says so when there's no runtime to be found.
+
+### Tests
+- `make test-all`: 234 passed, 4 failed (`time_clock` and `time_tsc`, "about 100 ticks", while `hosttest` and the
+  arm64 run loaded the PC); `time_` alone: 6 passed. `make test ARCH=arm64`: 106 passed. `make iso` and the ISO
+  boots to rc.
+- `make hosttest`, with LLVM-MinGW's ASan and UBSan: 62 passed, 1 failed (libflate against zlib-ng, above), before
+  `zsize`. Against classic zlib, libflate passes: -6 makes 2,538,431 bytes, zlib 1.4 2,538,010.
+  Then `make hosttest` whole: 63 passed.
+- `make test-smp`: 119 passed, 4 skipped.
+
+### Next
+- `test-vbox` wasn't run on the new toolchain: before N11 is called done.

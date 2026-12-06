@@ -1,10 +1,16 @@
 #!/usr/bin/env python3
 """flatecheck.py: libflate (tests/host/flatetest.c) against Python's zlib, for tools/hosttest.py.
 
-What libflate deflates zlib inflates to the same, and is about as small;
-what zlib deflates, in every way it can, libflate inflates to the same,
-reading no further than the end; data that's damaged, cut short or
-random is refused or inflated as zlib does either, and never a crash.
+    python tools/flatecheck.py build/hearth/flatetest.exe build/hearth/zsize.exe build/x86_64/root.tar
+
+What libflate deflates zlib inflates to the same, and is about as small
+as classic zlib makes it; what zlib deflates, in every way it can,
+libflate inflates to the same, reading no further than the end; data
+that's damaged, cut short or random is refused or inflated as zlib does
+either, and never a crash. "As small" is measured by zsize
+(tests/host/zsize.c, third_party/zlib), not by Python's zlib, which may be
+zlib-ng (it is on Windows since Python 3.14): zlib-ng's levels 4 to 6 find
+other matches, and the yardstick shouldn't move with the host's Python.
 """
 import os
 import random
@@ -69,7 +75,21 @@ def zinflate(data):
     return out, len(data) - len(d.unused_data)
 
 
-def check(exe, root, env, seed=1):
+def levels(data):
+    return (1, 4, 6, 9) if len(data) < 300000 else (1, 6)
+
+
+def zsizes(zsize, items, env):
+    """{(name, level): the bytes classic zlib deflates it to}, from one run of zsize"""
+    keys = [(name, level, data) for name, data in items for level in levels(data)]
+    req = b"".join(struct.pack("<BI", level, len(data)) + data for _, level, data in keys)
+    p = subprocess.run([os.path.abspath(zsize)], input=req, env=env, capture_output=True, timeout=1800)
+    if p.returncode != 0 or len(p.stdout) != 4 * len(keys):
+        raise RuntimeError(f"zsize: exit {p.returncode}: " + p.stderr.decode("utf-8", "replace").strip())
+    return {(name, level): n for (name, level, _), n in zip(keys, struct.unpack(f"<{len(keys)}I", p.stdout))}
+
+
+def check(exe, zsize, root, env, seed=1):
     """What's wrong: [] if nothing; and a line to say."""
     rnd = random.Random(seed)
     bad = []
@@ -80,16 +100,19 @@ def check(exe, root, env, seed=1):
         want.append((op, then))
 
     items = list(inputs(rnd, root))
+    try:
+        classic = zsizes(zsize, items, env)
+    except RuntimeError as e:
+        return [str(e)], "no yardstick"
     total = [0, 0]
     for name, data in items:
-        for level in (1, 4, 6, 9) if len(data) < 300000 else (1, 6):
+        for level in levels(data):
             def deflated(rv, out, read, name=name, data=data, level=level):
                 got, used = zinflate(out) if rv == 0 else (None, 0)
                 if got != data or used != len(out):
                     bad.append(f"deflate -{level} {name}: " + (out.decode() if rv else "zlib gets something else"))
                     return
-                z = zlib.compressobj(level, zlib.DEFLATED, -15)
-                zlen = len(z.compress(data) + z.flush())
+                zlen = classic[name, level]
                 if level == 6:
                     total[0] += len(out)
                     total[1] += zlen
@@ -155,10 +178,12 @@ def check(exe, root, env, seed=1):
     if p.returncode != 0 or at != len(o):
         bad.append(f"flatetest: exit {p.returncode}")
         bad += p.stderr.decode("utf-8", "replace").splitlines()[-20:]
-    return bad, f"{len(want)} requests; -6 makes {total[0]} bytes, zlib {total[1]}"
+    return bad, f"{len(want)} requests; -6 makes {total[0]} bytes, classic zlib {total[1]}"
 
 
 if __name__ == "__main__":
-    problems, line = check(sys.argv[1], sys.argv[2], None)
+    if len(sys.argv) != 4:
+        sys.exit(__doc__)
+    problems, line = check(sys.argv[1], sys.argv[2], sys.argv[3], None)
     print("\n".join(problems[:40]))
     print(line)

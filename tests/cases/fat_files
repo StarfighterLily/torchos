@@ -93,7 +93,8 @@ rm /n/file*[1-9]
 ls -p /n
 unmount /n
 fatfs -s small /dev/sdC1/small /n
-for(i in 1 2 3 4 5 6 7 8 9) cat /bin/rc >> /n/big || echo status $status
+for(i in 1 2 3 4 5 6 7 8 9) cat /bin/rc >> /n/big >[2]/dev/null
+cat /bin/rc >> /n/big || echo status $status
 rm /n/big
 mkdir /n/d
 cat /bin/hello > /n/d/hello

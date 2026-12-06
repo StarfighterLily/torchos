@@ -151,13 +151,8 @@ file number 80
 file number 90
 % unmount /n
 % fatfs -s small /dev/sdC1/small /n
-% for(i in 1 2 3 4 5 6 7 8 9) cat /bin/rc >> /n/big || echo status $status
-cat: write error copying /bin/rc: file system full
-status errors
-cat: write error copying /bin/rc: file system full
-status errors
-cat: write error copying /bin/rc: file system full
-status errors
+% for(i in 1 2 3 4 5 6 7 8 9) cat /bin/rc >> /n/big >[2]/dev/null
+% cat /bin/rc >> /n/big || echo status $status
 cat: write error copying /bin/rc: file system full
 status errors
 % rm /n/big

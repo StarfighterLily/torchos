@@ -4,9 +4,10 @@
     python tools/mkxorriso.py [--out build/host/xorriso.exe] [--jobs N]
 
 xorriso is a POSIX program: on Windows it is built with Cygwin's gcc and make
-(C:\\cygwin64, or where CYGWIN_DIR says; packages gcc-core, binutils, make,
-libiconv-devel, zlib-devel) and the result needs Cygwin's DLLs, so run() below
-puts Cygwin's bin on the PATH. Elsewhere it is built with the host's cc.
+(E:\\cygwin64 or C:\\cygwin64, or where CYGWIN_DIR says; packages gcc-core,
+binutils, make, libiconv-devel, zlib-devel) and the result needs Cygwin's DLLs
+(cygwin1, cygz, cygiconv-2), so run() below puts Cygwin's bin on the PATH. Once
+built, only those DLLs are needed. Elsewhere it is built with the host's cc.
 
 The source is configured and compiled outside itself, in build/host/xorriso:
 nothing is written under third_party/. Also a module: mkiso.py calls run().
@@ -37,14 +38,20 @@ make -j"$jobs" >make.log 2>&1 || { tail -n 40 make.log; exit 1; }
 """
 
 
+# Where Cygwin is looked for when CYGWIN_DIR doesn't say: this PC's, then Cygwin's own default.
+CYGWIN_PLACES = [r"E:\cygwin64", r"C:\cygwin64"]
+
+
 def cygwin_bin():
     """Cygwin's bin directory on Windows, None elsewhere."""
     if os.name != "nt":
         return None
-    d = os.path.join(os.environ.get("CYGWIN_DIR", r"C:\cygwin64"), "bin")
-    if not os.path.exists(os.path.join(d, "cygwin1.dll")):
-        sys.exit(f"mkxorriso.py: no Cygwin in {os.path.dirname(d)} (set CYGWIN_DIR): xorriso needs it")
-    return d
+    places = [os.environ["CYGWIN_DIR"]] if os.environ.get("CYGWIN_DIR") else CYGWIN_PLACES
+    for place in places:
+        d = os.path.join(place, "bin")
+        if os.path.exists(os.path.join(d, "cygwin1.dll")):
+            return d
+    sys.exit(f"mkxorriso.py: no Cygwin in {' or '.join(places)} (set CYGWIN_DIR): xorriso needs its DLLs")
 
 
 def environ():

@@ -11,14 +11,14 @@ Then fattest (the same sanitizers) for the seeds: what each left is checked
 by fatck.py, against what its model holds, and what it left part way
 through its writes, as a machine stopped there would (fatck.py --crash).
 Then libregexp against Python's re (regexpgen.py makes the cases) and
-libflate against its zlib (flatecheck.py), and ed and diff against what
+libflate against zlib, its size against classic zlib's (flatecheck.py, zsize), and ed and diff against what
 they should do (progcheck.py). TCP's engine talks to itself over a wire that
 loses, repeats and reorders (tcptest), and libip's DNS and DHCP parsers are
 given damaged messages (netmsgtest), as what USB devices say of themselves is
 (usbtest), for the seeds. libgfx's PNG against one
 written in Python (gfxcheck.py), and its drawing against a plain model.
-On Windows the sanitizers' runtime is a DLL beside clang's MinGW
-libraries, which is put on the PATH here.
+On Windows the sanitizers' runtime is a DLL beside LLVM-MinGW's MinGW
+libraries (--hostcc says which clang), which is put on the PATH here.
 """
 import argparse
 import concurrent.futures
@@ -38,19 +38,32 @@ import progcheck  # noqa: E402
 import regexpgen  # noqa: E402
 
 
-def runtimepath():
-    """The PATH with the ASan DLL's directory first, where the host needs it."""
+def defaulthostcc():
+    """The Makefile's HOSTCC when run by hand: LLVM_MINGW_DIR's clang, or E:/LLVM-MinGW-UCRT's, or the PATH's."""
+    d = os.environ.get("LLVM_MINGW_DIR")
+    if d is None and os.path.exists("E:/LLVM-MinGW-UCRT/bin/clang.exe"):
+        d = "E:/LLVM-MinGW-UCRT"
+    return os.path.join(d, "bin", "clang") if d else "clang"
+
+
+def runtimepath(hostcc):
+    """The PATH with the ASan DLL's directory first, where the host needs it.
+
+    The DLL is the one beside the clang that built the tests (LLVM-MinGW's:
+    the official LLVM for Windows has none for MinGW)."""
     path = os.environ.get("PATH", "")
     if os.name != "nt":
         return path
-    clang = shutil.which("clang")
-    if clang is None:
-        return path
-    top = os.path.dirname(os.path.dirname(clang))
-    for sub in ("x86_64-w64-mingw32/bin", "bin"):
-        d = os.path.join(top, sub)
-        if os.path.exists(os.path.join(d, "libclang_rt.asan_dynamic-x86_64.dll")):
-            return d + os.pathsep + path
+    clang = shutil.which(hostcc)
+    if clang is not None:
+        top = os.path.dirname(os.path.dirname(clang))
+        for sub in ("x86_64-w64-mingw32/bin", "bin"):
+            d = os.path.join(top, sub)
+            if os.path.exists(os.path.join(d, "libclang_rt.asan_dynamic-x86_64.dll")):
+                return d + os.pathsep + path
+    # Without it every sanitized test exits 0xC0000135 (3221225781), a DLL not found, and says nothing more.
+    print(f"hosttest: no ASan runtime beside {hostcc}: the sanitized tests won't start (set LLVM_MINGW_DIR or --hostcc)",
+          file=sys.stderr)
     return path
 
 
@@ -217,6 +230,8 @@ def retest(a, env):
 
 def main():
     ap = argparse.ArgumentParser()
+    ap.add_argument("--hostcc", default=defaulthostcc(),
+                    help="the clang the tests were built with (the Makefile's HOSTCC; found as it finds it)")
     ap.add_argument("--dir", required=True)
     ap.add_argument("--root", required=True)
     ap.add_argument("--fonts", help="/lib/font as built, for fonttest")
@@ -226,7 +241,7 @@ def main():
     a = ap.parse_args()
 
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-    env = dict(os.environ, PATH=runtimepath())
+    env = dict(os.environ, PATH=runtimepath(a.hostcc))
     passed = failed = 0
     if a.only in (None, "hearth"):
         passed, failed = hearth(a, env)
@@ -281,7 +296,7 @@ def main():
 
     for name, test in (("regexp", lambda: retest(a, env)),
                        ("gfx", lambda: gfxcheck.check(exe(a.dir, "gfxtest"), env)),
-                       ("flate", lambda: flatecheck.check(exe(a.dir, "flatetest"), a.root, env)),
+                       ("flate", lambda: flatecheck.check(exe(a.dir, "flatetest"), exe(a.dir, "zsize"), a.root, env)),
                        ("prog", lambda: progcheck.check(a.dir, env))):
         if a.only not in (None, name):
             continue
