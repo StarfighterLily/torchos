@@ -25,9 +25,9 @@ bcache: and again: i/o error
 bcache: 2 read
 bcache: sync, the disk read-only: disk is read-only
 bcache: sync again: ok
-bcache: block 11: sector 88
+bcache: block 11: rrrrrrrrrrrrrrrrrrrrrrr; the disk sector 88
 bcache: written behind, the disk read-only: disk is read-only
-bcache: block 12: sector 96
+bcache: block 12: rrrrrrrrrrrrrrrrrrrrrrr; the disk sector 96
 bcache: refused: 10 blocks, 0 dirty, 10 idle
 bcache: sync with a dirty block held: ok
 bcache: the disk there: HHHHHHHHHHHHHHHHHHHHHHH
@@ -66,8 +66,8 @@ bcache: one and two: sync: ok
 bcache: 6 transfers, flushed
 bcache: three in a row refused: sync: disk is read-only
 bcache: sync again: ok
-bcache: block 150
-bcache: block 152
+bcache: nnnnnnnnnnnnnnnnnnnnnnn; the disk block 150
+bcache: nnnnnnnnnnnnnnnnnnnnnnn; the disk block 152
 bcache: close: ok
 bcache: block 160
 bcache: 30 ahead with one there: 30 read by 4 transfers

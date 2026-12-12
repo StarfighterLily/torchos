@@ -1136,7 +1136,7 @@ static void
 pciintrtest(void)
 {
 	volatile u32 *t;
-	Pcidev *p;
+	Pcidev *p, *v;
 	u64 addr;
 	u32 data, ctl, tab;
 	int i, off, bir, n;
@@ -1176,17 +1176,19 @@ pciintrtest(void)
 		print("torch: pciintr: msi-x entry 0: addr %#x %#x data %#x control %#x\n", t[1], t[0], t[2], t[3]);
 		vunmap((void*)t, 16);
 	}
+	v = p;
 	for(p = pcilist; p != nil; p = p->next)
 		if(pcicap(p, 0x05) < 0 && pcicap(p, 0x11) < 0)
 			break;
 	if(p != nil)
 		print("pciintr: a function with neither: %d\n", pciintrenable(p, nointr, nil, "none"));
+	/* the rest to the virtio device: AArch64's ITS numbers events by the device it knows */
 	addr = 0;
 	data = 0;
-	for(n = 0; intrmsi(nointr, nil, "spare", &addr, &data) == 0; n++)
+	for(n = 0; intrmsi(v, nointr, nil, "spare", &addr, &data) == 0; n++)
 		;
 	print("torch: pciintr: %d more vectors, the last %#x\n", n, data);
-	print("pciintr: vectors run out: %d\n", intrmsi(nointr, nil, "spare", &addr, &data));
+	print("pciintr: vectors run out: %d\n", intrmsi(v, nointr, nil, "spare", &addr, &data));
 }
 
 /*
@@ -1682,11 +1684,12 @@ bcachetest(void)
 	bfill(d, 11, 'r');
 	print("bcache: sync, the disk read-only: %s\n", trysync(d));
 	print("bcache: sync again: %s\n", trysync(d));
-	print("bcache: block 11: %s\n", tryb(d, 11));
+	/* a refused block keeps what it was given, the newest there is; the disk has what it had */
+	print("bcache: block 11: %s; the disk %s\n", tryb(d, 11), dfirst(fd, 11));
 	bfill(d, 12, 'r');
 	tsleep(&bcr, return0, nil, 6500);
 	print("bcache: written behind, the disk read-only: %s\n", trysync(d));
-	print("bcache: block 12: %s\n", tryb(d, 12));
+	print("bcache: block 12: %s; the disk %s\n", tryb(d, 12), dfirst(fd, 12));
 	bstat("refused");
 	kpwrite(ctl, "writable", 8, 0);
 
@@ -1789,8 +1792,8 @@ bcachetest(void)
 		bfill(d, n, 'n');
 	print("bcache: three in a row refused: sync: %s\n", trysync(d));
 	print("bcache: sync again: %s\n", trysync(d));
-	print("bcache: %s\n", tryb(d, 150));
-	print("bcache: %s\n", tryb(d, 152));
+	print("bcache: %s; the disk %s\n", tryb(d, 150), dfirst(fd, 150));
+	print("bcache: %s; the disk %s\n", tryb(d, 152), dfirst(fd, 152));
 	kpwrite(ctl, "writable", 8, 0);
 	print("bcache: close: %s\n", tryclose(d));
 	d = bdevopen(c);

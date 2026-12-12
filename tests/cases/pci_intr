@@ -1,13 +1,17 @@
 # pci_intr: PCI interrupts by message (N5). QEMU's edu device raises three by MSI, each taken by its handler and
 # acknowledged; a virtio device's MSI-X table gets its first entry (read back: nothing makes it fire before a virtio
 # driver); enabling twice, a function with neither, and the vectors running out are each refused.
-# MSI on AArch64 wants the GICv3's ITS, not yet built.
-arch: x86_64
+# On AArch64 the messages go through the GICv3's ITS (N11): the address is GITS_TRANSLATER's, the data the event,
+# numbered from 0 for each device; the vectors that run out are the LPIs, 256.
 cmdline: root=rom test=pciintr
 vm: qemu
 qemu: -device edu -device virtio-rng-pci
 expect: torch: pci [0-9.]+ 00\.ff\.00 1234/11e8  irq msi  bar0 [0-9a-f]+ 1M\r?\n
 expect: torch: pci [0-9.]+ 00\.ff\.00 1af4/1005  irq msix  bar0 io
 # 0x42: AHCI's MSI (the boot disk's controller), taken at boot, is 0x40, and the edu device's 0x41
-expect: torch: pciintr: msi-x entry 0: addr 0x0 0xfee00000 data 0x42 control 0x0
-expect: torch: pciintr: 173 more vectors, the last 0xef
+expect@x86_64: torch: pciintr: msi-x entry 0: addr 0x0 0xfee00000 data 0x42 control 0x0
+expect@x86_64: torch: pciintr: 173 more vectors, the last 0xef
+# 0x8090040: virt's GITS_TRANSLATER; the virtio device's first event; 253 more LPIs, after the boot disk's, edu's and its own
+expect@arm64: torch: its at 0x8080000, device ids to [0-9]+, coherent
+expect@arm64: torch: pciintr: msi-x entry 0: addr 0x0 0x8090040 data 0x0 control 0x0
+expect@arm64: torch: pciintr: 253 more vectors, the last 0xfd

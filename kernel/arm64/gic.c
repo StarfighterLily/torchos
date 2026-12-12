@@ -68,6 +68,7 @@ static int version;
 static uchar *dist;
 static uchar *cpuif;		/* v2 */
 static uchar *redist[Maxmach];	/* v3: each CPU's RD_base */
+static u64 redistpa[Maxmach];
 static u64 aff[Maxmach];	/* each CPU's MPIDR affinity */
 static u8 v2mask[Maxmach];	/* v2: each CPU's interface, as a target bit */
 static int nlines;		/* interrupt IDs the distributor has */
@@ -113,6 +114,7 @@ mapreg(int node, int i)
 /* v3: the redistributors' regions, mapped once */
 static struct {
 	uchar	*va;
+	u64	pa;
 	u64	size;
 } rdregion[4];
 static int nrdregion;
@@ -134,6 +136,7 @@ mapredist(int node)
 			break;
 		}
 		rdregion[i].va = vmap(pa, size);
+		rdregion[i].pa = pa;
 		rdregion[i].size = size;
 		if(rdregion[i].va == nil)
 			panic("gic: no memory to map its registers");
@@ -142,9 +145,9 @@ mapredist(int node)
 		rdstride = dtcells(p, 2);
 }
 
-/* v3: this CPU's redistributor, by the affinity in its GICR_TYPER */
+/* v3: this CPU's redistributor, by the affinity in its GICR_TYPER; and its physical address */
 static uchar*
-findredist(u64 a)
+findredist(u64 a, u64 *pa)
 {
 	u64 typer, want, off;
 	uchar *base;
@@ -154,8 +157,10 @@ findredist(u64 a)
 		base = rdregion[i].va;
 		for(off = 0; off < rdregion[i].size; ){
 			typer = *(volatile u64*)(base + off + Rtyper);
-			if(typer >> 32 == want)
+			if(typer >> 32 == want){
+				*pa = rdregion[i].pa + off;
 				return base + off;
+			}
 			if(typer & Rlast)
 				break;
 			off += rdstride != 0 ? rdstride : typer & Rvlpis ? 0x40000 : 0x20000;
@@ -216,6 +221,27 @@ gicinit(void)
 		panic("gic: this cpu's affinity (%#llx) is past what SGIs can reach", mpidr());
 	giccpuinit();
 	print("torch: gic v%d, %d interrupts\n", version, nlines);
+	msiinit();
+}
+
+int
+gicversion(void)
+{
+	return version;
+}
+
+u32
+gicdtyper(void)
+{
+	return rd(dist, Dtyper);
+}
+
+/* for its.c: a CPU's redistributor and its physical address; nil on a v2, or before the CPU started */
+uchar*
+gicredist(int cpu, u64 *pa)
+{
+	*pa = redistpa[cpu];
+	return version == 3 ? redist[cpu] : nil;
 }
 
 /* -1 if SGIs can't reach a CPU with that affinity */
@@ -248,7 +274,7 @@ giccpuinit(void)
 		wr(cpuif, Cctlr, 1);
 		return;
 	}
-	r = findredist(aff[me]);
+	r = findredist(aff[me], &redistpa[me]);
 	if(r == nil)
 		panic("gic: no redistributor for cpu %d (mpidr %#llx)", me, aff[me]);
 	redist[me] = r;
@@ -309,6 +335,13 @@ gicenable(int intid, int level, int cpu)
 	dwait();
 	iunlock(&gicl);
 	return 0;
+}
+
+/* an acknowledged interrupt's ID: v3's are 24 bits, for LPIs; v2's IAR has an SGI's sender above its 10 */
+u32
+gicintid(u32 iar)
+{
+	return version == 3 ? iar & 0xffffff : iar & 0x3ff;
 }
 
 u32

@@ -325,11 +325,12 @@ newvector(void)
  * the way past that).
  */
 int
-intrmsi(void (*f)(Ureg*, void*), void *arg, char *name, u64 *addr, u32 *data)
+intrmsi(Pcidev *p, void (*f)(Ureg*, void*), void *arg, char *name, u64 *addr, u32 *data)
 {
 	u32 id;
 	int v;
 
+	USED(p);		/* the local APIC doesn't care who sends */
 	id = lapicid();
 	if(id > 0xff || (v = newvector()) < 0)
 		return -1;

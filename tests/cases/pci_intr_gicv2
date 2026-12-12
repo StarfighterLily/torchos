@@ -1,0 +1,10 @@
+# pci_intr_gicv2: pci_intr on a GICv2 (N11), whose messages go through virt's GICv2m frame: the address is its
+# MSI_SETSPI_NS, the data an SPI of the frame's own, edge triggered, whichever device writes it.
+arch: arm64
+cmdline: root=rom test=pciintr
+qemu: -machine gic-version=2 -device edu -device virtio-rng-pci
+expect: torch: gicv2m at 0x8020000, spis 80 to 143
+expect: torch: pci [0-9.]+ 00\.ff\.00 1234/11e8  irq msi  bar0 [0-9a-f]+ 1M\r?\n
+# 82: after the boot disk's 80 and edu's 81; 61 more, to the frame's last
+expect: torch: pciintr: msi-x entry 0: addr 0x0 0x8020040 data 0x52 control 0x0
+expect: torch: pciintr: 61 more vectors, the last 0x8f

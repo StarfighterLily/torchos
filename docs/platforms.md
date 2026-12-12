@@ -103,8 +103,9 @@ As built (`arm64/head.S`, `arm64/boot-linux.c`): steps 1 and 2 are in assembly w
 (at its link address, and where it is, for the moment the MMU comes on) and the device tree, in 2 MB blocks; step 3 is
 C, which adds the direct map of the memory the tree lists. A `no-map` reserved region is left out of the memory map
 altogether. Other CPUs are started by PSCI's `CPU_ON` at `linuxapentry`. QEMU's `-kernel` is the way it's tested
-(`boot_linux`, entered at EL2 too). Not done: PCI's BARs, which on this path no firmware has placed, so PCI devices
-are found but not driven (UEFI's are); and the `spin-table` enable method of older phones.
+(`boot_linux`, entered at EL2 too). PCI's memory BARs, which on this path no firmware has placed, the kernel places
+itself (`port/pci.c`'s `pciplace`) in the host bridge's windows from its `ranges`, on the first bus only, and not I/O
+BARs (`boot_linux_pci`). Not done: bridges' windows, and the `spin-table` enable method of older phones.
 
 On Android the kernel and `root.tar` are packed into a boot image with `mkbootimg` (the kernel, the ramdisk, the device
 tree, the command line, the header version the phone's loader expects) and started with `fastboot boot`, which loads it
@@ -173,7 +174,7 @@ loader left running, or what a mainline Linux device tree documents completely (
 
 | | x86-64 | AArch64 |
 |-|-|-|
-| Controller | Local APIC per CPU (xAPIC or x2APIC); IOAPICs for legacy lines; MSI/MSI-X to the local APICs directly. The 8259 PICs are masked at boot | GICv2 or GICv3 (distributor, redistributors, CPU interface); MSIs through the GICv3 ITS later |
+| Controller | Local APIC per CPU (xAPIC or x2APIC); IOAPICs for legacy lines; MSI/MSI-X to the local APICs directly. The 8259 PICs are masked at boot | GICv2 or GICv3 (distributor, redistributors, CPU interface); MSIs through the GICv3's ITS, as LPIs, or a GICv2m frame, as SPIs |
 | Tick and timers | The local APIC timer, calibrated against the HPET or PIT | The generic timer (`CNTV`) |
 | Clock | TSC (invariant, on real hardware, and watched against the HPET) or HPET ([kernel.md](kernel.md), "Time") | `CNTVCT_EL0` |
 | Wall time at boot | CMOS RTC | The loader's time, else the device tree's RTC (PL031 on QEMU); otherwise `timesync` |

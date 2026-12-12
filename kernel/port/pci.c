@@ -120,6 +120,96 @@ pcibars(Pcidev *p, int nbar)
 		pcicfgw(p->bdf, Pcicmd, 2, cmd);
 }
 
+typedef struct Window Window;
+struct Window {
+	u64	base, end;
+	u64	next;		/* where the next BAR may go */
+};
+
+/* a place for size bytes in w, naturally aligned (as a BAR must be), and below lim; 0 if there's none */
+static u64
+winalloc(Window *w, u64 size, u64 lim)
+{
+	u64 a;
+
+	if(w->end == 0)
+		return 0;
+	a = (w->next + size - 1) & ~(size - 1);
+	if(a < w->next || a + size < a || a + size > w->end || a + size > lim)
+		return 0;
+	w->next = a + size;
+	return a;
+}
+
+/*
+ * Memory BARs no firmware has placed (AArch64's Linux entry: nothing ran
+ * before the kernel), each put in a window the architecture says the host
+ * bridge decodes, above any BAR already in it: a 64-bit BAR above 4 GB if
+ * there's room there, else below. Functions on the first bus only: no
+ * bridge's windows are set up, and with no firmware nothing behind one has
+ * been numbered. I/O BARs aren't placed.
+ */
+static void
+pciplace(void)
+{
+	Window w[2];
+	Pcidev *p;
+	u64 a, bar, end;
+	u32 lo, cmd;
+	int i, k, n;
+
+	n = 0;
+	for(k = 0; k < 2; k++){
+		w[k].end = 0;
+		if(pciwindow(k, &w[k].base, &a) == 0 && a != 0){
+			w[k].end = w[k].base + a;
+			n++;
+		}
+		w[k].next = w[k].base;
+	}
+	if(n == 0)
+		return;
+	for(p = pcilist; p != nil; p = p->next)
+		for(i = 0; i < 6; i++){
+			bar = p->mem[i].bar;
+			end = bar + p->mem[i].size;
+			for(k = 0; k < 2; k++)
+				if(p->mem[i].size != 0 && !p->mem[i].io && bar != 0 && bar >= w[k].base && bar < w[k].end &&
+				   end > w[k].next)
+					w[k].next = end;
+		}
+	n = 0;
+	for(p = pcilist; p != nil; p = p->next){
+		if(p->bdf >> 8 != 0 || p->hdr != 0)
+			continue;
+		cmd = pcicfgr(p->bdf, Pcicmd, 2);
+		pcicfgw(p->bdf, Pcicmd, 2, cmd & ~(Cmdio|Cmdmem));
+		for(i = 0; i < 6; i++){
+			if(p->mem[i].size == 0 || p->mem[i].io || p->mem[i].bar != 0)
+				continue;
+			lo = pcicfgr(p->bdf, Pcibar0 + 4*i, 4);
+			a = 0;
+			if((lo & 6) == Bar64)
+				a = winalloc(&w[1], p->mem[i].size, ~0ULL);
+			if(a == 0)
+				a = winalloc(&w[0], p->mem[i].size, (lo & 6) == Bar64 ? ~0ULL : 4ULL*GB);
+			if(a == 0){
+				print("torch: pci %d.%d.%d: no room for bar%d, %llu bytes\n",
+					p->bdf >> 8, p->bdf >> 3 & 0x1f, p->bdf & 7, i, p->mem[i].size);
+				continue;
+			}
+			pcicfgw(p->bdf, Pcibar0 + 4*i, 4, (u32)a | (lo & 0xf));
+			if((lo & 6) == Bar64)
+				pcicfgw(p->bdf, Pcibar0 + 4*(i+1), 4, a >> 32);
+			p->mem[i].bar = a;
+			n++;
+		}
+		pcicfgw(p->bdf, Pcicmd, 2, cmd);
+	}
+	if(n > 0)
+		print("torch: pci: %d windows placed\n", n);
+}
+
 /* a Pcidev for the function at bdf, on the list in address order; nil if there's no memory */
 static Pcidev*
 pcinew(u32 bdf, int hdr)
@@ -257,7 +347,7 @@ pciintrenable(Pcidev *p, void (*f)(Ureg*, void*), void *arg, char *name)
 	}
 	if(e == nil && msi < 0)
 		return -1;
-	if(intrmsi(f, arg, name, &addr, &data) < 0 ||
+	if(intrmsi(p, f, arg, name, &addr, &data) < 0 ||
 	   (e == nil && (addr >> 32) != 0 && (pcicfgr(p->bdf, msi+2, 2) & Msi64) == 0)){
 		if(e != nil){
 			vunmap((void*)e, n*Msixentry);
@@ -380,6 +470,7 @@ pciinit(void)
 	if(pciscan(0, 0, 32, seen) < 0)
 		print("torch: pci: no memory for more than %d functions\n", npci);
 	print("torch: pci %d functions, %s\n", npci, pciecam ? "ecam" : "ports");
+	pciplace();
 	for(p = pcilist; p != nil; p = p->next)
 		for(d = pcidrivers; d->probe != nil && p->driver == nil; d++)
 			d->probe(p);

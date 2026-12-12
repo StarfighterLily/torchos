@@ -21,8 +21,8 @@ kernel/
                lock.c cons.c tty.c (the line discipline) kbd.c mouse.c random.c devkern.c (#k)
   x86_64/      entry.S trap.c mmu.c apic.c ioapic.c acpi.c pci.c (configuration space) hpet.c tsc.c rtc.c smp.c fpu.c
                boot-limine.c
-  arm64/       entry.S (vectors, labels, FP registers) arch.c trap.c mmu.c gic.c (v2 and v3) timer.c dtb.c pci.c smp.c
-               boot-limine.c boot-linux.c
+  arm64/       entry.S (vectors, labels, FP registers) arch.c trap.c mmu.c gic.c (v2 and v3) its.c (MSIs: the ITS, GICv2m)
+               timer.c dtb.c pci.c smp.c boot-limine.c boot-linux.c
   drivers/     virtio.c (the PCI transport, virtqueues) virtio-blk.c virtio-net.c ahci.c nvme.c ide.c e1000.c rtl8169.c xhci.c ehci.c i8042.c uart16550.c pl011.c bochsvga.c virtio-gpu.c virtio-input.c
                hda.c ac97.c fb.c simplefb.c ...
   include/     u.h (types), lib.h, port.h (Proc, Mach, Chan...), archfns.h, error.h, hearthsys.h (what Hearth's
@@ -433,7 +433,9 @@ for when measurement says it's worth it. The kernel itself uses no FPU or SIMD e
 **Interrupts.** A driver calls `intrenable(irq, handler, arg, name)` for a line (an IOAPIC line, a GIC interrupt
 number), or `pciintrenable(pcidev, handler, arg, name)` for a PCI function: that one is by MSI-X if the function has
 it, otherwise MSI, with a vector of its own, which the architecture's `intrmsi` gives with the address and data the
-device is to write (on x86-64, vectors 64 to 239 to this CPU's local APIC). Handlers run with interrupts off on the
+device is to write (on x86-64, vectors 64 to 239 to this CPU's local APIC; on AArch64, an LPI by the GICv3's ITS,
+which knows the function by its requester ID through the device tree's `msi-map`, or an SPI of a GICv2m frame's; all
+to the first CPU). Handlers run with interrupts off on the
 CPU that took them, do the least they can (read the status, acknowledge, `wakeup` a `Rendez`), and leave the rest to
 a **kproc**, a kernel process the driver started (`kproc("ether0", etherproc, ctlr)`). PCI devices use MSI or MSI-X wherever they
 have it. A driver of one that may not asks then for `pcilineenable`, its INTx pin: ACPI's `_PRT` says which line of the IOAPIC's that's wired to

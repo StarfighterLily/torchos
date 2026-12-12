@@ -163,3 +163,13 @@ pcicfgw(u32 bdf, int off, int width, u32 v)
 	}
 	iunlock(&cfglock);
 }
+
+/* the PC's firmware places every BAR: none for port/pci.c to fill */
+int
+pciwindow(int kind, u64 *base, u64 *size)
+{
+	USED(kind);
+	USED(base);
+	USED(size);
+	return -1;
+}

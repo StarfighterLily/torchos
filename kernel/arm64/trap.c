@@ -17,7 +17,8 @@ extern int stopping;		/* smp.c */
  * the hardware's report of something gone wrong: both panic.
  *
  * Interrupts are by GIC interrupt ID: each has a list of handlers
- * (vectorenable; for a device's, intrenable), called with interrupts off.
+ * (vectorenable; for a device's, intrenable; for a message's, its.c's
+ * intrmsi), called with interrupts off.
  */
 
 typedef struct Vctl Vctl;
@@ -40,7 +41,18 @@ enum {
 	Esrwnr	= 1<<6,		/* a data abort's: a write */
 };
 
-static Vctl *vctl[Nintid];
+static Vctl *vctl[Nintid + Nlpi];	/* by ID, then the LPIs its.c gives out */
+
+/* where an interrupt ID's handlers are in vctl; -1 if nowhere */
+static int
+vindex(u32 id)
+{
+	if(id < Nintid)
+		return id;
+	if(id >= Lpibase && id < Lpibase + Nlpi)
+		return Nintid + (id - Lpibase);
+	return -1;
+}
 
 typedef struct Cpu Cpu;
 struct Cpu {
@@ -60,8 +72,9 @@ vectorenable(int intid, void (*f)(Ureg*, void*), void *arg, char *name)
 {
 	static Lock lk;
 	Vctl *c;
+	int i;
 
-	if(intid < 0 || intid >= Nintid)
+	if(intid < 0 || (i = vindex(intid)) < 0)
 		return -1;
 	c = malloc(sizeof *c);
 	if(c == nil)
@@ -70,8 +83,8 @@ vectorenable(int intid, void (*f)(Ureg*, void*), void *arg, char *name)
 	c->arg = arg;
 	c->name = name;
 	ilock(&lk);
-	c->next = vctl[intid];
-	__atomic_store_n(&vctl[intid], c, __ATOMIC_RELEASE);
+	c->next = vctl[i];
+	__atomic_store_n(&vctl[i], c, __ATOMIC_RELEASE);
 	iunlock(&lk);
 	return 0;
 }
@@ -85,37 +98,26 @@ intrenable(int irq, void (*f)(Ureg*, void*), void *arg, char *name)
 	return gicenable(irq, 1, 0);
 }
 
-/* MSIs need the GICv3's ITS, or a GICv2m frame: not yet */
-int
-intrmsi(void (*f)(Ureg*, void*), void *arg, char *name, u64 *addr, u32 *data)
-{
-	USED(f);
-	USED(arg);
-	USED(name);
-	USED(addr);
-	USED(data);
-	return -1;
-}
-
 static void
 intr(Ureg *u)
 {
 	static int complained;
 	Vctl *c;
 	u32 iar, id;
+	int i;
 
 	iar = gicack();
-	id = iar & 0x3ff;
-	if(id >= Nintid)
-		return;		/* spurious: the cause went away */
+	id = gicintid(iar);
+	if((i = vindex(id)) < 0)
+		return;		/* spurious (1020-1023): the cause went away */
 	m->intr++;
 	randominput(cycles());
 	m->intrlevel++;
-	for(c = vctl[id]; c != nil; c = c->next)
+	for(c = vctl[i]; c != nil; c = c->next)
 		c->f(u, c->arg);
 	m->intrlevel--;
 	giceoi(iar);
-	if(vctl[id] == nil && complained++ < 8)
+	if(vctl[i] == nil && complained++ < 8)
 		print("torch: interrupt %u, which nothing asked for\n", id);
 }
 

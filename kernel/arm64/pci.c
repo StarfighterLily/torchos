@@ -141,6 +141,81 @@ pciintid(u32 bdf, int pin, int *level)
 	return -1;
 }
 
+/*
+ * A memory window from the host's ranges (the Open Firmware PCI bus
+ * binding: three cells of PCI address, whose first has the space in bits
+ * 25:24, 2 for 32-bit memory and 3 for 64-bit; the parent's address; two
+ * cells of size). Only one whose PCI and CPU addresses are the same: a BAR
+ * holds the one and drivers map the other. The biggest of the kind if
+ * there are several.
+ */
+int
+pciwindow(int kind, u64 *base, u64 *size)
+{
+	u32 *r;
+	u64 pci, cpu, sz;
+	int len, pac, n, found;
+
+	if(node < 0 || (r = dtprop(node, "ranges", &len)) == nil)
+		return -1;
+	pac = dtpropu32(dtparent(node), "#address-cells", 2);
+	if(pac < 1 || pac > 2)
+		return -1;
+	n = 3 + pac + 2;
+	found = -1;
+	for(int i = 0; i + n <= len/4; i += n){
+		if((int)(be32(r + i) >> 24 & 3) != 2 + kind)
+			continue;
+		pci = dtcells(r + i + 1, 2);
+		cpu = dtcells(r + i + 3, pac);
+		sz = dtcells(r + i + 3 + pac, 2);
+		if(pci != cpu || sz == 0 || (found == 0 && sz <= *size))
+			continue;
+		*base = cpu;
+		*size = sz;
+		found = 0;
+	}
+	return found;
+}
+
+/*
+ * The DeviceID an MSI controller knows function bdf by: its requester ID
+ * (bus, device, function; segment 0) through the host's msi-map (the
+ * Devicetree binding "pci/pci-msi"): entries of a first requester ID, the
+ * controller's phandle, the first DeviceID and a count, after
+ * msi-map-mask (four cells an entry, a one-cell specifier, as Linux
+ * reads them). With msi-parent instead, the requester ID itself. *ctl is
+ * the controller's node. -1 if the tree says neither, or nothing maps it.
+ */
+int
+pcimsiid(u32 bdf, u64 *id, int *ctl)
+{
+	u32 *map, rid, base, out, n;
+	int len;
+
+	if(node < 0)
+		return -1;
+	rid = bdf & dtpropu32(node, "msi-map-mask", 0xffff);
+	if((map = dtprop(node, "msi-map", &len)) == nil){
+		if((map = dtprop(node, "msi-parent", &len)) == nil || len < 4)
+			return -1;
+		*ctl = dtphandle(be32(map));
+		*id = rid;
+		return 0;
+	}
+	for(int i = 0; i + 4 <= len/4; i += 4){
+		base = be32(map + i);
+		out = be32(map + i + 2);
+		n = be32(map + i + 3);
+		if(rid >= base && rid - base < n){
+			*ctl = dtphandle(be32(map + i + 1));
+			*id = out + (rid - base);
+			return 0;
+		}
+	}
+	return -1;
+}
+
 int
 archpciline(Pcidev *p, int pin, void (*f)(Ureg*, void*), void *arg, char *name)
 {

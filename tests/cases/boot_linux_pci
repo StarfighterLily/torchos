@@ -1,0 +1,15 @@
+# boot_linux_pci: PCI on the Linux Image's path (N11), where no firmware has placed BARs: the kernel places them in the
+# host bridge's windows (its ranges in the device tree), and a virtio disk is driven, by MSI-X through the ITS, as
+# under UEFI.
+boot: linux
+arch: arm64
+cmdline: root=rom
+disk: 1M
+qemu: -device virtio-blk-pci,drive=disk0
+expect: torch: boot linux
+expect: torch: pci: \d+ windows placed
+expect: torch: sdV0: virtio-blk, 2048 sectors of 512 bytes
+---
+read /dev/sdV0/data
+pci
+exit

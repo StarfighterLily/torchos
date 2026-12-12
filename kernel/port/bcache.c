@@ -22,8 +22,8 @@
  * floor kept back from the commit limit, so there are only so many that
  * they'd take about a quarter of it; past that, and when nothing more
  * can be committed, a new block takes the least recently used idle Buf.
- * A Buf whose read or write failed goes to the end of the list, the next
- * to be taken or given back.
+ * A Buf whose read failed goes to the end of the list, the next to be
+ * taken or given back; one whose write behind failed is kept, clean.
  *
  * What's been written may be in the device's own cache. bsync has the
  * file flushed, as a program's fsync would (a wstat that changes nothing):
@@ -642,7 +642,8 @@ bdiscard(Buf *b)
 
 /*
  * A dirty block written behind, held and locked: a write that fails is
- * kept against its device for bsync to report, and the block forgotten.
+ * kept against its device for bsync to report, and the block made clean
+ * (not retried) but kept, with what it holds.
  */
 static void
 writeone(Buf *b)
@@ -655,7 +656,15 @@ writeone(Buf *b)
 		ilock(&bcachelock);
 		if(d->nerr++ == 0)
 			kstrcpy(d->err, up->errstr, sizeof d->err);
-		setbad(b);
+		/*
+		 * Not tried again, but what it holds is still the newest
+		 * there is: a read finds it, not the disk's older copy
+		 * (a journal's committed block, whose home write failed).
+		 * It stays where it is in the list, so it's given back no
+		 * sooner than any other block; once it is, a read gets the
+		 * disk's, but bsync has said by then that the device failed.
+		 */
+		setclean(b);
 		iunlock(&bcachelock);
 		return;
 	}

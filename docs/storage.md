@@ -100,8 +100,10 @@ the device, so that when it returns they are all on the disk itself (and when th
 process holding a `Buf` never calls `bsync`. Whoever writes a dirty block behind takes with it the dirty ones next to it on
 the disk, up to 16 (64 KB) in one transfer; if that fails, each is tried alone. `bahead(dev, blockno, n)` reads blocks
 that will be wanted, those next to each other at once; it never fails, and takes no memory anyone else might want. A write behind that fails is reported by the device's next `bsync` (and a `torch:` line), and the
-block is forgotten rather than retried. A block whose read or write failed goes to the end of the list, the first
-to be given back.
+block isn't retried, but keeps what it holds and its place in the list: a read finds that, the newest there is, not
+the older copy on the disk (whose journal may have committed the newer), until the block is given back as any clean
+one is. Hearth's next `bsync` has said the disk failed by then, and it takes no more changes. A block whose read
+failed is forgotten, and goes to the end of the list, the first to be given back.
 
 A journal needs blocks that are changed but mustn't be written yet. `bpin` gives a block back **pinned**: off the
 dirty list (what it had there isn't written either), passed over by kflush, `bsync` and the dirty limit, and never

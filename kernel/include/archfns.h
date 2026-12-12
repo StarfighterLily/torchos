@@ -95,11 +95,13 @@ int		intrenable(int irq, void (*f)(Ureg*, void*), void *arg, char *name);
 
 /*
  * The same for a message-signalled interrupt (PCI's MSI and MSI-X), which
- * a device raises by writing data to addr: a new source for each call,
- * whose address and data are put in *addr and *data for the device to be
- * given (port/pci.c's pciintrenable does that). -1 if there are no more.
+ * PCI function p raises by writing data to addr: a new source for each
+ * call, whose address and data are put in *addr and *data for the device
+ * to be given (port/pci.c's pciintrenable does that). p matters where the
+ * controller knows a message by its sender (AArch64's ITS). -1 if there
+ * are no more.
  */
-int		intrmsi(void (*f)(Ureg*, void*), void *arg, char *name, u64 *addr, u32 *data);
+int		intrmsi(Pcidev *p, void (*f)(Ureg*, void*), void *arg, char *name, u64 *addr, u32 *data);
 
 /*
  * And for the line PCI device p's pin (0 is INTA#) is wired to, as the
@@ -107,6 +109,14 @@ int		intrmsi(void (*f)(Ureg*, void*), void *arg, char *name, u64 *addr, u32 *dat
  * own device's, and has the device let go of it. -1 if it isn't known.
  */
 int		archpciline(Pcidev *p, int pin, void (*f)(Ureg*, void*), void *arg, char *name);
+
+/*
+ * A memory window the PCI host bridge decodes, for port/pci.c to place
+ * BARs no firmware has placed: kind 0 below 4 GB, 1 above, its bus
+ * addresses the same as the CPU's. -1 if there's none, or firmware places
+ * them (the PC).
+ */
+int		pciwindow(int kind, u64 *base, u64 *size);
 
 /*
  * Power. archpower is /dev/power's facts, a line each beginning with #, at

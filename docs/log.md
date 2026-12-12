@@ -18,7 +18,7 @@ What was done, what was found, and what moved, milestone by milestone, newest la
 | N8 Lantern | Done: QEMU (its VGA, virtio-gpu, virtio-input) and VirtualBox (its VGA), BIOS and UEFI: `#v` (the screen as a file and a segment, modes, blanking), `#m` (the wheel, absolute devices, the console's cursor, `pointerctl`); `libgfx` with fonts and PNG, checked on the host; `lantern`, `clock`, `img`, `screenshot`, `wintest`; Flare's `os_wm` and `os_wm2` in native form, with screenshots; `/adm/lantern`. a proportional font, Unifont behind every font, and every image carrying the notices its third-party parts ask for. **Owed**: `touch` (N12); the backlight (N10) |
 | N9 USB | Done: QEMU (its xHCI: keyboard, mouse, tablet, disk, network adapter, hubs, each unplugged in use) and VirtualBox (its xHCI: keyboard, disk, tablet; it has no USB network adapter), BIOS and UEFI: xHCI, `#u`, `libusb`, `usb/start kb mouse disk ether hub probe`; `kbdin`, `mousein`, `sdctl`, `nic`; the root on a USB disk. **Owed**: isochronous endpoints; SuperSpeed hubs; CLEAR_TT_BUFFER; keyboards' lights; disks with several units; a real adapter of NCM's; OHCI and EHCI with N10's laptop |
 | N10 The old laptop | **Done** ([hw/laptop.md](hw/laptop.md), runs 1 to 4): erratum 665 and the MTRRs; uACPI (INTx, power off, the button, `/dev/power`, the backlight); RTL8168; EHCI and OHCI; `inst`; `debug=step`, `debug=early`. `pair` moved to N13 |
-| N11 AArch64 | **In progress**: QEMU's `virt` by UEFI (Limine on EDK2) and as a Linux Image (`-kernel`, from EL2 too), 1 and 4 CPUs, GICv2 and v3; every case passes there or is skipped saying why. **Owed**: MSI (the ITS), BARs on the Linux path, the `usb_ohci` flake |
+| N11 AArch64 | **In progress**: QEMU's `virt` by UEFI (Limine on EDK2) and as a Linux Image (`-kernel`, from EL2 too), 1 and 4 CPUs, GICv2 and v3; every case passes there or is skipped saying why; MSI by the GICv3's ITS or a GICv2m frame; BARs placed on the Linux path. `torture all` at 4 CPUs. **Owed**: `test-vbox` on the new toolchain; bridges' windows on the Linux path |
 | N12 The phone | **Deferred** until a phone that unlocks and enters AArch64: none of the three on hand does ([hw/phones.md](hw/phones.md)). Rehearsed in QEMU meanwhile (roadmap.md, N12) |
 | N13 onwards | Not started |
 
@@ -2806,3 +2806,66 @@ host as it is", rewritten):
 
 ### Next
 - `test-vbox` wasn't run on the new toolchain: before N11 is called done.
+
+## 2026-12-12: N11, MSI and the Linux path's BARs; the block cache keeps a failed write
+
+### Done
+
+- **MSI on AArch64** (`arm64/its.c`): the GICv3's ITS (IHI 0069H), each message an LPI, and a GICv2m frame where
+  there's no ITS (a GICv2, as `virt` has), each an SPI. The ITS's tables are made at the first MSI, after PCI's walk
+  has found every device: a command queue, a device table as big as the DeviceIDs found, a collection, a page of ITT a
+  device, and on the first CPU's redistributor the LPIs' configuration and pending tables; every LPI to that CPU, as
+  SPIs go. Its registers are mapped at boot (`msiinit`, from `gicinit`), since `intrmsi` holds a spin lock and a
+  mapping may mean a shootdown. 256 LPIs at most. `intrmsi` takes the `Pcidev` now (archfns.h): the ITS knows a
+  device by its requester ID, made a DeviceID by the host's `msi-map` (`arm64/pci.c`'s `pcimsiid`). Every virtio
+  device on AArch64 is on MSI-X now, as on x86-64.
+- **BARs on the Linux path**: `port/pci.c`'s `pciplace` puts every memory BAR no firmware placed into a window the
+  architecture names (`pciwindow`, archfns.h: AArch64's from the host's `ranges`, where PCI and CPU addresses are the
+  same; the PC has none), naturally aligned, above any BAR already there, 64-bit ones above 4 GB where there's room.
+  The first bus only (no bridge's windows), and no I/O BARs. A virtio disk is driven on that path (`boot_linux_pci`).
+- **Cases**: `pci_intr` runs on AArch64 too (its own `expect@arm64:` lines); `pci_intr_gicv2`; `boot_linux_pci`;
+  `hearth_lost`. `sd_virtio`'s AArch64 transcript says `irq msix`.
+
+### Found
+
+- **The `usb_ohci` flake, and `usb_ehci`'s under UEFI, was the block cache forgetting a block whose write behind
+  failed.** A `sync` commits Hearth's journal and leaves the committed blocks dirty for `kflush` to write home within
+  5 s. When the disk was unplugged before that, those writes failed, and `writeone` dropped the blocks (`setbad`):
+  the next `cp` or `cat` that needed one went to the dead disk. Whether it did depended on where `kflush`'s 5 s fell
+  against the unplug. Worse, on a disk that refuses one sector's write and still reads, the next read got the home
+  copy from before the journal's commit. A failed write is now made clean and kept, in its place in the list
+  (storage.md, "The block cache", changed): reads see the newest there is until it's given back as any clean block
+  is, and by then Hearth's next `bsync` has said the device failed and Hearth takes no more changes. `hearth_lost`
+  makes it certain (its disk a file in `/tmp`, `ramfs` killed on the same line as the `sync`): the old rule fails it
+  every time. `sd_bcache` checked the old rule on purpose; it now shows the block's copy and the disk's side by side.
+- QEMU's `virt` gives `msi-map = <0 &its 0 0x10000>` for the ITS and for the v2m frame alike; the frame's SPIs are
+  80 to 143. Its ITS snoops (reads back inner shareable); real GICs may not, for some tables and not others (Linux
+  has quirks for GIC-600 integrations), so each table's register is read back on its own and the CPU's writes to
+  the ones that don't snoop are cleaned to memory.
+- `pci_intr`'s spare vectors went to whatever function the loop before had left in `p` (the host bridge): harmless on
+  x86-64, which ignores the device, and on AArch64 it would have been nil on a machine with no function lacking MSI.
+  They go to the virtio device now.
+- The kernel review found the LPI configuration byte without its RES1 bit, `msi-map`'s controller ignored, no
+  wait for `GITS_CTLR.Quiescent`, a stalled command queue retried for a second each time, 64-bit enum constants, and
+  the kept block first in line to be given back (it was moved to the end of the list): all fixed.
+
+### Accepted for now
+
+- The ITS's device table is flat and at most 256 pages of 4 KB (an indirect table is the way past: DeviceIDs above
+  about 131,071 with 8-byte entries); one ITS, the first; LPIs only to the first CPU.
+- `hearth_lost` fails if `kflush` runs in the moment between `echo sync` and `kill ramfs` on the same line (the
+  home blocks would reach the disk first). Not seen.
+
+### Results
+
+- Before: `test-all` 237 passed, 1 failed (`usb_ehci` under UEFI, the flake above), 8 skipped.
+- After: `test-all` 240 passed, 0 failed, 12 skipped (AArch64's); `test-smp` 120 passed, 6 skipped;
+  `make test ARCH=arm64` 110 passed, 0 failed, 16 skipped. `time_clock` on AArch64 ran out of time once, in a run
+  before the last, the output cut short after boot, and passed three times alone (as it has under load before).
+- `torture all` on AArch64 by hand (`qemu.py --arch arm64 --smp 4`, root=rom): passes, its status empty.
+- Budget: `port/` 27,953 of 30,000; `arm64/` 3,672 of 8,000.
+
+### Next
+
+N11: `test-vbox` on the new toolchain (the AHCI change of 2026-12-03 and this
+cache change both touch VirtualBox's disk). Then N11 is done, and N13.

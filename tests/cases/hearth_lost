@@ -1,0 +1,18 @@
+# hearth_lost: Hearth whose disk goes just after a commit (N5; the block cache's rule from N11). The disk is a file in
+# /tmp, whose ramfs is killed at once, so the commit's blocks are still to be written home when it goes; the cache's
+# flush, within 5 s, finds it gone (the torch: lines) and keeps what those blocks hold, the newest there is: the file
+# and its directory are read back from the cache, not an error (nor the disk's older copy); the next change is
+# refused, once the sync has found the disk gone; detaching says so.
+cmdline: root=rom
+expect: torch: bcache: block \d+: i/o on hungup channel
+---
+mkhearth -s 4M -n lost /tmp/lost.img
+echo attach lost /tmp/lost.img >'#H/ctl'
+mkdir '#H/lost/d'; echo hello >'#H/lost/d/f'; ls '#H/lost/d'; echo sync lost >'#H/ctl'; kill ramfs
+sleep 6
+cat '#H/lost/d/f'
+ls '#H/lost/d'
+echo sync lost >'#H/ctl'
+echo more >'#H/lost/d/g'
+echo detach lost >'#H/ctl'
+exit

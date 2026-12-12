@@ -1,0 +1,8 @@
+Torch arm64
+Torch: light it and see.
+% read /dev/sdV0/data
+sector 0
+% pci
+0.0.0 06.00.00 1b36/0008  host bridge
+0.1.0 01.00.00 1af4/1001  scsi  irq msix  sdV0
+% exit

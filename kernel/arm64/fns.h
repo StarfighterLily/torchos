@@ -57,12 +57,24 @@ u32	gicack(void);			/* the interrupt being taken, or Gicspurious */
 void	giceoi(u32);
 void	gicsgi(int cpu, int sgi);
 int	gicsetaff(int cpu, u64 aff);	/* which CPU machno is, for SGIs and routing; -1 if it can't be reached */
+u32	gicintid(u32 iar);		/* the interrupt ID in what gicack said */
+int	gicversion(void);
+u32	gicdtyper(void);
+uchar*	gicredist(int cpu, u64 *pa);	/* v3: the CPU's redistributor; nil on v2 */
 enum {
+	Lpibase	= 8192,			/* the first LPI's ID */
+	Nlpi	= 256,			/* LPIs its.c gives out */
 	Gicspurious = 1023,
 	Sgiresched = 0,			/* software-generated interrupts: there's something to run */
 	Sgitlb	= 1,			/* flush the TLB */
 	Sgistop	= 2,			/* archstop */
 };
+
+/* its.c */
+void	msiinit(void);			/* the ITS's or v2m frame's registers, from gicinit */
+
+/* pci.c */
+int	pcimsiid(u32 bdf, u64 *id, int *ctl);	/* the DeviceID an MSI controller (*ctl, its node) knows a function by; -1 */
 
 /* timer.c */
 void	clockinit(void);

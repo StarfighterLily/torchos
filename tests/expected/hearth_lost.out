@@ -1,0 +1,18 @@
+Torch x86_64
+Torch: light it and see.
+% mkhearth -s 4M -n lost /tmp/lost.img
+% echo attach lost /tmp/lost.img >'#H/ctl'
+% mkdir '#H/lost/d'; echo hello >'#H/lost/d/f'; ls '#H/lost/d'; echo sync lost >'#H/ctl'; kill ramfs
+f
+% sleep 6
+% cat '#H/lost/d/f'
+hello
+% ls '#H/lost/d'
+f
+% echo sync lost >'#H/ctl'
+echo: write error: i/o on hungup channel
+% echo more >'#H/lost/d/g'
+rc: #H/lost/d/g: hearth: file system damaged; remount it
+% echo detach lost >'#H/ctl'
+echo: write error: i/o on hungup channel
+% exit
