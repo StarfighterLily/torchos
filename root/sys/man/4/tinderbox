@@ -13,6 +13,13 @@ tinderbox \- the key agent
 .B -m
 .I mtpt
 ]
+.br
+.B tinderbox
+[
+.B -k
+.I dir
+]
+.B -p
 .SH DESCRIPTION
 .I Tinderbox
 holds this machine's X25519 key pair and the public keys of the machines it's paired with,
@@ -78,11 +85,42 @@ With no key there,
 makes one from
 .B /dev/random
 and keeps it there; if it can't, the key and the pairings made last only as long as it does, and it says so.
+.PP
+The key in
+.B machine
+is kept in the clear, or sealed under the owner's passphrase: with Argon2id (64 MB, three passes) the passphrase
+makes a key, which seals the private key with XChaCha20-Poly1305.
+When it's sealed,
+.I tinderbox
+asks for the passphrase on the console as it starts, unseen and not kept in the history, three times at most.
+Given none (an empty line, the input's end, an interrupt), it ends, and the machine runs without sealed links.
+.PP
+.B -p
+asks for a new passphrase twice, seals the store's key under it, and ends; given none, the key is kept in the clear
+again.
+It asks first for the passphrase the key has now, if it has one, and makes a key if the store has none.
+The running
+.IR tinderbox ,
+if there is one, has the key already and goes on.
+The new
+.B machine
+is written beside the old as
+.B machine.new
+and then put in its place; one found alone is read as
+.BR machine .
+.SH EXAMPLE
+.EX
+% tinderbox -p
+new passphrase (none to keep it in the clear):
+again:
+the key is sealed under the passphrase
+.EE
 .SH SOURCE
 .B cmd/tinderbox.c
 .SH SEE ALSO
 .IR pair (1),
 .IR sec (2),
 .B docs/network.md
-.SH BUGS
-The key is kept in the clear: there's no passphrase yet.
+.SH DIAGNOSTICS
+.B no passphrase
+is the exit status when none was given.

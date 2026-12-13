@@ -20,7 +20,7 @@ What was done, what was found, and what moved, milestone by milestone, newest la
 | N10 The old laptop | **Done** ([hw/laptop.md](hw/laptop.md), runs 1 to 4): erratum 665 and the MTRRs; uACPI (INTx, power off, the button, `/dev/power`, the backlight); RTL8168; EHCI and OHCI; `inst`; `debug=step`, `debug=early`. `pair` moved to N13 |
 | N11 AArch64 | **Done**: QEMU's `virt` by UEFI (Limine on EDK2) and as a Linux Image (`-kernel`, from EL2 too), 1 and 4 CPUs, GICv2 and v3; every case passes there or is skipped saying why; MSI by the GICv3's ITS or a GICv2m frame; BARs placed on the Linux path. `torture all` at 4 CPUs; x86-64 unchanged in VirtualBox (BIOS, EFI). **Owed**: bridges' windows and spin-table on the Linux path; an indirect ITS device table; LPIs to CPUs other than the first |
 | N12 The phone | **Deferred** until a phone that unlocks and enters AArch64: none of the three on hand does ([hw/phones.md](hw/phones.md)). Rehearsed in QEMU meanwhile (roadmap.md, N12) |
-| N13 Pairing, Ash, audio, TLS | **Begun**: Monocypher and `libsec` (Noise XX and KK, checked against cacophony's vectors); `tinderbox`, `pair`, `seal`, sealed `import`/`export`, `carry`, on one machine over the loopback. **Owed**: two VMs paired; the passphrase (Argon2); finding peers by broadcast; `carry`'s status, interrupts and window; Ash; `#A`; TLS; the ports |
+| N13 Pairing, Ash, audio, TLS | **Begun**: Monocypher and `libsec` (Noise XX and KK, checked against cacophony's vectors); `tinderbox` (its key sealed under a passphrase, Argon2id), `pair`, `seal`, sealed `import`/`export`, `carry` (status, interrupts); two VMs paired, and the laptop with a VM for real ([hw/laptop.md](hw/laptop.md), run 5). **Owed**: finding peers by broadcast; `carry`'s window; Ash; `#A`; TLS; the ports |
 | N14 onwards | Not started |
 
 ## 2026-11-16: N0, and the first part of N1
@@ -3025,3 +3025,55 @@ Then the passphrase (Argon2) on the key, carry's exit status and interrupts, Ash
 ### Next
 
 The passphrase on Tinderbox's key (Argon2id, already in libsec and checked against its RFC); then Ash, `#A`, TLS.
+
+## 2026-12-13: N13, the laptop paired with a VM; the passphrase on Tinderbox's key
+
+### Done
+
+- **The laptop and a VM, for real** ([hw/laptop.md](hw/laptop.md), run 5): `faf04df`'s live image on the laptop over
+  its RTL8168, the same build in QEMU on the PC with ports 17019 and 17020 forwarded to it. They paired (979829 on
+  both), each imported the other's `/dev` (the laptop's `power` read from the VM), each carried commands and a shell to
+  the other, ^C typed at either machine's keyboard ending only the carried command; forgotten, the laptop was refused.
+  N13's "Done when" for pairing is met on real hardware; the phone didn't get that far.
+- **The passphrase** (docs/network.md, "Pairing"; tinderbox(4)): `/adm/keys/machine` is `clear` and the key, or
+  `argon2id`, blocks, passes, salt, nonce and the key sealed with XChaCha20-Poly1305 under Argon2id's key (64 MB, three
+  passes: RFC 9106's second recommended choice in one lane). Tinderbox asks for it on the console as it starts, with
+  echo and history off, three tries; none given (an empty line, ^D, ^C), it ends with `no passphrase`. `tinderbox -p`
+  sets or changes it (none: the clear again), writing `machine.new` and renaming it over `machine`; `machine.new` alone
+  is read as `machine`. Argon2 runs in a child, so its 64 MB go back when it ends.
+- **rc**: after ^C, a child that ended (and so had the note too) keeps its own status; `interrupt` only replaces a
+  true status when no program ended to say (rc(1), "Interrupts"). Plan 9's rc never replaced it.
+- Case `tinderbox_pass`: sealed, asked again, a wrong one, none, two that differ, a change, the clear again, ^C at the
+  prompt leaving echo and history on, a line that isn't a key refused before anything's asked, `machine.new` read.
+
+### Found
+
+- **After `exit` from a carried shell where ^C had been typed, the caller's `$status` said `interrupt`**, and
+  `pair_two` had recorded it so. The console sends ^C to the group of whoever last opened it to read, which under carry
+  is the caller's own group, so the caller's rc had the note too, and put `interrupt` over carry's empty status. A
+  local `rc -i` inside rc did the same. The far shell was fine.
+- Torch's rc `~` doesn't match `~ $x $k` where both are the same two-word list (`no match`): compare a word,
+  `~ $x(2) $k(2)`, as `pair_loop` does.
+- `/n/t` isn't a directory on the live root: a case mounts a server on one it makes (`mkdir /tmp/t`).
+- Argon2id at 64 MB and three passes is cheap enough under QEMU's emulation: `tinderbox_pass`, eight derivations
+  and the boot, takes 30 s.
+- From the PC, QEMU's `hostfwd` was enough for the laptop to call the VM: Windows' firewall (Public profile, inbound
+  blocked) let it through. The VM's user networking reaches the LAN through the PC.
+
+### Accepted for now
+
+- A ^C at Tinderbox's prompt during `/lib/startup` ends the rest of startup too (it runs in init's note group), as a
+  ^C during anything else startup runs does.
+- Nothing asks for a passphrase at install (`inst`): it's set afterwards with `tinderbox -p`.
+
+### Results
+
+- Before: `test-all` 248 passed, 0 failed, 12 skipped.
+- After: `test-all` 250 passed, 0 failed, 12 skipped; `make test ARCH=arm64` 115 passed, 0 failed, 16 skipped.
+- Re-recorded, the diff read: `pair_two`'s one line (`carried, status .`); `tinderbox_pass` new.
+- Budget unchanged (no kernel change): `port/` 27,953, `x86_64/` 4,299, `arm64/` 3,672. `test-vbox` not run: nothing
+  in the kernel or the drivers changed.
+
+### Next
+
+Ash (storage.md): the arena, the index, `ash snap`, `yesterday`; then `#A`, TLS.

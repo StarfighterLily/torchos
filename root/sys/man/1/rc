@@ -212,6 +212,10 @@ is
 Each program runs in a child with its own copy of the file descriptors and the environment.
 .SS Interrupts
 ^C stops the command in front (rc and it share a note group), waits for it, and drops the rest of the line;
+.B $status
+is the command's, which had the note too (a program that catches it may end well), or
+.B interrupt
+if no program ended to say;
 .B &
 commands go on. At the prompt, ^C throws away the line being typed.
 .SS Built-in commands

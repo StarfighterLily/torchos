@@ -93,8 +93,8 @@ torch: init
 - It boots from the stick by its firmware's native mode (and by the other, if it has both), on all its CPUs.
 - The keyboard and touchpad (or a USB mouse) work in the console and in Lantern, at the panel's resolution.
 - Torch reads the internal disk's partition table and never writes it.
-- The wired network gets an address by DHCP; `hget` fetches a page. (`pair` with a VM is N13's, where `pair` is built;
-  `import` of a VM's files is worth a try on the laptop meanwhile, but isn't needed for this.)
+- The wired network gets an address by DHCP; `hget` fetches a page. (`pair` with a VM is N13's, where `pair` is built:
+  done in [hw/laptop.md](hw/laptop.md), run 5, with `import` and `carry` both ways.)
 - Torch installs to a second USB stick or disk (`inst`), boots from it, survives a pulled plug with `hearthck` clean.
 - With uACPI: the power button and `power off` turn it off; the battery shows in `/dev/power`; the lid is seen.
 - `torture all` passes on it.

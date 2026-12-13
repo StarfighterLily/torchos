@@ -28,6 +28,7 @@ static Ended ended[Nended];
 static int nended;
 
 static char *lastmsg;	/* waitfor's: malloc'd */
+static int heard;	/* a child ended after ^C came, and its status says what it made of it */
 
 /* note a child's end for a later waitfor; the oldest is dropped when full */
 static void
@@ -69,6 +70,7 @@ waitfor(int pid)
 			memmove(ended + i, ended + i + 1, (nended - i - 1) * sizeof ended[0]);
 			nended--;
 			setstatus(lastmsg);
+			heard |= interrupted;
 			return 0;
 		}
 	for(;;){
@@ -82,6 +84,7 @@ waitfor(int pid)
 		if(w->pid == pid){
 			setlast(w->msg);
 			setstatus(w->msg);
+			heard |= interrupted;
 			free(w);
 			return 0;
 		}
@@ -131,16 +134,25 @@ dofork(int flags)
 	return pid;
 }
 
-/* after a command: if ^C came, give up on what's left of this one */
+/*
+ * After a command: if ^C came, give up on what's left of this one. A
+ * child that ended after it had the note too, so its status stands (a
+ * program that catches interrupt, as carry and ed do, may end well);
+ * with none, a true status becomes interrupt.
+ */
 static void
 checkintr(void)
 {
+	int h;
+
+	h = heard;
+	heard = 0;
 	if(!interrupted)
 		return;
 	interrupted = 0;
 	if(!interactive)
 		exits("interrupt");
-	if(truestatus())
+	if(truestatus() && !h)
 		setstatus("interrupt");
 	abandon();
 }

@@ -182,7 +182,12 @@ standing between the two screens.
 
 1. Each machine has a long-term X25519 key pair, made at install (or first boot) and kept by Tinderbox in
    `/adm/keys/machine`, encrypted under a key derived from the owner's passphrase with Argon2 (D10). With no
-   passphrase set, it's stored in the clear and the machine is only as safe as its disk.
+   passphrase set, it's stored in the clear and the machine is only as safe as its disk. As built: Argon2id with
+   64 MB and three passes (RFC 9106's second recommended choice, in one lane: Monocypher runs lanes one after another
+   anyway), a random 16-byte salt, and XChaCha20-Poly1305 with a random nonce sealing the key; the line keeps the
+   parameters, so they can grow. The derivation runs in a child of Tinderbox, whose 64 MB go when it ends.
+   `tinderbox -p` sets or changes the passphrase (none: the clear again); a sealed key's passphrase is asked for on
+   the console as Tinderbox starts, and with none given it ends and the machine has no sealed links.
 2. `pair` on both machines: one with no address waits for the other's call, on TCP port 17020 (`pair` in `ndb`); the
    other is given its address. (Finding each other on the same LAN by a UDP broadcast on port 17019 is to come.)
    They run a Noise `XX` handshake: each learns the other's public key and name (the second and third messages'

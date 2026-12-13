@@ -8,6 +8,7 @@
  * tinderbox: the key agent (docs/network.md, "Tinderbox"; tinderbox(4)).
  *
  *	tinderbox [-k dir] [-s name] [-m mtpt]
+ *	tinderbox [-k dir] -p
  *
  * Holds this machine's X25519 key pair and its peers' public keys, and
  * does the handshakes that need the private key, which never leaves it:
@@ -16,7 +17,9 @@
  * peers. It's posted as /srv/tinderbox and mounted at /n/keys unless told
  * otherwise.
  *
- * As built the key is kept in the clear (passphrases are to come).
+ * machine is "clear" and the private key, or "argon2id", Argon2's blocks
+ * and passes, and the salt, nonce and sealed key: sealed under the owner's
+ * passphrase, which is asked for on the console at the start. -p sets it.
  */
 
 enum {
@@ -24,6 +27,16 @@ enum {
 	Maxmsg		= 1024,		/* a handshake's message */
 	Rpclen		= 2*Maxmsg + 64,
 	Ctllen		= 256,
+
+	/* the passphrase's key (RFC 9106, section 4, the second recommended option, in one lane) */
+	Kdfblocks	= 65536,	/* KB: 64 MB */
+	Kdfpasses	= 3,
+	Kdfmaxblocks	= 1<<20,	/* what's read from machine: 1 GB at most */
+	Kdfmaxpasses	= 64,
+	Saltlen		= 16,
+	Noncelen	= 24,		/* XChaCha20's */
+	Maxpass		= 256,
+	Tries		= 3,
 
 	Qroot		= 0,
 	Qkey,
@@ -71,7 +84,7 @@ static uchar prologue[] = "torch";
 static void
 usage(void)
 {
-	fprint(2, "usage: tinderbox [-k dir] [-s name] [-m mtpt]\n");
+	fprint(2, "usage: tinderbox [-k dir] [-s name] [-m mtpt]\n       tinderbox [-k dir] -p\n");
 	exits("usage");
 }
 
@@ -195,16 +208,226 @@ loadpeers(void)
 			addpeer(f[0], key, f[2]);
 }
 
-/* the machine's key: the store's, or a new one, kept there if it can be */
+/*
+ * The passphrase's key: Argon2id (RFC 9106) over it and the salt. Run in
+ * a child, so that its work area, blocks KB, goes back when it ends
+ * rather than staying in Tinderbox's heap. 0, or -1 if it couldn't be.
+ */
+static int
+passkey(uchar *key, char *pass, uchar *salt, u32 blocks, u32 passes)
+{
+	crypto_argon2_config c = {CRYPTO_ARGON2_ID, blocks, passes, 1};
+	crypto_argon2_inputs in = {(uchar*)pass, salt, strlen(pass), Saltlen};
+	Waitmsg *w;
+	void *work;
+	int p[2], pid, n, k;
+
+	if(pipe(p) < 0)
+		return -1;
+	switch(pid = rfork(RFPROC|RFFDG)){
+	case -1:
+		close(p[0]);
+		close(p[1]);
+		return -1;
+	case 0:
+		close(p[0]);
+		if((work = malloc(blocks*1024)) == nil)
+			exits("no memory");
+		crypto_argon2(key, Keylen, work, c, in, crypto_argon2_no_extras);
+		k = write(p[1], key, Keylen);
+		crypto_wipe(key, Keylen);
+		exits(k == Keylen ? nil : "write");
+	}
+	close(p[1]);
+	for(n = 0; n < Keylen && (k = read(p[0], key+n, Keylen-n)) > 0; n += k)
+		;
+	close(p[0]);
+	while((w = wait()) != nil && w->pid != pid)
+		free(w);
+	if(n != Keylen)
+		werrstr("argon2's child: %s", w != nil ? w->msg : "lost");
+	free(w);
+	return n == Keylen ? 0 : -1;
+}
+
+/* the line kept in machine: priv in the clear, or sealed under pass (XChaCha20-Poly1305); nil if it can't be */
+static char*
+keyline(char *pass)
+{
+	uchar salt[Saltlen], nonce[Noncelen], k[Keylen], box[Keylen+Taglen];
+	char hsalt[2*Saltlen+1], hnonce[2*Noncelen+1], hbox[2*sizeof box+1], *s;
+
+	enc16(hbox, sizeof hbox, priv, Keylen);
+	if(pass == nil || pass[0] == 0){
+		s = smprint("clear %s\n", hbox);
+		crypto_wipe(hbox, sizeof hbox);
+		return s;
+	}
+	if(genrandom(salt, Saltlen) < 0 || genrandom(nonce, Noncelen) < 0
+	|| passkey(k, pass, salt, Kdfblocks, Kdfpasses) < 0)
+		return nil;
+	crypto_aead_lock(box, box+Keylen, k, nonce, nil, 0, priv, Keylen);
+	crypto_wipe(k, sizeof k);
+	enc16(hsalt, sizeof hsalt, salt, Saltlen);
+	enc16(hnonce, sizeof hnonce, nonce, Noncelen);
+	enc16(hbox, sizeof hbox, box, sizeof box);
+	return smprint("argon2id %d %d %s %s %s\n", Kdfblocks, Kdfpasses, hsalt, hnonce, hbox);
+}
+
+/*
+ * priv from a sealed line's fields: 0; -1 if pass isn't the one it was
+ * sealed under; -2 if it isn't a sealed key. With no pass, only whether
+ * it is one: 0 or -2.
+ */
+static int
+openkey(char **f, char *pass)
+{
+	uchar salt[Saltlen], nonce[Noncelen], k[Keylen], box[Keylen+Taglen];
+	long blocks, passes;
+	int r;
+
+	blocks = strtol(f[1], nil, 10);
+	passes = strtol(f[2], nil, 10);
+	if(blocks < 8 || blocks > Kdfmaxblocks || passes < 1 || passes > Kdfmaxpasses
+	|| dec16(salt, sizeof salt, f[3], strlen(f[3])) != Saltlen
+	|| dec16(nonce, sizeof nonce, f[4], strlen(f[4])) != Noncelen
+	|| dec16(box, sizeof box, f[5], strlen(f[5])) != sizeof box)
+		return -2;
+	if(pass == nil)
+		return 0;
+	if(passkey(k, pass, salt, blocks, passes) < 0)
+		sysfatal("%r");
+	r = crypto_aead_unlock(priv, box+Keylen, k, nonce, nil, 0, box, Keylen);
+	crypto_wipe(k, sizeof k);
+	return r == 0 ? 0 : -1;
+}
+
+static void
+passnote(void *u, char *note)
+{
+	USED(u);
+	noted(strcmp(note, "interrupt") == 0 ? NCONT : NDFLT);
+}
+
+/*
+ * A line typed at the console with echo and history off, its newline
+ * gone (what's past max is dropped): its length, or -1 at the input's
+ * end or an interrupt. The console's settings are put back as they were.
+ */
+static int
+readpass(char *prompt, char *pass, int max)
+{
+	char buf[128], *echo, *hist;
+	int cons, ctl, n, k, i, done;
+
+	if((cons = open("/dev/cons", ORDWR)) < 0)
+		return -1;
+	echo = "on";
+	hist = "on";
+	if((ctl = open("/dev/consctl", ORDWR)) >= 0){
+		if((n = read(ctl, buf, sizeof buf - 1)) > 0){
+			buf[n] = 0;
+			if(strstr(buf, "echo off") != nil)
+				echo = "off";
+			if(strstr(buf, "history off") != nil)
+				hist = "off";
+		}
+		fprint(ctl, "echo off");
+		fprint(ctl, "history off");
+	}
+	notify(passnote);
+	fprint(cons, "%s", prompt);
+	n = 0;
+	for(done = 0; !done; ){
+		if((k = read(cons, buf, sizeof buf)) <= 0){
+			n = -1;
+			break;
+		}
+		for(i = 0; i < k && !done; i++)
+			if(buf[i] == '\n')
+				done = 1;
+			else if(n < max-1)
+				pass[n++] = buf[i];
+	}
+	crypto_wipe(buf, sizeof buf);
+	notify(nil);
+	if(n >= 0)
+		pass[n] = 0;
+	fprint(cons, "\n");
+	if(ctl >= 0){
+		fprint(ctl, "echo %s", echo);
+		fprint(ctl, "history %s", hist);
+		close(ctl);
+	}
+	close(cons);
+	return n;
+}
+
+/* priv from a sealed line, asking for the passphrase: Tries tries; giving up ends tinderbox */
+static void
+unseal(char **f)
+{
+	char pass[Maxpass];
+	int i, r;
+
+	if(openkey(f, nil) < 0)
+		sysfatal("%s/machine: not a key this tinderbox knows", store);
+	for(i = 0; i < Tries; i++){
+		if(readpass("passphrase for this machine's key: ", pass, sizeof pass) <= 0){
+			fprint(2, "tinderbox: no passphrase: no sealed links\n");
+			exits("no passphrase");
+		}
+		r = openkey(f, pass);
+		crypto_wipe(pass, sizeof pass);
+		if(r == 0)
+			return;
+		fprint(2, "tinderbox: that isn't the passphrase\n");
+	}
+	sysfatal("no key: the passphrase was wrong %d times", Tries);
+}
+
+/*
+ * The line in machine, or in machine.new if a change of passphrase was cut
+ * short after machine went: its fields, into buf, or 0 if there's neither.
+ */
+static int
+readkey(char *buf, int max, char **f, int nf)
+{
+	if(readfile("machine", buf, max) == nil && readfile("machine.new", buf, max) == nil)
+		return 0;
+	return tokenize(buf, f, nf);
+}
+
+/* line as machine: written beside it, then put in its place, so that one or the other is whole */
+static int
+keepkey(char *line)
+{
+	char path[256];
+	Dir d;
+
+	if(writefile("machine.new", line, 0600) < 0)
+		return -1;
+	snprint(path, sizeof path, "%s/machine", store);
+	remove(path);
+	snprint(path, sizeof path, "%s/machine.new", store);
+	nulldir(&d);
+	d.name = "machine";
+	return dirwstat(path, &d);
+}
+
+/* the machine's key: the store's (asking for its passphrase if it's sealed), or a new one, kept there if it can be */
 static void
 loadkey(void)
 {
-	char buf[256], *f[3], line[16 + 2*Keylen];
-	int fd;
+	char buf[512], *f[7], *line;
+	int n, fd;
 
-	if(readfile("machine", buf, sizeof buf) != nil){
-		if(tokenize(buf, f, nelem(f)) != 2 || strcmp(f[0], "clear") != 0
-		|| dec16(priv, Keylen, f[1], strlen(f[1])) != Keylen)
+	if((n = readkey(buf, sizeof buf, f, nelem(f))) != 0){
+		if(n == 2 && strcmp(f[0], "clear") == 0 && dec16(priv, Keylen, f[1], strlen(f[1])) == Keylen)
+			;
+		else if(n == 6 && strcmp(f[0], "argon2id") == 0)
+			unseal(f);
+		else
 			sysfatal("%s/machine: not a key this tinderbox knows", store);
 		keptkey = 1;
 	}else{
@@ -212,16 +435,45 @@ loadkey(void)
 			sysfatal("genrandom: %r");
 		if((fd = create(store, OREAD, DMDIR|0700)) >= 0)	/* the first time: /adm/keys */
 			close(fd);
-		strcpy(line, "clear ");
-		enc16(line+6, sizeof line - 6, priv, Keylen);
-		strcat(line, "\n");
-		keptkey = writefile("machine", line, 0600) == 0;
-		crypto_wipe(line, sizeof line);
+		line = keyline(nil);
+		keptkey = keepkey(line) == 0;
+		crypto_wipe(line, strlen(line));
+		free(line);
 		if(!keptkey)
 			fprint(2, "tinderbox: can't keep the key in %s: it and the pairings made go when tinderbox does\n", store);
 	}
 	crypto_wipe(buf, sizeof buf);
 	crypto_x25519_public_key(pub, priv);
+}
+
+/* -p: the store's key sealed under a new passphrase, or in the clear with none */
+static void
+newpass(void)
+{
+	char pass[Maxpass], again[Maxpass], *line;
+
+	loadkey();
+	if(!keptkey)
+		sysfatal("no key in %s to seal", store);
+	if(readpass("new passphrase (none to keep it in the clear): ", pass, sizeof pass) < 0)
+		exits("no passphrase");
+	if(pass[0] != 0){
+		if(readpass("again: ", again, sizeof again) < 0)
+			exits("no passphrase");
+		if(strcmp(pass, again) != 0)
+			sysfatal("the two weren't the same: nothing changed");
+	}
+	line = keyline(pass);
+	crypto_wipe(pass, sizeof pass);
+	crypto_wipe(again, sizeof again);
+	if(line == nil)
+		sysfatal("can't seal the key: %r");
+	if(keepkey(line) < 0)
+		sysfatal("can't keep the key in %s: %r", store);
+	print("%s\n", line[0] == 'c' ? "the key is kept in the clear" : "the key is sealed under the passphrase");
+	crypto_wipe(line, strlen(line));
+	free(line);
+	exits(nil);
 }
 
 static void
@@ -594,8 +846,10 @@ void
 main(int argc, char **argv)
 {
 	char *name, *mtpt;
+	int setpass;
 
 	argv0 = "tinderbox";
+	setpass = 0;
 	name = "tinderbox";
 	mtpt = "/n/keys";
 	ARGBEGIN{
@@ -608,11 +862,16 @@ main(int argc, char **argv)
 	case 'm':
 		mtpt = EARGF(usage());
 		break;
+	case 'p':
+		setpass = 1;
+		break;
 	default:
 		usage();
 	}ARGEND
 	if(argc != 0)
 		usage();
+	if(setpass)
+		newpass();
 	loadsysname();
 	loadkey();
 	loadpeers();

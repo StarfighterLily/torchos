@@ -1,0 +1,68 @@
+# tinderbox_pass: the passphrase on Tinderbox's key (N13; docs/network.md, "Pairing"; tinderbox(4)), with a store in
+# /tmp. A key made in the clear is sealed by -p (asked twice, unseen); started again, Tinderbox asks for it and has the
+# same key, a wrong one asked again; none given, it ends; two that differ change nothing; a change of passphrase, then
+# the clear again; ^C at the prompt gives up and leaves the console's echo and history on; a line that isn't a sealed
+# key is refused before anything's asked; machine.new is read when a change was cut short after machine went.
+cmdline: root=rom nonet
+timeout: 180
+---
+mkdir /tmp/k /tmp/t; tinderbox -k /tmp/k -s t -m /tmp/t
+k=`{cat /tmp/t/key}; m=`{cat /tmp/k/machine}; echo $m(1)
+kill tinderbox; unmount /tmp/t; rm /srv/t
+tinderbox -k /tmp/k -p
+\u new passphrase
+\eember and ash
+\u again:
+\eember and ash
+m=`{cat /tmp/k/machine}; echo $m(1-3) $#m; ls /tmp/k
+tinderbox -k /tmp/k -s t -m /tmp/t
+\u key:
+\ecoal
+\u key:
+\eember and ash
+x=`{cat /tmp/t/key}; ~ $x(2) $k(2) && echo the same key
+kill tinderbox; unmount /tmp/t; rm /srv/t
+tinderbox -k /tmp/k -s t -m /tmp/t; echo $status
+\u key:
+\e
+test -e /srv/t || echo not started
+cat /tmp/k/machine >/tmp/m1
+tinderbox -k /tmp/k -p
+\u key:
+\eember and ash
+\u new passphrase
+\eflint
+\u again:
+\esteel
+cmp -s /tmp/k/machine /tmp/m1 && echo unchanged
+tinderbox -k /tmp/k -p
+\u key:
+\eember and ash
+\u new passphrase
+\eflint
+\u again:
+\eflint
+cmp -s /tmp/k/machine /tmp/m1 || echo changed
+mv /tmp/k/machine /tmp/k/machine.new
+tinderbox -k /tmp/k -s t -m /tmp/t
+\u key:
+\eflint
+x=`{cat /tmp/t/key}; ~ $x(2) $k(2) && echo the same key, from machine.new
+kill tinderbox; unmount /tmp/t; rm /srv/t
+tinderbox -k /tmp/k -p
+\u key:
+\eflint
+\u new passphrase
+\e
+m=`{cat /tmp/k/machine}; echo $m(1); ls /tmp/k
+tinderbox -k /tmp/k -s t -m /tmp/t
+x=`{cat /tmp/t/key}; ~ $x(2) $k(2) && echo the same key, in the clear
+kill tinderbox; unmount /tmp/t; rm /srv/t
+tinderbox -k /tmp/k -p
+\u new passphrase
+\w300;
+^C
+echo $status; cat /dev/consctl
+echo argon2id 65536 3 00 11 22 >/tmp/k/machine
+tinderbox -k /tmp/k -s t -m /tmp/t
+exit

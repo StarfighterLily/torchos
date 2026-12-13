@@ -35,7 +35,7 @@ ready
 still at b
 % exit
 % echo carried, status $status.
-carried, status interrupt.
+carried, status .
 % pair -d b
 % import -h 10.0.9.2 b /dev /tmp/b
 import: b: not a paired machine

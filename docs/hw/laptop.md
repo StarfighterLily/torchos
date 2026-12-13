@@ -212,3 +212,28 @@ N10's tree, `torch.iso` on one SanDisk Ultra (28 GB) and a second of the same mo
   had an address. What it and the USB lines print after rc's prompt lands on the prompt's line: only how it looks.
 
 With this the checklist of [bringup.md](../bringup.md), "Laptop milestone", is done (`pair` is N13's).
+
+### 5: 2026-12-13, paired with a VM (N13)
+
+`faf04df`'s `torch.img` on the SanDisk stick, BIOS, the live root (`root=rom`), on the wired network (192.168.1.132 by
+DHCP). The VM: the same build in QEMU on the PC (192.168.1.196), user networking with the PC's TCP ports 17019 and
+17020 forwarded to it (`hostfwd`), so the laptop reaches it at the PC's address and it reaches the laptop through
+QEMU's NAT. On each: a name in `/dev/sysname`, `tinderbox` (which said it couldn't keep the key: the live root has no
+`/adm/keys`, so the key and the pairing lasted as long as the boot), `listen -b tcp!*!torch seal -s`.
+
+- **`pair`**: waiting on the laptop, `pair 192.168.1.132` on the VM. Both showed 979829; `yes` on each; `paired with
+  vm` and `paired with laptop`.
+- **The VM to the laptop**: `import -h 192.168.1.132 laptop /dev /tmp/l` read the laptop's `sysname` and `power`
+  (`ac on`, its battery, `lid open`); `carry` ran `echo hello from $peer, at ...` (`hello from vm, at laptop`) and
+  `cat /dev/backlight` there; `rc -c 'exit oops'` came back as status `oops`; an interactive `carry laptop`, where
+  `sleep 100` was ended by ^C typed at the VM and the shell went on.
+- **The laptop to the VM**: the same import (`vm`) and carry (`hello from laptop, at vm`) through the PC's forwarded
+  port; an interactive `carry vm`, ^C typed at the laptop's keyboard ending a `sleep 100` there and leaving the
+  shell, `exit` back to the laptop's.
+- **Forgotten**: `pair -d laptop` on the VM; the laptop's next `import` said `import: vm: the call was refused`, and
+  the VM's console `seal: handshake: not a paired machine`.
+
+Windows' firewall (its Public profile blocks what comes in) let the laptop's calls to the forwarded port through.
+Found on the VM's side: after `exit` from a carried shell in which ^C had been typed, the caller's `$status` said
+`interrupt`; the caller's rc had the note too (the console posts to the group of whoever opened it last) and put
+`interrupt` over carry's own status. Plan 9's rc doesn't; Torch's rc no longer does when a child ended to say.
