@@ -14,6 +14,7 @@ description: How to implement the next piece of a Torch roadmap milestone (N0-N1
 4. `original docs/` when the roadmap says "what Flare's M-something did": the behaviour and the test sessions there are
    the specification for the native version.
 5. `mingw32-make test-all` must be green before you start. If it isn't, that comes first.
+6. Commit the changes with an informative and relevant commit message.
 
 ## 2. Build it in slices that boot
 
