@@ -18,7 +18,7 @@ What was done, what was found, and what moved, milestone by milestone, newest la
 | N8 Lantern | Done: QEMU (its VGA, virtio-gpu, virtio-input) and VirtualBox (its VGA), BIOS and UEFI: `#v` (the screen as a file and a segment, modes, blanking), `#m` (the wheel, absolute devices, the console's cursor, `pointerctl`); `libgfx` with fonts and PNG, checked on the host; `lantern`, `clock`, `img`, `screenshot`, `wintest`; Flare's `os_wm` and `os_wm2` in native form, with screenshots; `/adm/lantern`. a proportional font, Unifont behind every font, and every image carrying the notices its third-party parts ask for. **Owed**: `touch` (N12); the backlight (N10) |
 | N9 USB | Done: QEMU (its xHCI: keyboard, mouse, tablet, disk, network adapter, hubs, each unplugged in use) and VirtualBox (its xHCI: keyboard, disk, tablet; it has no USB network adapter), BIOS and UEFI: xHCI, `#u`, `libusb`, `usb/start kb mouse disk ether hub probe`; `kbdin`, `mousein`, `sdctl`, `nic`; the root on a USB disk. **Owed**: isochronous endpoints; SuperSpeed hubs; CLEAR_TT_BUFFER; keyboards' lights; disks with several units; a real adapter of NCM's; OHCI and EHCI with N10's laptop |
 | N10 The old laptop | **Done** ([hw/laptop.md](hw/laptop.md), runs 1 to 4): erratum 665 and the MTRRs; uACPI (INTx, power off, the button, `/dev/power`, the backlight); RTL8168; EHCI and OHCI; `inst`; `debug=step`, `debug=early`. `pair` moved to N13 |
-| N11 AArch64 | **In progress**: QEMU's `virt` by UEFI (Limine on EDK2) and as a Linux Image (`-kernel`, from EL2 too), 1 and 4 CPUs, GICv2 and v3; every case passes there or is skipped saying why; MSI by the GICv3's ITS or a GICv2m frame; BARs placed on the Linux path. `torture all` at 4 CPUs. **Owed**: `test-vbox` on the new toolchain; bridges' windows on the Linux path |
+| N11 AArch64 | **Done**: QEMU's `virt` by UEFI (Limine on EDK2) and as a Linux Image (`-kernel`, from EL2 too), 1 and 4 CPUs, GICv2 and v3; every case passes there or is skipped saying why; MSI by the GICv3's ITS or a GICv2m frame; BARs placed on the Linux path. `torture all` at 4 CPUs; x86-64 unchanged in VirtualBox (BIOS, EFI). **Owed**: bridges' windows and spin-table on the Linux path; an indirect ITS device table; LPIs to CPUs other than the first |
 | N12 The phone | **Deferred** until a phone that unlocks and enters AArch64: none of the three on hand does ([hw/phones.md](hw/phones.md)). Rehearsed in QEMU meanwhile (roadmap.md, N12) |
 | N13 onwards | Not started |
 
@@ -2864,8 +2864,14 @@ host as it is", rewritten):
   before the last, the output cut short after boot, and passed three times alone (as it has under load before).
 - `torture all` on AArch64 by hand (`qemu.py --arch arm64 --smp 4`, root=rom): passes, its status empty.
 - Budget: `port/` 27,953 of 30,000; `arm64/` 3,672 of 8,000.
+- `make test-vbox` on the new toolchain: 144 passed, 0 failed, 108 skipped (BIOS and EFI), `hearth_lost` and
+  `sd_bcache` among them. Its first run failed every case before a machine was made: `VBoxManage` said
+  `REGDB_E_CLASSNOTREG`, VirtualBox's COM registration gone from the registry though its files were all there.
+  `VBoxSVC.exe /RegServer` and `regsvr32 VBoxC.dll` from an elevated prompt brought it back.
+
+N11 is done: every case passes on `virt` at 1 and 4 CPUs, and the Linux Image boots by `-kernel` with a device tree
+(roadmap.md).
 
 ### Next
 
-N11: `test-vbox` on the new toolchain (the AHCI change of 2026-12-03 and this
-cache change both touch VirtualBox's disk). Then N11 is done, and N13.
+N13. N12 waits for a phone that unlocks.
