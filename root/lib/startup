@@ -18,4 +18,6 @@ if(! ~ $nonet 1 && test -e /net/ether0){
 		listen -b tcp!*!torch seal -s
 	}
 }
+# the snapshots at /n/ash, where an arena is configured (ash(8))
+if(test -e /adm/ash) ash serve
 cat /lib/motd

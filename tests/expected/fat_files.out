@@ -107,6 +107,7 @@ BOOT/
 fatfs: post /srv/fat.sdC1big: file already exists
 % unmount /n
 % ls /n
+ash/
 boot/
 host/
 keys/

@@ -16,7 +16,7 @@ import os
 import sys
 import tarfile
 
-STANDARD = ["adm", "bin", "dev", "env", "home", "lib", "mnt", "mnt/carry", "mnt/term", "n", "n/boot", "n/host", "n/keys", "n/lantern", "n/seg", "net", "proc", "srv", "sys", "tmp"]
+STANDARD = ["adm", "bin", "dev", "env", "home", "lib", "mnt", "mnt/carry", "mnt/term", "n", "n/ash", "n/boot", "n/host", "n/keys", "n/lantern", "n/seg", "net", "proc", "srv", "sys", "tmp"]
 
 
 def main():

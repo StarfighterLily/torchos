@@ -20,7 +20,7 @@ What was done, what was found, and what moved, milestone by milestone, newest la
 | N10 The old laptop | **Done** ([hw/laptop.md](hw/laptop.md), runs 1 to 4): erratum 665 and the MTRRs; uACPI (INTx, power off, the button, `/dev/power`, the backlight); RTL8168; EHCI and OHCI; `inst`; `debug=step`, `debug=early`. `pair` moved to N13 |
 | N11 AArch64 | **Done**: QEMU's `virt` by UEFI (Limine on EDK2) and as a Linux Image (`-kernel`, from EL2 too), 1 and 4 CPUs, GICv2 and v3; every case passes there or is skipped saying why; MSI by the GICv3's ITS or a GICv2m frame; BARs placed on the Linux path. `torture all` at 4 CPUs; x86-64 unchanged in VirtualBox (BIOS, EFI). **Owed**: bridges' windows and spin-table on the Linux path; an indirect ITS device table; LPIs to CPUs other than the first |
 | N12 The phone | **Deferred** until a phone that unlocks and enters AArch64: none of the three on hand does ([hw/phones.md](hw/phones.md)). Rehearsed in QEMU meanwhile (roadmap.md, N12) |
-| N13 Pairing, Ash, audio, TLS | **Begun**: Monocypher and `libsec` (Noise XX and KK, checked against cacophony's vectors); `tinderbox` (its key sealed under a passphrase, Argon2id), `pair`, `seal`, sealed `import`/`export`, `carry` (status, interrupts); two VMs paired, and the laptop with a VM for real ([hw/laptop.md](hw/laptop.md), run 5). **Owed**: finding peers by broadcast; `carry`'s window; Ash; `#A`; TLS; the ports |
+| N13 Pairing, Ash, audio, TLS | **Begun**: Monocypher and `libsec` (Noise XX and KK, checked against cacophony's vectors); `tinderbox` (its key sealed under a passphrase, Argon2id), `pair`, `seal`, sealed `import`/`export`, `carry` (status, interrupts); two VMs paired, and the laptop with a VM for real ([hw/laptop.md](hw/laptop.md), run 5); Ash (the arena, the index, `snap`, `serve`, `yesterday`; a month of daily snapshots, `ash_month`). **Owed**: finding peers by broadcast; `carry`'s window; `ash prune`, remote snapshots, `cron`; Ash on the laptop for real; `#A`; TLS; the ports |
 | N14 onwards | Not started |
 
 ## 2026-11-16: N0, and the first part of N1
@@ -3077,3 +3077,71 @@ The passphrase on Tinderbox's key (Argon2id, already in libsec and checked again
 ### Next
 
 Ash (storage.md): the arena, the index, `ash snap`, `yesterday`; then `#A`, TLS.
+
+## 2026-12-13: N13, Ash: the arena, the index, snap, serve, yesterday
+
+### Done
+
+- **The formats** (docs/storage.md, "Byte by byte", new): an arena is a 512-byte header (a random id, a size limit)
+  and blocks appended after it, each a 52-byte header (the first 8 bytes of the arena's id, type, compression, the
+  lengths, BLAKE2b-256 of the type's byte and the data) and the bytes, deflated (libflate) when that's smaller. The
+  index is an open-addressed table in a file of its own (40-byte slots, linear probing, rewritten twice the size as
+  `INDEX.new` and renamed over it when half full) and the places of the root blocks after it. A stream (a file's
+  contents, a directory's entries) is 64 KB blocks under pointer blocks of 2,048 hashes, its shape given by its
+  length. A directory's entries are 9P stat records and hashes; a root is text and the top's entry.
+- **The arena is the truth**: every place the index gives is checked against the block there, and a writer reads
+  the arena on from where the index ends and indexes what it finds, so a crash leaves nothing a scan can't recover;
+  an index missing, damaged or another arena's is made again by a writer (a reader refuses it). One writer at a time:
+  `INDEX.lock`, exclusive-use, held open.
+- **`ash`** (`cmd/ash/`, ash(8)): `format` (a file, `-s` its limit, or a partition), `snap` (a file whose qid and
+  mtime match the last snapshot of the same tree keeps its hash unread; read again while its version moves;
+  `/tmp`, `/n`, the arena's own files and what's bound from another device left out), `serve` (`/n/ash/YYYY/MMDD/`
+  then the tree at its own path; new snapshots seen as the index changes), `roots`, `check`, `index`.
+- **`yesterday`** (yesterday(1)): the newest snapshot, or the newest on or before `-n` days ago; `-d`, `-c`.
+- `/lib/startup` runs `ash serve` when there's an `/adm/ash`; `/n/ash` in root.tar.
+- Cases: **`ash_month`**, N13's "Done when" for Ash: the clock stepped a day at a time through `/dev/time` for
+  thirty days, notes changed daily and a 300 KB file weekly; each day stores exactly 3 new blocks (notes, its
+  directory, the root), each week's 6 (and the big file's last block, its pointer block, its directory);
+  `yesterday -n` finds all thirty versions of notes and each week's of the big file; `check` reads every block back.
+  **`ash_arena`**: a partition's arena with the index on Hearth, formatted twice, its index lost and made again (by
+  `ash index` and by a writer), an index older than the arena (as a crash leaves it) caught up, junk after the last
+  block written over, an arena full (nothing listed, and it goes on), one in use, bindings and the arena's files
+  left out, the snapshots read-only, names refused.
+
+### Found
+
+- Torch's `print` has C's verbs: Plan 9's `%llud` printed `3d`.
+- A `dirread` of a directory shows what its own server has there, not what's mounted on it: a binding is seen only
+  by walking to it, so `snap` stats each directory by its path and compares devices.
+- rc's functions aren't given to children, and a `{ ... } | cat` (to keep a case's output quick) is a child: the
+  case's loop is written out inline.
+- The deflated size of a directory block varies with the second its files were written in, which a case can't hold
+  still: `snap` reports blocks, not bytes.
+- A case's big file first came from `/bin/rc`, whose size is each architecture's (205 KB on x86-64, four blocks; 196 KB
+  on AArch64, three) and changes with rc: the block counts differed by architecture. It's 37 reads of `/dev/random`
+  (`read -m`, 8 KB each) now, the same size everywhere and never deflated smaller.
+- `/proc/*` is sorted as names: the startup's new `test -e /adm/ash` took a pid, AArch64's rc went from one digit to
+  two, and `os_proc` listed it before ramfs.
+
+### Accepted for now
+
+- Not yet: `ash prune`, `ash snap -r` (a remote arena), `cron` to snap daily; a partition once an arena can't be
+  formatted again (`format` refuses an arena) until `prune` writes new ones.
+- Blocks a failed snapshot stored stay in the arena, reachable from nothing, until `prune`.
+
+### Results
+
+- Before: `test-all` 250 passed, 0 failed, 12 skipped.
+- After: `test-all` 254 passed, 0 failed, 12 skipped; `make test ARCH=arm64` 117 passed, 0 failed, 16 skipped;
+  `test-vbox ONLY=ash_` 4 passed (both cases, BIOS and EFI). Not the whole `test-vbox`: nothing in the kernel or the
+  drivers changed.
+- Re-recorded, each diff read: `/n/ash` in the root's listings (`fat_files`, `os_mount`, `os_ns`, and AArch64's
+  `os_mount`, `os_ns`), two more programs in `/bin` and `/lib/startup`'s two lines (`os_boot`, `os_rc`), and AArch64's
+  `os_proc` (the pid order above); `ash_month` and `ash_arena` new.
+- Ash is 2,690 lines (`cmd/ash/`), `yesterday` 243. Budget unchanged (no kernel change): `port/` 27,953, `x86_64/`
+  4,299, `arm64/` 3,672.
+
+### Next
+
+`ash prune` (a new arena of what's still reachable, swapped in), `ash snap -r` over a sealed link, `cron` to snap
+daily; Ash on the laptop for real. Then `#A`, TLS.

@@ -1,0 +1,216 @@
+.TH ASH 8
+.SH NAME
+ash \- the archive of daily snapshots
+.SH SYNOPSIS
+.B ash
+[
+.B -a
+.I arena
+] [
+.B -i
+.I index
+]
+.B format
+[
+.B -s
+.I size
+]
+.br
+.B ash
+[
+.B -a
+.I arena
+] [
+.B -i
+.I index
+]
+.B snap
+[
+.B -v
+] [
+.B -t
+.I tree
+] [
+.B -n
+.I name
+]
+.br
+.B ash
+[
+.B -a
+.I arena
+] [
+.B -i
+.I index
+]
+.B serve
+[
+.B -s
+.I source
+] [
+.B -m
+.I mtpt
+]
+.br
+.B ash
+[
+.B -a
+.I arena
+] [
+.B -i
+.I index
+]
+.B roots
+|
+.B check
+|
+.B index
+.SH DESCRIPTION
+.I Ash
+keeps snapshots of a file tree, sharing every block that didn't change between them.
+Blocks are kept in an
+.IR arena ,
+a file or a partition written only at its end, and found by their hash
+(BLAKE2b-256) through an
+.IR index ,
+a file of its own;
+a block already stored isn't stored again.
+The arena is named by
+.BR -a ,
+or by the
+.B arena
+line of
+.BR /adm/ash ;
+the index by
+.BR -i ,
+the
+.B index
+line, or else it's the arena's name with
+.B .index
+after it.
+An arena on a partition, which has no room beside it for a file, names its index:
+.IP
+.EX
+arena /dev/sdC0/ash
+index /adm/ash.index
+.EE
+.PP
+.B Format
+makes an arena: a file (with
+.BR -s ,
+of no more than
+.I size
+bytes;
+.BR K ,
+.B M
+or
+.B G
+after the number multiplies), or a partition, which it fills as far as it goes.
+It refuses one that's already an arena, and a file that isn't empty.
+.PP
+.B Snap
+stores the tree at
+.I tree
+(by default
+.BR / ,
+less
+.B /tmp
+and
+.BR /n )
+and names the snapshot by today's date,
+.BR 2026/1116 ,
+then
+.B 2026/1116.1
+for a second that day; or
+.IR name ,
+which must be two names with a slash between.
+A file whose qid and modification time are what they were in the last snapshot of the same tree isn't read
+again; the rest are read, cut into 64 KB blocks, and stored, then each directory, then the snapshot's root.
+It prints the snapshot's name, the files in it, how many were read and how many blocks were new;
+.B -v
+first lists the files read.
+What's bound into the tree from another device (a directory or file whose device isn't the tree's)
+and the arena's own files are left out; so is a file that can't be read, and it says so.
+A file that changes while it's read is read again, up to five times.
+.PP
+.B Serve
+shows the snapshots as a read-only file tree, posted as
+.B /srv/ash
+and mounted at
+.I mtpt
+.RB ( /n/ash ):
+.BI /n/ash/ YYYY / MMDD
+and then the snapshot's tree at its own path, so that the file
+.B /home/notes
+in a snapshot of
+.B /home
+is
+.BR /n/ash/2026/1116/home/notes .
+It shows the snapshots this machine took, or those of
+.IR source ,
+and each new one as soon as it's taken.
+.I Startup
+runs it when there's an
+.BR /adm/ash .
+.PP
+.B Roots
+lists the snapshots: name, source, tree, files and how many were read.
+.B Check
+reads every block in the arena and every file of every snapshot, checking each hash.
+.B Index
+makes the index again from the arena.
+.PP
+One
+.I ash
+at a time writes an arena: each holds
+.IB index .lock
+open, an exclusive-use file, while it does.
+.SH FILES
+.TF /adm/ash
+.TP
+.B /adm/ash
+the arena and its index
+.TP
+.B /n/ash
+the snapshots
+.SH EXAMPLES
+.EX
+% ash -a /n/seg/arena format
+% ash -a /n/seg/arena snap -t /home
+2026/1116: 1834 files, 1834 read, 2210 new blocks
+% ash -a /n/seg/arena snap -t /home
+2026/1116.1: 1834 files, 0 read, 1 new block
+.EE
+.SH SOURCE
+.B cmd/ash
+.SH SEE ALSO
+.IR yesterday (1),
+.IR hearth (3),
+.I docs/storage.md
+("Ash")
+.SH DIAGNOSTICS
+.B arena full
+when a snapshot doesn't fit: none of it is listed, and the arena goes on as it was.
+.IB arena ": in use"
+while another
+.I ash
+writes it.
+A reader
+.RB ( serve ,
+.BR roots ,
+.BR check )
+refuses an index that's missing, damaged or another arena's, and
+.B ash index
+makes it again; a writer makes it again itself.
+After a crash the index may end before the arena does: a writer finds the blocks after it by reading the arena
+on from there, and a block cut short by the crash, and anything after it, are written over.
+.SH BUGS
+Old snapshots can't yet be removed
+.RB ( prune ),
+nor snapshots sent to another machine
+.RB ( -r ),
+and nothing runs
+.B snap
+daily yet: there's no
+.IR cron .
+A snapshot's files are each as they were when read, not the tree at one instant.

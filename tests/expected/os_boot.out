@@ -17,6 +17,7 @@ srv/
 sys/
 tmp/
 % ls /bin
+ash
 bind
 call
 calls
@@ -101,6 +102,7 @@ usb/
 walk
 wc
 wintest
+yesterday
 % pwd
 /
 % cd /lib
@@ -141,6 +143,8 @@ if(! ~ $nonet 1 && test -e /net/ether0){
 		listen -b tcp!*!torch seal -s
 	}
 }
+# the snapshots at /n/ash, where an arena is configured (ash(8))
+if(test -e /adm/ash) ash serve
 cat /lib/motd
 % ls -l /lib/motd
 -r-- R       25 1970-01-01 00:00 /lib/motd

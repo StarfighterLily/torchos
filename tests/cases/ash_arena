@@ -1,0 +1,73 @@
+# ash_arena: an Ash arena's failures (N13; docs/storage.md, "Ash"): on a partition of its own with the index on
+# Hearth; formatted twice; its index lost (a reader refuses, ash index and a writer make it again from the arena);
+# an index left from before a snapshot, as a crash would leave it (a reader sees what it says, a writer finds the
+# rest by a scan); junk after the last block (a write cut short), written over; an arena too small (arena full, and
+# nothing of the snapshot listed); an arena in use; the arena's own files, and what's bound into the tree, left out;
+# the snapshots read-only. On AHCI (sdC1), so VirtualBox runs it too; hearthck checks the partition after.
+cmdline: root=rom
+disk: 32M gpt ahci
+part: linux 2048 40000 hearth
+part: linux 40001 60000 ash
+hearth: 1 -n main
+timeout: 180
+---
+echo writable > /dev/sdC1/ctl
+echo attach main /dev/sdC1/hearth > '#H/ctl'
+bind -c '#H/main' /n/seg
+mkdir /n/seg/home /n/seg/ash /n/seg/home/dev
+echo 1793502000 > /dev/time
+cd /n/seg/home
+echo one > a
+read -m -n 37 /dev/random >big
+P=(-a /dev/sdC1/ash -i /n/seg/ash/p.index)
+ash $P format
+ash $P format
+ash $P snap -t /n/seg/home
+rm /n/seg/ash/p.index
+ash $P roots
+ash $P index
+ash $P roots
+rm /n/seg/ash/p.index
+ash $P snap -t /n/seg/home
+ash $P check
+A=(-a /n/seg/ash/arena)
+ash $A format
+ash $A snap -t /n/seg/home
+cp /n/seg/ash/arena.index /tmp/old
+echo two >> a
+ash $A snap -t /n/seg/home
+cp /tmp/old /n/seg/ash/arena.index
+ash $A roots
+ash $A snap -t /n/seg/home
+ash $A roots
+echo junk >> /n/seg/ash/arena
+ash $A check
+echo three >> a
+ash $A snap -t /n/seg/home
+ash $A check
+ash -a /n/seg/ash/small format -s 64k
+ash -a /n/seg/ash/small snap -t /n/seg/home
+ash -a /n/seg/ash/small roots
+ash -a /n/seg/ash/small check
+mkdir /n/seg/little
+echo x > /n/seg/little/x
+ash -a /n/seg/ash/small snap -t /n/seg/little
+ash -a /n/seg/ash/small roots
+sleep 3 </n/seg/ash/arena.index.lock &
+ash $A snap -t /n/seg/home
+wait $apid
+bind '#c' /n/seg/home/dev
+ash $A snap -v -t /n/seg -n 2026/whole
+ash $A serve
+ls -p /n/ash/2026 /n/ash/2026/whole/n/seg /n/ash/2026/whole/n/seg/ash /n/ash/2026/whole/n/seg/home
+cat /n/ash/2026/1101.3/n/seg/home/a
+echo four > /n/ash/2026/1101.3/n/seg/home/a
+rm /n/ash/2026/1101.3/n/seg/home/a
+ash $A snap -t /n/seg/home -n 2026/whole
+ash $A snap -t /n/seg/home -n whole
+unmount /n/ash
+rm /srv/ash
+unmount /n/seg/home/dev
+cd /
+echo detach main > '#H/ctl'
+exit

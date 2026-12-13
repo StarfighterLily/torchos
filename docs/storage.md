@@ -416,15 +416,88 @@ Blocks are typed: data, a pointer block (a list of hashes, for a large file's bl
 list of entries: name, qid, mode, times, length, owner, the hash of its contents), and a root (the date, the source,
 the hash of the top directory, the hash of the previous root).
 
+The arena is the truth and the index only a guide to it: every place the index gives is checked against the block
+it finds there, and a block the index doesn't know is looked for by a scan. So a machine that stops while `ash`
+writes loses at most the blocks not yet wholly written, and the snapshot they were for: never one already stored.
+One program writes an arena at a time: each holds the file `INDEX.lock`, made exclusive-use (`DMEXCL`), while it
+does; `ash serve` only reads.
+
+### Byte by byte
+
+All integers little-endian. **The arena** begins with a 512-byte header:
+
+| Offset | |
+|-|-|
+| 0 | `torch ash arena\n` (16 bytes) |
+| 16 | u32 version (1) |
+| 20 | the arena's id (16 random bytes) |
+| 36 | u64 its size: the most it may hold, header included (a partition's size; 0 for a file that may grow) |
+
+Blocks follow from byte 512, one after another with nothing between. **A block** is a 52-byte header and the block's
+bytes as stored:
+
+| Offset | |
+|-|-|
+| 0 | the arena id's first 8 bytes: a block of some earlier arena, on a partition used again, isn't taken for one |
+| 8 | u8 type: 1 data, 2 pointer, 3 directory, 4 root; 9: u8 compression: 0 none, 1 deflate (RFC 1951, raw) |
+| 12 | u32 its length as stored; 16: u32 its length (at most 65,536) |
+| 20 | the hash: BLAKE2b-256 of the type's byte followed by the block's data (uncompressed), so a file holding a directory's bytes isn't taken for one |
+
+A block is deflated when that makes it smaller, and stored as it is otherwise; pointer blocks never are. The arena
+ends at the first place a block doesn't begin (the wrong id, a length out of range, the end of the file) or doesn't
+hash to what its header says (a write cut short).
+
+**The index** is a file of its own (by default the arena's name with `.index` after it): a 64-byte header, a table,
+and the roots.
+
+| Offset | |
+|-|-|
+| 0 | `torch ash index\n` (16 bytes); 16: the arena's id (an index of another arena is rebuilt) |
+| 32 | u64 the table's slots (a power of two); 40: u64 those in use |
+| 48 | u64 where in the arena the index is complete to: blocks from there on are found by a scan when it's opened |
+| 56 | u32 how many roots |
+
+A **slot** is 40 bytes: a hash, then the u64 place of its block in the arena (0 in an empty slot). A hash's first slot
+is its first 8 bytes, as a u64, modulo the slots, and it's looked for from there on (linear probing). When half the
+slots are used, the table is written again twice the size, as `INDEX.new`, which is renamed over the index. The
+**roots** follow the table: a u64 place in the arena for each root block, in the order they were written.
+
+**A stream**, a file's contents or a directory's entries, is cut into 64 KB blocks, of type data or directory; its
+length says how deep the tree over them is. Up to 64 KB, the stream's hash is its one block's (an empty stream's is
+the hash of an empty block). Longer, pointer blocks hold the hashes of up to 2,048 blocks of the level below, in order,
+and the stream's hash is the top one's: depth *d* is the least for which 65,536 × 2,048^*d* bytes holds it.
+
+**A directory's entries** are, one after another, a 9P stat record (as `stat(2)` gives it, its size first) then the
+32-byte hash of the entry's contents. Its length is the contents' length (for a directory, its entries'), and its
+access time is its modification time: reading a file mustn't make tomorrow's snapshot of its directory differ.
+
+**A root** is text, lines of a word and a value, then an empty line and the top directory's entry as a directory
+block holds it:
+
+```
+ash root
+name 2026/1116
+source torch
+tree /
+time 1794787200
+prev 9d4f...e1 (the previous root of this source's hash, or none)
+files 1834
+read 12
+```
+
 ### Snapshots
 
-`ash snap [-t tree] [-n name]` walks a tree (by default `/`, less `/tmp`, `/n` and the bindings) and stores it:
+`ash snap [-t tree] [-n name]` walks a tree (by default `/`, less `/tmp`, `/n`, the arena and its index, and the
+bindings: a directory whose device isn't the tree's own) and stores it:
 
 1. For each file, if its qid path, qid version and modification time match the previous snapshot's entry, its hash
    is reused without reading it. Otherwise it's read, cut into blocks (a 64 KB fixed size at first; content-defined
    chunking later, so an insertion in a big file doesn't change every block after it), and each block stored.
 2. Each directory's entries are stored as a directory block once its children are done.
-3. The root block is written and the snapshot named by date: `2026/1116`, then `2026/1116.1` for a second that day.
+3. The root block is written and the snapshot named by date (UTC, until there are time zones): `2026/1116`, then
+   `2026/1116.1` for a second that day.
+
+"The previous snapshot" is the newest of this machine's (its `sysname`) of the same tree.
 
 The snapshot of a day where little changed costs a walk of the tree's inodes and a few blocks. **Consistency**: each
 file is stored as it was when read, and a file being written while it's read is read again until its qid version
@@ -434,7 +507,9 @@ should keep them in one file or snapshot themselves.
 ### Reading the past
 
 `ash serve` is a file server, posted as `/srv/ash` and mounted at `/n/ash` by `/lib/startup` when an arena is
-configured. Its tree is `/n/ash/YYYY/MMDD/` followed by the snapshot's paths, read-only.
+configured. Its tree is `/n/ash/YYYY/MMDD/` followed by the snapshot's paths, read-only: a snapshot of `/home`
+is at `/n/ash/2026/1116/home`, so any file's path in a snapshot is the snapshot's directory and the path. It shows
+this machine's snapshots (`-s` another source's), and a new one as soon as it's taken.
 
 ```
 % ls /n/ash/2026
@@ -446,8 +521,8 @@ configured. Its tree is `/n/ash/YYYY/MMDD/` followed by the snapshot's paths, re
 % yesterday -c -n 7 /home/notes/torch.txt   # copy last week's back over it
 ```
 
-`yesterday` (Plan 9's) prints the path of a file in the most recent snapshot, or in the one `-n` days back; `-d`
-diffs, `-c` copies back.
+`yesterday` (Plan 9's) prints the path of a file in the most recent snapshot, or in the one `-n` days back (the
+newest taken on or before that day); `-d` diffs, `-c` copies back.
 
 ### Where the arena lives
 
@@ -458,7 +533,9 @@ diffs, `-c` copies back.
 | Another of your machines | `ash snap -r laptop` sends blocks over a sealed 9P link to the laptop's `ash serve`, which stores them in its arena; the phone's history lives on the laptop ([network.md](network.md)) |
 
 `/lib/startup` runs `ash snap` once a day through `cron` when an arena is configured (`/adm/ash`, a ctl-style file:
-`arena /dev/sdC0/ash`, `daily 03:00`, `keep all`).
+`arena /dev/sdC0/ash`, `index /adm/ash.index`, `daily 03:00`, `keep all`). An arena on a partition has its index
+named there, since a partition has no room beside it for a file. `ash format` writes an arena's header (and makes
+the file, for one that's a file); `-s` limits a file's size.
 
 **Removing** old snapshots is `ash prune -keep 'daily 30, weekly 52, monthly all'`, which writes a new arena with
 only the blocks still reachable and swaps it in: the arena itself is never edited in place.

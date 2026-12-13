@@ -1,0 +1,119 @@
+Torch x86_64
+Torch: light it and see.
+% echo writable > /dev/sdC1/ctl
+% echo attach main /dev/sdC1/hearth > '#H/ctl'
+% bind -c '#H/main' /n/seg
+% mkdir /n/seg/home /n/seg/ash /n/seg/home/dev
+% echo 1793502000 > /dev/time
+% cd /n/seg/home
+% echo one > a
+% read -m -n 37 /dev/random >big
+% P=(-a /dev/sdC1/ash -i /n/seg/ash/p.index)
+% ash $P format
+% ash $P format
+ash: /dev/sdC1/ash: already an arena
+% ash $P snap -t /n/seg/home
+2026/1101: 3 files, 2 read, 10 new blocks
+% rm /n/seg/ash/p.index
+% ash $P roots
+ash: /n/seg/ash/p.index: file does not exist (ash index makes it again)
+% ash $P index
+10 blocks, 1 snapshot
+% ash $P roots
+2026/1101 torch /n/seg/home: 3 files, 2 read
+% rm /n/seg/ash/p.index
+% ash $P snap -t /n/seg/home
+2026/1101.1: 3 files, 0 read, 1 new block
+% ash $P check
+11 blocks: 6 data, 1 pointer, 2 directory, 2 root; 2 snapshots, 8 files
+% A=(-a /n/seg/ash/arena)
+% ash $A format
+% ash $A snap -t /n/seg/home
+2026/1101: 3 files, 2 read, 10 new blocks
+% cp /n/seg/ash/arena.index /tmp/old
+% echo two >> a
+% ash $A snap -t /n/seg/home
+2026/1101.1: 3 files, 1 read, 3 new blocks
+% cp /tmp/old /n/seg/ash/arena.index
+% ash $A roots
+2026/1101 torch /n/seg/home: 3 files, 2 read
+% ash $A snap -t /n/seg/home
+2026/1101.2: 3 files, 0 read, 1 new block
+% ash $A roots
+2026/1101 torch /n/seg/home: 3 files, 2 read
+2026/1101.1 torch /n/seg/home: 3 files, 1 read
+2026/1101.2 torch /n/seg/home: 3 files, 0 read
+% echo junk >> /n/seg/ash/arena
+% ash $A check
+14 blocks: 7 data, 1 pointer, 3 directory, 3 root; 3 snapshots, 12 files
+% echo three >> a
+% ash $A snap -t /n/seg/home
+2026/1101.3: 3 files, 1 read, 3 new blocks
+% ash $A check
+17 blocks: 8 data, 1 pointer, 4 directory, 4 root; 4 snapshots, 16 files
+% ash -a /n/seg/ash/small format -s 64k
+% ash -a /n/seg/ash/small snap -t /n/seg/home
+ash: arena full
+% ash -a /n/seg/ash/small roots
+% ash -a /n/seg/ash/small check
+1 block: 1 data, 0 pointer, 0 directory, 0 root; 0 snapshots, 0 files
+% mkdir /n/seg/little
+% echo x > /n/seg/little/x
+% ash -a /n/seg/ash/small snap -t /n/seg/little
+2026/1101: 1 file, 1 read, 3 new blocks
+% ash -a /n/seg/ash/small roots
+2026/1101 torch /n/seg/little: 1 files, 1 read
+% sleep 3 </n/seg/ash/arena.index.lock &
+% ash $A snap -t /n/seg/home
+ash: /n/seg/ash/arena: in use
+% wait $apid
+% bind '#c' /n/seg/home/dev
+% ash $A snap -v -t /n/seg -n 2026/whole
+/n/seg/ash/p.index
+/n/seg/ash/p.index.lock
+/n/seg/ash/small
+/n/seg/ash/small.index
+/n/seg/ash/small.index.lock
+/n/seg/home/a
+/n/seg/home/big
+/n/seg/little/x
+2026/whole: 11 files, 8 read, 10 new blocks
+% ash $A serve
+% ls -p /n/ash/2026 /n/ash/2026/whole/n/seg /n/ash/2026/whole/n/seg/ash /n/ash/2026/whole/n/seg/home
+/n/ash/2026:
+1101/
+1101.1/
+1101.2/
+1101.3/
+whole/
+/n/ash/2026/whole/n/seg:
+ash/
+home/
+little/
+/n/ash/2026/whole/n/seg/ash:
+p.index
+p.index.lock
+small
+small.index
+small.index.lock
+/n/ash/2026/whole/n/seg/home:
+a
+big
+% cat /n/ash/2026/1101.3/n/seg/home/a
+one
+two
+three
+% echo four > /n/ash/2026/1101.3/n/seg/home/a
+rc: /n/ash/2026/1101.3/n/seg/home/a: file system read-only
+% rm /n/ash/2026/1101.3/n/seg/home/a
+rm: /n/ash/2026/1101.3/n/seg/home/a: file system read-only
+% ash $A snap -t /n/seg/home -n 2026/whole
+ash: 2026/whole: already a snapshot
+% ash $A snap -t /n/seg/home -n whole
+ash: a name is year/day: 2026/1116
+% unmount /n/ash
+% rm /srv/ash
+% unmount /n/seg/home/dev
+% cd /
+% echo detach main > '#H/ctl'
+% exit

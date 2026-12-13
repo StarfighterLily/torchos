@@ -46,7 +46,7 @@ ns: mount -c '#|/data' /n
 mcalls: ends
 unmount /n: 0
 the server: ''
-ls /n: boot host keys lantern seg
+ls /n: ash boot host keys lantern seg
 mount: 0
 cat /n/hello: hello, world
 the server killed: kill
@@ -195,6 +195,7 @@ mount -c '#s/two' /n
 mount -a '#s/tmp' /n
 % unmount /n
 % ls /n
+ash/
 boot/
 host/
 keys/

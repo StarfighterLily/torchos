@@ -162,6 +162,7 @@ tmp/
 8/
 % unmount /n
 % ls /n
+ash/
 boot/
 host/
 keys/
@@ -187,6 +188,7 @@ rc: /n/y: mounted directory forbids creation
 6/
 8/
 % ls /n
+ash/
 boot/
 host/
 keys/
@@ -236,6 +238,7 @@ devmask -
 % bind /sys/man /n
 % rc -c 'cd /n/1; unmount /n; cd ..; pwd; ls; cd ..; ls | wc -l'
 /n
+ash/
 boot/
 host/
 keys/
@@ -244,6 +247,7 @@ seg/
      13
 % bind '#p' /n
 % rc -c 'cd /n/1; unmount /n; cd ..; ls; cd ..; pwd; ls | wc -l'
+ash/
 boot/
 host/
 keys/

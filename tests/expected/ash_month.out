@@ -1,0 +1,119 @@
+Torch x86_64
+Torch: light it and see.
+% echo writable > /dev/sdC1/ctl
+% echo attach main /dev/sdC1/hearth > '#H/ctl'
+% bind -c '#H/main' /n/seg
+% mkdir /n/seg/home /n/seg/home/d /n/seg/ash
+% A=/n/seg/ash/arena
+% echo 1793502000 > /dev/time
+% cd /n/seg/home
+% echo day 1 > notes
+% read -m -n 37 /dev/random >d/big
+% cp d/big /tmp/big
+% ash -a $A format
+% ash -a $A snap -t /n/seg/home
+2026/1101: 3 files, 2 read, 10 new blocks
+% ash -a $A serve
+% d=(2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30)
+% t=(1793588400 1793674800 1793761200 1793847600 1793934000 1794020400 1794106800 1794193200 1794279600 1794366000)
+% t=($t 1794452400 1794538800 1794625200 1794711600 1794798000 1794884400 1794970800 1795057200 1795143600)
+% t=($t 1795230000 1795316400 1795402800 1795489200 1795575600 1795662000 1795748400 1795834800 1795921200 1796007600)
+% n=(1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29)
+% { for(i in $n) { echo $t($i) >/dev/time; echo day $d($i) >>notes; if(~ $d($i) 8 15 22 29) echo week >>d/big; ash -a $A snap -t /n/seg/home } } | cat
+2026/1102: 3 files, 1 read, 3 new blocks
+2026/1103: 3 files, 1 read, 3 new blocks
+2026/1104: 3 files, 1 read, 3 new blocks
+2026/1105: 3 files, 1 read, 3 new blocks
+2026/1106: 3 files, 1 read, 3 new blocks
+2026/1107: 3 files, 1 read, 3 new blocks
+2026/1108: 3 files, 2 read, 6 new blocks
+2026/1109: 3 files, 1 read, 3 new blocks
+2026/1110: 3 files, 1 read, 3 new blocks
+2026/1111: 3 files, 1 read, 3 new blocks
+2026/1112: 3 files, 1 read, 3 new blocks
+2026/1113: 3 files, 1 read, 3 new blocks
+2026/1114: 3 files, 1 read, 3 new blocks
+2026/1115: 3 files, 2 read, 6 new blocks
+2026/1116: 3 files, 1 read, 3 new blocks
+2026/1117: 3 files, 1 read, 3 new blocks
+2026/1118: 3 files, 1 read, 3 new blocks
+2026/1119: 3 files, 1 read, 3 new blocks
+2026/1120: 3 files, 1 read, 3 new blocks
+2026/1121: 3 files, 1 read, 3 new blocks
+2026/1122: 3 files, 2 read, 6 new blocks
+2026/1123: 3 files, 1 read, 3 new blocks
+2026/1124: 3 files, 1 read, 3 new blocks
+2026/1125: 3 files, 1 read, 3 new blocks
+2026/1126: 3 files, 1 read, 3 new blocks
+2026/1127: 3 files, 1 read, 3 new blocks
+2026/1128: 3 files, 1 read, 3 new blocks
+2026/1129: 3 files, 2 read, 6 new blocks
+2026/1130: 3 files, 1 read, 3 new blocks
+% date
+Mon Nov 30 03:00:00 UTC 2026
+% ls /n/ash/2026 | wc -l
+     30
+% { for(k in 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29) echo $k `{wc -l <`{yesterday -n $k /n/seg/home/notes}} } | cat
+0 30
+1 29
+2 28
+3 27
+4 26
+5 25
+6 24
+7 23
+8 22
+9 21
+10 20
+11 19
+12 18
+13 17
+14 16
+15 15
+16 14
+17 13
+18 12
+19 11
+20 10
+21 9
+22 8
+23 7
+24 6
+25 5
+26 4
+27 3
+28 2
+29 1
+% yesterday /n/seg/home/notes
+/n/ash/2026/1130/n/seg/home/notes
+% yesterday -n 29 /n/seg/home/d/big
+/n/ash/2026/1101/n/seg/home/d/big
+% cmp `{yesterday -n 29 d/big} /tmp/big && echo the first big file
+the first big file
+% { for(k in 0 1 7 8 14 15 21 22 28) echo $k `{wc -c <`{yesterday -n $k d/big}} } | cat
+0 303124
+1 303124
+7 303119
+8 303119
+14 303114
+15 303114
+21 303109
+22 303109
+28 303104
+% yesterday -n 30 notes
+yesterday: no snapshot that old
+% echo day 31 >>notes
+% yesterday -d notes
+diff /n/ash/2026/1130/n/seg/home/notes /n/seg/home/notes
+30a31
+> day 31
+% yesterday -c -n 3 notes
+% wc -l notes
+     27 notes
+% ash -a $A check
+109 blocks: 39 data, 5 pointer, 35 directory, 30 root; 30 snapshots, 120 files
+% cd /
+% unmount /n/ash
+% rm /srv/ash
+% echo detach main > '#H/ctl'
+% exit
