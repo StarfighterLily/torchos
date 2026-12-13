@@ -4,13 +4,15 @@
 #include <9p.h>
 
 /*
- * export -u [-r root]: serve the namespace it's started in, as it is then, from root (/) down,
+ * export -s|-u [-n nsfile] [-r root]: serve the namespace it's started in, as it is then, from root (/) down,
  * over 9P on standard input and output (docs/network.md, "Your machines as
- * one system"; export(8)): what listen runs for a machine that imports.
- * An attach's name says which directory under root it wants.
+ * one system"; export(8)): what seal runs for a paired machine that imports.
+ * An attach's name says which directory under root it wants. With -n, the
+ * namespace is a clean one built from nsfile (the peer's profile,
+ * /lib/export/NAME) instead.
  *
- * -u is for an unsealed connection, and refused unless the kernel's
- * command line has devhost: sealed ones, which don't need it, are N13's.
+ * -s says the connection is sealed, as seal's plaintext is; -u is for one
+ * that isn't, and refused unless the kernel's command line has devhost.
  *
  * A fid is a path name until it's opened, then an open file too. What may
  * wait (an open, a read, a write) is done by a process of its own, so a
@@ -44,6 +46,7 @@ struct Qmap {
 };
 
 static char *root = "/";
+static char *nsfile;
 static Qmap *qmap[Nhash];
 static u64 nextqpath;
 static Srv fs;
@@ -51,7 +54,7 @@ static Srv fs;
 static void
 usage(void)
 {
-	fprint(2, "usage: export -u [-r root]\n");
+	fprint(2, "usage: export -s|-u [-n nsfile] [-r root]\n");
 	exits("usage");
 }
 
@@ -460,14 +463,20 @@ devhost(void)
 void
 main(int argc, char **argv)
 {
-	int unsealed;
+	int unsealed, sealed;
 	Dir d;
 
 	argv0 = "export";
-	unsealed = 0;
+	unsealed = sealed = 0;
 	ARGBEGIN{
 	case 'u':
 		unsealed = 1;
+		break;
+	case 's':
+		sealed = 1;
+		break;
+	case 'n':
+		nsfile = EARGF(usage());
 		break;
 	case 'r':
 		root = EARGF(usage());
@@ -475,14 +484,14 @@ main(int argc, char **argv)
 	default:
 		usage();
 	}ARGEND
-	if(argc != 0 || root[0] != '/')
+	if(argc != 0 || root[0] != '/' || sealed == unsealed)
 		usage();
-	if(!unsealed)
-		sysfatal("sealed links aren't here yet: -u for one that isn't");
-	if(!devhost())
+	if(unsealed && !devhost())
 		sysfatal("unsealed, and the command line has no devhost=");
 	/* as it is now: the one it's started in may come to have this export's own tree in it */
 	rfork(RFNAMEG);
+	if(nsfile != nil && newns(nil, nsfile) < 0)
+		sysfatal("%s: %r", nsfile);
 	if(dirstat(root, &d) < 0)
 		sysfatal("%s: %r", root);
 	fs.infd = 0;

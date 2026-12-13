@@ -1,0 +1,10 @@
+# /lib/export/default: what a paired machine may use (docs/network.md, "What a peer sees").
+# export -n builds it for each call in a clean namespace, whose / is the boot image's:
+# a peer sees that, and what's bound here, and nothing else (never /adm, where the keys are).
+bind '#c' /dev
+bind -a '#m' /dev
+bind -a '#v' /dev
+bind -a '#P' /dev
+bind '#p' /proc
+# on a machine whose root is on a disk, its homes too:
+# bind -c '#H/main/home' /home

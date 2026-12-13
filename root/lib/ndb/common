@@ -14,6 +14,7 @@ tcp=http port=80
 tcp=https port=443
 tcp=9fs port=564
 tcp=torch port=17019
+tcp=pair port=17020
 udp=echo port=7
 udp=dns port=53
 udp=bootps port=67

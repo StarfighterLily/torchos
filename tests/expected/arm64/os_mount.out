@@ -46,7 +46,7 @@ ns: mount -c '#|/data' /n
 mcalls: ends
 unmount /n: 0
 the server: ''
-ls /n: boot host lantern seg
+ls /n: boot host keys lantern seg
 mount: 0
 cat /n/hello: hello, world
 the server killed: kill
@@ -54,7 +54,7 @@ read: -1 i/o on hungup channel
 ls /n: i/o on hungup channel
 unmount: 0
 mount -a: 0
-ls /n: bad badstat big err font hello late limine log motd namespace ndb slow startup sub usbdb usbdb.root usbether w
+ls /n: bad badstat big err export font hello late limine log motd namespace ndb slow startup sub usbdb usbdb.root usbether w
 cat /n/hello: hello, world
 create in the union: -1 mounted directory forbids creation
 ns: mount -c '#s/tmp' /tmp
@@ -197,6 +197,7 @@ mount -a '#s/tmp' /n
 % ls /n
 boot/
 host/
+keys/
 lantern/
 seg/
 % ps | wc -l

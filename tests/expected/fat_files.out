@@ -109,6 +109,7 @@ fatfs: post /srv/fat.sdC1big: file already exists
 % ls /n
 boot/
 host/
+keys/
 lantern/
 seg/
 % rm /srv/fat.sdC1big

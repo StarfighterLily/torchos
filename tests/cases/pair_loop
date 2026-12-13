@@ -1,0 +1,36 @@
+# pair_loop: Tinderbox and pair (N13): two Tinderboxes on one machine, each with a key of its own, paired over the
+# loopback. The digits agree, each keeps the other's key under the name given; a no at either end pairs nothing; -d
+# forgets; a Tinderbox started again has the key and the peers its store kept, and one that can't keep them says so.
+cmdline: root=rom
+timeout: 120
+---
+cs
+tinderbox
+mkdir /tmp/b
+tinderbox -k /tmp/kb -s tinderbox.b -m /tmp/b
+ls /n/keys /tmp/kb
+a=`{cat /n/keys/key}; b=`{cat /tmp/b/key}; ~ $a(2) $b(2) || echo two keys
+echo yes | pair -k /tmp/b -n a >/tmp/pb &
+while(! test -s /tmp/pb) sleep 0.1
+echo yes | pair -n b 127.0.0.1 >/tmp/pa
+wait
+pa=`{cat /tmp/pa}; pb=`{cat /tmp/pb}; ~ $pa(12) $pb(18) && echo the digits agree
+echo $pa(1-11) $pa(13-)
+p=`{cat /n/keys/peers}; ~ $#p 3 && ~ $p(1) b && ~ $p(2) $b(2) && ~ $p(3) default && echo a keeps b
+p=`{cat /tmp/b/peers}; ~ $#p 3 && ~ $p(1) a && ~ $p(2) $a(2) && echo b keeps a
+echo no | pair -k /tmp/b -n c >/tmp/pb >[2=1] &
+while(! test -s /tmp/pb) sleep 0.1
+echo yes | pair -p backup -n c 127.0.0.1 >/dev/null
+wait
+pair -l | wc -l
+pair -k /tmp/b -l | wc -l
+echo add d 00 >/n/keys/ctl
+pair -d c
+pair -d b
+pair -l | wc -l
+kill tinderbox
+unmount /n/keys; unmount /tmp/b; rm /srv/tinderbox /srv/tinderbox.b
+tinderbox -k /tmp/kb -s tinderbox.b -m /tmp/b
+b2=`{cat /tmp/b/key}; ~ $b2(2) $b(2) && echo b kept its key
+p=`{pair -k /tmp/b -l}; ~ $p(1) a && ~ $p(2) $a(2) && echo b kept a
+exit

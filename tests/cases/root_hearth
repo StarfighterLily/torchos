@@ -5,8 +5,8 @@
 # disk. Exiting ends the machine with the file system committed and marked clean, which hearthck checks. On AHCI
 # (sdC1), so VirtualBox runs it too.
 cmdline: root=hearth:746f7263-6874-6573-7400-000000000001
-disk: 16M gpt ahci
-part: linux 2048 32000 hearth
+disk: 32M gpt ahci
+part: linux 2048 64000 hearth
 hearth: 1 -n main -r root.tar
 expect: torch: hearth: main: \S+sdC1/hearth
 expect: torch: hearth: main: clean

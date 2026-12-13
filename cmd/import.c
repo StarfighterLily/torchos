@@ -1,16 +1,20 @@
 #include <u.h>
 #include <libc.h>
+#include <sec.h>
 
 /*
  * import: another machine's files in this one's namespace (docs/network.md,
  * "Your machines as one system"; import(1)).
  *
+ *	import [-abc] [-k keys] [-h address] machine remote local
  *	import [-abc] -u address remote local
  *	import -d
  *
- * The first calls the 9P server at address and mounts its tree remote at
- * local, the flags being mount's. -u says that the link isn't sealed:
- * sealed ones, by a machine's name, are N13's. -d is for developing: if the
+ * The first makes a sealed call to machine, one paired with this one
+ * (Tinderbox at keys, /n/keys, knows it), at its name or the address -h
+ * gives, asks for export, and mounts the tree remote of what its profile
+ * gives this machine at local, the flags being mount's. -u calls a 9P
+ * server at address with no seal, for developing. -d is too: if the
  * kernel's command line has devhost=10.0.2.2!5640, what's served there is
  * mounted at /n/host, once the network is up; if not, it does nothing.
  */
@@ -24,7 +28,7 @@ enum {
 static void
 usage(void)
 {
-	fprint(2, "usage: import [-abc] -u address remote local\n\timport -d\n");
+	fprint(2, "usage: import [-abc] [-k keys] [-h address] machine remote local\n\timport [-abc] -u address remote local\n\timport -d\n");
 	exits("usage");
 }
 
@@ -84,16 +88,36 @@ import(char *addr, char *remote, char *local, int flag)
 		sysfatal("mount %s: %r", local);
 }
 
+static void
+sealed(char *keys, char *machine, char *addr, char *remote, char *local, int flag)
+{
+	Handshake h;
+	int fd;
+
+	if((fd = sealdial(keys, machine, addr, "export", &h)) < 0)
+		sysfatal("%s: %r", machine);
+	if(mount(fd, -1, local, flag, strcmp(remote, "/") == 0 ? "" : remote) < 0)
+		sysfatal("mount %s: %r", local);
+}
+
 void
 main(int argc, char **argv)
 {
 	int flag, dev, unsealed;
-	char *h;
+	char *h, *keys, *addr;
 
 	argv0 = "import";
 	flag = MREPL;
 	dev = unsealed = 0;
+	keys = "/n/keys";
+	addr = nil;
 	ARGBEGIN{
+	case 'k':
+		keys = EARGF(usage());
+		break;
+	case 'h':
+		addr = EARGF(usage());
+		break;
 	case 'a':
 		flag = (flag & ~MORDER) | MAFTER;
 		break;
@@ -123,8 +147,9 @@ main(int argc, char **argv)
 	}
 	if(argc != 3)
 		usage();
-	if(!unsealed)
-		sysfatal("sealed links aren't here yet: -u for one that isn't");
-	import(argv[0], argv[1], argv[2], flag);
+	if(unsealed)
+		import(argv[0], argv[1], argv[2], flag);
+	else
+		sealed(keys, argv[0], addr, argv[1], argv[2], flag);
 	exits(nil);
 }

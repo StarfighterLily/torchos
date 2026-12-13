@@ -1,0 +1,2 @@
+# /lib/export/backup: for a machine that only keeps backups here (docs/network.md, "What a peer sees"):
+# nothing of this one's devices or processes. Ash's arena joins it when Ash comes.

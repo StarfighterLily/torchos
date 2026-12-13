@@ -69,6 +69,7 @@ status
 4/
 6/
 8/
+export/
 font/
 limine/
 motd
@@ -86,6 +87,7 @@ usbether
 4/
 6/
 8/
+export/
 font/
 limine/
 motd
@@ -123,6 +125,7 @@ bind -a /lib /n
 4/
 6/
 8/
+export/
 font/
 limine/
 motd
@@ -142,6 +145,7 @@ dev/
 env/
 home/
 lib/
+mnt/
 n/
 net/
 proc/
@@ -160,6 +164,7 @@ tmp/
 % ls /n
 boot/
 host/
+keys/
 lantern/
 seg/
 % bind /lib/motd /lib/startup
@@ -184,6 +189,7 @@ rc: /n/y: mounted directory forbids creation
 % ls /n
 boot/
 host/
+keys/
 lantern/
 seg/
 % bind /lib/namespace /n
@@ -232,17 +238,19 @@ devmask -
 /n
 boot/
 host/
+keys/
 lantern/
 seg/
-     12
+     13
 % bind '#p' /n
 % rc -c 'cd /n/1; unmount /n; cd ..; ls; cd ..; pwd; ls | wc -l'
 boot/
 host/
+keys/
 lantern/
 seg/
 /
-     12
+     13
 % @{ bind -a '#p' /; ls -d /1 /../1; cd /; cd ..; ls -d 1 lib }
 /1/
 /../1/

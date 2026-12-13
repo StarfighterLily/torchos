@@ -21,8 +21,10 @@ if(! ~ $#rootdisk 0 && ~ esp `{ls -p /dev/$rootdisk}) fatfs /dev/$rootdisk/esp /
 if(! ~ $nonet 1 && test -e /net/ether0){
     dns; cs
     { for(e in /net/ether*) ipconfig $e; import -d; if(! ~ $notime 1) timesync } &
-    tinderbox
-    listen -t /lib/export tcp!*!torch &       # sealed calls from paired machines only
+    if(! ~ $#rootdisk 0){                     # where there's a disk to keep keys on
+        tinderbox                             # the keys (tinderbox(4))
+        listen -b tcp!*!torch seal -s         # sealed calls from paired machines only (seal(8))
+    }
 }
 if(test -e /adm/ash) ash serve
 cron &

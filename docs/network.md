@@ -183,15 +183,46 @@ standing between the two screens.
 1. Each machine has a long-term X25519 key pair, made at install (or first boot) and kept by Tinderbox in
    `/adm/keys/machine`, encrypted under a key derived from the owner's passphrase with Argon2 (D10). With no
    passphrase set, it's stored in the clear and the machine is only as safe as its disk.
-2. `pair` on both machines (on the same LAN they find each other by a UDP broadcast on port 17019; otherwise one is given
-   the other's address). They run a Noise `XX` handshake: each learns the other's public key, and both derive the same
-   handshake hash.
-3. Both screens show six digits taken from the handshake hash. If they match, the owner types `yes` on both. A
-   machine in the middle would have made two different handshakes, and the digits would differ.
+2. `pair` on both machines: one with no address waits for the other's call, on TCP port 17020 (`pair` in `ndb`); the
+   other is given its address. (Finding each other on the same LAN by a UDP broadcast on port 17019 is to come.)
+   They run a Noise `XX` handshake: each learns the other's public key and name (the second and third messages'
+   payloads, sealed), and both derive the same handshake hash.
+3. Both screens show six digits taken from the handshake hash (its first four bytes, high first, modulo a million).
+   If they match, the owner types `yes` on both. A machine in the middle would have made two different handshakes,
+   and the digits would differ. Each end sends the other its owner's answer sealed under the handshake's keys, and
+   pairs only if both said yes.
 4. Each saves the other's name and public key in `/adm/keys/peers`, and the export profile to give it
-   (`/lib/export/default` unless told otherwise).
+   (`default`, for `/lib/export/default`, unless told otherwise).
 
-`pair -l` lists peers; `pair -d phone` forgets one, and its next call is refused.
+`pair -l` lists peers; `pair -d phone` forgets one, and its next call is refused. `pair -n name` keeps the other
+machine under that name rather than its own (every machine is `torch` until its owner names it).
+
+### Tinderbox
+
+`tinderbox` is the key agent (Plan 9's factotum, smaller): a file server, posted as `/srv/tinderbox` and mounted at
+`/n/keys`, that holds this machine's private key and its peers' public keys, and does the handshakes that need the
+private key, which never leaves it. A program that pairs or seals passes the handshake's messages between the other
+end and Tinderbox, and gets from it only what the handshake made: the other end's name and key, the session's keys
+and the handshake's hash.
+
+| File | |
+|-|-|
+| `key` | This machine's name and public key: `torch 64-hex-digits` |
+| `peers` | A line per paired machine: `name key profile` |
+| `ctl` | `add name key [profile]`, `del name`: the peers kept in `/adm/keys/peers` as they change |
+| `rpc` | A handshake, one for each open |
+
+Written to `rpc`, `call xx` (pairing) or `call kk name` (a sealed call to a peer) starts this end's side of a
+handshake as the initiator, `answer xx` or `answer kk` as the responder. Each read then says what's next: `send hex`,
+a message to send the other end, or `recv`, which wants the other end's next message written back as `recv hex`;
+and at the end `done name key hash sendkey recvkey`, all hex but the name. Answering `kk`, Tinderbox doesn't know
+who calls until the first message, so it tries each peer's key on it: the one it opens is the caller, and with none
+the write fails, `not a paired machine`. The caller's identity never crosses the network in the clear. Any error
+ends the conversation; the next write must start another.
+
+Its store is a directory, `/adm/keys` (`-k dir` for another): `machine`, the key pair, and `peers`, as the file of
+that name. With no `machine` there, Tinderbox makes a key pair from `/dev/random` and writes it; if it can't be
+written (a read-only root), the key lives as long as Tinderbox does, and it says so.
 
 ### Sealed links
 
@@ -201,29 +232,39 @@ Every call between paired machines, to TCP port 17019 (`torch` in `ndb`), is **s
    trip. An unknown key is refused before any 9P is read.
 2. Then records: a 2-byte length, ChaCha20-Poly1305 ciphertext and tag, with a counter nonce per direction. Records
    carry the 9P messages; a record that fails authentication ends the connection.
-3. The first plaintext is a line naming the service (`export /dev`, `carry`, `ash`), then 9P or the service's own
-   protocol.
+3. The first record names the service (`export`, `carry cmd`, `ash` to come); the answering end says `ok`, or why
+   not, in the second; then 9P or the service's own protocol. (`import`'s remote path is its attach's name, as
+   unsealed.)
 
-`seal` does this in user mode: `import` and `carry` dial, start `seal`, and mount the plaintext end of a pipe; on the
-answering side, `listen` runs `seal -s`, which runs the service on the other end. The cost is a pipe hop and a copy
-per message; if that shows up in `#k/prof`, sealing moves into the kernel as a protocol device, as Plan 9's TLS
-device did.
+This is done in user mode, by libsec (`sealdial`, `sealrelay`): `import` and `carry` make the call, and two
+processes move records between it and a pipe, whose plaintext end `import` mounts. On the answering side, `listen`
+(started by `/lib/startup` where the root is on a disk, so there's somewhere to keep keys) runs `seal -s`, which runs
+the service on the plaintext end of a pipe of its own, with `$peer` and `$profile` set: `export -s -n
+/lib/export/PROFILE`, or `carry -s cmd`. A call is refused before anything is read if Tinderbox doesn't know the
+caller's key; the caller's Tinderbox refuses to call a machine it doesn't know. The cost is a pipe hop and a copy per
+message; if that shows up in `#k/prof`, sealing moves into the kernel as a protocol device, as Plan 9's TLS device
+did.
+
+`carry` serves this namespace on the call, as `export -s`; the other end mounts it at `/mnt/term`, binds its
+`dev/cons`, `consctl`, `kbd` and `mouse` over its own, and runs the command with rc. As built, the command's exit
+status isn't brought back and an interrupt doesn't reach it, and Lantern's window isn't carried.
 
 ### What a peer sees
 
 `/lib/export/NAME` is a namespace file, the same language as `/lib/namespace`, built in a clean namespace for each
-call from that peer. The default:
+call from that peer. A clean namespace's `/` is the boot image's, which has nothing private in it: a peer sees that
+and what its profile binds, never the root disk's `/adm`, where the keys are. The default, as built (`#A` and
+`/n/ash` join it with audio and Ash):
 
 ```
 # /lib/export/default: what a paired machine may use.
 bind '#c' /dev
 bind -a '#m' /dev
 bind -a '#v' /dev
-bind -a '#A' /dev
 bind -a '#P' /dev
 bind '#p' /proc
-bind /home /home
-bind /n/ash /n/ash
+# on a machine whose root is on a disk, its homes too:
+# bind -c '#H/main/home' /home
 ```
 
 A profile can bind less (`/lib/export/backup`: only what Ash needs) and set `devmask` and `nomount` as a sandbox does
@@ -241,8 +282,8 @@ A profile can bind less (`/lib/export/backup`: only what Ash needs) and set `dev
 ## Developing against the host
 
 For development, an unsealed 9P link to the PC hosting the VM is allowed when the kernel's command line says
-`devhost=10.0.2.2!5640`: `/lib/startup` then mounts that server at `/n/host` (`import -d`). Until sealed links come (N13), `import` and
-`export` are only this: `-u`, unsealed, which `export` refuses without `devhost=`. `export` serves the namespace it's started in as it is
+`devhost=10.0.2.2!5640`: `/lib/startup` then mounts that server at `/n/host` (`import -d`). `import -u` and `export -u` are this:
+unsealed, which `export` refuses without `devhost=`. `export` serves the namespace it's started in as it is
 then, each request that may wait in a process of its own. The repository has
 `tools/u9srv.py`, a small 9P2000 server that exports a directory of the host's (default: `build/share/`). It works
 the same in QEMU (user networking reaches the host at `10.0.2.2`), VirtualBox's NAT, and on a real laptop on the same

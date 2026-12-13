@@ -1,0 +1,37 @@
+Torch x86_64
+Torch: light it and see.
+% cs
+% tinderbox
+tinderbox: can't keep the key in /adm/keys: it and the pairings made go when tinderbox does
+% mkdir /tmp/b /tmp/r
+% tinderbox -k /tmp/kb -s tinderbox.b -m /tmp/b
+% echo yes | pair -k /tmp/b -n a >/tmp/pb &
+% while(! test -s /tmp/pb) sleep 0.1
+% echo yes | pair -n b 127.0.0.1 >/dev/null
+% wait
+% listen -b tcp!*!torch seal -k /tmp/b -s
+% import -h 127.0.0.1 b /dev /tmp/r
+% cat /tmp/r/sysname; echo
+torch
+% ls /tmp/r/cons /tmp/r/kbd /tmp/r/sysname
+/tmp/r/cons
+/tmp/r/kbd
+/tmp/r/sysname
+% unmount /tmp/r
+% carry -h 127.0.0.1 b rc -c 'echo hello from $peer, given $profile'
+hello from a, given default
+% carry -h 127.0.0.1 b ls -d /mnt/term/dev/cons
+/mnt/term/dev/cons
+% carry -h 127.0.0.1 b
+% echo typed there, at $peer
+typed there, at a
+% exit
+% pair -k /tmp/b -d a
+% import -h 127.0.0.1 b /dev /tmp/r
+seal: handshake: not a paired machine
+import: b: the call was refused
+% pair -d b
+% import -h 127.0.0.1 b /dev /tmp/r
+import: b: not a paired machine
+% kill listen tinderbox
+% exit

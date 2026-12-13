@@ -1,0 +1,5 @@
+# sec_noise: libsec on Torch (N13): Monocypher's primitives and Noise's XX and KK handshakes give the published answers;
+# a KK handshake between two processes over a pipe, keys from /dev/random, then sealed messages, one changed and refused.
+cmdline: root=rom init=/bin/sectest
+expect: torch: init ended: ok
+---

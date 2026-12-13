@@ -20,7 +20,7 @@ mingw32-make test ARCH=arm64    the cases on QEMU's virt by UEFI; tests/expected
 mingw32-make budget             line counts against docs/design.md §6
 mingw32-make test-vbox          the same cases in VirtualBox, BIOS and EFI (ONLY= too): before a milestone is done
 mingw32-make vbox               boot in VirtualBox (BIOS, EFI): serial logs and screens in build/vbox
-mingw32-make hosttest           TCP's engine, Hearth's shared code, libfat, libregexp, libflate, libgfx, libip, USB's descriptors, ed and diff on the host, ASan+UBSan (minutes)
+mingw32-make hosttest           TCP's engine, Hearth's shared code, libfat, libregexp, libflate, libgfx, libip, libsec, USB's descriptors, ed and diff on the host, ASan+UBSan (minutes)
 python tools/crashtest.py       Hearth in Torch, QEMU killed mid-write and booted again: 200 runs (--runs, --seed, --keep)
 python tools/crashtest.py --power     the same, the power cut instead: what the disk wasn't told to flush is lost (10 runs)
 python tools/qemu.py --headless --timeout 20 --shot build/shot.png      boot, print the serial log, save the screen
@@ -44,7 +44,7 @@ console (a `% ` prompt on the screen and the serial line); `exit` or Ctrl+D at r
 
 The userland: `lib/libc` (with `fcall.h`, 9P messages), `lib/libbio`, `lib/lib9p` (file servers), `lib/libthread`
 (procs, threads, channels: a program using it defines `threadmain`), `lib/libhearth` (Hearth's shared code built for
-programs: `mkhearth`, `hearthck`), `lib/libfat` (FAT: `fatfs`, `mkfat`), `lib/libregexp` (`ed`), `lib/libflate` (`gzip`, PNG), `lib/libip` (addresses, ndb, DNS's and DHCP's messages), `lib/libgfx` (images, fonts, PNG, a graphical program's window), `lib/libusb` (USB devices through `#u`, HID, NCM; `kernel/port/usb/desc.c` is its too); a program is `cmd/NAME.c`, or every `.c` in `cmd/NAME/` (rc), but `cmd/usb/` is a program a file (`usb/start`). `/tmp` is a `ramfs`
+programs: `mkhearth`, `hearthck`), `lib/libfat` (FAT: `fatfs`, `mkfat`), `lib/libregexp` (`ed`), `lib/libflate` (`gzip`, PNG), `lib/libip` (addresses, ndb, DNS's and DHCP's messages), `lib/libgfx` (images, fonts, PNG, a graphical program's window), `lib/libusb` (USB devices through `#u`, HID, NCM; `kernel/port/usb/desc.c` is its too), `lib/libsec` (Monocypher's crypto, from `third_party/monocypher`, and the Noise handshakes; `seccheck()` the published answers); a program is `cmd/NAME.c`, or every `.c` in `cmd/NAME/` (rc), but `cmd/usb/` is a program a file (`usb/start`). `/tmp` is a `ramfs`
 that `/lib/startup` mounts; with a network card it starts `dns`, `cs`, `ipconfig` and `timesync` too (the word `nonet` on the command line stops it).
 `lantern &` at rc starts the window system (`cmd/lantern/`): the shell on the serial line goes on, and drives it through `/n/lantern`
 (`echo new ls >/n/lantern/new`, `cat /n/lantern/1/text`, `echo m 100 50 4 >/n/lantern/mouse`). `wintest` checks and times it.
@@ -70,7 +70,7 @@ tools/           host tools in Python: mkimage (torch.img) mkdisk (disk.img) mkp
                  tools/hostlib/ (u.h, libc.h: Torch's libraries built for the host's tests; prog.h: its programs)
 tests/cases/     transcript tests; tests/expected/ their recorded output; tests/host/ tests built for the host
 root/            files that go into root.tar as they are
-third_party/     uacpi/ (in the kernel, without UBSan or our warnings) limine/ (binary release) fonts/ (Spleen, unifont/, adobe-75dpi/). Not ours: don't edit. README has versions and licences
+third_party/     uacpi/ (in the kernel, without UBSan or our warnings) monocypher/ (in libsec) limine/ (binary release) fonts/ (Spleen, unifont/, adobe-75dpi/). Not ours: don't edit. README has versions and licences
 build/           everything generated
 ```
 

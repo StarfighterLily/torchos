@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""hosttest.py: the host tests of TCP's engine, Hearth, libfat, libregexp, libflate, libgfx, libip, ed and diff (docs/build.md, "Host unit tests").
+"""hosttest.py: the host tests of TCP's engine, Hearth, libfat, libregexp, libflate, libgfx, libip, libsec, ed and diff (docs/build.md, "Host unit tests").
 
     python tools/hosttest.py --dir build/hearth --root build/x86_64/root.tar [--seeds 8] [--steps 4000] [--only regexp]
 
@@ -15,7 +15,9 @@ libflate against zlib, its size against classic zlib's (flatecheck.py, zsize), a
 they should do (progcheck.py). TCP's engine talks to itself over a wire that
 loses, repeats and reorders (tcptest), and libip's DNS and DHCP parsers are
 given damaged messages (netmsgtest), as what USB devices say of themselves is
-(usbtest), for the seeds. libgfx's PNG against one
+(usbtest), for the seeds. libsec (sectest) against the published answers of
+Monocypher's primitives and of Noise's handshakes, then handshakes and sealed
+messages, damaged on the way, between random keys. libgfx's PNG against one
 written in Python (gfxcheck.py), and its drawing against a plain model.
 On Windows the sanitizers' runtime is a DLL beside LLVM-MinGW's MinGW
 libraries (--hostcc says which clang), which is put on the PATH here.
@@ -237,7 +239,7 @@ def main():
     ap.add_argument("--fonts", help="/lib/font as built, for fonttest")
     ap.add_argument("--seeds", type=int, default=8)
     ap.add_argument("--steps", type=int, default=4000)
-    ap.add_argument("--only", choices=["hearth", "fat", "net", "regexp", "flate", "prog"])
+    ap.add_argument("--only", choices=["hearth", "fat", "net", "sec", "regexp", "flate", "prog"])
     a = ap.parse_args()
 
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -258,9 +260,12 @@ def main():
                     passed += 1
                     print(f"ok    fattest {n}: {last}")
 
-    if a.only in (None, "net"):
+    groups = {"net": (("netmsgtest", a.steps), ("usbtest", a.steps), ("tcptest", a.steps // 8)),
+              "sec": (("sectest", a.steps // 4),)}
+    tests = [t for g, ts in groups.items() if a.only in (None, g) for t in ts]
+    if tests:
         workers = max(1, (os.cpu_count() or 2) - 1)
-        jobs = [(t, n, rounds) for t, rounds in (("netmsgtest", a.steps), ("usbtest", a.steps), ("tcptest", a.steps // 8)) for n in range(1, a.seeds + 1)]
+        jobs = [(t, n, rounds) for t, rounds in tests for n in range(1, a.seeds + 1)]
         with concurrent.futures.ThreadPoolExecutor(workers) as pool:
             for (t, n, _), (rc, out) in zip(jobs, pool.map(lambda j: run([exe(a.dir, j[0]), str(j[1]), str(j[2])], env), jobs)):
                 last = out.strip().splitlines()[-1] if out.strip() else "(no output)"

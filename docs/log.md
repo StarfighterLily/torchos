@@ -20,7 +20,8 @@ What was done, what was found, and what moved, milestone by milestone, newest la
 | N10 The old laptop | **Done** ([hw/laptop.md](hw/laptop.md), runs 1 to 4): erratum 665 and the MTRRs; uACPI (INTx, power off, the button, `/dev/power`, the backlight); RTL8168; EHCI and OHCI; `inst`; `debug=step`, `debug=early`. `pair` moved to N13 |
 | N11 AArch64 | **Done**: QEMU's `virt` by UEFI (Limine on EDK2) and as a Linux Image (`-kernel`, from EL2 too), 1 and 4 CPUs, GICv2 and v3; every case passes there or is skipped saying why; MSI by the GICv3's ITS or a GICv2m frame; BARs placed on the Linux path. `torture all` at 4 CPUs; x86-64 unchanged in VirtualBox (BIOS, EFI). **Owed**: bridges' windows and spin-table on the Linux path; an indirect ITS device table; LPIs to CPUs other than the first |
 | N12 The phone | **Deferred** until a phone that unlocks and enters AArch64: none of the three on hand does ([hw/phones.md](hw/phones.md)). Rehearsed in QEMU meanwhile (roadmap.md, N12) |
-| N13 onwards | Not started |
+| N13 Pairing, Ash, audio, TLS | **Begun**: Monocypher and `libsec` (Noise XX and KK, checked against cacophony's vectors); `tinderbox`, `pair`, `seal`, sealed `import`/`export`, `carry`, on one machine over the loopback. **Owed**: two VMs paired; the passphrase (Argon2); finding peers by broadcast; `carry`'s status, interrupts and window; Ash; `#A`; TLS; the ports |
+| N14 onwards | Not started |
 
 ## 2026-11-16: N0, and the first part of N1
 
@@ -2875,3 +2876,86 @@ N11 is done: every case passes on `virt` at 1 and 4 CPUs, and the Linux Image bo
 ### Next
 
 N13. N12 waits for a phone that unlocks.
+
+## 2026-12-12: N13 begun: libsec, Tinderbox, pair, sealed links, carry
+
+### Done
+
+- **Monocypher 4.0.3** in `third_party/monocypher` (D10): its `.c` and `.h`, the licence and authors, the tarball's
+  sha512 the one monocypher.org publishes and GitHub's release the same bytes. In every image's licences
+  (`tools/licences.py`), taken under its BSD licence. It builds clean with our warnings on both architectures and
+  calls nothing of libc's.
+- **`lib/libsec`**: Monocypher, and what Torch puts together from it: Noise's `XX` and `KK` over 25519, ChaChaPoly
+  and BLAKE2b (`noise.c`, the specification's revision 34: HMAC and HKDF on BLAKE2b, the symmetric and handshake
+  states; an all-zero DH refused), `genrandom` from `/dev/random`, hex, records (two bytes of length), the client of
+  Tinderbox's `rpc` (`handshake`), and sealed links (`sealdial`, `sealrelay`). `seccheck()` (`check.c`) is the
+  published answers: BLAKE2b, X25519, ChaCha20-Poly1305 and Argon2id from their RFCs, and cacophony's vectors for
+  `Noise_XX_25519_ChaChaPoly_BLAKE2b` and `Noise_KK_...`, all six messages byte for byte and the handshake hash.
+  `tests/host/sectest.c` runs it on the host with ASan and UBSan, then handshakes between random keys with messages
+  damaged, cut short, sent to the wrong key, sealed messages changed and replayed (`hosttest --only sec`);
+  `/bin/sectest` runs it on Torch, then a KK handshake between two processes over a pipe (`sec_noise`).
+- **`tinderbox`** (tinderbox(4)): the key agent at `/n/keys`, factotum's shape: `key`, `peers`, `ctl` (`add`,
+  `del`) and `rpc`, through which a program runs a handshake without ever seeing the private key, and gets the other
+  end's name and key, the hash and the session's keys. Answering KK, it tries each peer's key on the first message,
+  so the caller's identity never crosses in the clear. The store is `/adm/keys` (`machine`, in the clear for now;
+  `peers`); with none writable the key lasts as long as Tinderbox, and it says so.
+- **`pair`** (pair(1)): XX on TCP port 17020 (`pair` in ndb), names in the second and third messages' payloads, six
+  digits from the hash, the owner's `yes` on each, sent to the other sealed: both must say yes. `-n`, `-p`, `-l`, `-d`.
+- **Sealed links** (seal(8)): `listen tcp!*!torch seal -s` answers; the first record names the service, the second
+  says `ok` or why not. `import machine remote local` (with `-h address`, `-k keys`) mounts what `export -s -n
+  /lib/export/PROFILE` serves; `carry machine [cmd]` serves the caller's namespace back, which the far end mounts at
+  `/mnt/term`, binding its `cons`, `consctl`, `kbd`, `mouse`, and runs the command with rc, `$peer` and `$profile`
+  set. `/lib/startup` starts Tinderbox and the listener where the root is on a disk. `/lib/export/default` and
+  `backup`; `/mnt/term` and `/n/keys` in root.tar.
+- Manual pages: pair(1), carry(1), import(1), sec(2), tinderbox(4), export(8), seal(8).
+- Cases: `sec_noise`; `pair_loop` (two Tinderboxes on one machine paired over the loopback: the digits agree, each
+  keeps the other's key, a no on either side pairs nothing, `-d`, a Tinderbox started again keeps its key and peers);
+  `seal_loop` (import, carry with a command and interactively, a call refused at either end).
+
+### Found
+
+- **Monocypher's `crypto_aead_write` changes the context's key after each message** (its streaming interface ratchets),
+  which Noise mustn't do. Its first message from `crypto_aead_init_ietf` is RFC 8439's ChaCha20-Poly1305 exactly, so
+  each message is made from a context of its own, nonce 32 zero bits and the counter little-endian.
+- A clean namespace's `/` is the boot image's (`#R`): the root disk is bound over it by init. So an export profile
+  built in one shows a peer only the boot image and what the profile binds, never `/adm/keys`. The doc's default
+  bound `/home /home`, which in a clean namespace is the boot image's empty one: as built, a disk's homes are bound
+  from `#H/main/home`, commented out in the default, since on a live image that line would fail at every call.
+- After `cmd &` at rc, a `\u` in a case waits for text that comes after the next prompt, so the line after it waits for
+  a prompt that never comes: cases wait for a background server by polling a file it writes (`test -s`).
+- rc here takes `a = x` (with spaces) as a command named `a`: assignments are `a=x`.
+- A sealed call to a machine this end's Tinderbox didn't know was dialled before Tinderbox said so, and the far
+  `seal` printed `hungup` at some moment after: `sealdial` now asks Tinderbox first.
+- Tinderbox's `rpc` checked a read's size after its conversation had moved on, which would have lost a message to a
+  short read: the size is given to the conversation, which fails before it moves.
+- **Monocypher is one object, so every program using any of it linked all of it** (73 KB of text, EdDSA, Elligator
+  and Argon2 among it; 400 KB a file with the debug information), and root.tar no longer fitted the 16 MB disks of
+  `root_ask`, `root_hearth`, `root_path` and `root_rom` (`mkhearth: file system full`): they had been on the edge.
+  Monocypher is now built a function a section and programs are linked with `--gc-sections` (`pair` 97 KB of text to
+  53 KB), and those four cases have 32 MB, as `root_nested` and `usb_root` had.
+- After a change of flags, deleting an object in `build/ARCH/lib` isn't enough: the objects are `.SECONDARY`, so an
+  archive newer than its missing members isn't made again. Delete the `.a` too.
+
+### Accepted for now
+
+- The key in the clear (no passphrase, no Argon2 yet); no broadcast to find a peer; `carry` brings back no exit
+  status, passes no interrupt, carries no window; a refused call is reported on the console by the far `seal`.
+- Everything is shown on one machine, two Tinderboxes over the loopback: two VMs paired over a network is the
+  milestone's "Done when", still to do.
+
+### Results
+
+- Before: `test-all` 240 passed, 0 failed, 12 skipped.
+- After: `test-all` 246 passed, 0 failed, 12 skipped; `make test ARCH=arm64` 113 passed, 0 failed, 16 skipped
+  (the new cases at 1 and 4 CPUs). One AArch64 run before that failed one case whose name the run's tail didn't
+  show; the next two full runs passed, and `pair_loop`, `seal_loop` and `sec_noise` passed five times each alone.
+- `hosttest --only sec`: 8 passed (the published answers, and random handshakes damaged, cut short and replayed).
+- Re-recorded, each diff read: the new directories and files (`/lib/export`, `/mnt`, `/n/keys`), `/lib/startup`'s
+  lines, five more programs in `/bin`, export's and import's new usage and refusals.
+- Budget unchanged (no kernel change): `port/` 27,953, `x86_64/` 4,299, `arm64/` 3,672.
+- `make test-vbox` not run: nothing in the kernel or the drivers changed.
+
+### Next
+
+Two VMs paired over a network: the harness needs two QEMUs joined (a socket netdev) with addresses of their own.
+Then the passphrase (Argon2) on the key, carry's exit status and interrupts, Ash, `#A`, TLS.

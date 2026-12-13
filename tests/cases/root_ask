@@ -4,9 +4,9 @@
 # root is then the disk's (its startup ran: the transcript would show a second motd otherwise) and the machine ends
 # with it clean.
 cmdline: root=hearth:sdV0/other
-disk: 16M gpt
-part: linux 2048 32000 hearth
-part: data 32001 32700 other
+disk: 32M gpt
+part: linux 2048 64000 hearth
+part: data 64001 64700 other
 hearth: 1 -n main -r root.tar
 qemu: -device virtio-blk-pci,drive=disk0
 expect: torch: hearth: main: clean

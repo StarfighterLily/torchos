@@ -52,6 +52,19 @@ fonts/adobe-75dpi/
           (COPYING; each file's comments say the same). Its typeface's name is
           a trademark of Linotype's, so in Torch the font is called sans.
 
+monocypher/
+          Monocypher 4.0.3: src/monocypher.c and src/monocypher.h,
+          LICENCE.md and AUTHORS.md, as in monocypher-4.0.3.tar.gz (its
+          optional Ed25519, tests, docs and build files left out), whose
+          sha512 matched the one monocypher.org publishes beside it, and the
+          file GitHub's release has is the same, byte for byte:
+          40904ada5c7ee4f7741733e38b69a30a4b0561cbffba5ffe7c2dce16136d5402
+          51ec0d9056ff606510d3b5b708fb8a40db7e0870d4a0b2dc17ba2bfb880f8965.
+          Dual licensed, 2-clause BSD or CC0 (LICENCE.md); Torch takes it
+          under the BSD licence. https://monocypher.org/
+          In libsec (lib/libsec/, D10): X25519, ChaCha20-Poly1305, BLAKE2b
+          and Argon2 for pairing, sealed links, Ash and the key store.
+
 zlib/     zlib 1.4 (2026-11-05): the library's own .c and .h files, LICENSE
           and README, as in zlib-1.4.tar.gz (its build files, tests,
           examples, contrib/ and ports left out), whose signature by Mark

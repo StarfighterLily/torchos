@@ -12,5 +12,10 @@ if(! ~ $#rootdisk 0 && ~ esp `{ls -p /dev/$rootdisk}) fatfs /dev/$rootdisk/esp /
 if(! ~ $nonet 1 && test -e /net/ether0){
 	dns; cs
 	{ for(e in /net/ether*) ipconfig $e; import -d; if(! ~ $notime 1) timesync } &
+	# the keys, and sealed calls from paired machines, where there's a disk to keep keys on (tinderbox(4), seal(8))
+	if(! ~ $#rootdisk 0){
+		tinderbox
+		listen -b tcp!*!torch seal -s
+	}
 }
 cat /lib/motd

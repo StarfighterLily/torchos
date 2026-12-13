@@ -1,0 +1,88 @@
+.TH TINDERBOX 4
+.SH NAME
+tinderbox \- the key agent
+.SH SYNOPSIS
+.B tinderbox
+[
+.B -k
+.I dir
+] [
+.B -s
+.I name
+] [
+.B -m
+.I mtpt
+]
+.SH DESCRIPTION
+.I Tinderbox
+holds this machine's X25519 key pair and the public keys of the machines it's paired with,
+and does the handshakes that need the private key, which never leaves it.
+It's posted as
+.B /srv/tinderbox
+and mounted at
+.BR /n/keys ;
+.B -s
+and
+.B -m
+say otherwise.
+Its files:
+.TP
+.B key
+This machine's name (from
+.BR /dev/sysname )
+and its public key, in hex.
+.TP
+.B peers
+A line for each paired machine: its name, its key and the export profile it's given.
+.TP
+.B ctl
+.BI add " name key " [ profile ]
+pairs a machine (profile
+.B default
+if none is given);
+.BI del " name
+forgets one.
+.TP
+.B rpc
+A handshake, one for each open.
+.B call xx
+or
+.BI "call kk " name
+written to it starts one as the caller,
+.B answer xx
+or
+.B answer kk
+as the one called: XX to pair, KK for a sealed call between paired machines.
+Each read then says what's next:
+.BI send " hex"
+is a message for the other end;
+.B recv
+wants the other end's next message written back as
+.BI recv " hex" \fR;
+and at the end
+.BI done " name key hash sendkey recvkey
+gives the other machine's name and key, the handshake's hash, and the keys of the session.
+Answering KK, the key that opens the first message says who called; with none,
+.BR "not a paired machine" .
+An error ends the handshake.
+.PP
+The store is the directory
+.I dir
+.RB ( /adm/keys ):
+.B machine
+holds the key pair,
+.B peers
+the peers.
+With no key there,
+.I tinderbox
+makes one from
+.B /dev/random
+and keeps it there; if it can't, the key and the pairings made last only as long as it does, and it says so.
+.SH SOURCE
+.B cmd/tinderbox.c
+.SH SEE ALSO
+.IR pair (1),
+.IR sec (2),
+.B docs/network.md
+.SH BUGS
+The key is kept in the clear: there's no passphrase yet.

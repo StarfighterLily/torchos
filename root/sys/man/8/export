@@ -2,34 +2,81 @@
 .SH NAME
 export \- serve this machine's files to another
 .SH SYNOPSIS
-.B export -u
+.B export
+.B -s
+|
+.B -u
 [
+.B -n
+.I nsfile
+] [
 .B -r
 .I root
 ]
 .SH DESCRIPTION
 .I Export
 serves the namespace it's started in, as it is then, over 9P on its standard input and output:
-.I listen
-runs it for a machine that
-.IR import s.
+.IR seal (8)
+runs it for a paired machine that
+.IR import s,
+and
+.IR carry (1)
+for the machine it carries a command to.
 What's served is
 .I root
 .RB ( / )
 and what's under it, devices and other servers' trees among them; a name given when it's attached says which directory under that.
+With
+.BR -n ,
+the namespace is a clean one, built from
+.I nsfile
+as
+.I newns
+builds one
+.RI ( bind (2)):
+its
+.B /
+is the boot image's, and the file binds what more a peer may see.
+.I Seal
+gives it
+.BI /lib/export/ profile\fR,
+the profile the calling machine was paired with
+.RB ( default
+unless
+.IR pair (1)
+was told otherwise).
+A peer sees nothing outside it, and never
+.BR /adm ,
+where the keys are.
 A read that waits, of another machine's keyboard say, holds up nothing else, and is given up when its reader is interrupted.
 .PP
+.B -s
+says the link is sealed, as
+.IR seal 's
+plaintext is.
 .B -u
-is for a link that isn't sealed, which anybody who can reach it may use, and is refused unless the kernel's command line has
+is for a link that isn't, which anybody who can reach it may use, and is refused unless the kernel's command line has
 .BR devhost= .
-Sealed links are N13's.
 .SH EXAMPLES
 .EX
 % listen -b tcp!127.0.0.1!9fs export -u
 % import -u tcp!127.0.0.1!9fs / /n/seg
 .EE
+.SH FILES
+.TP
+.B /lib/export/default
+What a paired machine sees: the console, mouse, screen and power devices at
+.BR /dev ,
+the processes at
+.BR /proc .
+.TP
+.B /lib/export/backup
+Nothing but what Ash will need.
+.SH SOURCE
+.B cmd/export.c
 .SH SEE ALSO
 .IR import (1),
-.IR listen (8)
+.IR listen (8),
+.IR seal (8)
 .SH BUGS
 An interrupt that comes between the server's looking for one and its beginning to wait isn't noticed until the wait ends by itself.

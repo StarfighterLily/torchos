@@ -64,13 +64,20 @@ def uacpi():
             "In the kernel: it runs the firmware's ACPI programs.\n\n" + read("uacpi", "LICENSE"))
 
 
+def monocypher():
+    return ("Monocypher 4.0.3, by Loup Vaillant and others: https://monocypher.org/\n"
+            "In libsec, and so in the programs that seal, pair and hash (X25519, ChaCha20-Poly1305, BLAKE2b, Argon2).\n"
+            "It is dual licensed, and Torch has it, and gives it to you, under the 2-clause BSD licence.\n\n"
+            + read("monocypher", "LICENCE.md") + "\n" + read("monocypher", "AUTHORS.md"))
+
+
 FONTS = {"spleen": spleen, "unifont": unifont, "sans": sans}
 
 
 def text():
     parts = ["Torch's images have these in them that others wrote, under the licences given here. Nothing here\n"
              "is the licence of Torch's own code.\n"]
-    for f in (spleen, unifont, sans, uacpi, limine):
+    for f in (spleen, unifont, sans, uacpi, monocypher, limine):
         parts.append(RULE + f())
     return "\n".join(parts)
 

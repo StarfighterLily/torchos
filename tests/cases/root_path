@@ -2,8 +2,8 @@
 # process that outlives init still has it open: at the machine's end the file system is on the disk and clean all the
 # same, the file in the list of those the next mount frees, which hearthck finds nothing wrong with.
 cmdline: root=hearth:sdV0/hearth
-disk: 16M gpt
-part: linux 2048 32000 hearth
+disk: 32M gpt
+part: linux 2048 64000 hearth
 hearth: 1 -n main -r root.tar
 qemu: -device virtio-blk-pci,drive=disk0
 expect: torch: hearth: main: clean

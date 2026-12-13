@@ -1,0 +1,30 @@
+# seal_loop: sealed links (N13): two Tinderboxes on one machine, paired over the loopback; listen runs seal -s with the
+# second's keys. The first imports the second's /dev and carries commands there (run with its own terminal, $peer the
+# name it's known by); a call from a machine forgotten at the far end is refused, and to one forgotten here not made.
+cmdline: root=rom
+timeout: 120
+---
+cs
+tinderbox
+mkdir /tmp/b /tmp/r
+tinderbox -k /tmp/kb -s tinderbox.b -m /tmp/b
+echo yes | pair -k /tmp/b -n a >/tmp/pb &
+while(! test -s /tmp/pb) sleep 0.1
+echo yes | pair -n b 127.0.0.1 >/dev/null
+wait
+listen -b tcp!*!torch seal -k /tmp/b -s
+import -h 127.0.0.1 b /dev /tmp/r
+cat /tmp/r/sysname; echo
+ls /tmp/r/cons /tmp/r/kbd /tmp/r/sysname
+unmount /tmp/r
+carry -h 127.0.0.1 b rc -c 'echo hello from $peer, given $profile'
+carry -h 127.0.0.1 b ls -d /mnt/term/dev/cons
+carry -h 127.0.0.1 b
+echo typed there, at $peer
+exit
+pair -k /tmp/b -d a
+import -h 127.0.0.1 b /dev /tmp/r
+pair -d b
+import -h 127.0.0.1 b /dev /tmp/r
+kill listen tinderbox
+exit

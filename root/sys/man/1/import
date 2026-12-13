@@ -5,6 +5,18 @@ import \- another machine's files
 .B import
 [
 .B -abc
+] [
+.B -k
+.I keys
+] [
+.B -h
+.I address
+]
+.I machine remote local
+.PP
+.B import
+[
+.B -abc
 ]
 .B -u
 .I address remote local
@@ -12,23 +24,38 @@ import \- another machine's files
 .B import -d
 .SH DESCRIPTION
 .I Import
-calls the 9P server at
-.I address
-and mounts its tree
+makes a sealed call to
+.IR machine ,
+one this machine is paired with
+.RI ( pair (1)),
+and mounts the tree
 .I remote
-at
+of what it exports at
 .IR local .
+What that is, the other machine's profile for this one says
+.RB ( /lib/export/default ,
+unless it was paired otherwise; see
+.IR export (8)).
+The machine is called at its name, or at the
+.I address
+.B -h
+gives;
+.B -k
+says where this machine's
+.IR tinderbox (4)
+is, if not at
+.BR /n/keys .
 .BR -a ,
 .B -b
 and
 .B -c
 are
 .IR mount (1)'s.
+.PP
 .B -u
-says the link isn't sealed: anybody on the way can read it, and change it. Sealed links, by the names of machines that have been paired, come
-with N13; until then import without
-.B -u
-refuses.
+calls the 9P server at
+.I address
+with no seal: anybody on the way can read it, and change it.
 .PP
 .B -d
 is for developing Torch. If the kernel's command line has
@@ -40,6 +67,17 @@ on the machine Torch is built on), what it serves is mounted at
 once the network is up; if not, nothing is done.
 .I /lib/startup
 runs it.
+.SH EXAMPLE
+The phone's battery, from the laptop:
+.EX
+% import phone /dev /n/phone
+% cat /n/phone/battery
+.EE
+.SH SOURCE
+.B cmd/import.c
 .SH SEE ALSO
+.IR carry (1),
 .IR mount (1),
-.IR export (8)
+.IR pair (1),
+.IR export (8),
+.IR seal (8)

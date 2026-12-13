@@ -10,7 +10,7 @@
 #	                    debug to wait for a debugger
 #	make vbox           boot in VirtualBox, BIOS and EFI: serial log and screen in build/vbox
 #	make budget         line counts against docs/design.md §6
-#	make hosttest       TCP's engine, Hearth's shared code, libfat, libregexp, libflate, libip's parsers, ed and diff on the host,
+#	make hosttest       TCP's engine, Hearth's shared code, libfat, libregexp, libflate, libip's parsers, libsec, ed and diff on the host,
 #	                    with ASan and UBSan    SEEDS=n
 #
 # On Windows this is run as mingw32-make. Recipes are plain program
@@ -59,7 +59,8 @@ ROOTFILES := $(wildcard root/* root/*/* root/*/*/* root/*/*/*/*)
 UCFLAGS	:= --target=$(TARGET) -std=c17 -ffreestanding -fno-builtin -nostdlib -fno-stack-protector -fno-pic \
 	-fno-omit-frame-pointer -fno-asynchronous-unwind-tables -O2 -g \
 	-Wall -Wextra -Werror -Wno-format-invalid-specifier -Ilib/libc/include -Ilib/libbio -Ilib/lib9p -Ilib/libthread \
-	-Ilib/libhearth -Ikernel/port/hearth -Ilib/libfat -Ilib/libregexp -Ilib/libflate -Ilib/libip -Ilib/libgfx -Ilib/libusb -Ikernel/port/usb -MMD -MP
+	-Ilib/libhearth -Ikernel/port/hearth -Ilib/libfat -Ilib/libregexp -Ilib/libflate -Ilib/libip -Ilib/libgfx -Ilib/libusb -Ikernel/port/usb \
+	-Ilib/libsec -Ithird_party/monocypher -MMD -MP
 UASFLAGS := --target=$(TARGET) -g -Wall -Werror -Ilib/libc/include -MMD -MP
 LIBCSRC	:= $(wildcard lib/libc/*.c) $(wildcard lib/libc/$(ARCH)/*.S)
 LIBCOBJ	:= $(patsubst %,$(B)/%.o,$(basename $(filter-out %/start.S,$(LIBCSRC))))
@@ -77,9 +78,12 @@ LIBIPOBJ := $(patsubst %.c,$(B)/%.o,$(wildcard lib/libip/*.c))
 LIBGFXOBJ := $(patsubst %.c,$(B)/%.o,$(wildcard lib/libgfx/*.c))
 # libusb: with the kernel's descriptors (kernel/port/usb/desc.c)
 LIBUSBOBJ := $(patsubst %.c,$(B)/%.o,$(wildcard lib/libusb/*.c)) $(B)/lib/usb/desc.o
+# libsec: Torch's (the Noise handshakes) and Monocypher's (third_party/monocypher, D10)
+LIBSECOBJ := $(patsubst %.c,$(B)/%.o,$(wildcard lib/libsec/*.c)) $(B)/lib/sec/monocypher.o
 # libthread has main (a program using it has threadmain): only one without its own takes it
 ULIBS	:= $(B)/lib/lib9p.a $(B)/lib/libbio.a $(B)/lib/libthread.a $(B)/lib/libhearth.a $(B)/lib/libfat.a \
-	$(B)/lib/libregexp.a $(B)/lib/libgfx.a $(B)/lib/libflate.a $(B)/lib/libip.a $(B)/lib/libusb.a $(B)/lib/libc.a
+	$(B)/lib/libregexp.a $(B)/lib/libgfx.a $(B)/lib/libflate.a $(B)/lib/libip.a $(B)/lib/libusb.a $(B)/lib/libsec.a \
+	$(B)/lib/libc.a
 # A program is cmd/NAME.c, or every .c in cmd/NAME/ for one too big for a file (rc).
 SUBDIRS	:= usb
 CMDS	:= $(basename $(notdir $(wildcard cmd/*.c)))
@@ -89,7 +93,7 @@ SUBCMDS	:= $(foreach d,$(SUBDIRS),$(patsubst cmd/%.c,%,$(wildcard cmd/$(d)/*.c))
 CMDBIN	:= $(addprefix $(B)/root/bin/,$(CMDS) $(SUBCMDS))
 DIRBIN	:= $(addprefix $(B)/root/bin/,$(CMDDIRS))
 DIROBJ	:= $(patsubst %.c,$(B)/%.o,$(wildcard cmd/*/*.c))
-UOBJ	:= $(LIBCOBJ) $(LIBBIOOBJ) $(LIB9POBJ) $(LIBTHREADOBJ) $(LIBHEARTHOBJ) $(LIBFATOBJ) $(LIBREGEXPOBJ) $(LIBFLATEOBJ) $(LIBIPOBJ) $(LIBGFXOBJ) $(LIBUSBOBJ) $(CRT0) \
+UOBJ	:= $(LIBCOBJ) $(LIBBIOOBJ) $(LIB9POBJ) $(LIBTHREADOBJ) $(LIBHEARTHOBJ) $(LIBFATOBJ) $(LIBREGEXPOBJ) $(LIBFLATEOBJ) $(LIBIPOBJ) $(LIBGFXOBJ) $(LIBUSBOBJ) $(LIBSECOBJ) $(CRT0) \
 	$(patsubst %,$(B)/cmd/%.o,$(CMDS)) $(DIROBJ)
 
 # Hearth's shared code (kernel/port/hearth/) built for the host too
@@ -113,6 +117,7 @@ NETMSGSRC := lib/libip/ip.c lib/libip/dnsmsg.c lib/libip/dhcpmsg.c $(HOSTLIB)
 TCPSRC	:= kernel/port/ip/tcb.c
 USBSRC	:= kernel/port/usb/desc.c lib/libusb/hid.c lib/libusb/ncm.c $(HOSTLIB)
 FLATESRC := $(wildcard lib/libflate/*.c) $(HOSTLIB)
+SECSRC	:= lib/libsec/noise.c lib/libsec/check.c third_party/monocypher/monocypher.c $(HOSTLIB)
 GFXSRC	:= lib/libgfx/image.c lib/libgfx/shape.c lib/libgfx/png.c $(FLATESRC)
 
 # The output directories are made here, once, so no recipe needs mkdir.
@@ -178,6 +183,11 @@ $(B)/lib/hearth/%.o: kernel/port/hearth/%.c
 $(B)/lib/usb/desc.o: kernel/port/usb/desc.c
 	$(CC) $(UCFLAGS) -c -o $@ $<
 
+# third-party, so without our warnings, as the kernel's; a function a section, so that a program
+# links only what it uses of it (ULINK's --gc-sections), not all of it: 73 KB of text
+$(B)/lib/sec/monocypher.o: third_party/monocypher/monocypher.c
+	$(CC) $(filter-out -Wall -Wextra -Werror,$(UCFLAGS)) -w -ffunction-sections -fdata-sections -c -o $@ $<
+
 $(B)/lib/libc.a: $(LIBCOBJ)
 	$(PYTHON) tools/mkar.py $(AR) $@ $(LIBCOBJ)
 
@@ -211,7 +221,10 @@ $(B)/lib/libusb.a: $(LIBUSBOBJ)
 $(B)/lib/libip.a: $(LIBIPOBJ)
 	$(PYTHON) tools/mkar.py $(AR) $@ $(LIBIPOBJ)
 
-ULINK	= $(LD) $(ARCHLDFLAGS) -nostdlib -static --build-id=none -T lib/libc/$(ARCH)/user.ld -o $@ $(CRT0)
+$(B)/lib/libsec.a: $(LIBSECOBJ)
+	$(PYTHON) tools/mkar.py $(AR) $@ $(LIBSECOBJ)
+
+ULINK	= $(LD) $(ARCHLDFLAGS) -nostdlib -static --build-id=none --gc-sections -T lib/libc/$(ARCH)/user.ld -o $@ $(CRT0)
 
 $(CMDBIN): $(B)/root/bin/%: $(B)/cmd/%.o $(CRT0) $(ULIBS) lib/libc/$(ARCH)/user.ld
 	$(ULINK) $< $(ULIBS)
@@ -336,6 +349,10 @@ $(HB)/tcptest$(EXE): tests/host/tcptest.c $(TCPSRC) kernel/port/ip/tcb.h tools/h
 $(HB)/usbtest$(EXE): tests/host/usbtest.c $(USBSRC) lib/libusb/usb.h kernel/port/usb/desc.h $(HOSTLIBDEP)
 	$(HOSTCC) -std=c17 -O1 -g -Wall -Wextra -Werror -Itools/hostlib -Ilib/libusb -Ikernel/port/usb $(SANFLAGS) -o $@ tests/host/usbtest.c $(USBSRC)
 
+# the test is genrandom (random.c is Torch's /dev/random), so its keys come from the seed
+$(HB)/sectest$(EXE): tests/host/sectest.c $(SECSRC) lib/libsec/sec.h third_party/monocypher/monocypher.h $(HOSTLIBDEP)
+	$(HOSTCC) -std=c17 -O1 -g -Wall -Wextra -Werror -Itools/hostlib -Ilib/libsec -Ithird_party/monocypher $(SANFLAGS) -o $@ tests/host/sectest.c $(SECSRC)
+
 # programs of Torch's, on the host: tools/hostlib/prog.h in front of them
 PROGFLAGS := -std=c17 -O1 -g -Wall -Wextra -Werror -Wno-format-invalid-specifier -Itools/hostlib -Ilib/libbio -Ilib/libregexp
 PROGSRC	:= lib/libbio/bio.c $(REGEXPSRC)
@@ -347,7 +364,7 @@ $(HB)/prog.o: tools/hostlib/prog.c tools/hostlib/prog.h $(HOSTLIBDEP)
 $(HB)/diff$(EXE) $(HB)/ed$(EXE): $(HB)/%$(EXE): cmd/%.c $(HB)/prog.o $(PROGDEP)
 	$(HOSTCC) $(PROGFLAGS) -include tools/hostlib/prog.h $(SANFLAGS) -o $@ $< $(PROGSRC) $(HB)/prog.o
 
-hosttest: $(HB)/usbtest$(EXE) $(HB)/fonttest$(EXE) $(HB)/gfxtest$(EXE) $(HB)/tcptest$(EXE) $(HB)/netmsgtest$(EXE) $(HB)/diff$(EXE) $(HB)/ed$(EXE) $(HB)/retest$(EXE) $(HB)/flatetest$(EXE) $(HB)/zsize$(EXE) $(HB)/fattest$(EXE) $(HB)/hearthtest$(EXE) $(HB)/mkhearth-san$(EXE) $(HB)/hearthck-san$(EXE) $(HB)/mkhearth$(EXE) $(HB)/hearthck$(EXE) $(B)/root.tar
+hosttest: $(HB)/sectest$(EXE) $(HB)/usbtest$(EXE)$(HB)/fonttest$(EXE) $(HB)/gfxtest$(EXE) $(HB)/tcptest$(EXE) $(HB)/netmsgtest$(EXE) $(HB)/diff$(EXE) $(HB)/ed$(EXE) $(HB)/retest$(EXE) $(HB)/flatetest$(EXE) $(HB)/zsize$(EXE) $(HB)/fattest$(EXE) $(HB)/hearthtest$(EXE) $(HB)/mkhearth-san$(EXE) $(HB)/hearthck-san$(EXE) $(HB)/mkhearth$(EXE) $(HB)/hearthck$(EXE) $(B)/root.tar
 	$(PYTHON) tools/hosttest.py --hostcc $(HOSTCC) --dir $(HB) --fonts $(B)/root/lib/font --root $(B)/root.tar --seeds $(SEEDS)
 
 clean:

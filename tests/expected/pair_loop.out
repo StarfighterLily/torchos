@@ -1,0 +1,53 @@
+Torch x86_64
+Torch: light it and see.
+% cs
+% tinderbox
+tinderbox: can't keep the key in /adm/keys: it and the pairings made go when tinderbox does
+% mkdir /tmp/b
+% tinderbox -k /tmp/kb -s tinderbox.b -m /tmp/b
+% ls /n/keys /tmp/kb
+/n/keys:
+ctl
+key
+peers
+rpc
+/tmp/kb:
+machine
+% a=`{cat /n/keys/key}; b=`{cat /tmp/b/key}; ~ $a(2) $b(2) || echo two keys
+two keys
+% echo yes | pair -k /tmp/b -n a >/tmp/pb &
+% while(! test -s /tmp/pb) sleep 0.1
+% echo yes | pair -n b 127.0.0.1 >/tmp/pa
+% wait
+% pa=`{cat /tmp/pa}; pb=`{cat /tmp/pb}; ~ $pa(12) $pb(18) && echo the digits agree
+the digits agree
+% echo $pa(1-11) $pa(13-)
+the other machine calls itself torch both must show the digits the same on both? paired with b
+% p=`{cat /n/keys/peers}; ~ $#p 3 && ~ $p(1) b && ~ $p(2) $b(2) && ~ $p(3) default && echo a keeps b
+a keeps b
+% p=`{cat /tmp/b/peers}; ~ $#p 3 && ~ $p(1) a && ~ $p(2) $a(2) && echo b keeps a
+b keeps a
+% echo no | pair -k /tmp/b -n c >/tmp/pb >[2=1] &
+% while(! test -s /tmp/pb) sleep 0.1
+% echo yes | pair -p backup -n c 127.0.0.1 >/dev/null
+pair: not paired: the other machine's answer was no
+% wait
+% pair -l | wc -l
+      1
+% pair -k /tmp/b -l | wc -l
+      1
+% echo add d 00 >/n/keys/ctl
+echo: write error: bad key
+% pair -d c
+pair: not a paired machine
+% pair -d b
+% pair -l | wc -l
+      0
+% kill tinderbox
+% unmount /n/keys; unmount /tmp/b; rm /srv/tinderbox /srv/tinderbox.b
+% tinderbox -k /tmp/kb -s tinderbox.b -m /tmp/b
+% b2=`{cat /tmp/b/key}; ~ $b2(2) $b(2) && echo b kept its key
+b kept its key
+% p=`{pair -k /tmp/b -l}; ~ $p(1) a && ~ $p(2) $a(2) && echo b kept a
+b kept a
+% exit

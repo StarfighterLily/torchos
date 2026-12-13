@@ -38,6 +38,7 @@ still here 4
       6
 % cat /dev/random > /dev/null &
 % ls /lib
+export/
 font/
 limine/
 motd
