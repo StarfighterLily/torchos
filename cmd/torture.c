@@ -2403,7 +2403,14 @@ starved(void)
 		write(ring[i][0], "x", 1);	/* two going round, so that one of the pair is always ready */
 	sleep(500);
 	n0 = sh->n;
-	sleep(2500);
+	/*
+	 * Aging counts ticks (a second ready, seen at the next whole second:
+	 * up to two), and sleep counts time: a busy host delivers late ticks
+	 * as one, so 2.5 s of time can hold less than two seconds of ticks.
+	 * Starving is never running: wait up to ten seconds for it to.
+	 */
+	for(int t = 0; t < 100 && sh->n == n0; t++)
+		sleep(100);
 	n1 = sh->n;
 	for(int i = 0; i < 3; i++)
 		pctl(pid[i], "kill");

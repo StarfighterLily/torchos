@@ -246,8 +246,15 @@ message; if that shows up in `#k/prof`, sealing moves into the kernel as a proto
 did.
 
 `carry` serves this namespace on the call, as `export -s`; the other end mounts it at `/mnt/term`, binds its
-`dev/cons`, `consctl`, `kbd` and `mouse` over its own, and runs the command with rc. As built, the command's exit
-status isn't brought back and an interrupt doesn't reach it, and Lantern's window isn't carried.
+`dev/cons`, `consctl`, `kbd` and `mouse` over its own, and runs the command with rc, in a note group of its own.
+Before it serves, `carry` binds a new pipe (`#|`) at `/mnt/carry`, so the far end finds its other end at
+`/mnt/term/mnt/carry/data`: Plan 9's `cpu` serves a small file system of notes for the same purpose. Lines go both
+ways on it. An interrupt typed here is caught by `carry`, which writes `interrupt`, and the far end posts that note
+to the command's group; when the command ends, the far end writes `status` and its wait message, and `carry` exits
+with that. A link that ends with no `status` line makes carry's status `link ended`. `export` ignores the note
+`interrupt`: the console sends ^C to the group of whoever opened `/dev/cons` last, which under `carry` is the
+`export` serving the far end, and a server mustn't die of what's meant for the program it serves (a read it is
+waiting in still returns `interrupted`, as it would locally). Lantern's window isn't carried yet.
 
 ### What a peer sees
 

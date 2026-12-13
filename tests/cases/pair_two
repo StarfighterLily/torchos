@@ -1,0 +1,61 @@
+# pair_two: two machines on a wire of their own (N13's "Done when"): each names itself, takes an address by hand and
+# starts its Tinderbox and the listener for sealed calls; they pair, showing the same digits (on torch: lines, which
+# the expect: compares across the two logs; torch^: so the line typed isn't one); each imports the other's /dev and
+# carries a command there, whose status comes back and which ^C typed at a interrupts; a carries a shell to b and
+# types at it, where ^C interrupts the command but not the shell; a machine forgotten is refused.
+cmdline: root=rom nonet
+twin: virtio
+timeout: 150
+expect: torch: digits (\d{6})\b[\s\S]*--- b[\s\S]*torch: digits \1\b
+---
+echo a >/dev/sysname; ipconfig -s 10.0.9.1/24
+cs; tinderbox
+listen -b tcp!*!torch seal -s
+\to b
+echo b >/dev/sysname; ipconfig -s 10.0.9.2/24
+cs; tinderbox
+listen -b tcp!*!torch seal -s
+echo yes | pair -n a >/tmp/p &
+while(! test -s /tmp/p) sleep 0.1
+\p
+\to a
+echo yes | pair -n b 10.0.9.2 >/tmp/p
+p=`{cat /tmp/p}; echo $p(1-11) $p(13-); echo torch^: digits $p(12)
+\to b
+wait
+p=`{cat /tmp/p}; echo $p(1-17) $p(19-); echo torch^: digits $p(18)
+pair -l | wc -l
+\to a
+pair -l | wc -l
+mkdir /tmp/b; import -h 10.0.9.2 b /dev /tmp/b
+cat /tmp/b/sysname; echo
+ls /tmp/b/cons /tmp/b/kbd
+unmount /tmp/b
+carry -h 10.0.9.2 b rc -c 'echo hello from $peer, at `{cat /dev/sysname}'
+\to b
+mkdir /tmp/a; import -h 10.0.9.1 a /dev /tmp/a
+cat /tmp/a/sysname; echo
+unmount /tmp/a
+carry -h 10.0.9.1 a rc -c 'echo hello from $peer, at `{cat /dev/sysname}'
+\to a
+carry -h 10.0.9.2 b rc -c 'exit oops'; echo $status
+carry -h 10.0.9.2 b rc -c 'echo ready; sleep 100'
+\u ready
+\w500;
+^C
+~ $status *interrupt* && echo interrupted
+carry -h 10.0.9.2 b
+echo typed at `{cat /mnt/term/dev/sysname}, run at `{cat /dev/sysname} for $peer
+echo ready; sleep 100
+\u ready
+\w500;
+^C
+echo still at `{cat /dev/sysname}
+exit
+echo carried, status $status.
+pair -d b
+import -h 10.0.9.2 b /dev /tmp/b
+\to b
+exit
+\to a
+exit

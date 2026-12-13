@@ -210,11 +210,36 @@ srvunlock(Srv *s)
 	unlock(&s->lk);
 }
 
+/*
+ * The server's Srv.notes, for the handlers: a process has one srv, and its
+ * workers share its memory. A worker has a handler of its own, for flush,
+ * so what the server lives through must be known there too: export's
+ * interrupt, under carry, would otherwise end a worker waiting for work,
+ * and the next request given it would never be answered.
+ */
+static char **srvnotes;
+
+static int
+survives(char *note)
+{
+	for(char **n = srvnotes; n != nil && *n != nil; n++)
+		if(strcmp(*n, note) == 0)
+			return 1;
+	return 0;
+}
+
+static void
+onnote(void *u, char *note)
+{
+	USED(u);
+	noted(survives(note) ? NCONT : NDFLT);
+}
+
 static void
 onflush(void *u, char *note)
 {
 	USED(u);
-	noted(strcmp(note, "flush") == 0 ? NCONT : NDFLT);
+	noted(strcmp(note, "flush") == 0 || survives(note) ? NCONT : NDFLT);
 }
 
 static void
@@ -521,6 +546,17 @@ respond(Req *r, char *err)
 	freereq(r);
 }
 
+/* did the call that just failed fail for a note? */
+static int
+interrupted(void)
+{
+	char err[ERRMAX];
+
+	err[0] = 0;
+	errstr(err, sizeof err);
+	return strcmp(err, "interrupted") == 0;
+}
+
 void
 srv(Srv *s)
 {
@@ -531,9 +567,22 @@ srv(Srv *s)
 
 	if(s->msize == 0 || s->msize > Msize)
 		s->msize = Msize;
+	if(s->notes != nil){
+		srvnotes = s->notes;
+		notify(onnote);
+	}
 	for(;;){
 		buf = emalloc9p(s->msize);
 		n = read9pmsg(s->infd, buf, s->msize);
+		if(n < 0 && interrupted()){
+			/*
+			 * a note this server lives through (Srv.notes): it isn't
+			 * the connection's end. A message is written to a pipe
+			 * whole, so none was half read.
+			 */
+			free(buf);
+			continue;
+		}
 		if(n <= 0){
 			free(buf);
 			break;

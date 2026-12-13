@@ -4,8 +4,10 @@
 # boots it by BIOS and by UEFI; the kernel believes the primary GPT, shrunk (no "using the backup"); init finds the
 # root by its UUID and attaches it; exiting leaves it clean, which hearthck checks. /lib/startup has the disk's ESP
 # (made by mkimage.py, not by mkfat) at /n/boot: the kernel and its configuration are read there, a file is replaced
-# and one made, and fatck.py checks it after the run. VirtualBox runs it too.
+# and one made, and fatck.py checks it after the run. VirtualBox runs it too. About 40 s alone (root.tar, 14 MB, copied
+# and read back through fatfs), more than 60 under a full run's load: so 120.
 boot: disk
+timeout: 120
 cmdline: root=hearth:746f7263-6864-6973-6b00-000000000001
 expect@x86_64: torch: sdC0: gpt esp 2048 83968
 expect@arm64: torch: sdV0: gpt esp 2048 83968

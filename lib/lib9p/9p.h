@@ -86,6 +86,7 @@ struct Srv {
 	int	infd;
 	int	outfd;
 	u32	msize;		/* 0 for the library's choice */
+	char	**notes;	/* nil-ended: notes srv's processes, workers too, take and carry on; any other ends them */
 	void	*aux;
 
 	/* the library's */

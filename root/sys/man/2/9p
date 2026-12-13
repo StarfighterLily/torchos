@@ -93,6 +93,16 @@ serves the connection on
 and
 .B s->outfd
 until it ends.
+.B s->notes
+names, in a nil-ended list, the notes its processes live through, those
+.I srvwork
+makes included; any other note ends them.
+.IR Export (8)
+lives through
+.BR interrupt ,
+since under
+.IR carry (1)
+it is sent the far program's ^C.
 .I Postmountsrv
 makes a pipe, posts its end as
 .BI /srv/ name

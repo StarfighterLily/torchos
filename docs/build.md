@@ -334,6 +334,14 @@ without it has none that Torch drives. `peer: http dns` starts those services on
 port of its own, which the machine reaches at 10.0.2.2: `{http}` in the command line or a typed line is its number, and in the transcript the
 number is `{http}` again. Under QEMU on Windows a call from the machine to a port nothing listens on isn't refused but times out; what's refused is tested through the loopback.
 
+`twin: virtio` (or another of `net:`'s cards) runs two machines, a and b, each with that card, the two cards joined by a
+wire of their own: QEMU's `dgram` netdev, each QEMU sending the other its frames as UDP on the host's loopback. There
+is no DHCP on the wire, so the case gives the addresses (`ipconfig -s`). A script line `\to b` types what follows at
+b, and `\to a` at a again; each machine's prompts are waited for apart, so `\p` before a `\to` waits for the last
+command to end where it was typed. Both machines must end with the case's status. The transcript is a's, a line
+`--- b`, then b's; `expect:` is matched against both raw logs in that order, so `torch: digits (\d{6})\b[\s\S]*---
+b[\s\S]*torch: digits \1\b` checks that something which varies is the same on both (`pair_two`). VirtualBox skips such a case.
+
 A QEMU that dies as it starts for want of host memory (a large guest beside three others) has its case run again,
 alone, once the rest are done; only if that fails too does the case fail, with QEMU's own message. Keep `-m` in a
 case small all the same (`mem_gbpages` uses 3 GB). Each QEMU is given 128 MB for translated code (`tb-size`): by

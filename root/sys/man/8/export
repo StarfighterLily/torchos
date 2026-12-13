@@ -49,6 +49,12 @@ A peer sees nothing outside it, and never
 .BR /adm ,
 where the keys are.
 A read that waits, of another machine's keyboard say, holds up nothing else, and is given up when its reader is interrupted.
+The note
+.B interrupt
+doesn't end it: under
+.IR carry (1)
+it opens this console for the far end, and so is sent the ^C typed there, which is the far program's;
+a read of the console that it's waiting in is given up, as it would be here.
 .PP
 .B -s
 says the link is sealed, as

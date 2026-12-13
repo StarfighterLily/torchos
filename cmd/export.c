@@ -439,6 +439,14 @@ static Srv fs = {
 	.destroyfid = fsdestroyfid,
 };
 
+/*
+ * The console sends ^C to the note group of whoever opened /dev/cons last,
+ * which, under carry, is this export opening it for the far end: the
+ * interrupt is the program's there (carry passes it on), not ours. A read
+ * waiting for the console still returns interrupted, as it would locally.
+ */
+static char *notes[] = {"interrupt", nil};
+
 /* does the kernel's command line allow what isn't sealed? */
 static int
 devhost(void)
@@ -494,6 +502,7 @@ main(int argc, char **argv)
 		sysfatal("%s: %r", nsfile);
 	if(dirstat(root, &d) < 0)
 		sysfatal("%s: %r", root);
+	fs.notes = notes;
 	fs.infd = 0;
 	fs.outfd = 1;
 	srv(&fs);

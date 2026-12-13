@@ -2959,3 +2959,69 @@ N13. N12 waits for a phone that unlocks.
 
 Two VMs paired over a network: the harness needs two QEMUs joined (a socket netdev) with addresses of their own.
 Then the passphrase (Argon2) on the key, carry's exit status and interrupts, Ash, `#A`, TLS.
+
+## 2026-12-12: N13, two machines paired; carry's status and interrupts
+
+### Done
+
+- **Two machines in a case** (`twin: virtio`, docs/build.md): torchrun.py starts b beside a, each QEMU's card on
+  a `dgram` netdev sending the other its frames as UDP on the loopback (ports found free; b's MAC its own, since QEMU
+  gives every card 52:54:00:12:34:56). `\to b` and `\to a` in the script; each machine's prompts are waited for apart.
+  The transcript is a's, `--- b`, b's; `expect:` sees both logs, so a backreference checks that what varies is the same
+  on both. VirtualBox skips such a case. `boot()` is the start-and-retry run1 and boot_disk had each written out.
+- **`pair_two`**: N13's "Done when" in QEMU. Each machine names itself, takes an address by hand, starts Tinderbox
+  and the listener; they pair (the six digits on `torch: ` lines, compared across the logs), each imports the other's
+  `/dev` and carries a command there, a carries a shell to b, and a machine forgotten is refused.
+- **carry's exit status and interrupts** (docs/network.md, "Sealed links"; carry(1)): carry binds a new pipe at
+  `/mnt/carry` (a new directory in root.tar) in what it serves; it writes `interrupt` there for each ^C it catches,
+  which the far end posts to the command's note group (rc now runs in one of its own), and the far end writes back
+  `status` and the command's wait message, which carry exits with (`link ended` if none comes). `pair_two` checks a
+  status, ^C ending a carried command, and ^C at a carried shell ending only what it ran.
+- **lib9p: `Srv.notes`**, the notes a server's processes live through, workers included; `export` lives through
+  `interrupt`. A read lib9p's loop makes that a note interrupts is no longer the connection's end.
+- `os_torture`'s "one that only computes is run among those that always wait" waits up to ten seconds for it to run.
+
+### Found
+
+- **The console sends ^C to the note group of whoever opened `/dev/cons` last**, which under carry is the caller's
+  `export`, opening it for the far end: so ^C killed `export` and the link with it, and the far command never heard.
+- **lib9p's workers had a handler of their own**, for `flush`, that ended them on any other note: a handler the server
+  installed didn't reach them. A worker killed while on the idle list was still given the next request, which was
+  never answered: the far end waited on its mount for good. And the loop reading 9P took an interrupted read for the
+  connection's end. Both now consult `Srv.notes`.
+- A pipe's end reads 0 only after the other end has been opened and closed: one never opened leaves a reader waiting
+  for ever. So the `export` child opens the far half of carry's pipe itself and keeps it across exec: it lasts as long
+  as the link does, whether or not the far end ever opens it.
+- **A ^C typed while nobody reads stays queued and ends the next read** (tty.c, by design): after a carried command
+  is interrupted, the next prompt, here or there, gets an empty line and prompts again, as it does locally.
+- `"#c/cons"` isn't a way round a bind: a bind over `/dev/cons` is a bind over `#c`'s cons, so the far end's debugging
+  prints to it came out on the caller's screen (Plan 9's semantics: a mount is keyed by the channel).
+- `os_torture`'s starvation check failed once under a full run's load (an old timing failure, log of 2026-11): aging
+  counts ticks, which a busy host delivers late, several as one, while `sleep` counts time, so 2.5 s of time could hold
+  less than the two seconds of ticks aging may need. Polling for the computing process to run, with a wide limit, is
+  what the case's rules ask for anyway.
+- A test with two machines must type what ends b only after a is done with it: one of the debugging scripts ended b
+  first, and a's carry looked hung.
+- `disk_boot` takes about 40 s alone (root.tar copied and read back through fatfs) against the default 60: under a
+  full run it failed on both firmwares once. It has 120.
+
+### Accepted for now
+
+- Two machines are shown in QEMU only (VirtualBox skips `twin:`), on a wire of their own with addresses by hand.
+  The laptop and a VM, for real, is the owner's (docs/bringup.md).
+- A reply lib9p writes to a full pipe, if a note interrupts it while it waits for room, is lost (pipe writes go in
+  whole or not at all). Only a server that lives through a note can be there, and only with 64 KB of replies unread.
+- Lantern's window still isn't carried.
+
+### Results
+
+- Before: `test-all` 245 passed, 1 failed (`os_torture`'s starvation check, UEFI; it passed six times alone), 12 skipped.
+- After: `test-all` 248 passed, 0 failed, 12 skipped (`pair_two` on both firmwares); `make test ARCH=arm64` 114 passed,
+  0 failed, 16 skipped.
+- `pair_two` recorded new; no other transcript changed.
+- Budget unchanged (no kernel change): `port/` 27,953, `x86_64/` 4,299, `arm64/` 3,672. `test-vbox` not run: nothing
+  in the kernel or the drivers changed, and VirtualBox skips the new case.
+
+### Next
+
+The passphrase on Tinderbox's key (Argon2id, already in libsec and checked against its RFC); then Ash, `#A`, TLS.

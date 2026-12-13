@@ -43,7 +43,10 @@ The command is run by rc there, its words quoted, with
 .B $peer
 the name this machine is known by there.
 When it ends, so does
-.IR carry .
+.IR carry ,
+with the command's exit status.
+An interrupt typed here is the command's there: it is posted to the command's note group, as one typed at that
+machine would be.
 .PP
 .B -h
 and
@@ -57,12 +60,18 @@ are as
 % echo $peer
 phone
 .EE
+.SH FILES
+.TP
+.B /mnt/carry
+a pipe, bound there in what's served: the interrupts go one way on it and the status comes back the other
 .SH SOURCE
 .B cmd/carry.c
 .SH SEE ALSO
 .IR import (1),
 .IR pair (1),
 .IR seal (8)
+.SH DIAGNOSTICS
+.B link ended
+is the status when the call ended with no status sent back.
 .SH BUGS
-The command's exit status isn't brought back, and an interrupt typed here doesn't reach it.
 Under Lantern, the window isn't carried yet.

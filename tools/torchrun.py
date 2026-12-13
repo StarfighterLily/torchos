@@ -56,6 +56,12 @@ A case is tests/cases/NAME: a header, a line of ---, then what to type.
                                 tablet, mouse, hub, net (an adapter; QEMU's only), disk (the disk: line has usb), or
                                 nothing: each has its name as its id
     usbhc: ehci                 that controller's an EHCI, or an ohci, or both: an EHCI with an OHCI as its companion
+    twin: virtio                a second machine, b, beside the first, a, each with this card and the two joined by a wire
+                                of their own (QEMU's dgram netdev: UDP between the two QEMUs); no DHCP on it, so the
+                                case gives addresses (ipconfig -s). \\to b in the script types what follows at b, \\to a
+                                at a again; each waits for its own machine's prompts. Both must end with the case's
+                                status; the transcript is a's, a line "--- b", then b's; an expect: is matched against
+                                both logs, a's first, so a backreference can check that they agree
     peer: http dns              the host's end of these services (netpeer.py), each on a port of its own:
                                 {http} in the command line or a typed line is its number, and
                                 in the transcript the number is {http} again
@@ -83,6 +89,7 @@ A case is tests/cases/NAME: a header, a line of ---, then what to type.
     \\plug usb-kbd,id=k2          a device plugged in (QEMU's device_add: driver, then properties)
     \\unplug kbd                 the one with that id unplugged; in VirtualBox only disk
     \\u waiting for ^C           wait until a program has printed this (after what was waited for before)
+    \\to b                       what follows is typed at the twin: machine (\\to a: the first again)
     --- boot disk               the rest is typed at a second machine, started when the first has ended, from the case's
                                 disk alone (as inst leaves one); the transcript is both boots'. The disk's
                                 GPT partitions called hearth and esp are checked after each, by hearthck and fatck
@@ -115,6 +122,7 @@ import os
 import re
 import shlex
 import shutil
+import socket
 import struct
 import subprocess
 import sys
@@ -180,6 +188,7 @@ class Case:
         self.mktar = []
         self.boot = "img"
         self.net = None
+        self.twin = None        # the second machine's card (twin:)
         self.peer = []
         self.script = []
         self.then = []          # the script after --- boot disk, the line itself first
@@ -278,12 +287,20 @@ class Case:
                     if value not in CARDS:
                         sys.exit(f"{path}: net: {' or '.join(CARDS)}")
                     self.net = value
+                elif key == "twin":
+                    if value not in CARDS:
+                        sys.exit(f"{path}: twin: {' or '.join(CARDS)}")
+                    self.twin = value
                 elif key == "peer":
                     self.peer = value.split()
                 else:
                     sys.exit(f"{path}: unknown header {key}")
         if self.then and not self.disk:
             sys.exit(f"{path}: --- boot disk with no disk: line to boot")
+        if self.twin and (self.disk or self.net or self.usb is not None or self.then or self.reboot):
+            sys.exit(f"{path}: twin: with disk:, net:, usb:, reboot: or --- boot disk isn't done")
+        if any(re.fullmatch(r"\\to [ab]", line) for line in self.script) and not self.twin:
+            sys.exit(f"{path}: \\to with no twin: machine")
 
 
 def transcript(raw, last=False):
@@ -351,6 +368,8 @@ def unrunnable(case, vm):
         return unrunnable_arm(case)
     if vm == "qemu":
         return None
+    if case.twin:
+        return "two machines joined by a wire of their own"
     if case.reboot:
         return "a warm reset that keeps memory (VirtualBox clears it)"
     if case.usbhc != "xhci":
@@ -435,13 +454,21 @@ def shot(q, case, name, update, work, tag):
     return f"the screen isn't {case.name}.{name}.png: {problem} ({os.path.relpath(png, ROOT)})"
 
 
-def type_script(q, case, deadline, ports, update, work, tag):
-    """Type the case's lines, each after the prompt that follows the one before."""
-    seen = 0
+def type_script(q, case, deadline, ports, update, work, tag, twin=None):
+    """Type the case's lines, each after the prompt that follows the one before, at the machine \\to last chose:
+    a is q, b is twin. Each machine's place in what it has printed is its own."""
+    machines = {"a": q, "b": twin}
+    places = {"a": 0, "b": 0}
+    at = "a"
     size = (1024, 768)
     for line in case.script:
         problem = None
         line = named(line, ports)
+        m = re.fullmatch(r"\\to ([ab])", line)
+        if m:
+            at = m.group(1)
+            continue
+        q, seen = machines[at], places[at]
         m = re.fullmatch(r"\\w(\d+);", line)
         if m:
             time.sleep(int(m.group(1)) / 1000)
@@ -461,7 +488,7 @@ def type_script(q, case, deadline, ports, update, work, tag):
             problem = q.unplug(line[8:].strip())
         elif line == "\\p":
             if q.wait_for(PROMPT, seen, deadline) < 0:
-                return "no prompt"
+                problem = "no prompt"
         elif line.startswith("\\M "):
             problem = q.tablet(line[3:].split(), size)
         elif line.startswith("\\S "):
@@ -472,17 +499,18 @@ def type_script(q, case, deadline, ports, update, work, tag):
             # until a program says something: for typing at it once it's ready
             seen = q.wait_for(line[3:], seen, deadline)
             if seen < 0:
-                return f"never saw: {line[3:]}"
+                problem = f"never saw: {line[3:]}"
         else:
             seen = q.wait_for(PROMPT, seen, deadline)
             if seen < 0:
-                return f"no prompt before: {line}"
-            if line.startswith("\\k "):
+                problem = f"no prompt before: {line}"
+            elif line.startswith("\\k "):
                 problem = q.press(line[3:])
             else:
                 q.send(typed(line))
+        places[at] = seen
         if problem:
-            return problem
+            return problem + (f" (at {at})" if twin else "")
     return None
 
 
@@ -639,17 +667,10 @@ def boot_disk(case, disk, arch, fw, vm, work, tag, ports, update):
     c.script = case.then[1:]
     c.disk, c.usb, c.net, c.boot, c.qemu = 0, None, None, "disk", []
     tag += "-disk"
-    for attempt in range(2):        # as run1's: QEMU can die as it starts, for want of the host's memory
-        q, timeout = machine(c, disk, arch, fw, vm, work, tag, [], None)
-        deadline = time.time() + timeout
-        try:
-            q.start()
-            break
-        except (OSError, SystemExit):
-            q.kill()
-            time.sleep(5)
-    else:
-        return "the machine booted from the disk didn't start", None, "", q
+    q, timeout = boot(c, disk, arch, fw, vm, work, tag, [], None)
+    if q is None:
+        return "the machine booted from the disk didn't start", None, "", None
+    deadline = time.time() + timeout
     try:
         problem = type_script(q, c, deadline, ports, update, work, tag)
         status = q.wait(max(deadline - time.time(), 0.1))
@@ -740,6 +761,43 @@ def machine(case, image, arch, fw, vm, work, tag, extra, disk):
                      reboot=case.reboot, linux=linux), case.timeout * (2 if cpus > 1 else 1) * (1 if arch == "x86_64" else 2)
 
 
+def boot(case, image, arch, fw, vm, work, tag, extra, disk):
+    """The machine to run case in, started, and its seconds; (None, None) if it wouldn't start.
+
+    QEMU can die as it starts: on this host, when there's no memory for a large guest beside the other cases
+    running. Those end within seconds, so it's tried again before it's called a failure."""
+    for attempt in range(2):
+        q, timeout = machine(case, image, arch, fw, vm, work, tag, extra, disk)
+        try:
+            q.start()
+            return q, timeout
+        except (OSError, SystemExit):         # qemu.py exits if QEMU never connects
+            q.kill()
+            time.sleep(5)
+    return None, None
+
+
+def udpports(n):
+    """n UDP ports on the loopback that nothing has now. Another program could take one before QEMU does: then the
+    case fails to start, and is run again (NOSTART)."""
+    socks = [socket.socket(socket.AF_INET, socket.SOCK_DGRAM) for _ in range(n)]
+    try:
+        for s in socks:
+            s.bind(("127.0.0.1", 0))
+        return [s.getsockname()[1] for s in socks]
+    finally:
+        for s in socks:
+            s.close()
+
+
+def wire(card, here, there, mac):
+    """QEMU's options for a card whose frames go as UDP from port here to port there on the loopback, and come back
+    the same way: half of twin:'s wire."""
+    return ["-netdev", f"dgram,id=net0,local.type=inet,local.host=127.0.0.1,local.port={here},"
+                       f"remote.type=inet,remote.host=127.0.0.1,remote.port={there}",
+            "-device", f"{CARDS[card]},netdev=net0,mac={mac}"]
+
+
 def run(case, fw, arch, update, vm="qemu"):
     """Run one case; returns (label, problem or None, detail)."""
     label = f"{case.tag} ({fw})" if vm == "qemu" else f"{case.tag} ({vm} {fw})"
@@ -786,6 +844,15 @@ def run1(case, fw, arch, update, vm, label, tag, ports):
     extra = []
     if case.net:
         extra += ["-netdev", "user,id=net0", "-device", CARDS[case.net] + ",netdev=net0"]
+    twin = None
+    if case.twin:
+        # b boots a copy (QEMU locks the image it has open), and its card has an address of its own: QEMU gives
+        # every card 52:54:00:12:34:56 unless told
+        twinimage = os.path.join(work, tag + "-b.img")
+        shutil.copyfile(image, twinimage)
+        pa, pb = udpports(2)
+        extra += wire(case.twin, pa, pb, "52:54:00:12:34:56")
+        twinextra = wire(case.twin, pb, pa, "52:54:00:12:34:57")
     disk = None
     if case.disk:
         disk = os.path.join(work, tag + "-disk.img")
@@ -812,36 +879,53 @@ def run1(case, fw, arch, update, vm, label, tag, ports):
                 extra += ["-netdev", "user,id=usbnet"]
             extra += ["-device", f"{USB[u]},bus=xhci.0,id={u}"]
 
-    # QEMU can die as it starts: on this host, when there's no memory for a large guest beside the
-    # other cases running. Those end within seconds, so try again a few times before calling it a failure.
-    for attempt in range(2):
-        q, timeout = machine(case, image, arch, fw, vm, work, tag, extra, disk)
-        deadline = time.time() + timeout
-        try:
-            q.start()
-            break
-        except (OSError, SystemExit):         # qemu.py exits if QEMU never connects
+    q, timeout = boot(case, image, arch, fw, vm, work, tag, extra, disk)
+    if q is not None and case.twin:
+        twin, _ = boot(case, twinimage, arch, fw, vm, work, tag + "-b", twinextra, None)
+        if twin is None:
             q.kill()
-            time.sleep(5)
-    else:
+            q = None
+    if q is None:
         discard(image)
+        if case.twin:
+            discard(twinimage)
         if disk:
             discard(disk)
         why = ""
-        if os.path.exists(q.errlog):
-            with open(q.errlog, errors="replace") as f:
+        errlog = os.path.join(work, (tag + "-b" if case.twin and timeout is not None else tag) + "-qemu.err")
+        if os.path.exists(errlog):
+            with open(errlog, errors="replace") as f:
                 why = "".join("    " + line for line in f)
         return label, NOSTART, why
+    deadline = time.time() + timeout
+    twinstatus = None
     try:
-        problem = type_script(q, case, deadline, ports, update, work, tag)
+        problem = type_script(q, case, deadline, ports, update, work, tag, twin)
         status = q.wait(max(deadline - time.time(), 0.1))
         if status is None:
             # what it shows, beside what it sent
             q.screenshot(os.path.join(work, tag + ".png"))
+        if twin:
+            twinstatus = twin.wait(max(deadline - time.time(), 0.1))
+            if twinstatus is None:
+                twin.screenshot(os.path.join(work, tag + "-b.png"))
     finally:
         q.kill()
+        if twin:
+            twin.kill()
     raw = q.text()
     got = unnamed(transcript(raw, case.reboot), ports)
+    if twin:
+        raw2 = twin.text()
+        discard(twinimage)
+        if got and not got.endswith("\n"):
+            got += "\n"
+        got += "--- b\n" + unnamed(transcript(raw2), ports)
+        raw += "\n--- b\n" + raw2
+        if problem is None and twinstatus is None:
+            problem = f"b still running after {timeout:g} s"
+        elif problem is None and twinstatus != case.exit:
+            problem = f"b's QEMU ended with status {twinstatus}, not {case.exit}"
     checked = getattr(q, "lost", None) if case.hearthck else None     # VirtualBox kept a disk to itself
     if case.then and disk and problem is None and status == case.exit and checked is None:
         if case.hearthck and not getattr(q, "hung", None):
