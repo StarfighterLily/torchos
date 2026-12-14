@@ -10,12 +10,13 @@ namespace
 ndb/
 sound/
 startup
+tls/
 usbdb
 usbdb.root
 usbether
 done
 % ls /bin | wc -l
-     88
+     89
 % wc < /lib/motd
       1       5      25
 % echo -n no newline; echo

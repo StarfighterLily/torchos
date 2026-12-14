@@ -1,4 +1,4 @@
-# net_http: hget (N7): a page with its length, in chunks, and to the connection's end; none; one that's moved, and one that
+# net_http: hget (N7; https is net_https's): a page with its length, in chunks, and to the connection's end; none; one that's moved, and one that
 # always has; one that stops short; what isn't there, isn't HTTP, isn't a url.
 cmdline: root=rom nonet
 vm: qemu
@@ -19,7 +19,6 @@ hget 10.0.2.2:{http}/short
 hget 10.0.2.2:{http}/nosuch
 hget '10.0.2.2:{http}/no such'
 hget 10.0.2.2:{http}/junk
-hget https://10.0.2.2/
 hget ftp://10.0.2.2/
 hget http:///x
 exit

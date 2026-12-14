@@ -1,0 +1,35 @@
+# net_https: hget https:// and tlsclient (N13): TLS 1.2 by BearSSL with Python's ssl at the other end (netpeer.py, the
+# certificates tests/tls/'s). Mozilla's roots, which don't have the tests'; then the tests' root bound over /lib/tls/roots: ECDSA through an intermediate,
+# RSA, pages of every kind, a move that stays https; a certificate expired, signed by itself, for another name; a server
+# that speaks only TLS 1.3; tlsclient both ways, with roots that aren't there and a file with none.
+cmdline: root=rom nonet
+net: e1000
+peer: http https httpsrsa httpsold httpsself https13 tlschat dns
+timeout: 120
+---
+ipconfig
+dns -x 10.0.2.2!{dns}
+cs
+hget https://host.torch.test:{https}/motd
+hget 10.0.2.2:{http}/ca.pem >/tmp/ca.pem
+bind /tmp/ca.pem /lib/tls/roots
+hget https://host.torch.test:{https}/motd
+hget -v https://host.torch.test:{https}/
+hget https://host.torch.test:{https}/big | wc
+hget -o /tmp/big https://host.torch.test:{https}/big; hget 10.0.2.2:{http}/big | cmp /tmp/big -
+hget https://host.torch.test:{https}/chunked
+hget https://host.torch.test:{https}/nolength
+hget https://host.torch.test:{https}/moved
+hget https://host.torch.test:{https}/short
+hget https://host.torch.test:{https}/nosuch
+hget https://host.torch.test:{httpsrsa}/motd
+hget https://host.torch.test:{httpsold}/motd
+hget https://host.torch.test:{httpsself}/motd
+hget https://10.0.2.2:{https}/motd
+hget https://host.torch.test:{https13}/motd
+{echo hi; echo bye} | tlsclient tcp!host.torch.test!{tlschat}
+{echo 'by its address'; echo bye} | tlsclient -n host.torch.test tcp!10.0.2.2!{tlschat}
+tlsclient tcp!10.0.2.2!{tlschat}
+tlsclient -r /tmp/nosuch tcp!host.torch.test!{tlschat}
+tlsclient -r /lib/motd tcp!host.torch.test!{tlschat}
+exit

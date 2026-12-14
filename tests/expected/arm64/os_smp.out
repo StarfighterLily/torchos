@@ -47,6 +47,7 @@ namespace
 ndb/
 sound/
 startup
+tls/
 usbdb
 usbdb.root
 usbether

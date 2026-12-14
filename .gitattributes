@@ -1,0 +1,2 @@
+# kept byte for byte as published, so its checksum (third_party/README) still holds after a checkout with core.autocrlf
+third_party/cacert/cacert.pem -text

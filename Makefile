@@ -78,8 +78,11 @@ LIBIPOBJ := $(patsubst %.c,$(B)/%.o,$(wildcard lib/libip/*.c))
 LIBGFXOBJ := $(patsubst %.c,$(B)/%.o,$(wildcard lib/libgfx/*.c))
 # libusb: with the kernel's descriptors (kernel/port/usb/desc.c)
 LIBUSBOBJ := $(patsubst %.c,$(B)/%.o,$(wildcard lib/libusb/*.c)) $(B)/lib/usb/desc.o
-# libsec: Torch's (the Noise handshakes) and Monocypher's (third_party/monocypher, D10)
-LIBSECOBJ := $(patsubst %.c,$(B)/%.o,$(wildcard lib/libsec/*.c)) $(B)/lib/sec/monocypher.o
+# libsec: Torch's (the Noise handshakes, TLS), Monocypher's (third_party/monocypher) and BearSSL's
+# (third_party/bearssl, TLS), D10
+BEARSSLSRC := $(wildcard third_party/bearssl/src/*.c third_party/bearssl/src/*/*.c)
+BEARSSLOBJ := $(patsubst third_party/bearssl/src/%.c,$(B)/lib/bearssl/%.o,$(BEARSSLSRC))
+LIBSECOBJ := $(patsubst %.c,$(B)/%.o,$(wildcard lib/libsec/*.c)) $(B)/lib/sec/monocypher.o $(BEARSSLOBJ)
 # libthread has main (a program using it has threadmain): only one without its own takes it
 ULIBS	:= $(B)/lib/lib9p.a $(B)/lib/libbio.a $(B)/lib/libthread.a $(B)/lib/libhearth.a $(B)/lib/libfat.a \
 	$(B)/lib/libregexp.a $(B)/lib/libgfx.a $(B)/lib/libflate.a $(B)/lib/libip.a $(B)/lib/libusb.a $(B)/lib/libsec.a \
@@ -188,6 +191,14 @@ $(B)/lib/usb/desc.o: kernel/port/usb/desc.c
 $(B)/lib/sec/monocypher.o: third_party/monocypher/monocypher.c
 	$(CC) $(filter-out -Wall -Wextra -Werror,$(UCFLAGS)) -w -ffunction-sections -fdata-sections -c -o $@ $<
 
+# BearSSL the same way; what it would ask of an operating system (randomness from it, the time) left out:
+# tls.c gives it both. lib/libsec/bearssl has the little of C's headers it includes that Torch's libc has.
+BEARSSLFLAGS := -Ithird_party/bearssl/inc -Ilib/libsec/bearssl -DBR_USE_URANDOM=0 -DBR_USE_GETENTROPY=0 -DBR_USE_UNIX_TIME=0
+$(B)/lib/bearssl/%.o: third_party/bearssl/src/%.c
+	$(CC) $(filter-out -Wall -Wextra -Werror,$(UCFLAGS)) $(BEARSSLFLAGS) -Ithird_party/bearssl/src -w -ffunction-sections -fdata-sections -c -o $@ $<
+
+$(B)/lib/libsec/tls.o: UCFLAGS += $(BEARSSLFLAGS)
+
 $(B)/lib/libc.a: $(LIBCOBJ)
 	$(PYTHON) tools/mkar.py $(AR) $@ $(LIBCOBJ)
 
@@ -244,9 +255,14 @@ SOUNDS := $(B)/root/lib/sound/bell.wav
 $(SOUNDS): tools/mksound.py
 	$(PYTHON) tools/mksound.py $(B)/root/lib/sound
 
+# the roots TLS trusts: Mozilla's, as curl publishes them (third_party/cacert), as they are
+TLSROOTS := $(B)/root/lib/tls/roots
+$(TLSROOTS): third_party/cacert/cacert.pem
+	$(PYTHON) -c "import os,shutil,sys; os.makedirs(os.path.dirname(sys.argv[2]), exist_ok=True); shutil.copyfile(sys.argv[1], sys.argv[2])" $< $@
+
 # what the licences of the fonts and of Limine want said wherever they go (third_party/README)
 LICENCES := $(B)/root/sys/licence/third-party
-$(LICENCES): tools/licences.py $(wildcard third_party/limine/* third_party/uacpi/LICENSE third_party/fonts/LICENSE third_party/fonts/*/*)
+$(LICENCES): tools/licences.py $(wildcard third_party/limine/* third_party/uacpi/LICENSE third_party/fonts/LICENSE third_party/fonts/*/* third_party/bearssl/LICENSE.txt third_party/cacert/MPL-2.0.txt)
 	$(PYTHON) tools/licences.py $(B)/root
 
 # Limine's files, for inst to put on a disk (docs/storage.md, "Installing")
@@ -254,8 +270,8 @@ LIMINEROOT := $(B)/root/lib/limine/$(LIMINEEFI)
 $(LIMINEROOT): tools/mklimine.py $(wildcard third_party/limine/*)
 	$(PYTHON) tools/mklimine.py --arch $(ARCH) $(B)/root/lib/limine
 
-$(B)/root.tar: tools/mkroot.py $(ROOTFILES) $(CMDBIN) $(DIRBIN) $(FONTSTAMP) $(SOUNDS) $(LICENCES) $(LIMINEROOT)
-	$(PYTHON) tools/mkroot.py $@ root $(B)/root
+$(B)/root.tar: tools/mkroot.py $(ROOTFILES) $(CMDBIN) $(DIRBIN) $(FONTSTAMP) $(SOUNDS) $(TLSROOTS) $(LICENCES) $(LIMINEROOT)
+	$(PYTHON) tools/mkroot.py --objcopy $(OBJCOPY) $@ root $(B)/root
 
 $(B)/torch.img: tools/mkimage.py tools/licences.py $(LICENCES) $(B)/torch $(B)/root.tar
 	$(PYTHON) tools/mkimage.py --arch $(ARCH) --out $@ --kernel $(B)/torch --module $(B)/root.tar --cmdline "root=rom"

@@ -198,7 +198,8 @@ a wire that loses, repeats and reorders ([network.md](network.md)); as built it'
 **D10. Crypto from small audited libraries.** Monocypher (X25519, ChaCha20-Poly1305, BLAKE2b, Argon2) for pairing,
 sealed links, Ash's hashes and the key store; BearSSL for TLS to the outside world. Both are small, C, permissively
 licensed, and need no allocator. No crypto of our own invention beyond putting these together (and that, as the
-Noise protocol's patterns, not new ones).
+Noise protocol's patterns, not new ones). The roots TLS trusts are Mozilla's, as curl publishes them (MPL 2.0): the
+owner chose to follow curl's lead (2026-12-14) rather than keep a list of our own or ship none.
 
 **D11. No swapping.** The smallest target has far more memory than Torch needs; with no overcommit, a full machine
 says `out of memory` rather than thrashing. Reconsider only if a target proves too small.

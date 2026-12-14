@@ -1,0 +1,53 @@
+.TH TLSCLIENT 1
+.SH NAME
+tlsclient \- call an address over TLS
+.SH SYNOPSIS
+.B tlsclient
+[
+.B -r
+.I roots
+] [
+.B -n
+.I name
+]
+.I address
+[
+.I command
+[
+.I arg ...
+] ]
+.SH DESCRIPTION
+.I Tlsclient
+is
+.IR dial (1)
+with TLS 1.2 between: it calls
+.I address
+(tcp, and the
+.B https
+port, if it doesn't say), and the server must show a certificate for the machine it names, or for
+.I name
+if
+.B -n
+gives one, from a root in the file
+.I roots
+.RB ( /lib/tls/roots ).
+Then the command runs with the connection as its standard input and output; with none, its own standard input goes to
+the connection and what comes from it to its standard output, until the other end hangs up.
+.SH FILES
+.TP
+.B /lib/tls/roots
+The roots: certificates in PEM, one after another; Torch's are Mozilla's, as curl publishes them
+.RB ( https://curl.se/docs/caextract.html ).
+Anything outside them is passed over, so the file can be updated by copying a newer one over it.
+.SH EXAMPLES
+.EX
+% tlsclient example.com rc -c 'echo GET / HTTP/1.0; echo; cat'
+% bind /tmp/myroots /lib/tls/roots
+.EE
+.SH SEE ALSO
+.IR dial (1),
+.IR hget (1),
+.IR sec (2)
+.SH BUGS
+Only TLS 1.2: a server that speaks only 1.3 refuses it. A certificate for an address, rather than a name, isn't
+checked as one.

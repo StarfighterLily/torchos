@@ -1,6 +1,6 @@
 .TH SEC 2
 .SH NAME
-genrandom, aeadseal, aeadopen, noiseinit, noisewrite, noiseread, noisedone, noisesplit, handshake, putrec, getrec, sealrec, openrec, enc16, dec16, seccheck \- crypto
+genrandom, aeadseal, aeadopen, noiseinit, noisewrite, noiseread, noisedone, noisesplit, handshake, putrec, getrec, sealrec, openrec, tlsclient, enc16, dec16, seccheck \- crypto
 .SH SYNOPSIS
 .EX
 #include <u.h>
@@ -21,6 +21,7 @@ int   putrec(int fd, uchar *p, int n)
 int   getrec(int fd, uchar *p, int max)
 int   sealrec(int fd, Cipher *c, uchar *p, int n)
 int   openrec(int fd, Cipher *c, uchar *p, int max)
+int   tlsclient(int fd, char *host, char *roots)
 int   enc16(char *out, int max, uchar *in, int n)
 int   dec16(uchar *out, int max, char *in, int n)
 char* seccheck(void)
@@ -29,7 +30,7 @@ char* seccheck(void)
 .I Libsec
 is Monocypher (X25519, ChaCha20-Poly1305, BLAKE2b, Argon2), whose functions,
 .BR crypto_ ...,
-are as its own manual has them, and what Torch puts together from it.
+are as its own manual has them, BearSSL for TLS, and what Torch puts together from them.
 .PP
 .I Genrandom
 fills
@@ -112,6 +113,26 @@ fails with
 .B hungup
 at the connection's end.
 .PP
+.I Tlsclient
+speaks TLS 1.2 as a client over
+.IR fd ,
+a connection already made: the handshake, then what's written to and read from the file descriptor it returns
+goes over
+.IR fd ,
+encrypted, until either end hangs up. The caller may close
+.IR fd ;
+two processes of its own carry it. The server's certificate must be for
+.IR host ,
+the name it was called by, valid now
+.RI ( time (2)),
+and signed by way of a root in
+.IR roots ,
+a file of certificates in PEM
+.RB ( Tlsroots ,
+.BR /lib/tls/roots ,
+if nil). Only the suites with forward secrecy and an AEAD are offered: ECDHE, with ECDSA or RSA, and ChaCha20-Poly1305 or AES-GCM.
+It returns -1, the error string saying why, if the handshake fails or the certificate isn't right.
+.PP
 .I Enc16
 and
 .I dec16
@@ -119,10 +140,13 @@ turn bytes into hex digits and back.
 .I Seccheck
 returns nil if the library gives the published answers (the RFCs' examples, and Noise's test vectors for XX and KK), or the name of one it doesn't.
 .SH SOURCE
-.B lib/libsec
-and
+.BR lib/libsec ,
 .B third_party/monocypher
+and
+.B third_party/bearssl
 .SH SEE ALSO
 .IR pair (1),
 .IR tinderbox (4),
-.B https://noiseprotocol.org/noise.html
+.IR tlsclient (1),
+.BR https://noiseprotocol.org/noise.html ,
+.B https://bearssl.org/

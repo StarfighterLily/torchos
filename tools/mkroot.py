@@ -1,9 +1,13 @@
 #!/usr/bin/env python3
 """mkroot.py: a directory tree to root.tar, the boot image (#R).
 
-    python tools/mkroot.py out.tar dir [dir ...]
+    python tools/mkroot.py [--objcopy llvm-objcopy] out.tar dir [dir ...]
 
-Later directories overlay earlier ones. The archive is the same bytes for the
+Later directories overlay earlier ones. With --objcopy, the programs in bin/
+go in without their debug information (llvm-objcopy --strip-debug; their
+symbols stay): the copies the build keeps have it, for llvm-symbolizer and
+lldb, and the image is a third of the size, so that two root.tars fit in a
+small disk's ESP as an upgrade needs (docs/storage.md, "Installing"). The archive is the same bytes for the
 same input: entries sorted, times zero, owner "torch", so builds repeat and
 tests don't change with the clock.
 
@@ -13,19 +17,37 @@ the source tree has nothing in them.
 """
 import io
 import os
+import subprocess
 import sys
 import tarfile
+import tempfile
 
 STANDARD = ["adm", "bin", "dev", "env", "home", "lib", "mnt", "mnt/carry", "mnt/term", "n", "n/ash", "n/boot", "n/host", "n/keys", "n/lantern", "n/seg", "net", "proc", "srv", "sys", "tmp"]
 
 
+def stripped(objcopy, host, data):
+    """A program without its debug information."""
+    fd, tmp = tempfile.mkstemp(suffix=".elf")
+    os.close(fd)
+    try:
+        subprocess.run([objcopy, "--strip-debug", host, tmp], check=True)
+        with open(tmp, "rb") as f:
+            return f.read()
+    finally:
+        os.remove(tmp)
+
+
 def main():
-    if len(sys.argv) < 3:
+    args = sys.argv[1:]
+    objcopy = None
+    if args[:1] == ["--objcopy"] and len(args) > 1:
+        objcopy, args = args[1], args[2:]
+    if len(args) < 2:
         sys.exit(__doc__)
     entries = {}  # path in the archive -> host path, or None for a directory
     for d in STANDARD:
         entries[d] = None
-    for top in sys.argv[2:]:
+    for top in args[1:]:
         for dirpath, dirnames, filenames in os.walk(top):
             rel = os.path.relpath(dirpath, top).replace("\\", "/")
             if rel != ".":
@@ -33,7 +55,7 @@ def main():
             for name in filenames:
                 entries[name if rel == "." else f"{rel}/{name}"] = os.path.join(dirpath, name)
 
-    with tarfile.open(sys.argv[1], "w", format=tarfile.USTAR_FORMAT) as tar:
+    with tarfile.open(args[0], "w", format=tarfile.USTAR_FORMAT) as tar:
         for path in sorted(entries):
             host = entries[path]
             info = tarfile.TarInfo(path)
@@ -46,6 +68,8 @@ def main():
                 continue
             with open(host, "rb") as f:
                 data = f.read()
+            if objcopy and path.startswith("bin/") and data[:4] == b"\x7fELF":
+                data = stripped(objcopy, host, data)
             info.size = len(data)
             # programs are built into bin/; everything else is a plain file
             info.mode = 0o755 if path.startswith("bin/") else 0o644

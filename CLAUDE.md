@@ -33,6 +33,7 @@ python tools/qemu.py --arch arm64 --headless --cmdline "root=rom test=exit"     
 python tools/qemu.py --arch arm64 --linux --headless --type exit    the Image by QEMU's -kernel (root.tar the initrd), no firmware
 python tools/qemu.py --devhost           with build/share of the host's at /n/host (qemu.py has a network card; tests only if the case says net:)
 python tools/netpeer.py                 the host's end of the network tests, by hand: Torch reaches it at 10.0.2.2!PORT
+python tools/mktlscerts.py              the TLS services' certificates in tests/tls/ made again (they're kept; its root is http's /ca.pem)
 python tools/vbox.py --cmdline root=rom --type "echo hi" --type exit     type at rc in VirtualBox
 python tools/vbox.py --image build/x86_64/disk.img --type exit          boot disk.img in VirtualBox (BIOS, EFI)
 ```
@@ -44,7 +45,7 @@ console (a `% ` prompt on the screen and the serial line); `exit` or Ctrl+D at r
 
 The userland: `lib/libc` (with `fcall.h`, 9P messages), `lib/libbio`, `lib/lib9p` (file servers), `lib/libthread`
 (procs, threads, channels: a program using it defines `threadmain`), `lib/libhearth` (Hearth's shared code built for
-programs: `mkhearth`, `hearthck`), `lib/libfat` (FAT: `fatfs`, `mkfat`), `lib/libregexp` (`ed`), `lib/libflate` (`gzip`, PNG), `lib/libip` (addresses, ndb, DNS's and DHCP's messages), `lib/libgfx` (images, fonts, PNG, a graphical program's window), `lib/libusb` (USB devices through `#u`, HID, NCM; `kernel/port/usb/desc.c` is its too), `lib/libsec` (Monocypher's crypto, from `third_party/monocypher`, and the Noise handshakes; `seccheck()` the published answers); a program is `cmd/NAME.c`, or every `.c` in `cmd/NAME/` (rc), but `cmd/usb/` is a program a file (`usb/start`). `/tmp` is a `ramfs`
+programs: `mkhearth`, `hearthck`), `lib/libfat` (FAT: `fatfs`, `mkfat`), `lib/libregexp` (`ed`), `lib/libflate` (`gzip`, PNG), `lib/libip` (addresses, ndb, DNS's and DHCP's messages), `lib/libgfx` (images, fonts, PNG, a graphical program's window), `lib/libusb` (USB devices through `#u`, HID, NCM; `kernel/port/usb/desc.c` is its too), `lib/libsec` (Monocypher's crypto, from `third_party/monocypher`, and the Noise handshakes; `seccheck()` the published answers; `tlsclient`, TLS 1.2 by BearSSL from `third_party/bearssl`, for `hget https://` and the `tlsclient` program); a program is `cmd/NAME.c`, or every `.c` in `cmd/NAME/` (rc), but `cmd/usb/` is a program a file (`usb/start`). `/tmp` is a `ramfs`
 that `/lib/startup` mounts; with a network card it starts `dns`, `cs`, `ipconfig` and `timesync` too (the word `nonet` on the command line stops it).
 Ash (`cmd/ash/`, ash(8)) keeps snapshots: `ash -a FILE format`, `ash -a FILE snap -t TREE`, `ash -a FILE serve` (`/n/ash/YYYY/MMDD/` then the
 tree's own path), `ash -a FILE prune -k 'daily 30, weekly 52'` (`-x N` stops where a crash would), `ash snap -r MACHINE` (a
@@ -77,7 +78,7 @@ tools/           host tools in Python: mkimage (torch.img) mkdisk (disk.img) mkp
                  tools/hostlib/ (u.h, libc.h: Torch's libraries built for the host's tests; prog.h: its programs)
 tests/cases/     transcript tests; tests/expected/ their recorded output; tests/host/ tests built for the host
 root/            files that go into root.tar as they are
-third_party/     uacpi/ (in the kernel, without UBSan or our warnings) monocypher/ (in libsec) limine/ (binary release) fonts/ (Spleen, unifont/, adobe-75dpi/). Not ours: don't edit. README has versions and licences
+third_party/     uacpi/ (in the kernel, without UBSan or our warnings) monocypher/ and bearssl/ (in libsec, the same way) cacert/ (Mozilla's roots, curl's PEM: /lib/tls/roots) limine/ (binary release) fonts/ (Spleen, unifont/, adobe-75dpi/). Not ours: don't edit. README has versions and licences
 build/           everything generated
 ```
 

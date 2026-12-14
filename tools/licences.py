@@ -71,13 +71,25 @@ def monocypher():
             + read("monocypher", "LICENCE.md") + "\n" + read("monocypher", "AUTHORS.md"))
 
 
+def bearssl():
+    return ("BearSSL, by Thomas Pornin: https://bearssl.org/ (its Git repository at commit 7bea48e5, 2026-04-06)\n"
+            "In libsec, and so in the programs that speak TLS (hget, tlsclient).\n\n"
+            + read("bearssl", "LICENSE.txt"))
+
+
+def cacert():
+    return ("Mozilla's root certificates (certdata.txt), as curl publishes them in PEM: https://curl.se/docs/caextract.html\n"
+            "In /lib/tls/roots, as they are, under the Mozilla Public License 2.0; the file is its own source.\n\n"
+            + read("cacert", "MPL-2.0.txt"))
+
+
 FONTS = {"spleen": spleen, "unifont": unifont, "sans": sans}
 
 
 def text():
     parts = ["Torch's images have these in them that others wrote, under the licences given here. Nothing here\n"
              "is the licence of Torch's own code.\n"]
-    for f in (spleen, unifont, sans, uacpi, monocypher, limine):
+    for f in (spleen, unifont, sans, uacpi, monocypher, bearssl, cacert, limine):
         parts.append(RULE + f())
     return "\n".join(parts)
 

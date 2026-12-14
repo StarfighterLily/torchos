@@ -103,3 +103,13 @@ int	openrec(int fd, Cipher*, uchar*, int max);	/* and opened: its length, or -1 
  */
 int	sealrelay(int plain, int net, Handshake*);
 int	sealdial(char *keys, char *machine, char *addr, char *service, Handshake*);
+
+/*
+ * TLS 1.2 by BearSSL (docs/network.md, "TLS"): tlsclient does the
+ * handshake on fd, checking the server's certificate against the roots
+ * (a file of PEM certificates; nil is Tlsroots) and host, the name it was
+ * called by; then what's written to and read from the fd it returns goes
+ * over fd, which the caller may close.
+ */
+#define Tlsroots	"/lib/tls/roots"
+int	tlsclient(int fd, char *host, char *roots);

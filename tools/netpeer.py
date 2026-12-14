@@ -12,6 +12,9 @@ uses (torchrun.py's peer:):
     echo    what's sent, sent back
     chat    a line of greeting, then each line back in upper case, until "bye"
     http    a few pages (PAGES, below)
+    https   the same over TLS, with tests/tls/host.pem (mktlscerts.py), whose root is the page /ca.pem;
+            httpsrsa with rsa.pem, httpsold with old.pem (expired), httpsself with self.pem (signed
+            by itself), https13 speaking only TLS 1.3; tlschat is chat over TLS
     udp     datagrams sent back
     sntp    the time
     dns     a name server for the test domain (NAMES, below)
@@ -22,6 +25,7 @@ It's a module too: torchrun.py makes a Peer for a case that asks for one.
 import argparse
 import os
 import socket
+import ssl
 import struct
 import sys
 import threading
@@ -31,12 +35,14 @@ import zlib
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import u9srv
 
+TLSDIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tests", "tls")
 BIG = b"".join(b"line %d of a page that takes more than one segment\n" % i for i in range(2000))
 PAGES = {
     "/": b"<html>Torch's test page</html>\n",
     "/motd": b"Light it and see.\n",
     "/big": BIG,
     "/empty": b"",
+    "/ca.pem": open(os.path.join(TLSDIR, "ca.pem"), "rb").read(),
 }
 # name: (type, value); a name that isn't here doesn't exist
 NAMES = {
@@ -226,7 +232,25 @@ def sntp(q):
 
 
 TCP = {"test": test, "echo": echo, "chat": chat, "http": http, "dns": dnstcp}
+# name: (the certificate and key, in TLSDIR, what's served over it, whether only TLS 1.3)
+TLS = {
+    "https": ("host", http, False),
+    "httpsrsa": ("rsa", http, False),
+    "httpsold": ("old", http, False),
+    "httpsself": ("self", http, False),
+    "https13": ("host", http, True),
+    "tlschat": ("host", chat, False),
+}
 UDP = {"udp": lambda q: q, "sntp": sntp, "dns": lambda q: dnsanswer(q, True)}
+
+
+def tlscontext(name):
+    cert, _, only13 = TLS[name]
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    ctx.load_cert_chain(os.path.join(TLSDIR, cert + ".pem"), os.path.join(TLSDIR, cert + ".key"))
+    if only13:
+        ctx.minimum_version = ssl.TLSVersion.TLSv1_3
+    return ctx
 
 
 class Peer:
@@ -240,7 +264,7 @@ class Peer:
             want = (ports or {}).get(name, 0)
             if name == "9p":
                 os.makedirs(self.share, exist_ok=True)
-            if name not in TCP and name not in UDP and name != "9p":
+            if name not in TCP and name not in UDP and name not in TLS and name != "9p":
                 raise ValueError(f"netpeer: no service {name}")
             self.serve(name, want)
 
@@ -250,7 +274,7 @@ class Peer:
             socks = []
             try:
                 at = port
-                if name in TCP or name == "9p":
+                if name in TCP or name in TLS or name == "9p":
                     s = socket.socket()
                     s.bind(("127.0.0.1", at))
                     s.listen(64)
@@ -293,6 +317,11 @@ class Peer:
             c.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
             if name == "9p":
                 u9srv.Server(self.share).serve(c)
+            elif name in TLS:
+                c = tlscontext(name).wrap_socket(c, server_side=True)
+                TLS[name][1](c)
+                c.settimeout(5)
+                c.unwrap()              # a close_notify
             else:
                 TCP[name](c)
         except (OSError, ValueError):
@@ -328,7 +357,7 @@ class Peer:
 
 
 def main():
-    names = sorted(set(TCP) | set(UDP) | {"9p"})
+    names = sorted(set(TCP) | set(UDP) | set(TLS) | {"9p"})
     ap = argparse.ArgumentParser(description="the host's end of Torch's network tests")
     for n in names:
         ap.add_argument(f"--{n}", type=int, metavar="PORT")

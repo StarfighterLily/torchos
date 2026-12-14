@@ -1,13 +1,14 @@
 #include <u.h>
 #include <libc.h>
 #include <bio.h>
+#include <sec.h>
 
 /*
  * hget [-v] [-o file] url: the page at a URL, to standard output or a file
  * (hget(1)). HTTP/1.1 as RFC 9112 has it, a connection a page: a length, or
  * chunks, or the connection's end says where the page stops, and one that
- * stops short is an error. Redirections are followed, so many. https waits
- * for N13's TLS.
+ * stops short is an error. Redirections are followed, so many. https is
+ * the same over TLS (libsec's tlsclient).
  */
 
 enum {
@@ -19,6 +20,7 @@ enum {
 
 typedef struct Url Url;
 struct Url {
+	int	tls;
 	char	host[256];
 	char	port[16];
 	char	path[Maxurl];
@@ -56,9 +58,10 @@ parseurl(char *s, Url *u)
 	char *p, *e;
 	int n;
 
-	if((p = prefix(s, "http://")) == nil){
-		if(prefix(s, "https://") != nil)
-			sysfatal("%s: https isn't spoken yet", s);
+	u->tls = 0;
+	if((p = prefix(s, "https://")) != nil)
+		u->tls = 1;
+	else if((p = prefix(s, "http://")) == nil){
 		if(strstr(s, "://") != nil)
 			sysfatal("%s: not a kind of url I know", s);
 		p = s;
@@ -70,7 +73,7 @@ parseurl(char *s, Url *u)
 		sysfatal("%s: no host in the url", s);
 	memmove(u->host, p, n);
 	u->host[n] = 0;
-	strcpy(u->port, "80");
+	strcpy(u->port, u->tls ? "443" : "80");
 	if((p = strchr(u->host, ':')) != nil){
 		*p++ = 0;
 		if(*p != 0)
@@ -106,6 +109,13 @@ line(Biobuf *b)
 	if(verbose)
 		fprint(2, "%s\n", buf);
 	return buf;
+}
+
+/* the port the url needn't say */
+static char*
+defport(Url *u)
+{
+	return u->tls ? "443" : "80";
 }
 
 static vlong
@@ -169,16 +179,23 @@ chunks(Biobuf *b, int out)
 static int
 get(Url *u, int out)
 {
-	char addr[300], *s, *v;
-	int fd, code, chunked, i;
+	char addr[300], *s, *v, *port;
+	int fd, tfd, code, chunked, i;
 	vlong len;
 	Biobuf b;
 
 	snprint(addr, sizeof addr, "tcp!%s!%s", u->host, u->port);
 	if((fd = dial(addr, nil, nil, nil)) < 0)
 		sysfatal("%s: %r", u->host);
+	if(u->tls){
+		if((tfd = tlsclient(fd, u->host, nil)) < 0)
+			sysfatal("%r");
+		close(fd);
+		fd = tfd;
+	}
+	port = strcmp(u->port, defport(u)) == 0 ? "" : u->port;
 	fprint(fd, "GET %s HTTP/1.1\r\nHost: %s%s%s\r\nUser-Agent: hget\r\nAccept: */*\r\nConnection: close\r\n\r\n",
-		u->path, u->host, strcmp(u->port, "80") == 0 ? "" : ":", strcmp(u->port, "80") == 0 ? "" : u->port);
+		u->path, u->host, *port != 0 ? ":" : "", port);
 	Binit(&b, fd, OREAD);
 	code = 0;
 	for(;;){
@@ -234,20 +251,21 @@ get(Url *u, int out)
 static void
 relative(Url *u)
 {
-	char buf[2*Maxurl], *p;
+	char buf[2*Maxurl], *p, *scheme;
 
 	if(strstr(moved, "://") != nil){
 		parseurl(moved, u);
 		return;
 	}
+	scheme = u->tls ? "https" : "http";
 	if(moved[0] == '/' && moved[1] == '/')
-		snprint(buf, sizeof buf, "http:%s", moved);
+		snprint(buf, sizeof buf, "%s:%s", scheme, moved);
 	else if(moved[0] == '/')
-		snprint(buf, sizeof buf, "http://%s:%s%s", u->host, u->port, moved);
+		snprint(buf, sizeof buf, "%s://%s:%s%s", scheme, u->host, u->port, moved);
 	else{
 		if((p = strrchr(u->path, '/')) != nil)
 			p[1] = 0;
-		snprint(buf, sizeof buf, "http://%s:%s%s%s", u->host, u->port, u->path, moved);
+		snprint(buf, sizeof buf, "%s://%s:%s%s%s", scheme, u->host, u->port, u->path, moved);
 	}
 	parseurl(buf, u);
 }

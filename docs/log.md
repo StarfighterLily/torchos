@@ -3382,3 +3382,96 @@ laptop's HDA for real; following a headphone plug. Then TLS through BearSSL and 
 
 TLS through BearSSL and `hget https://`; then awk, Lua and the ports. The laptop's HDA for real, and following a
 headphone plug, when the owner can try them.
+
+## 2026-12-14: N13, TLS by BearSSL; hget https://
+
+### Done
+
+- **BearSSL** in `third_party/bearssl/` (the Git repository at `7bea48e5`, 2026-04-06, not the 0.6 release of 2018:
+  the repository has fixed two carry bugs in P-256, an overflow decoding private keys and CBC records of a bad length
+  since), built into libsec as Monocypher is: without our warnings, a function a section, so a program links only what
+  it uses. Its asking the system for randomness and the time is turned off (`-DBR_USE_URANDOM=0` and the others);
+  `lib/libsec/bearssl/string.h` is the one C header it needs that the compiler hasn't. Licence (MIT) in
+  `tools/licences.py`.
+- **`tlsclient(fd, host, roots)`** (`lib/libsec/tls.c`, sec(2); docs/network.md, "TLS"): the roots read from a file
+  of PEM (`/lib/tls/roots`; anything else in it passed over), TLS 1.2 only, ECDHE with ECDSA or RSA and
+  ChaCha20-Poly1305 or AES-GCM, renegotiation refused; BearSSL's randomness 32 bytes of `/dev/random`, the
+  certificate's dates checked against `time()`. After the handshake, two processes as `sealrelay`'s, each with its
+  own copy of the engine and using one direction of it; what the receiving copy would send is dropped (only the
+  sending copy's count of records is right). Errors in words: expired, not from a root in the file, for another name,
+  no TLS 1.2, the alert the server sent.
+- **`hget https://`** (hget(1)): port 443, a move keeps the scheme it came by. **`tlsclient`** (tlsclient(1)): `dial`
+  over TLS, `-r roots`, `-n name`.
+- **`/lib/tls/roots`**: Mozilla's roots as curl publishes them (`third_party/cacert/cacert.pem`, 113 of them, MPL
+  2.0, its published sha256 checked; the owner's choice, D10), copied in by the Makefile unchanged. `.gitattributes`
+  keeps the file's line ends as published, so its sum holds after a checkout with `core.autocrlf`.
+- **The harness**: `netpeer.py`'s TLS services by Python's `ssl`, `https` (ECDSA, root, intermediate, leaf),
+  `httpsrsa`, `httpsold` (expired), `httpsself`, `https13` (only 1.3) and `tlschat`, with certificates in `tests/tls/`
+  made once by `tools/mktlscerts.py`; `http` serves their root as `/ca.pem`. Case **`net_https`**: Mozilla's roots,
+  which refuse the tests' certificate; the tests' root bound over `/lib/tls/roots`; pages of every kind and both kinds
+  of key; each refusal; `tlsclient` by name, by address with `-n`, with roots that aren't there and with a file that
+  has none.
+- **Programs go into `root.tar` without their debug information** (`tools/mkroot.py --objcopy`, `llvm-objcopy
+  --strip-debug`, symbols kept; the owner's choice): `root.tar` 17.6 MB to 7.6 (AArch64's 7.0). The copies in
+  `build/ARCH/root/bin` keep it, for `llvm-symbolizer` and `lldb` (the torch-debug skill says so). docs/build.md,
+  "Building".
+- Manual pages: tlsclient(1), sec(2)'s `tlsclient`, hget(1).
+
+### Found
+
+- BearSSL built with Torch's userland flags at the first try, on both architectures: its own guesses about the system
+  (`__unix__`, Windows) don't match an `-unknown-elf` target, so it asks for nothing but `string.h`. AES-NI and SSE2
+  are its defaults on x86-64, chosen at run time by CPUID.
+- Python's `ssl` checks strictly by default: a certificate without an Authority Key Identifier is refused, so
+  `mktlscerts.py` gives every one one, as real ones have.
+- `net_http`'s `hget https://10.0.2.2/` checked the old refusal; now it dials port 443, which nothing on the host
+  listens on, and on Windows that's a minute's timeout (CLAUDE.md's quirk), not a refusal. It's gone: `net_https`
+  has https.
+- By hand, before Mozilla's roots were in the image, with the host's Python `certifi` bundle bound over
+  `/lib/tls/roots`: example.com, Google, Wikipedia, GitHub (540 KB) and Cloudflare fetched, Cloudflare saying TLS 1.2
+  with X25519; badssl.com's expired, wrong-host and self-signed servers refused with the right words, its ECC-256 and
+  RSA-4096 ones fetched. With the image's own roots, `hget https://example.com/` works as it boots.
+- **`disk_boot` failed once the roots were in**: it copies `root.tar` beside itself in the 40 MB ESP (`disk.img`'s,
+  as `inst` makes on a disk under 2 GB) and renames it over, as replacing the system there would; the kernel and two
+  `root.tar`s were 41 MB. `root.tar` had grown from the 14 MB the case's comment said to 17.4 with the TLS programs
+  in (they passed), so the 189 KB of roots only tipped it; 10.5 MB of `/bin`'s 13.3 was debug information nothing in
+  the machine reads. Stripped, rather than a larger ESP, which would only have moved the limit. Then `fat_files`
+  no longer filled its 1 MB file system with ten copies of `/bin/rc` (61 KB now, 54 on AArch64, from 205): thirty.
+- `torchrun.py --update` re-saves the screenshots of the cases it runs, though their pixels haven't changed; the
+  PNGs it rewrote here were put back.
+- In the baseline run `net_http` failed once on BIOS (`connection refused` from the peer in `/round`'s ten calls), as
+  in the runs of the last two entries; it passed alone.
+
+### Accepted for now
+
+- The roots are read and parsed for each connection (113 certificates): an https page costs about 0.7 s in QEMU
+  without acceleration, against 0.1 s for http, the handshake's emulated crypto most of it.
+- A connection the server ends without a `close_notify` is taken as the end, as one with it is: a page whose length
+  is the connection's (no length, no chunks) could be cut short by someone between, unseen. `hget` checks the other
+  two kinds.
+- A server that renegotiates, or asks to, is refused (the refusal itself isn't sent). No TLS 1.3, no session
+  resumption, no client certificates; a certificate's names are checked only as names, so a url with an address
+  fails on a certificate for that address.
+- TLS adds about 110 KB of text to a program that uses it (`hget` 135 KB, `tlsclient` 128 KB).
+- No host test of `tls.c` (it forks and pipes); the transcript and the servers above are its tests.
+
+### Results
+
+- Before: `test-all` 265 passed, 1 failed (`net_http`, BIOS, above; it passed alone), 14 skipped.
+- After TLS, before the roots and the stripping: `test-all` 268 passed, 0 failed, 14 skipped; `test-smp ONLY=net_`
+  13 passed; `make test ARCH=arm64` 115 passed before the re-recording below (the failures the listings, and
+  `hearth_tools` cut short once, passing alone).
+- At the end: `test-all` 266 passed, 2 failed (`fat_files`, both firmwares, above), 14 skipped, and `fat_files`
+  passing on both once it copies thirty; `make test ARCH=arm64` 123 passed, 0 failed, 18 skipped (`net_https` with
+  x86-64's transcript); the whole `test-vbox` 170 passed, 0 failed, 112 skipped (`net_https` among them: it has the
+  e1000, which VirtualBox has too, rather than `net_http`'s virtio).
+- Re-recorded, each diff read: `/bin/tlsclient` and `/lib/tls` in listings and counts (`os_boot`, `os_calls`,
+  `os_mount`, `os_ns`, `os_rc`, `os_rc2`, `os_smp`; AArch64's `os_calls`, `os_mount`, `os_ns`, `os_smp`),
+  `net_http` two lines shorter, `fat_files`'s one changed line. `net_https` new.
+- New code: `tls.c` 497 lines, `tlsclient.c` 88, `hget.c` +18 (31 in, 13 out), `netpeer.py` +29, `mktlscerts.py`
+  99; BearSSL 59,409 lines of third party's. The kernel unchanged: `port/` 28,357 of 30,000.
+
+### Next
+
+Awk, Lua and the other ports of userland.md (and `ape` under them).
+The laptop's HDA and the two machines paired for real are still the owner's to try.

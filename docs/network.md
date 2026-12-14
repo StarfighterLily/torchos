@@ -155,8 +155,18 @@ the files themselves through the loopback.
 ## TLS
 
 `tlsclient` (a library and a program) wraps a connection in TLS 1.2 using BearSSL (D10): `hget https://...` uses it.
-Root certificates are a file, `/lib/tls/roots`, updated by copying a newer one. TLS 1.3 waits for BearSSL or another
+Root certificates are a file, `/lib/tls/roots`, updated by copying a newer one: Mozilla's, as curl publishes them
+(`third_party/cacert`, D10). TLS 1.3 waits for BearSSL or another
 small library to provide it. There's no TLS server in the first versions.
+
+As built (`lib/libsec/tls.c`, sec(2)): `tlsclient(fd, host, roots)` reads the roots (PEM; anything else in the file is
+passed over), does the handshake on `fd` and returns the plaintext end of a pipe, as `sealdial` does. Two processes carry
+it after the handshake, each with its own copy of BearSSL's engine and using one direction of it: in TLS 1.2 the two
+directions share nothing once the keys are made. What the receiving copy would send (the answer to a `close_notify`,
+the refusal of a renegotiation) is dropped, since only the sending copy's record count is right; renegotiation is
+refused. Offered: ECDHE with ECDSA or RSA, and ChaCha20-Poly1305 or AES-GCM; nothing without forward secrecy, no CBC.
+The certificate's dates are checked against `time()`, so a machine whose clock is far wrong refuses every server;
+BearSSL's randomness is 32 bytes of `/dev/random`. The `tlsclient` program is `dial` over TLS.
 
 ## Your machines as one system
 

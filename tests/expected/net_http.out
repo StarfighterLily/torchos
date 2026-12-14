@@ -32,8 +32,6 @@ hget: 10.0.2.2/nosuch: 404 Not Found
 hget: 10.0.2.2/no%20such: 404 Not Found
 % hget 10.0.2.2:{http}/junk
 hget: 10.0.2.2: that isn't http: not http at all
-% hget https://10.0.2.2/
-hget: https://10.0.2.2/: https isn't spoken yet
 % hget ftp://10.0.2.2/
 hget: ftp://10.0.2.2/: not a kind of url I know
 % hget http:///x

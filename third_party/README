@@ -65,6 +65,34 @@ monocypher/
           In libsec (lib/libsec/, D10): X25519, ChaCha20-Poly1305, BLAKE2b
           and Argon2 for pairing, sealed links, Ash and the key store.
 
+bearssl/  BearSSL, by Thomas Pornin: its Git repository
+          (https://www.bearssl.org/git/BearSSL) at commit
+          7bea48e5e850ab4cafbe68d3765cdaba13a86d6f (2026-04-06, tree
+          a8f933a27b14eaf3a348fe9b294bf4262dbb216c), so the hashes of Git's
+          objects are its check: src/, inc/, LICENSE.txt and README.txt as
+          there (its build files, T0 compiler, tests, samples and tools
+          left out). Not the 0.6 release (2018): the repository has fixed
+          two carry bugs in P-256, a buffer overflow in decoding private
+          keys and CBC records of a bad length since. MIT (bearssl/LICENSE.txt).
+          In libsec (lib/libsec/tls.c, D10): the TLS 1.2 client. Built
+          with -DBR_USE_URANDOM=0 -DBR_USE_GETENTROPY=0
+          -DBR_USE_UNIX_TIME=0: tls.c gives it its randomness and the time.
+          lib/libsec/bearssl/string.h is the little of C's headers it
+          includes that the compiler hasn't.
+
+cacert/   Mozilla's root certificates (NSS's certdata.txt as of
+          2026-12-03), in PEM as curl publishes them:
+          https://curl.se/ca/cacert.pem, fetched 2026-12-14, sha256
+          e356a5219f234da64b8589947e3a6f1ed9fc0906358c8d354d804bf3c0ff2f12,
+          as https://curl.se/ca/cacert.pem.sha256 gives it (.gitattributes
+          keeps the file's line ends as they are, so the sum holds). 113
+          roots. Mozilla Public License 2.0 (cacert/MPL-2.0.txt, from
+          https://www.mozilla.org/media/MPL/2.0/index.txt); the file says
+          so itself, and is its own source form.
+          In the image as /lib/tls/roots, unchanged (the Makefile copies
+          it), the roots tlsclient trusts (lib/libsec/tls.c). To update it,
+          replace cacert.pem with curl's newer one and its sum here.
+
 zlib/     zlib 1.4 (2026-11-05): the library's own .c and .h files, LICENSE
           and README, as in zlib-1.4.tar.gz (its build files, tests,
           examples, contrib/ and ports left out), whose signature by Mark

@@ -8,6 +8,8 @@ description: Debug the Torch kernel in QEMU. Use when the kernel panics, faults,
 Start with the cheapest thing that could show the cause. In order:
 
 The `llvm-` tools and `lldb` below are LLVM-MinGW's (`E:\LLVM-MinGW-UCRT\bin`, on the `PATH`).
+For a user program, give them `build/ARCH/root/bin/NAME`: the copy in `root.tar` has its symbols but not its debug
+information (`tools/mkroot.py --objcopy`), so it gives no file and line.
 
 ## 1. Read the panic
 

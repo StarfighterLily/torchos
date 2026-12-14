@@ -97,6 +97,7 @@ test
 threads
 timesync
 tinderbox
+tlsclient
 torture
 touch
 unmount
@@ -118,6 +119,7 @@ namespace
 ndb/
 sound/
 startup
+tls/
 usbdb
 usbdb.root
 usbether

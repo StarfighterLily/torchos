@@ -77,8 +77,8 @@ torchos/
   cmd/             one directory or file per program: rc/ init/ ls.c ... lantern/ ip/ usb/ ash/
   root/            files for the system image as they are: lib/namespace lib/startup lib/motd lib/ndb/ lib/font/ sys/man/
   tools/           host programs: hearth/ (mkhearth hearthck, and the host's side of Hearth's shared code) mkroot mklimine mksyms
-                   hosttest.py (with fatck regexpgen flatecheck gfxcheck progcheck) hostlib/ u9srv.py netlog.py netpeer.py torchrun.py vbox.py
-  tests/           cases/ expected/ host/ (unit tests built for the host) data/
+                   hosttest.py (with fatck regexpgen flatecheck gfxcheck progcheck) hostlib/ u9srv.py netlog.py netpeer.py mktlscerts.py torchrun.py vbox.py
+  tests/           cases/ expected/ host/ (unit tests built for the host) data/ tls/ (the TLS tests' certificates)
   third_party/     limine/ monocypher/ bearssl/ uacpi/ lodepng/ fonts/ (each with VERSION and LICENSE)
   Makefile         top level; mk/*.mk per architecture and per part
 ```
@@ -87,7 +87,10 @@ torchos/
 
 The userland so far: `lib/libc/` and `lib/libbio/`, and a program per `cmd/*.c` or per directory `cmd/NAME/`
 (every `.c` in it, as rc's), linked static at `0x400000` by `lib/libc/$(ARCH)/user.ld` into
-`build/ARCH/root/bin/`, which `root.tar` adds to `root/`. `tools/mkar.py` makes `libc.a` and `libbio.a` afresh
+`build/ARCH/root/bin/`, which `root.tar` adds to `root/`. The programs go into `root.tar` without their debug
+information (`tools/mkroot.py --objcopy`: `llvm-objcopy --strip-debug`, their symbols kept); the ones in
+`build/ARCH/root/bin/` keep it, for `llvm-symbolizer` and `lldb`. It's two thirds of them, and without it two
+`root.tar`s fit in a small disk's 40 MB ESP, as replacing one there needs (`disk_boot`). `tools/mkar.py` makes `libc.a` and `libbio.a` afresh
 each time. Manual pages are plain files in `root/sys/man/N/`.
 
 ```
@@ -332,7 +335,9 @@ holds a key down.
 `net: virtio` (or `e1000`, which VirtualBox has too, or `rtl8139`) gives the machine a network card, on QEMU's user networking or VirtualBox's NAT; a case
 without it has none that Torch drives. `peer: http dns` starts those services on the host for the run (`tools/netpeer.py`), each on a
 port of its own, which the machine reaches at 10.0.2.2: `{http}` in the command line or a typed line is its number, and in the transcript the
-number is `{http}` again. Under QEMU on Windows a call from the machine to a port nothing listens on isn't refused but times out; what's refused is tested through the loopback.
+number is `{http}` again. The TLS services (`https`, `httpsrsa`, `httpsold`, `httpsself`, `https13`, `tlschat`) show the
+certificates in `tests/tls/`, made once by `tools/mktlscerts.py` (Python's `cryptography`) and kept: their root is
+`http`'s page `/ca.pem`, which a case binds over `/lib/tls/roots` (`net_https`). Under QEMU on Windows a call from the machine to a port nothing listens on isn't refused but times out; what's refused is tested through the loopback.
 
 `twin: virtio` (or another of `net:`'s cards) runs two machines, a and b, each with that card, the two cards joined by a
 wire of their own: QEMU's `dgram` netdev, each QEMU sending the other its frames as UDP on the host's loopback. There

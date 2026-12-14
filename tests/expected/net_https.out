@@ -1,0 +1,56 @@
+Torch x86_64
+Torch: light it and see.
+% ipconfig
+% dns -x 10.0.2.2!{dns}
+% cs
+% hget https://host.torch.test:{https}/motd
+hget: host.torch.test's certificate isn't from a root in /lib/tls/roots
+% hget 10.0.2.2:{http}/ca.pem >/tmp/ca.pem
+% bind /tmp/ca.pem /lib/tls/roots
+% hget https://host.torch.test:{https}/motd
+Light it and see.
+% hget -v https://host.torch.test:{https}/
+HTTP/1.1 200 OK
+Content-Type: text/plain
+Content-Length: 31
+
+<html>Torch's test page</html>
+% hget https://host.torch.test:{https}/big | wc
+   2000   22000  104890
+% hget -o /tmp/big https://host.torch.test:{https}/big; hget 10.0.2.2:{http}/big | cmp /tmp/big -
+% hget https://host.torch.test:{https}/chunked
+first second
+% hget https://host.torch.test:{https}/nolength
+until the end
+% hget https://host.torch.test:{https}/moved
+Light it and see.
+% hget https://host.torch.test:{https}/short
+only this
+hget: the page stops short
+% hget https://host.torch.test:{https}/nosuch
+hget: host.torch.test/nosuch: 404 Not Found
+% hget https://host.torch.test:{httpsrsa}/motd
+Light it and see.
+% hget https://host.torch.test:{httpsold}/motd
+hget: host.torch.test's certificate has expired, or isn't valid yet
+% hget https://host.torch.test:{httpsself}/motd
+hget: host.torch.test's certificate isn't from a root in /lib/tls/roots
+% hget https://10.0.2.2:{https}/motd
+hget: the certificate isn't 10.0.2.2's
+% hget https://host.torch.test:{https13}/motd
+hget: tls: protocol version, says host.torch.test
+% {echo hi; echo bye} | tlsclient tcp!host.torch.test!{tlschat}
+hello
+HI
+so long
+% {echo 'by its address'; echo bye} | tlsclient -n host.torch.test tcp!10.0.2.2!{tlschat}
+hello
+BY ITS ADDRESS
+so long
+% tlsclient tcp!10.0.2.2!{tlschat}
+tlsclient: the certificate isn't 10.0.2.2's
+% tlsclient -r /tmp/nosuch tcp!host.torch.test!{tlschat}
+tlsclient: /tmp/nosuch: file does not exist
+% tlsclient -r /lib/motd tcp!host.torch.test!{tlschat}
+tlsclient: no certificates in /lib/motd
+% exit
