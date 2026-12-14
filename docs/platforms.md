@@ -207,7 +207,8 @@ The order is the order of need: first what QEMU and VirtualBox present, then wha
 | Bochs/VirtualBox VGA (mode setting) | ✓ (`-vga std`) | ✓ (VMSVGA, by the VGA it has too; BIOS and EFI) | | | N8 | 200 |
 | virtio-input (tablet, mouse, keyboard) | ✓ | | | | N8 | 200 |
 | Intel HD Audio | ✓ | ✓ | ✓ | | N13 | 1,500 |
-| AC'97 | ✓ | ✓ | ✓ older ones | | N13 | 500 |
+| AC'97 (a PC's: its registers are I/O ports) | ✓ | ✓ | ✓ older ones | | N13 | 500 |
+| virtio-sound | ✓ | | | | N13 | 400 |
 | uACPI glue (power, battery, lid, `_PRT`) | ✓ | ✓ | ✓ | | N10 | 800 + the library |
 | PL011 UART, GIC (v2 and v3), generic timer, PL031 RTC | ✓ (`virt`) | | | GIC, timer | N11 | 1,500 |
 | simple-framebuffer | ✓ | | | ✓ | N11 | 100 |
@@ -275,6 +276,6 @@ The machines tests run on, chosen to match what real PCs have:
 | Display | `-vga std` (Bochs) | VMSVGA |
 | Serial | COM1 to the test harness | COM1 to a file |
 | Input | PS/2; `usb-tablet` and `usb-kbd` on xHCI from N9 | PS/2 |
-| Audio | `intel-hda` with `hda-duplex` from N13 | HDA from N13 |
+| Audio | `intel-hda` with `hda-duplex`, `AC97` or `virtio-sound-pci`, where a case asks (`audio:`), recorded by QEMU's `wav` backend | HDA or AC'97, where a case asks, played to nothing |
 
 The full command lines are in [build.md](build.md).

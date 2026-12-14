@@ -4,6 +4,7 @@
 bind '#c' /dev
 bind -a '#m' /dev
 bind -a '#v' /dev
+bind -a '#A' /dev
 bind -a '#P' /dev
 bind '#p' /proc
 # on a machine whose root is on a disk, its homes too:

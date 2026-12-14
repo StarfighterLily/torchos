@@ -62,6 +62,15 @@ A case is tests/cases/NAME: a header, a line of ---, then what to type.
                                 at a again; each waits for its own machine's prompts. Both must end with the case's
                                 status; the transcript is a's, a line "--- b", then b's; an expect: is matched against
                                 both logs, a's first, so a backreference can check that they agree
+    audio: hda                  a sound card: QEMU's intel-hda with an hda-duplex codec, VirtualBox's HDA; ac97,
+                                QEMU's and VirtualBox's AC97 (a PC's); virtio, QEMU's virtio-sound-pci. QEMU's
+                                plays to nothing, or with sound: to a file (QEMU's wav backend: 44,100 Hz, 16-bit stereo)
+    sound: lib/sound/bell.wav 2 what QEMU recorded, with the frames that are silent in both channels taken out, must be
+                                this file of root.tar's played twice (and the next sound: line's after), the same
+                                way: an underrun's silence doesn't count, a sample wrong does. QEMU's codec drops
+                                its 8 KB buffer when its timer and the backend's disagree (its trace hda_audio_overrun,
+                                which the case turns on): for each it reports, a gap of up to 2,048 frames is allowed.
+                                VirtualBox records nothing, so there it isn't checked
     peer: http dns              the host's end of these services (netpeer.py), each on a port of its own:
                                 {http} in the command line or a typed line is its number, and
                                 in the transcript the number is {http} again
@@ -155,6 +164,8 @@ USB = {"kbd": "usb-kbd", "tablet": "usb-tablet", "mouse": "usb-mouse", "hub": "u
 HCS = {"xhci": ["qemu-xhci,id=xhci"], "ehci": ["usb-ehci,id=xhci"], "ohci": ["pci-ohci,id=xhci,num-ports=4"],
        "both": ["ich9-usb-ehci1,id=xhci", "pci-ohci,masterbus=xhci.0,firstport=0,num-ports=6"]}
 CARDS = {"virtio": "virtio-net-pci", "e1000": "e1000", "rtl8139": "rtl8139"}     # net:, and QEMU's name for it
+AUDIO = {"hda": ["intel-hda", "hda-duplex,audiodev=snd0"], "virtio": ["virtio-sound-pci,audiodev=snd0"],
+         "ac97": ["AC97,audiodev=snd0"]}     # audio:, and QEMU's devices for it
 
 
 class Case:
@@ -188,6 +199,8 @@ class Case:
         self.mktar = []
         self.boot = "img"
         self.net = None
+        self.audio = None
+        self.sound = []         # (name in root.tar, times played)
         self.twin = None        # the second machine's card (twin:)
         self.peer = []
         self.script = []
@@ -287,6 +300,15 @@ class Case:
                     if value not in CARDS:
                         sys.exit(f"{path}: net: {' or '.join(CARDS)}")
                     self.net = value
+                elif key == "audio":
+                    if value not in AUDIO:
+                        sys.exit(f"{path}: audio: {' or '.join(AUDIO)}")
+                    self.audio = value
+                elif key == "sound":
+                    w = value.split()
+                    if len(w) not in (1, 2) or (len(w) == 2 and not w[1].isdigit()):
+                        sys.exit(f"{path}: sound: file [times]")
+                    self.sound.append((w[0], int(w[1]) if len(w) == 2 else 1))
                 elif key == "twin":
                     if value not in CARDS:
                         sys.exit(f"{path}: twin: {' or '.join(CARDS)}")
@@ -295,6 +317,8 @@ class Case:
                     self.peer = value.split()
                 else:
                     sys.exit(f"{path}: unknown header {key}")
+        if self.sound and not self.audio:
+            sys.exit(f"{path}: sound: with no audio: to play it")
         if self.then and not self.disk:
             sys.exit(f"{path}: --- boot disk with no disk: line to boot")
         if self.twin and (self.disk or self.net or self.usb is not None or self.then or self.reboot):
@@ -368,6 +392,8 @@ def unrunnable(case, vm):
         return unrunnable_arm(case)
     if vm == "qemu":
         return None
+    if case.audio == "virtio":
+        return "virtio-sound (VirtualBox has none)"
     if case.twin:
         return "two machines joined by a wire of their own"
     if case.reboot:
@@ -401,6 +427,8 @@ def unrunnable_arm(case):
     lines = case.script + case.then
     if case.fw == "bios":
         return "a BIOS (fw: bios)"
+    if case.audio == "ac97":
+        return "a PC's AC'97 (its registers are I/O ports)"
     if any(line.startswith(("\\k ", "\\K ", "\\hold ")) for line in lines) and "kbd" not in (case.usb or []):
         return "a PC's PS/2 keyboard"
     if any(line.startswith("\\m ") for line in lines):
@@ -716,6 +744,65 @@ def mktar(path, case, where, kind, *how):
         f.write(data)
 
 
+def frames(data):
+    """16-bit stereo samples as (left, right) pairs, those silent in both left out."""
+    n = len(data) // 4
+    return [f for f in struct.iter_unpack("<hh", data[:4*n]) if f != (0, 0)]
+
+
+def wavdata(path):
+    """The samples of a WAV file of 16-bit stereo; what follows its header if QEMU never finished it."""
+    with open(path, "rb") as f:
+        b = f.read()
+    if b[:4] != b"RIFF" or b[8:12] != b"WAVE":
+        raise ValueError(f"{path}: not a WAV file")
+    i = 12
+    while i + 8 <= len(b):
+        n = struct.unpack("<I", b[i+4:i+8])[0]
+        if b[i:i+4] == b"fmt ":
+            tag, chans, rate, _, _, bits = struct.unpack("<HHIIHH", b[i+8:i+24])
+            if (tag, chans, bits) != (1, 2, 16):
+                raise ValueError(f"{path}: not 16-bit stereo PCM")
+        if b[i:i+4] == b"data":
+            return b[i+8:i+8+n] if 0 < n <= len(b) - i - 8 else b[i+8:]
+        i += 8 + n + (n & 1)
+    raise ValueError(f"{path}: no data")
+
+
+QEMUDROP = 2048         # frames: hda-codec's buffer, 8 KB, all dropped at an overrun
+MATCH = 32              # frames that must agree after a gap for it to be one
+
+
+def soundck(recording, sounds, build, errlog):
+    """None if what QEMU recorded is the sound: lines' files played, silence aside, or what's wrong.
+    QEMU may have dropped its buffer, saying so in errlog: a gap for each time it did is allowed."""
+    try:
+        got = frames(wavdata(recording))
+        want = []
+        for name, times in sounds:
+            want += frames(wavdata(os.path.join(build, "root", name))) * times
+        with open(errlog, errors="replace") as f:
+            drops = sum(1 for line in f if "hda_audio_overrun" in line)
+    except (OSError, ValueError, struct.error) as e:
+        return f"sound: {e}"
+    i = j = gaps = 0
+    while i < len(got) and j < len(want):
+        if got[i] == want[j]:
+            i += 1
+            j += 1
+            continue
+        k = next((k for k in range(1, QEMUDROP + 1) if want[j+k:j+k+MATCH] == got[i:i+MATCH]), None)
+        if k is None or gaps == drops:
+            return (f"sound: frame {i} of what was heard is {got[i]}, not {want[j]}, and QEMU dropped its buffer "
+                    f"{drops} times, {gaps} of them seen already (the recording is {recording})")
+        gaps += 1
+        j += k
+    if i < len(got) or (j < len(want) and (len(want) - j > QEMUDROP or gaps == drops)):
+        return f"sound: {len(got)} frames heard, not {len(want)} (the recording is {recording})"
+    discard(recording)
+    return None
+
+
 def tarck(path, start, size, names, build):
     """The archive at start in the disk image path, after the run: None, or what's wrong with it."""
     with open(path, "rb") as f:
@@ -751,7 +838,7 @@ def machine(case, image, arch, fw, vm, work, tag, extra, disk):
             # that CPU is busy: so there's one more than Torch is told to use (its cmdline has cpus=N)
             cpus += 1
         # VirtualBox here runs on Hyper-V: slower to start and steadily slower to run than QEMU
-        return vbox.Machine(VBOX, image, tag, fw, cpus, mem, disk, keep=case.boot == "disk", net=case.net is not None, usb=case.usb,
+        return vbox.Machine(VBOX, image, tag, fw, cpus, mem, disk, keep=case.boot == "disk", net=case.net is not None, usb=case.usb, audio=case.audio,
                             diskusb=case.diskusb), case.timeout * 2
     # QEMU's CPUs are host threads, which several cases at once must share
     cpus = case.cpus[0] if case.cpus else SMP
@@ -844,6 +931,18 @@ def run1(case, fw, arch, update, vm, label, tag, ports):
     extra = []
     if case.net:
         extra += ["-netdev", "user,id=net0", "-device", CARDS[case.net] + ",netdev=net0"]
+    recording = None
+    if case.audio:
+        if case.sound:
+            recording = os.path.join(work, tag + ".wav")
+            if os.path.exists(recording):
+                os.remove(recording)
+            extra += ["-audiodev", f"wav,id=snd0,path={recording},out.frequency=44100,out.channels=2,out.format=s16",
+                      "-trace", "hda_audio_overrun"]
+        else:
+            extra += ["-audiodev", "none,id=snd0"]
+        for d in AUDIO[case.audio]:
+            extra += ["-device", d]
     twin = None
     if case.twin:
         # b boots a copy (QEMU locks the image it has open), and its card has an address of its own: QEMU gives
@@ -961,6 +1060,8 @@ def run1(case, fw, arch, update, vm, label, tag, ports):
             checked = tarck(disk, *fsplace(case, where), names, build)
     if disk:
         discard(disk)
+    if recording and ran and checked is None and vm == "qemu":
+        checked = soundck(recording, case.sound, build, os.path.join(work, tag + "-qemu.err"))
 
     if problem is None and getattr(q, "hung", None):
         problem = q.hung

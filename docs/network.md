@@ -265,14 +265,14 @@ waiting in still returns `interrupted`, as it would locally). Lantern's window i
 
 `/lib/export/NAME` is a namespace file, the same language as `/lib/namespace`, built in a clean namespace for each
 call from that peer. A clean namespace's `/` is the boot image's, which has nothing private in it: a peer sees that
-and what its profile binds, never the root disk's `/adm`, where the keys are. The default, as built (`#A` and
-`/n/ash` join it with audio and Ash):
+and what its profile binds, never the root disk's `/adm`, where the keys are. The default, as built:
 
 ```
 # /lib/export/default: what a paired machine may use.
 bind '#c' /dev
 bind -a '#m' /dev
 bind -a '#v' /dev
+bind -a '#A' /dev
 bind -a '#P' /dev
 bind '#p' /proc
 # on a machine whose root is on a disk, its homes too:

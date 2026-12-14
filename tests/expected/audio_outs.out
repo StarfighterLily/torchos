@@ -1,0 +1,22 @@
+Torch x86_64
+Torch: light it and see.
+% cat /dev/audioctl
+rate 44100
+volume 70
+out speaker
+# rates 16000 22050 44100
+# outs headphone speaker
+% echo out headphone >/dev/audioctl
+% play /lib/sound/bell.wav
+% cat /dev/audioctl
+rate 44100
+volume 70
+out headphone
+# rates 16000 22050 44100
+# outs headphone speaker
+% echo out speaker >/dev/audioctl
+% play /lib/sound/bell.wav
+% {read; read} </dev/audiostat
+buffered 0
+played 176400
+% exit

@@ -24,7 +24,7 @@ kernel/
   arm64/       entry.S (vectors, labels, FP registers) arch.c trap.c mmu.c gic.c (v2 and v3) its.c (MSIs: the ITS, GICv2m)
                timer.c dtb.c pci.c smp.c boot-limine.c boot-linux.c
   drivers/     virtio.c (the PCI transport, virtqueues) virtio-blk.c virtio-net.c ahci.c nvme.c ide.c e1000.c rtl8169.c xhci.c ehci.c i8042.c uart16550.c pl011.c bochsvga.c virtio-gpu.c virtio-input.c
-               hda.c ac97.c fb.c simplefb.c ...
+               hda.c ac97.c virtio-sound.c fb.c simplefb.c ...
   include/     u.h (types), lib.h, port.h (Proc, Mach, Chan...), archfns.h, error.h, hearthsys.h (what Hearth's
                shared code is given); dat.h and fns.h per arch
 ```

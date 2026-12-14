@@ -259,6 +259,9 @@ void	xhciprobe(Pcidev*);
 void	ehciprobe(Pcidev*);
 void	ohciprobe(Pcidev*);
 void	virtioinputprobe(Pcidev*);
+void	hdaprobe(Pcidev*);
+void	virtiosoundprobe(Pcidev*);
+void	ac97probe(Pcidev*);
 
 Pcidrv pcidrivers[] = {
 	{virtioblkprobe},
@@ -272,6 +275,9 @@ Pcidrv pcidrivers[] = {
 	{xhciprobe},
 	{ehciprobe},
 	{ohciprobe},
+	{hdaprobe},
+	{virtiosoundprobe},
+	{ac97probe},
 	{nil},
 };
 

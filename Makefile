@@ -239,6 +239,11 @@ FONTSTAMP := $(B)/root/lib/font/sans/14b.font
 $(FONTSTAMP): tools/mksubfont.py $(wildcard third_party/fonts/*.bdf third_party/fonts/*/*.bdf third_party/fonts/*/*.gz)
 	$(PYTHON) tools/mksubfont.py $(B)/root/lib/font
 
+# the sounds in /lib/sound, made by a program
+SOUNDS := $(B)/root/lib/sound/bell.wav
+$(SOUNDS): tools/mksound.py
+	$(PYTHON) tools/mksound.py $(B)/root/lib/sound
+
 # what the licences of the fonts and of Limine want said wherever they go (third_party/README)
 LICENCES := $(B)/root/sys/licence/third-party
 $(LICENCES): tools/licences.py $(wildcard third_party/limine/* third_party/uacpi/LICENSE third_party/fonts/LICENSE third_party/fonts/*/*)
@@ -249,7 +254,7 @@ LIMINEROOT := $(B)/root/lib/limine/$(LIMINEEFI)
 $(LIMINEROOT): tools/mklimine.py $(wildcard third_party/limine/*)
 	$(PYTHON) tools/mklimine.py --arch $(ARCH) $(B)/root/lib/limine
 
-$(B)/root.tar: tools/mkroot.py $(ROOTFILES) $(CMDBIN) $(DIRBIN) $(FONTSTAMP) $(LICENCES) $(LIMINEROOT)
+$(B)/root.tar: tools/mkroot.py $(ROOTFILES) $(CMDBIN) $(DIRBIN) $(FONTSTAMP) $(SOUNDS) $(LICENCES) $(LIMINEROOT)
 	$(PYTHON) tools/mkroot.py $@ root $(B)/root
 
 $(B)/torch.img: tools/mkimage.py tools/licences.py $(LICENCES) $(B)/torch $(B)/root.tar

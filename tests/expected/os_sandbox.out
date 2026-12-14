@@ -33,6 +33,7 @@ hello
 more
 % sandbox -bind '#p' /proc ns
 bind '#c' /dev
+bind -a '#A' /dev
 bind -c '#e' /env
 bind '#I' /net
 bind -a '#l' /net
@@ -70,6 +71,7 @@ rc: /lib/w: file system read-only
 % sandbox -ro / -bind /tmp/v /tmp -bind '#p' /proc ns
 mount -c '#|/data' /
 bind '#c' /dev
+bind -a '#A' /dev
 bind -c '#e' /env
 bind '#I' /net
 bind -a '#l' /net
@@ -106,6 +108,7 @@ bind -a '#l' /net
 bind -c '#p' /proc
 % sandbox -nonet -bind '#p' /proc rc -c 'ns; cat /proc/$pid/ctl'
 bind '#c' /dev
+bind -a '#A' /dev
 bind -c '#e' /env
 mount -c '#s/tmp' /tmp
 bind -c '#p' /proc

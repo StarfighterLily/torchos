@@ -1,0 +1,34 @@
+.TH PLAY 1
+.SH NAME
+play \- play a sound
+.SH SYNOPSIS
+.B play
+[
+.I file.wav
+\&...
+]
+.SH DESCRIPTION
+.I Play
+plays WAV files through
+.B /dev/audio
+one after another, or what comes on its standard input if there are none. Their samples are PCM, 8 or 16 bits, in one
+channel or two; each is made 16-bit stereo. A file at another rate than
+.BR /dev/audioctl 's
+has the rate set for it, if the card has that one, and the rate is put back at the end.
+.I Play
+returns once the sound has been played.
+.SH EXAMPLES
+.EX
+% play /lib/sound/bell.wav
+.EE
+.SH SEE ALSO
+.IR audio (3)
+.SH DIAGNOSTICS
+.BR "not a WAV file" ,
+.BR "not PCM" ,
+.BR "not 8 or 16 bits, in one channel or two" ,
+.BR "no data in it" ,
+.BR "cut short" ;
+an error from
+.B /dev/audioctl
+when the card hasn't the file's rate.

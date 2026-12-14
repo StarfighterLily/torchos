@@ -51,6 +51,8 @@ tree's own path), `ash -a FILE prune -k 'daily 30, weekly 52'` (`-x N` stops whe
 paired machine's arena: `seal` runs `ash store`), and `yesterday`; cases step the clock with `echo SECONDS >/dev/time`
 (`ash_month`). `cron` (`/lib/cron`, `/adm/cron`, UTC) is started by `/lib/startup` in every boot: a case that runs its
 own kills it first (`cron_run`). Torch has no `grep`, `sort` or `seq`: cases count with `wc` and loop in rc.
+`play /lib/sound/bell.wav` plays through `#A` (`kernel/drivers/hda.c`, `virtio-sound.c`, `ac97.c` (x86 only); a case says `audio: hda`,
+`ac97` or `virtio`, and `sound:` to have QEMU record it and compare it sample for sample).
 `lantern &` at rc starts the window system (`cmd/lantern/`): the shell on the serial line goes on, and drives it through `/n/lantern`
 (`echo new ls >/n/lantern/new`, `cat /n/lantern/1/text`, `echo m 100 50 4 >/n/lantern/mouse`). `wintest` checks and times it.
 

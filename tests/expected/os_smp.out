@@ -45,6 +45,7 @@ limine/
 motd
 namespace
 ndb/
+sound/
 startup
 usbdb
 usbdb.root

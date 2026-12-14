@@ -230,5 +230,57 @@ what the kernel's console lacks, shows as a box. Each font's licence is beside i
 `#A` (with the screen because Lantern plays sounds): `audio` takes signed 16-bit little-endian stereo samples at 44,100
 Hz (Plan 9's format) and plays them; `audioctl` reads as `rate 44100`, `volume 70`, `out speaker` (or `headphone`, where the
 codec reports it), and takes the same; `audiostat` reads buffered and played counts. Drivers: Intel HD Audio (laptops since
-2005, VirtualBox), AC'97 (older laptops, VirtualBox's alternative), virtio-sound (QEMU). Programs: `play file.wav`,
+2005, VirtualBox), AC'97 (older PCs and laptops, QEMU's and VirtualBox's alternative), virtio-sound (QEMU, on both
+architectures). The first card on the PCI bus, in its order, is `#A`'s; any other is left alone. Programs: `play file.wav`,
 `mp3dec`-style decoders as ports later.
+
+**How it plays.** A driver gives `#A` a ring of memory its hardware plays round and round, in fragments (HDA's: 8 of 4 KB,
+186 ms in all at 44,100 Hz), and says when it has finished one. A write copies into the ring ahead of the hardware and
+waits while the ring is full. Behind the hardware each fragment is cleared as it's finished, so a writer that falls behind
+leaves silence, not the last lap again: that's an underrun, counted, and the writing goes on a fragment ahead of where the
+hardware is. Playing starts when the ring is full or the writer closes `audio`; the close waits until what was written
+has been played, and stops it. A device whose place doesn't move for two seconds while a writer waits fails the write
+(`the audio device has stopped`). One writer at a time: a second is refused with `file in use`. Nothing is read from `audio`
+(recording is later).
+
+- `audioctl` reads as `rate 44100`, `volume 70` and `out speaker`, then `#` lines with the rates and outputs there are.
+  `rate` is one the hardware has (44,100 and 48,000 on nearly all; an AC'97 codec without variable rates has 48,000
+  alone: at boot it's 44,100 if the card has it, else 48,000, else the card's lowest), changed only between plays (`file in use` while one is going on); `volume` 0 to 100 is how far from silence
+  to 0 dB the amplifier nearest the converter is set, 0 muting it (or, if it can't be, the first on the way that can);
+  `out` is `speaker`, `headphone` or `line`, whichever the codec has: what plays is the one chosen, the others off. At
+  boot it's headphones if they're plugged in, otherwise the speaker, otherwise a line out. A plug isn't followed yet.
+- `audiostat` reads as `buffered`, the bytes written and not yet played, `played`, the bytes played since boot, and
+  `underruns`.
+- With no audio hardware, `#A` is an empty directory, so binding it adds nothing to `/dev`.
+
+**Intel HD Audio** (`drivers/hda.c`, from Intel's "High Definition Audio Specification", revision 1.0a): commands go to
+the codecs through the CORB, answers come back in the RIRB, and the first output stream plays the ring, a buffer
+descriptor a fragment. In each codec's audio function group the driver looks for output pins it can use (by their
+configuration's default device: speaker, headphone, line out; not digital ones, nor pins with nothing connected), and
+for each a path back through mixers and selectors to an analog converter. The first controller with a codec that has
+such a path is `#A`'s; the laptop's other HDA, its graphics card's HDMI, has none. Choosing an output sets the
+selectors on its path, unmutes it at 0 dB, mutes a mixer's other inputs, turns its pin on (and its external amplifier,
+EAPD, where there is one) and the other pins off.
+
+**AC'97** (`drivers/ac97.c`, from "Audio Codec '97", revision 2.3, and the datasheets of Intel's I/O controller hubs):
+a PC's, as its registers are I/O ports. Only controllers known to be laid out as Intel's are taken (Intel's ICH to ICH7,
+NVIDIA's nForces, AMD's 768 and 8111): SiS's 7012 swaps two registers and counts in bytes, and VIA's are different
+again. An ICH4 or later whose firmware left its I/O windows off isn't used (its memory windows would do, but aren't).
+At reset what firmware or another system left in the global control (more channels, 20 bits, the link off) is undone. The codec's mixer is
+the controller's first window, its bus masters the second; PCM out plays from a list of 32 buffers, which here is the ring
+four times over, and the last valid one is moved to just behind the one playing whenever its place is read, so it plays
+round and round; a position with nothing left of its buffer (an ICH's, as it loads the next) is taken as that
+buffer's start, behind rather than ahead. The outputs are `line`, the master volume (a line out, or a laptop's speaker: whatever the machine
+wired to it), and `headphone` where the codec has one; the volume is the chosen one's attenuation, 1.5 dB a step, and
+the other is muted. The PCM volume stays at 0 dB, and EAPD on. Rates other than 48,000 need the codec's variable rate
+(most have it); above 48,000 isn't offered.
+
+**virtio-sound** (`drivers/virtio-sound.c`, virtio 1.2, 5.14): the device copies what it plays out of buffers it's
+given on its transmit queue and gives each back once it's played, so the ring isn't played where it is: four buffers of
+the driver's own go round, each filled with the ring's next fragment (`audiotake`) as it comes back, and `#A` clears the
+fragment behind it as it does for a device that plays the ring. A stream is set up and started by requests on the
+control queue: the first output stream that plays 16-bit stereo. A buffer that comes back with a status that isn't
+OK stops the giving, so the place stops moving and a writer is told the device has stopped. The event queue is given
+empty buffers, as the driver must, and what comes back on it is put back unread. The device has no volume (its
+controls are virtio 1.3's), so the samples are scaled as they're copied, 0.75 dB a step from 0 dB at 100 (74.25 dB
+down at 1, silent at 0); its one output is `line`.

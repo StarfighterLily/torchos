@@ -1331,3 +1331,45 @@ struct Screen {
 extern Screen screen;
 Segment*	fbsegattach(uintptr va, usize len);	/* devfb.c: for segattach's "fb", at va; error if it can't be had */
 usize		fbseglen(void);		/* and how long it would be; 0 if there's no screen */
+
+/*
+ * devaudio.c: #A (docs/graphics.md, "Audio"). A driver gives it ring, which
+ * its hardware plays round and round: nfrag fragments of frag bytes, signed
+ * 16-bit little-endian stereo, frag a multiple of 4. It calls audiointr when
+ * it may have finished a fragment. start plays the ring from its beginning at
+ * a rate it has (a bit of rates for each of audiorates[]), or returns -1; pos
+ * is where in the ring it's playing. volume (0 to 100) and setout (an index of
+ * outs) return nil or why not; the driver sets out, the output to begin with.
+ * All but pos and audiointr are called with a process, one at a time.
+ *
+ * A device that copies what it plays out of buffers it's given, instead of
+ * playing the ring where it is (virtio-sound), has no pos: the driver calls
+ * audiotake for each fragment as it gives one, from start on. tail is how many
+ * fragments of silence the device is given after the last written before it's
+ * stopped: what it has taken but not yet played, which stopping would lose.
+ */
+enum {
+	Naudiorates	= 11,
+	Maxaudioouts	= 4,
+};
+typedef struct Audio Audio;
+struct Audio {
+	char	*name;
+	void	*ctlr;
+	uchar	*ring;
+	int	nfrag;
+	usize	frag;
+	u32	rates;
+	char	*outs[Maxaudioouts];	/* "speaker", "headphone", "line"; nil after the last */
+	int	out;
+	int	(*start)(Audio*, int rate);
+	void	(*stop)(Audio*);
+	int	tail;
+	usize	(*pos)(Audio*);		/* nil: the driver calls audiotake */
+	char*	(*volume)(Audio*, int pct);
+	char*	(*setout)(Audio*, int i);
+};
+extern int audiorates[Naudiorates];
+int	audioadd(Audio*);	/* #A plays it; -1 if it has one already, or it won't be set up */
+void	audiointr(Audio*);
+void	audiotake(Audio*, uchar *buf);	/* the next fragment, into buf */

@@ -14,7 +14,7 @@ THIRDSRC	:= $(wildcard third_party/uacpi/source/*.c)
 ARCHLDFLAGS	:= -m elf_x86_64 -z max-page-size=0x1000
 
 # The drivers this architecture's kernel is built with, from kernel/drivers/.
-DRIVERS		:= uart16550.c fb.c i8042.c virtio.c virtio-blk.c virtio-net.c ahci.c e1000.c rtl8169.c bochsvga.c virtio-gpu.c virtio-input.c xhci.c ehci.c ohci.c
+DRIVERS		:= uart16550.c fb.c i8042.c virtio.c virtio-blk.c virtio-net.c ahci.c e1000.c rtl8169.c bochsvga.c virtio-gpu.c virtio-input.c xhci.c ehci.c ohci.c hda.c virtio-sound.c ac97.c
 
 # Limine for UEFI, as the firmware names it here: what /lib/limine holds for inst
 LIMINEEFI	:= BOOTX64.EFI

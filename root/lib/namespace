@@ -4,6 +4,7 @@
 bind '#c' /dev
 bind -a '#m' /dev
 bind -a '#v' /dev
+bind -a '#A' /dev
 bind -a '#P' /dev
 bind -a '#S' /dev
 bind -a '#u' /dev

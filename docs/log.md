@@ -3233,3 +3233,152 @@ daily; Ash on the laptop for real. Then `#A`, TLS.
 N13's Ash bullet is done, but on real machines: the laptop's arena, a VM's (or the phone's) `ash snap -r laptop`
 nightly from `/adm/cron`. Then `#A` (HDA, AC'97, virtio-sound) and `play`; TLS through BearSSL and `hget https://`;
 `awk`, Lua and the other ports.
+
+## 2026-12-13: N13, #A and Intel HD Audio; play
+
+### Done
+
+- **`#A`** (`port/devaudio.c`; docs/graphics.md, "Audio", which now says how it plays): `audio`, `audioctl`, `audiostat`. A
+  driver gives a ring its hardware plays round and round in fragments and says when one is done. Three counts (written,
+  fetched, played) say where things are; each fragment the hardware leaves is cleared, so a writer that falls behind
+  leaves silence and goes on after the fragment the hardware is in (an underrun, counted). Playing starts when the ring
+  is full or at the close, which waits for the end and three fragments of silence after it, then stops. One writer at a
+  time. `audioctl`: `rate` (only between plays), `volume` 0 to 100 (up to 0 dB, never amplifying; 0 mutes), `out`, and
+  `#` lines with the rates and outputs there are. With no hardware `#A` is empty; `/lib/namespace` and
+  `/lib/export/default` bind it.
+- **Intel HD Audio** (`drivers/hda.c`, by PCI class, both architectures): the CORB and RIRB, polled; each codec's audio
+  function group surveyed; output pins by their configuration (speaker, headphone, line out; not digital, HDMI or
+  unconnected), each with a path back through mixers and selectors to an analog converter, found depth first; the
+  first controller with such a codec is `#A`'s (the laptop's graphics card's HDMI controller has none). Headphones if
+  plugged in at boot, otherwise the speaker, otherwise a line. The first output stream plays the ring, 8 fragments of
+  4 KB, each with an interrupt.
+- **`play`** (play(1)): WAV files, PCM of 8 or 16 bits in one channel or two, made 16-bit stereo; the rate set for a
+  file that has another and put back after. **`/lib/sound/bell.wav`**, made by `tools/mksound.py` (ours: no licence).
+- **The harness**: `audio: hda` (QEMU's `intel-hda` with `hda-duplex`; VirtualBox's HDA, played to nothing) and
+  `sound: FILE N`: QEMU's `wav` backend records what's played, and silence aside it must be the file N times, sample
+  for sample. Case **`audio_hda`**: the bell four times (from files, from a pipe, and through an underrun a second
+  long), heard exactly; muted and heard as nothing; audioctl read back and written back, its refusals; one writer at a
+  time; no rate change while playing; nothing shown that differs between cards, so it passes in VirtualBox too.
+  **`audio_outs`** (VirtualBox only: its codec, a SigmaTel STAC9220, has headphones and a speaker): the speaker
+  chosen at boot, each output chosen and played to.
+- Manual pages: audio(3), play(1).
+
+### Found
+
+- **QEMU's intel-hda takes no more commands after RINTCNT responses** until RIRBSTS's response flag is cleared, and it
+  sets that flag only if RIRBCTL's interrupt bit is on: with it off the second command never ran. Linux sets the bit
+  and clears the flag; so does `hda.c`, after each response, with the CPU's interrupt for it (Intctl's CIE) left off.
+- **The position the hardware gives is what it has fetched, ahead of what's been heard**: stopped when it passed the
+  last byte, the last 11 ms of every play were lost in QEMU (its codec keeps 8 KB). A close lets three fragments of
+  silence through first.
+- **QEMU's hda-codec drops its whole 8 KB buffer** when its timer and the backend's disagree (seen on 4 CPUs, and as
+  2,048 frames missing exactly, nothing silent before them): not ours. The harness turns on QEMU's trace
+  `hda_audio_overrun` and allows one gap of up to 2,048 frames for each it reports.
+- QEMU's mixer leaves samples exactly as they were only at full volume: the case plays at `volume 100`.
+- An underrun was noticed only once the hardware was in a later fragment than the writer; inside the same fragment the
+  writing went where the hardware had been and was cleared unheard. It's compared with the exact position now.
+- From the kernel-reviewer: a codec's late answer would have been taken as the next command's, and every answer after
+  one behind (the RIRB's place is caught up before each command now); a codec that stopped answering would have cost
+  100 ms a command at boot (one miss and it's asked nothing more); a device that stopped would have kept a writer
+  waiting for ever (two seconds and the write fails); a position read just short of a fragment's end after its
+  interrupt would have cleared most of the ring (more than half the ring on is taken as a little way back); `volume
+  100` could amplify where 0 dB is the amplifier's lowest gain, and `volume 0` didn't mute where the volume's
+  amplifier can't (the first on the path that can is muted).
+- Under load, three cases failed once and passed alone: `os_proc` (init `Ready` rather than `Await` at the moment it
+  was listed; in the run before any of this too), `net_http` (`connection refused` from the host's peer) and
+  `sd_ahci_poll` on UEFI (its transcript cut short).
+
+### Accepted for now
+
+- AC'97 and virtio-sound, the roadmap's other two drivers, aren't written yet.
+- A plug isn't followed: the output is chosen at boot, or by `out`. No recording (`audio` isn't read).
+- Without interrupts (neither MSI nor a line), the fragments are cleared only when a writer looks, so a writer that
+  pauses longer than the ring (186 ms) hears the last lap again.
+- `play` doesn't resample: a file at a rate the card hasn't got is refused.
+- On real HD Audio: no GPIO-driven amplifiers, nor any codec's quirks; the laptop (an AMD SB900 HDA, line 16) is the
+  owner's to try.
+
+### Results
+
+- Before: `test-all` 258 passed, 2 failed (`os_proc` and `net_http`, BIOS, under load; both pass alone), 12 skipped.
+- After: `test-all` 262 passed, 0 failed, 14 skipped; `test-smp` 131 passed, 0 failed; `make test ARCH=arm64` 112
+  passed before the re-recording below (the nine failures all `#A` in the namespace and `/lib/sound`), and `audio_hda`
+  passing on AArch64 after it; `test-vbox ONLY=audio_` 4 passed (`audio_hda` and `audio_outs`, BIOS and EFI).
+  `audio_hda` also on 4 CPUs, both firmwares. Not the whole `test-vbox`: the kernel's other drivers didn't change.
+- Re-recorded, each diff read: `bind -a '#A' /dev` in every namespace shown (`os_mount`, `os_ns`, `os_sandbox`,
+  `os_srv`, `root_hearth`, `root_rom`, and a line more where they're counted), `/lib/sound` and `/bin/play` in listings
+  (`os_boot`, `os_calls`, `os_mount`, `os_ns`, `os_rc`, `os_rc2`, `os_smp`), `os_heap`'s `ed` of `/lib/namespace`,
+  18 bytes longer; AArch64's own six the same. `audio_hda` new; `audio_outs` new, recorded from VirtualBox's run by
+  hand after reading it (the harness records only in QEMU).
+- New code: `devaudio.c` 453 lines, `hda.c` 952 (platforms.md's estimate: 1,500), `play.c` 247. Budget: `port/`
+  28,328 of 30,000 (27,953 before), `x86_64/` 4,301, `arm64/` 3,674.
+
+### Next
+
+AC'97 (`drivers/ac97.c`, QEMU's `AC97` and VirtualBox's alternative) and virtio-sound under the same `Audio`; the
+laptop's HDA for real; following a headphone plug. Then TLS through BearSSL and `hget https://`.
+
+## 2026-12-14: N13, AC'97 and virtio-sound
+
+### Done
+
+- **AC'97** (`drivers/ac97.c`, x86 only: its registers are I/O ports; AC'97 2.3 and Intel's ICH datasheets): the codec
+  out of cold or warm reset, the PCM out bus master playing a list of 32 buffers that is the ring four times over, the
+  last valid one moved to just behind the one playing whenever its place is read, so it never stops; an interrupt a
+  buffer, by INTx. Outputs `line` (the master volume) and `headphone` where the codec has one, 1.5 dB a step, the
+  other muted; rates by the codec's variable rate, up to 48,000. Only controllers known to be laid out as Intel's.
+- **virtio-sound** (`drivers/virtio-sound.c`, both architectures; virtio 1.2, 5.14): the first output stream that
+  plays 16-bit stereo, set up, started, stopped and released by requests on the control queue; four buffers of the
+  driver's own on the transmit queue, each refilled with the ring's next fragment as the device gives it back. No
+  volume in the device, so the samples are scaled, 0.75 dB a step. Its one output is `line`.
+- **`#A`** (docs/graphics.md, "Audio"): a driver with no `pos` is one whose device copies what it plays; it calls the
+  new `audiotake` for each fragment it gives, which copies the fragment and clears it under the counts' lock. Each
+  driver says its own `tail`, the fragments of silence after the last written before it's stopped (HD Audio and
+  AC'97 3, virtio-sound 5: what it holds and one more). The rate at boot is 44,100 if the card has it, else 48,000,
+  else its first. A start that fails drops what was written.
+- **virtio core**: `vqaddchain`, a chain in the slots from one on, given as `vqadd` gives one.
+- **The harness**: `audio: ac97` and `audio: virtio` (QEMU's `AC97`, `virtio-sound-pci`; VirtualBox's AC97 for the
+  first, the second skipped there, the first skipped on AArch64). Cases **`audio_ac97`** and **`audio_virtio`**,
+  `audio_hda`'s script on the other cards, each heard exactly by QEMU's `wav` backend.
+- audio(3) lists the three drivers.
+
+### Found
+
+- Both new cases passed their sample-for-sample check on the first run. QEMU's AC'97 codec (and VirtualBox's) is a
+  SigmaTel STAC9700, `8384:7600`, with one output and every rate from 8,000 to 48,000; QEMU honours its master mute,
+  so `volume 0` is silent there as on HD Audio.
+- QEMU's virtio-sound copies a buffer when it's given, and gives it back once its audio backend has taken it: so the
+  ring can't be played where it is, and the driver must not fill a buffer the device still has.
+- From the kernel-reviewer: a class 04/01 card with two I/O windows isn't enough to be Intel's layout (SiS's 7012
+  swaps status and position and counts in bytes: its interrupt would never have been cleared, and the line would
+  storm), so only known IDs are taken; an ICH4's I/O enable bit written in the probe was too late to matter (the
+  windows were sized at enumeration, reading 0), so it's gone; a position of nothing left in a buffer, which an ICH
+  reads for a moment as it loads the next, would have cleared the fragment being fetched; a virtio buffer returned
+  with an error was refilled at once, round and round, the writer's sound thrown away as fast as memory goes; the
+  global control kept whatever channels, sample size and link state another system left; the headphone register
+  used the master's count of steps; one count of buffers held, not a bit each, believed a device that returned one
+  twice; the event queue had no buffers (the spec says the driver must give some); the rate at boot was 44,100 even
+  on a card without it; the docs gave an order of looking for cards that isn't the one there is (the first on the
+  PCI bus wins).
+
+### Accepted for now
+
+- AC'97: no SiS 7012 or VIA; an ICH4 or later whose firmware left its I/O windows off isn't used (its memory windows
+  aren't); no rates above 48,000; the headphone out untried (neither VM's codec has one).
+- virtio-sound: what comes back on the event queue isn't read (jacks, periods, xruns); recording isn't done.
+- `#A` takes only the first card on the bus.
+
+### Results
+
+- Before: `test-all` 262 passed, 0 failed, 14 skipped (the last entry's).
+- After: `test-all` 266 passed, 0 failed, 14 skipped; `test-smp` 133 passed, 0 failed; `make test ARCH=arm64` 122
+  passed, 0 failed, 18 skipped (`audio_virtio` among them; `audio_ac97` skipped); `test-vbox ONLY=audio_` 6 passed
+  (`audio_ac97`, `audio_hda`, `audio_outs`, BIOS and EFI; `audio_virtio` skipped). Nothing re-recorded: the new cases'
+  transcripts are `audio_hda`'s. The whole `test-vbox` not run: no other driver changed.
+- New code: `ac97.c` 424 lines (platforms.md's estimate: 500), `virtio-sound.c` 450 (400), `virtio.c` +19. Budget:
+  `port/` 28,357 of 30,000 (28,328 before), `x86_64/` 4,305, `arm64/` 3,676.
+
+### Next
+
+TLS through BearSSL and `hget https://`; then awk, Lua and the ports. The laptop's HDA for real, and following a
+headphone plug, when the owner can try them.

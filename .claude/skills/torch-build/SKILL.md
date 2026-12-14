@@ -87,6 +87,12 @@ usbhc: ehci                         the usb: controller is an EHCI, an ohci, or 
 twin: virtio                        a second machine, b, its card and a's joined by a wire of their own (QEMU's dgram);
                                     no DHCP there: ipconfig -s. Transcript: a's, "--- b", b's; expect: sees both logs
 usb: kbd tablet                     an xHCI controller with these: kbd (no PS/2 one then) tablet mouse hub net disk
+audio: hda                          QEMU's intel-hda + hda-duplex (a line out), VirtualBox's HDA (played to nothing);
+                                    ac97: QEMU's and VirtualBox's AC97 (skipped on AArch64); virtio: virtio-sound-pci
+                                    (skipped in VirtualBox)
+sound: lib/sound/bell.wav 4         QEMU records it (wav backend): silence dropped, it must be that file of root.tar
+                                    played 4 times, sample for sample, at volume 100 (QEMU's mixer is exact only
+                                    there); QEMU's own 8 KB drops (trace hda_audio_overrun) are allowed. audio_hda
 part: linux 100 599 hearth          one partition: type (esp data linux; hex byte for mbr), first, last, name;
                                     part: - [N] leaves entries empty (tests/cases/sd_gptnames)
 hearth: 1 -n main                   mkhearth (build/hearth, host) into partition 1 (or "disk"), these options

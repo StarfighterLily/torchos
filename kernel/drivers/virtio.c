@@ -458,12 +458,27 @@ vqwait(Vq *q)
 void
 vqadd(Vq *q, int slot, u64 pa, u32 len, int flags)
 {
-	u16 idx;
+	Vdesc d;
 
-	q->desc[slot].addr = pa;
-	q->desc[slot].len = len;
-	q->desc[slot].flags = flags;
-	q->desc[slot].next = 0;
+	d = (Vdesc){pa, len, flags, 0};
+	vqaddchain(q, slot, &d, 1);
+}
+
+void
+vqaddchain(Vq *q, int slot, Vdesc *chain, int n)
+{
+	u16 idx;
+	int i;
+
+	for(i = 0; i < n; i++){
+		q->desc[slot+i] = chain[i];
+		q->desc[slot+i].flags &= ~Dnext;
+		q->desc[slot+i].next = 0;
+		if(i+1 < n){
+			q->desc[slot+i].flags |= Dnext;
+			q->desc[slot+i].next = slot+i+1;
+		}
+	}
 	idx = q->avail[1];
 	q->avail[2 + idx % q->size] = slot;
 	coherence();	/* the buffer and its place before the count (2.7.13.3.1) */

@@ -35,7 +35,9 @@ struct Vdesc {
  *
  * Or (virtio-net) it gives the device many buffers, a descriptor each: the
  * slot, which the driver chooses among those the device hasn't got
- * (vqadd), and is told of as the device finishes with it (vqget). None of
+ * (vqadd), and is told of as the device finishes with it (vqget); or a short
+ * chain each, in the slots from its first on (vqaddchain: virtio-sound's
+ * buffer and the status the device writes after it). None of
  * it waits, and the driver's own lock keeps a queue to one process at a
  * time. The two ways aren't mixed on one queue.
  */
@@ -77,6 +79,7 @@ void	vdevfail(Vdev*);			/* give up on the device: no more DMA, reset it, tell it
 void	vqput(Vq*, Vdesc *chain, int n);	/* give the device a chain of n descriptors; error if it failed */
 u32	vqwait(Vq*);				/* wait for the device to give it back; the bytes it wrote */
 void	vqadd(Vq*, int slot, u64 pa, u32 len, int flags);	/* give the device the buffer at pa; told of it by vqkick */
+void	vqaddchain(Vq*, int slot, Vdesc *chain, int n);	/* the same, a chain of n in the slots from slot on */
 void	vqkick(Vq*);				/* there are buffers it hasn't been told of */
 int	vqget(Vq*, u32 *len);			/* a slot the device has finished with, and the bytes it wrote; -1 if there's none */
 void	vqintr(Vq*, int on);			/* ask for an interrupt as buffers are finished with, or not to be */

@@ -150,7 +150,7 @@ class Machine:
     ones; with diskusb the disk is a USB one.
     """
 
-    def __init__(self, vbox, image, tag, fw="bios", cpus=1, mem=512, disk=None, keep=False, net=False, usb=None, diskusb=False):
+    def __init__(self, vbox, image, tag, fw="bios", cpus=1, mem=512, disk=None, keep=False, net=False, usb=None, diskusb=False, audio=None):
         self.vbox = vbox
         self.image = image
         self.name = f"torch-{tag}"
@@ -163,6 +163,7 @@ class Machine:
         self.diskvdi = os.path.join(vbox.work, f"{tag}-disk.vdi") if disk else None
         self.keep = keep
         self.net = net
+        self.audio = audio          # a sound card, "hda" or "ac97", played to nothing; or None
         self.usb = usb
         self.diskusb = diskusb
         self.lost = None        # why what the machine wrote couldn't be had back, if it couldn't
@@ -211,7 +212,9 @@ class Machine:
                         *(["--usbxhci", "on"] if self.usb is not None else []),
                         *(["--keyboard", "usb"] if self.usb and "kbd" in self.usb else []),
                         *(["--mouse", "usbtablet" if "tablet" in self.usb else "usb"] if self.usb and ("tablet" in self.usb or "mouse" in self.usb) else []),
-                        "--audio-enabled", "off", "--rtcuseutc", "on",
+                        *(["--audio-enabled", "on", "--audio-controller", self.audio, "--audio-driver", "null", "--audio-out", "on"] if self.audio
+                          else ["--audio-enabled", "off"]),
+                        "--rtcuseutc", "on",
                         "--uart1", "0x3F8", "4", "--uartmode1", "tcpclient", f"127.0.0.1:{port}")
             self.manage("storagectl", self.name, "--name", "SATA", "--add", "sata", "--controller", "IntelAhci")
             self.manage("storageattach", self.name, "--storagectl", "SATA", "--port", "0", "--device", "0",

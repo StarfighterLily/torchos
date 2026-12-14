@@ -1,0 +1,15 @@
+# audio_outs: VirtualBox's HDA codec (a SigmaTel STAC9220, N13): its rates and outputs, headphones and a speaker,
+# the speaker chosen at boot (nothing is plugged in) and each chosen in turn and played to
+audio: hda
+vm: vbox
+cmdline: root=rom
+expect: torch: hda \d+\.\d+\.\d+: codec 0, 8384:7680
+---
+cat /dev/audioctl
+echo out headphone >/dev/audioctl
+play /lib/sound/bell.wav
+cat /dev/audioctl
+echo out speaker >/dev/audioctl
+play /lib/sound/bell.wav
+{read; read} </dev/audiostat
+exit

@@ -73,6 +73,7 @@ ns
 pair
 pci
 ping
+play
 power
 ps
 pwd
@@ -115,6 +116,7 @@ limine/
 motd
 namespace
 ndb/
+sound/
 startup
 usbdb
 usbdb.root

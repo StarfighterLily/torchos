@@ -1,0 +1,57 @@
+Torch x86_64
+Torch: light it and see.
+% ls '#A'
+audio
+audioctl
+audiostat
+% {read; read} </dev/audioctl
+rate 44100
+volume 70
+% echo volume 100 >/dev/audioctl
+% play /lib/sound/bell.wav /lib/sound/bell.wav
+% {read; read} </dev/audiostat
+buffered 0
+played 176400
+% play </lib/sound/bell.wav
+% {read; read} </dev/audiostat
+buffered 0
+played 264600
+% s=`{cat /dev/audiostat}; u=$s(6)
+% {read -m -n 6; sleep 1; cat} </lib/sound/bell.wav | play
+% s=`{cat /dev/audiostat}; if(! ~ $s(6) $u) echo it fell behind, and went on
+it fell behind, and went on
+% echo volume 0 >/dev/audioctl
+% play /lib/sound/bell.wav
+% {cat /lib/sound/bell.wav; echo rate 22050 >/dev/audioctl} >/dev/audio
+echo: write error: file in use
+% {read; read} </dev/audioctl
+rate 44100
+volume 0
+% echo rate 22050 >/dev/audioctl
+% {read; read} </dev/audioctl
+rate 22050
+volume 0
+% cat /dev/audioctl >/tmp/saved
+% echo rate 12345 >/dev/audioctl
+echo: write error: no such rate: 12345
+% echo volume 101 >/dev/audioctl
+echo: write error: bad volume: 101
+% echo out nonesuch >/dev/audioctl
+echo: write error: no such output: nonesuch
+% echo louder >/dev/audioctl
+echo: write error: unknown control message: louder
+% echo rate 44100 >/dev/audioctl
+% echo volume 70 >/dev/audioctl
+% cat /tmp/saved >/dev/audioctl
+% {read; read} </dev/audioctl
+rate 22050
+volume 0
+% {echo x >/dev/audio} >/dev/audio
+rc: /dev/audio: file in use
+% cat /dev/audio
+cat: /dev/audio: permission denied
+% play /lib/motd
+play: /lib/motd: not a WAV file
+% play /nonexistent
+play: /nonexistent: file does not exist
+% exit

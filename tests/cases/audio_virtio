@@ -1,0 +1,40 @@
+# audio_virtio: #A on virtio-sound (N13), as audio_hda on HD Audio: the bell played three times, by play from two files
+# and from its standard input, and once more from a pipe that stops for a second in the middle (an underrun), and heard
+# exactly; muted (by scaling the samples: the device has no volume), played again and heard as nothing; audioctl read back
+# and refusing what it hasn't got; one writer at a time; the rate not changed while playing
+audio: virtio
+sound: lib/sound/bell.wav 4
+cmdline: root=rom
+timeout: 90
+expect: torch: virtio-sound: stream \d+ of \d+
+---
+ls '#A'
+{read; read} </dev/audioctl
+echo volume 100 >/dev/audioctl
+play /lib/sound/bell.wav /lib/sound/bell.wav
+{read; read} </dev/audiostat
+play </lib/sound/bell.wav
+{read; read} </dev/audiostat
+s=`{cat /dev/audiostat}; u=$s(6)
+{read -m -n 6; sleep 1; cat} </lib/sound/bell.wav | play
+s=`{cat /dev/audiostat}; if(! ~ $s(6) $u) echo it fell behind, and went on
+echo volume 0 >/dev/audioctl
+play /lib/sound/bell.wav
+{cat /lib/sound/bell.wav; echo rate 22050 >/dev/audioctl} >/dev/audio
+{read; read} </dev/audioctl
+echo rate 22050 >/dev/audioctl
+{read; read} </dev/audioctl
+cat /dev/audioctl >/tmp/saved
+echo rate 12345 >/dev/audioctl
+echo volume 101 >/dev/audioctl
+echo out nonesuch >/dev/audioctl
+echo louder >/dev/audioctl
+echo rate 44100 >/dev/audioctl
+echo volume 70 >/dev/audioctl
+cat /tmp/saved >/dev/audioctl
+{read; read} </dev/audioctl
+{echo x >/dev/audio} >/dev/audio
+cat /dev/audio
+play /lib/motd
+play /nonexistent
+exit
