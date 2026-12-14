@@ -281,7 +281,6 @@ snap(Arena *a, char *tree, char *given, int verbose)
 	Ent top;
 	Dir d;
 	int i, nroot, n, k, r;
-	vlong off;
 
 	r = -1;
 	text = nil;
@@ -292,7 +291,8 @@ snap(Arena *a, char *tree, char *given, int verbose)
 	memset(&s, 0, sizeof s);
 	s.a = a;
 	s.verbose = verbose;
-	if((sys = sysname()) == nil)
+	/* another machine's arena knows this one by the name it was paired as */
+	if((sys = a->rfd >= 0 ? strdup(a->source) : sysname()) == nil)
 		return -1;
 	if((roots = malloc((a->nroot+1) * sizeof *roots)) == nil){
 		free(sys);
@@ -329,11 +329,13 @@ snap(Arena *a, char *tree, char *given, int verbose)
 	if((top.d.uid = strdup(d.uid)) == nil || (top.d.gid = strdup(d.gid)) == nil || (top.d.muid = strdup(d.muid)) == nil)
 		goto out;
 	top.d.atime = top.d.mtime;
-	noskip(&s, a->file);
-	noskip(&s, a->ifile);
-	if((lock = smprint("%s.lock", a->ifile)) != nil){
-		noskip(&s, lock);
-		free(lock);
+	if(a->rfd < 0){
+		noskip(&s, a->file);
+		noskip(&s, a->ifile);
+		if((lock = smprint("%s.lock", a->ifile)) != nil){
+			noskip(&s, lock);
+			free(lock);
+		}
 	}
 	if((s.buf = malloc(Blocksize)) == nil)
 		goto out;
@@ -352,9 +354,7 @@ snap(Arena *a, char *tree, char *given, int verbose)
 		werrstr("root too big");
 		goto out;
 	}
-	if(arenawrite(a, Troot, rb, n + k, rhash) < 0 || (off = arenablock(a, rhash)) < 0)
-		goto out;
-	if(arenaroot(a, off) < 0 || arenasync(a) < 0)
+	if(arenawrite(a, Troot, rb, n + k, rhash) < 0 || arenaaddroot(a, rhash) < 0)
 		goto out;
 	/* no bytes: they vary with the second the files changed in, which the deflated blocks hold */
 	print("%s: %llu file%s, %llu read, %llu new block%s\n", name, s.files, s.files == 1 ? "" : "s",

@@ -20,4 +20,6 @@ if(! ~ $nonet 1 && test -e /net/ether0){
 }
 # the snapshots at /n/ash, where an arena is configured (ash(8))
 if(test -e /adm/ash) ash serve
+# the times /lib/cron and /adm/cron give (cron(8)): the day's snapshot among them
+cron &
 cat /lib/motd

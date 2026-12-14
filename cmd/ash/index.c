@@ -226,11 +226,15 @@ grow(Arena *a)
 	a->nused = nused;
 	if(indexwriteroots(a) < 0 || indexwritehdr(a) < 0)
 		goto bad1;
+	/*
+	 * Hearth won't rename over a file: the old one goes first. A crash
+	 * between leaves no index, which a writer makes again from the arena.
+	 */
 	base = strrchr(a->ifile, '/');
 	base = base != nil ? base+1 : a->ifile;
 	nulldir(&d);
 	d.name = base;
-	if(dirwstat(new, &d) < 0)
+	if(remove(a->ifile) < 0 || dirwstat(new, &d) < 0)
 		goto bad1;
 	if(dirfstat(fd, &d) == 0)
 		a->iqid = d.qid;
@@ -271,6 +275,32 @@ catchblock(Arena *a, uvlong off, int type, uchar *hash, uchar *data, int n, void
 	return 0;
 }
 
+/*
+ * The slots in use, counted. The header's count is written only with
+ * the end, at a sync, so the slots of blocks written after the last
+ * one (by a snapshot that failed, or a crash) were never counted, and
+ * a catch-up finding them already in the table can't tell.
+ */
+static int
+indexcount(Arena *a)
+{
+	static uchar s[Slotsize * 256];
+	uvlong i, j, n, used;
+
+	used = 0;
+	for(i = 0; i < a->nslot; i += n){
+		n = a->nslot - i;
+		if(n > sizeof s / Slotsize)
+			n = sizeof s / Slotsize;
+		if(pread(a->ifd, s, n*Slotsize, Indexhdr + i*Slotsize) != (long)(n*Slotsize))
+			return -1;
+		for(j = 0; j < n; j++)
+			used += g64(s + j*Slotsize + 32) != 0;
+	}
+	a->nused = used;
+	return 0;
+}
+
 /* what the arena holds past where the index ends, put in it */
 int
 indexcatchup(Arena *a)
@@ -282,7 +312,7 @@ indexcatchup(Arena *a)
 	if((end = arenascan(a, a->end, catchblock, &n)) < 0)
 		return -1;
 	a->end = end;
-	if(n > 0 && arenasync(a) < 0)
+	if(n > 0 && (indexcount(a) < 0 || arenasync(a) < 0))
 		return -1;
 	return 0;
 }

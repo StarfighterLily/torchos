@@ -36,6 +36,26 @@ ash \- the archive of daily snapshots
 ]
 .br
 .B ash
+.B snap
+.B -r
+.I machine
+[
+.B -h
+.I address
+] [
+.B -k
+.I keys
+] [
+.B -v
+] [
+.B -t
+.I tree
+] [
+.B -n
+.I name
+]
+.br
+.B ash
 [
 .B -a
 .I arena
@@ -60,11 +80,29 @@ ash \- the archive of daily snapshots
 .B -i
 .I index
 ]
+.B prune
+[
+.B -nv
+] [
+.B -k
+.I policy
+]
+.br
+.B ash
+[
+.B -a
+.I arena
+] [
+.B -i
+.I index
+]
 .B roots
 |
 .B check
 |
 .B index
+|
+.B store
 .SH DESCRIPTION
 .I Ash
 keeps snapshots of a file tree, sharing every block that didn't change between them.
@@ -93,6 +131,8 @@ An arena on a partition, which has no room beside it for a file, names its index
 .EX
 arena /dev/sdC0/ash
 index /adm/ash.index
+tree /home
+keep daily 30, weekly 52, monthly all
 .EE
 .PP
 .B Format
@@ -111,7 +151,11 @@ It refuses one that's already an arena, and a file that isn't empty.
 .B Snap
 stores the tree at
 .I tree
-(by default
+(by default, for the arena of
+.BR /adm/ash ,
+its
+.B tree
+line; otherwise
 .BR / ,
 less
 .B /tmp
@@ -133,6 +177,28 @@ What's bound into the tree from another device (a directory or file whose device
 and the arena's own files are left out; so is a file that can't be read, and it says so.
 A file that changes while it's read is read again, up to five times.
 .PP
+.B Snap -r
+keeps the snapshot in the arena of
+.IR machine ,
+a paired machine, over a sealed link
+.RI ( seal (8);
+.B -h
+and
+.B -k
+as
+.IR import (1)'s),
+and needs no arena here.
+There,
+.I seal
+runs
+.BR "ash store" ,
+which serves the call from the arena
+.B /adm/ash
+names.
+The snapshot's source is the name this machine was paired as there, which
+.B ash serve -s
+shows; a machine adds only its own snapshots, and sees only those.
+.PP
 .B Serve
 shows the snapshots as a read-only file tree, posted as
 .B /srv/ash
@@ -149,9 +215,69 @@ is
 It shows the snapshots this machine took, or those of
 .IR source ,
 and each new one as soon as it's taken.
+.IR Cron (8)
+runs
+.B ash snap
+each day at 03:00 UTC where there's an
+.BR /adm/ash .
 .I Startup
 runs it when there's an
 .BR /adm/ash .
+.PP
+.B Prune
+removes the snapshots
+.I policy
+doesn't keep, and the blocks only they used.
+A policy is rules with commas between:
+.BI daily " n" ,
+.BI weekly " n" ,
+.BI monthly " n" ,
+.BI yearly " n"
+each keep the newest snapshot of each of the last
+.I n
+days, weeks (from Monday), months or years that have one, in UTC;
+.BI last " n"
+keeps the newest
+.IR n ;
+.I n
+may be
+.BR all ,
+and
+.B all
+alone keeps every snapshot.
+What any rule keeps is kept, and the rules are applied to each tree of each machine apart.
+The policy is
+.IR policy ,
+or, for the arena of
+.BR /adm/ash ,
+its
+.B keep
+line; with neither, it's
+.BR all ,
+which leaves out only blocks no snapshot reaches (those of a snapshot that failed).
+.B -n
+lists the snapshots that would go and stops;
+.B -v
+lists them as it removes them.
+It prints how many snapshots and blocks it kept.
+.PP
+The arena is never changed in place: the snapshots kept are copied to a new arena,
+which is then put in the old one's place.
+For a file, that's
+.IB arena .prune
+and
+.IB index .prune
+beside them, renamed over them.
+For a partition, it's a file,
+.IB index .arena ,
+copied onto the partition once it's whole, then removed:
+the file system holding the index needs room for what's kept.
+If the machine stops part way, the next
+.I ash
+to write the arena finishes the swap or, if the new arena wasn't yet whole, leaves the old one as it was.
+.B -x
+.I n
+stops as a crash would, for tests: 1 when the new arena is whole, 2 when it has just been put in place.
 .PP
 .B Roots
 lists the snapshots: name, source, tree, files and how many were read.
@@ -180,11 +306,14 @@ the snapshots
 2026/1116: 1834 files, 1834 read, 2210 new blocks
 % ash -a /n/seg/arena snap -t /home
 2026/1116.1: 1834 files, 0 read, 1 new block
+% ash prune -k 'daily 30, weekly 52, monthly all'
+365 of 400 snapshots kept, 61022 of 64901 blocks
 .EE
 .SH SOURCE
 .B cmd/ash
 .SH SEE ALSO
 .IR yesterday (1),
+.IR cron (8),
 .IR hearth (3),
 .I docs/storage.md
 ("Ash")
@@ -204,13 +333,13 @@ refuses an index that's missing, damaged or another arena's, and
 makes it again; a writer makes it again itself.
 After a crash the index may end before the arena does: a writer finds the blocks after it by reading the arena
 on from there, and a block cut short by the crash, and anything after it, are written over.
+.I Serve
+opens the arena again when the index names a new one, as it does after a prune;
+the snapshots a prune removed go from its tree, and files of theirs already open may fail.
+A block of a snapshot to be kept that's missing or damaged stops
+.BR prune ,
+naming the snapshot, and the arena is left as it was.
 .SH BUGS
-Old snapshots can't yet be removed
-.RB ( prune ),
-nor snapshots sent to another machine
-.RB ( -r ),
-and nothing runs
-.B snap
-daily yet: there's no
-.IR cron .
+.B "Snap -r"
+waits for each block's reply before it sends the next.
 A snapshot's files are each as they were when read, not the tree at one instant.

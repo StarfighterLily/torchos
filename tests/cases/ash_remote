@@ -1,0 +1,47 @@
+# ash_remote: snapshots kept in another machine's arena (N13; docs/storage.md, "Snapshots on another machine"): two
+# Tinderboxes on one machine, paired over the loopback as seal_loop's are, the second knowing the first as phone.
+# ash snap -r sends a tree to b's ash store, run by seal with /adm/ash (bound from /tmp/adm) naming its arena: the
+# snapshots' source is phone, the name b knows it by; a second costs what changed, a third only its root; b's
+# ash serve -s phone reads them back, and check reads every block. Refused: -r with -a; an arena in use at the far
+# end; a machine not paired; a machine with no arena.
+cmdline: root=rom
+timeout: 120
+---
+cs
+tinderbox
+mkdir /tmp/b /tmp/adm /tmp/home
+tinderbox -k /tmp/kb -s tinderbox.b -m /tmp/b
+echo yes | pair -k /tmp/b -n phone >/tmp/pb &
+while(! test -s /tmp/pb) sleep 0.1
+echo yes | pair -n b 127.0.0.1 >/dev/null
+wait
+echo arena /tmp/adm/arena >/tmp/adm/ash
+ash -a /tmp/adm/arena format
+bind /tmp/adm /adm
+listen -b tcp!*!torch seal -k /tmp/b -s
+echo 1793502000 > /dev/time
+cd /tmp/home
+echo one >notes
+read -m -n 10 /dev/random >big
+ash snap -r b -h 127.0.0.1 -t /tmp/home
+echo two >>notes
+ash snap -r b -h 127.0.0.1 -t /tmp/home
+ash snap -r b -h 127.0.0.1 -v -t /tmp/home
+ash roots
+ash serve -s phone
+ls /n/ash/2026
+cat /n/ash/2026/1101.1/tmp/home/notes
+cmp /n/ash/2026/1101/tmp/home/big big && echo the same big file
+ash check
+ash -a /tmp/adm/arena snap -r b -h 127.0.0.1 -t /tmp/home
+sleep 3 </tmp/adm/arena.index.lock &
+ash snap -r b -h 127.0.0.1 -t /tmp/home
+wait
+ash snap -r c -h 127.0.0.1 -t /tmp/home
+unmount /adm
+ash snap -r b -h 127.0.0.1 -t /tmp/home
+cd /
+unmount /n/ash
+rm /srv/ash
+kill listen tinderbox
+exit

@@ -1,6 +1,7 @@
 Torch x86_64
 Torch: light it and see.
 % ls /lib; echo done
+cron
 export/
 font/
 limine/
@@ -13,7 +14,7 @@ usbdb.root
 usbether
 done
 % ls /bin | wc -l
-     86
+     87
 % wc < /lib/motd
       1       5      25
 % echo -n no newline; echo
@@ -33,8 +34,8 @@ Torch: light it and see.
 errors
 % wc -l /lib/motd /lib/startup
       1 /lib/motd
-     23 /lib/startup
-     24 total
+     25 /lib/startup
+     26 total
 % wc -c /nothing
 wc: /nothing: file does not exist
 % echo $status

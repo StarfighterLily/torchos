@@ -1,0 +1,63 @@
+Torch x86_64
+Torch: light it and see.
+% cs
+% tinderbox
+tinderbox: can't keep the key in /adm/keys: it and the pairings made go when tinderbox does
+% mkdir /tmp/b /tmp/adm /tmp/home
+% tinderbox -k /tmp/kb -s tinderbox.b -m /tmp/b
+% echo yes | pair -k /tmp/b -n phone >/tmp/pb &
+% while(! test -s /tmp/pb) sleep 0.1
+% echo yes | pair -n b 127.0.0.1 >/dev/null
+% wait
+% echo arena /tmp/adm/arena >/tmp/adm/ash
+% ash -a /tmp/adm/arena format
+% bind /tmp/adm /adm
+% listen -b tcp!*!torch seal -k /tmp/b -s
+% echo 1793502000 > /dev/time
+% cd /tmp/home
+% echo one >notes
+% read -m -n 10 /dev/random >big
+% ash snap -r b -h 127.0.0.1 -t /tmp/home
+2026/1101: 2 files, 2 read, 6 new blocks
+% echo two >>notes
+% ash snap -r b -h 127.0.0.1 -t /tmp/home
+2026/1101.1: 2 files, 1 read, 3 new blocks
+% ash snap -r b -h 127.0.0.1 -v -t /tmp/home
+2026/1101.2: 2 files, 0 read, 1 new block
+% ash roots
+2026/1101 phone /tmp/home: 2 files, 2 read
+2026/1101.1 phone /tmp/home: 2 files, 1 read
+2026/1101.2 phone /tmp/home: 2 files, 0 read
+% ash serve -s phone
+% ls /n/ash/2026
+1101/
+1101.1/
+1101.2/
+% cat /n/ash/2026/1101.1/tmp/home/notes
+one
+two
+% cmp /n/ash/2026/1101/tmp/home/big big && echo the same big file
+the same big file
+% ash check
+10 blocks: 4 data, 1 pointer, 2 directory, 3 root; 3 snapshots, 9 files
+% ash -a /tmp/adm/arena snap -r b -h 127.0.0.1 -t /tmp/home
+usage: ash [-a arena] [-i index] format [-s size]
+	ash [-a arena] [-i index] snap [-v] [-t tree] [-n name]
+	ash snap -r machine [-h addr] [-k keys] [-v] [-t tree] [-n name]
+	ash [-a arena] [-i index] serve [-s source] [-m mtpt]
+	ash [-a arena] [-i index] prune [-nv] [-k policy]
+	ash [-a arena] [-i index] roots | check | index | store
+% sleep 3 </tmp/adm/arena.index.lock &
+% ash snap -r b -h 127.0.0.1 -t /tmp/home
+ash: b: /tmp/adm/arena: in use
+% wait
+% ash snap -r c -h 127.0.0.1 -t /tmp/home
+ash: c: not a paired machine
+% unmount /adm
+% ash snap -r b -h 127.0.0.1 -t /tmp/home
+ash: b: no arena here: no /adm/ash
+% cd /
+% unmount /n/ash
+% rm /srv/ash
+% kill listen tinderbox
+% exit

@@ -3145,3 +3145,91 @@ Ash (storage.md): the arena, the index, `ash snap`, `yesterday`; then `#A`, TLS.
 
 `ash prune` (a new arena of what's still reachable, swapped in), `ash snap -r` over a sealed link, `cron` to snap
 daily; Ash on the laptop for real. Then `#A`, TLS.
+
+## 2026-12-13: N13, Ash: prune, snapshots on another machine; cron
+
+### Done
+
+- **`ash prune`** (docs/storage.md, "Removing snapshots"; ash(8)): `-k 'daily 30, weekly 52, monthly all'` (also
+  `yearly`, `last n`, `all`), or `/adm/ash`'s `keep` line, or `all`. Each rule keeps the newest of each of the last *n*
+  periods that have a snapshot (UTC, weeks from Monday), applied to each series (a source's snapshots of one tree)
+  apart. The kept snapshots are copied in order into a new arena with a new id, each block as stored (`arenacopy`, not
+  deflated again), what a block points at before it, so a directory already copied is a tree already copied. `-n`
+  lists what would go, `-v` lists it going, `-x 1|2` stops where a crash would (tests).
+- **The swap**, the old arena never edited in place: a file arena is made as `ARENA.prune.new` and `INDEX.prune`,
+  renamed `ARENA.prune` when whole (the moment it's the arena), then put in the old one's place, then the index; a
+  partition's is made in a file beside the index (`INDEX.arena`) and copied onto the partition. The next writer
+  finishes whatever a crash left (`pruneresume`, `pruneresumedev`, `pruneadopt` in `arenaopen`); the next prune
+  removes a new arena that wasn't whole. `ash serve` sees the index name a new arena, opens it again, and marks the
+  snapshots that went as gone (never reusing their numbers, which are in qids and open fids).
+- **`ash snap -r machine`** (storage.md, "Snapshots on another machine"): a sealed call asking for the service `ash`;
+  `seal` runs `ash store`, which holds the far arena's lock for the call. Its own protocol, not 9P (a block by its
+  hash is an RPC; the sealed link allows a service's own): `l` (the caller's name there and its roots), `r`, `w`, `R`.
+  The snapshots' source is the name the caller was paired as there (`$peer`), which the far end tells it; it takes
+  only roots with that source and lists only those. `snap` works on either arena through the same functions
+  (`arenawrite`, `arenaread`, `arenareadat`, `arenaaddroot` go over the link when `rfd` is set).
+- **`/adm/ash`'s `tree` line**: what `ash snap` takes when `-t` doesn't say.
+- **`cron`** (cron(8)): `/lib/cron` (in root.tar: `ash snap` at 03:00 UTC where there's an `/adm/ash`) and
+  `/adm/cron`, five fields in UTC (`*`, ranges, lists, `/n` steps) and an rc command, run in a note group of its own.
+  It looks at each minute's start and at least every ten seconds, so a clock set forward is seen soon; a job runs
+  once at a look if any minute since the last (up to a day back) is one of its; a clock set back runs nothing.
+  `/lib/startup` starts it.
+- Cases: **`ash_prune`** (fourteen snapshots pruned by a policy and the right five kept, serve following, yesterday
+  after; policies refused; a dry run; `keep all` dropping only a failed snapshot's block; each swap stopped at both
+  points, file and partition, and finished by the next writer; 600 small files so both indexes grow),
+  **`ash_remote`** (two Tinderboxes on the loopback, as `seal_loop`; snapshots in b's arena under the name b knows
+  the caller by; refused: `-r` with `-a`, an arena in use, a machine not paired, a machine with no arena),
+  **`cron_run`** (03:00's jobs and the daily snapshot; the clock set forward a day: each job that fell in it once, a
+  Monday 02:01 job too, another day's not; bad lines said once).
+- Manual pages: cron(8) new; ash(8), seal(8).
+
+### Found
+
+- **Hearth won't rename a file over another** (`hrename`: `Eexist`, as Plan 9's wstat), so the index's `grow`, which
+  renamed `INDEX.new` over the index, **failed as soon as an arena held 512 blocks**: no case had got that far. Ash now
+  removes the old, then renames (a crash between leaves no index, which a writer makes again), and `ash_prune` has 611
+  blocks so both indexes grow.
+- **The index's count of slots in use was low after a failed snapshot or a crash**: it's written only with the end,
+  at a sync, so the slots of blocks after it were never counted, and a catch-up finds them already in the table. It's
+  counted again from the table when a catch-up finds anything (`indexcount`).
+- `ramfs` says `file in use` where Hearth says exclusive use: `lockarena` takes both as `in use`.
+- **Two commands appending to one file at once lose a line**: rc's `>>` seeks to the end, then writes, so both write
+  at the same place; and with no file yet, both create it and one fails (ramfs refuses a create over a file). Not
+  cron's; cron(8) says so, and `cron_run`'s jobs each have a file.
+- `/lib/startup`'s cron is in every boot: a case that runs its own (with its output kept) kills it first, or every
+  job runs twice. Its process shows in every `ps | wc -l` and `/proc` listing.
+- Torch has no `grep`, `sort` or `seq`: cases count with `wc` and loop in rc.
+- A case that sets the clock to just before a minute must allow for the time the harness takes to type the lines
+  after it: cron started at 03:00:01 counts 03:00 as already seen.
+
+### Accepted for now
+
+- `snap -r` waits for each block's reply before sending the next; nothing makes it faster yet.
+- A kept snapshot with a block missing or damaged stops `prune`, and the arena stays as it was: there's no way yet to
+  prune past damage.
+- cron is UTC only, and doesn't run what fell while the machine was off. `/adm/ash`'s `keep` isn't applied by itself:
+  a prune is a line of `/adm/cron`.
+- Peers can fill each other's arenas: a paired machine is trusted that far.
+
+### Results
+
+- Before: `test-all` 254 passed, 0 failed, 12 skipped.
+- After: `test-all` 260 passed, 0 failed, 12 skipped (the three new cases on both firmwares); `make test ARCH=arm64`
+  120 passed, 0 failed, 16 skipped; `test-vbox ONLY=ash_` 8 passed (`ash_arena`, `ash_month`, `ash_prune`,
+  `ash_remote`, BIOS and EFI) and `test-vbox ONLY=cron_run` 2 passed. Not the whole `test-vbox`: nothing in the
+  kernel or the drivers changed. After the full run, `ash remote`'s list became the newest roots that fit (more
+  than 2,000 would have cut off the newest); `ash_remote` was run again alone and passed.
+- Re-recorded, each diff read: cron in every boot, so one more process in each `ps | wc -l` and `/proc` listing
+  (`os_mount`, `os_ns`, `os_proc`, `os_sandbox`, `os_smp`, `os_srv`, `os_thread`, `os_torture`, `os_wm`, `os_wm2`,
+  `wm_flood`, and AArch64's own nine), `/lib/cron` and `/bin/cron` in listings (`os_boot`, `os_calls`, `os_mount`,
+  `os_rc`, `os_rc2`), `/lib/startup`'s two lines (`os_boot`, `os_rc`). Re-recording rewrote fourteen of `os_wm`'s and
+  `os_wm2`'s screenshots with the same pixels (checked decoded) and different compression: the committed files were
+  kept, and the run after passed with them.
+- New code: `prune.c` 509 lines, `remote.c` 347, `cron.c` 257; Ash is 3,918 lines. Budget unchanged (no kernel
+  change): `port/` 27,953, `x86_64/` 4,299, `arm64/` 3,672.
+
+### Next
+
+N13's Ash bullet is done, but on real machines: the laptop's arena, a VM's (or the phone's) `ash snap -r laptop`
+nightly from `/adm/cron`. Then `#A` (HDA, AC'97, virtio-sound) and `play`; TLS through BearSSL and `hget https://`;
+`awk`, Lua and the other ports.

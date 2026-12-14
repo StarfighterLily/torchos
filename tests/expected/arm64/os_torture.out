@@ -169,5 +169,5 @@ smp: after it, a file opens, a pipe carries and a child runs: ok
 smp: execs and heaps twice: the same memory free after each: ok
 status 
 % ps | wc -l
-      6
+      7
 % exit

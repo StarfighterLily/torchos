@@ -16,6 +16,7 @@
  *
  *	export		export -s -n /lib/export/$profile
  *	carry [cmd]	carry -s, cmd run with the caller's terminal
+ *	ash		ash store: the caller's snapshots into /adm/ash's arena
  */
 
 static char *keys = "/n/keys";
@@ -109,6 +110,9 @@ main(int argc, char **argv)
 		args[n++] = "-s";
 		for(i = 1; i < nf && n < (int)nelem(args)-1; i++)
 			args[n++] = f[i];
+	}else if(strcmp(f[0], "ash") == 0 && nf == 1){
+		args[n++] = "/bin/ash";
+		args[n++] = "store";
 	}else
 		refuse(&h, "no such service");
 	args[n] = nil;

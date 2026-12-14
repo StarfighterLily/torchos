@@ -47,7 +47,10 @@ The userland: `lib/libc` (with `fcall.h`, 9P messages), `lib/libbio`, `lib/lib9p
 programs: `mkhearth`, `hearthck`), `lib/libfat` (FAT: `fatfs`, `mkfat`), `lib/libregexp` (`ed`), `lib/libflate` (`gzip`, PNG), `lib/libip` (addresses, ndb, DNS's and DHCP's messages), `lib/libgfx` (images, fonts, PNG, a graphical program's window), `lib/libusb` (USB devices through `#u`, HID, NCM; `kernel/port/usb/desc.c` is its too), `lib/libsec` (Monocypher's crypto, from `third_party/monocypher`, and the Noise handshakes; `seccheck()` the published answers); a program is `cmd/NAME.c`, or every `.c` in `cmd/NAME/` (rc), but `cmd/usb/` is a program a file (`usb/start`). `/tmp` is a `ramfs`
 that `/lib/startup` mounts; with a network card it starts `dns`, `cs`, `ipconfig` and `timesync` too (the word `nonet` on the command line stops it).
 Ash (`cmd/ash/`, ash(8)) keeps snapshots: `ash -a FILE format`, `ash -a FILE snap -t TREE`, `ash -a FILE serve` (`/n/ash/YYYY/MMDD/` then the
-tree's own path), and `yesterday`; cases step the clock with `echo SECONDS >/dev/time` (`ash_month`).
+tree's own path), `ash -a FILE prune -k 'daily 30, weekly 52'` (`-x N` stops where a crash would), `ash snap -r MACHINE` (a
+paired machine's arena: `seal` runs `ash store`), and `yesterday`; cases step the clock with `echo SECONDS >/dev/time`
+(`ash_month`). `cron` (`/lib/cron`, `/adm/cron`, UTC) is started by `/lib/startup` in every boot: a case that runs its
+own kills it first (`cron_run`). Torch has no `grep`, `sort` or `seq`: cases count with `wc` and loop in rc.
 `lantern &` at rc starts the window system (`cmd/lantern/`): the shell on the serial line goes on, and drives it through `/n/lantern`
 (`echo new ls >/n/lantern/new`, `cat /n/lantern/1/text`, `echo m 100 50 4 >/n/lantern/mouse`). `wintest` checks and times it.
 

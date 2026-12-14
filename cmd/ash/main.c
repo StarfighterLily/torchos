@@ -7,26 +7,35 @@
  *
  *	ash [-a arena] [-i index] format [-s size]
  *	ash [-a arena] [-i index] snap [-v] [-t tree] [-n name]
+ *	ash snap -r machine [-h addr] [-k keys] [-v] [-t tree] [-n name]
  *	ash [-a arena] [-i index] serve [-s source] [-m mtpt]
+ *	ash [-a arena] [-i index] prune [-nv] [-k policy]
+ *	ash [-a arena] [-i index] store
  *	ash [-a arena] [-i index] roots
  *	ash [-a arena] [-i index] check
  *	ash [-a arena] [-i index] index
  *
  * The arena and its index are named by -a and -i, or by /adm/ash's
  * arena and index lines; an index not named is the arena's name with
- * .index after it.
+ * .index after it. prune's policy is -k, or, for /adm/ash's arena, its
+ * keep line; all (every snapshot kept) if neither. snap's tree is -t, or
+ * for /adm/ash's arena its tree line; / if neither.
  */
 
 static char *arenafile;
 static char *indexfile;
+static char *keep;
+static char *ctree;
 
 static void
 usage(void)
 {
 	fprint(2, "usage: ash [-a arena] [-i index] format [-s size]\n"
 		"	ash [-a arena] [-i index] snap [-v] [-t tree] [-n name]\n"
+		"	ash snap -r machine [-h addr] [-k keys] [-v] [-t tree] [-n name]\n"
 		"	ash [-a arena] [-i index] serve [-s source] [-m mtpt]\n"
-		"	ash [-a arena] [-i index] roots | check | index\n");
+		"	ash [-a arena] [-i index] prune [-nv] [-k policy]\n"
+		"	ash [-a arena] [-i index] roots | check | index | store\n");
 	exits("usage");
 }
 
@@ -50,7 +59,7 @@ sysname(void)
 	return strdup(buf);
 }
 
-/* /adm/ash's arena and index */
+/* /adm/ash's arena, index and keep */
 static void
 config(void)
 {
@@ -67,12 +76,20 @@ config(void)
 	for(p = buf; p != nil && *p != 0; p = e){
 		if((e = strchr(p, '\n')) != nil)
 			*e++ = 0;
-		if(*p == '#' || tokenize(p, f, nelem(f)) != 2)
+		if(*p == '#')
+			continue;
+		if(strncmp(p, "keep ", 5) == 0 && keep == nil){
+			keep = strdup(p+5);
+			continue;
+		}
+		if(tokenize(p, f, nelem(f)) != 2)
 			continue;
 		if(strcmp(f[0], "arena") == 0 && arenafile == nil)
 			arenafile = strdup(f[1]);
 		else if(strcmp(f[0], "index") == 0 && indexfile == nil)
 			indexfile = strdup(f[1]);
+		else if(strcmp(f[0], "tree") == 0 && ctree == nil)
+			ctree = strdup(f[1]);
 	}
 	if(arenafile == nil)
 		sysfatal("/adm/ash: no arena");
@@ -107,11 +124,30 @@ size(char *s)
 	return v;
 }
 
+/* the arena's and index's names, from /adm/ash if not given */
+static void
+names(void)
+{
+	if(arenafile == nil)
+		config();
+	if(indexfile == nil && (indexfile = smprint("%s.index", arenafile)) == nil)
+		sysfatal("%r");
+}
+
+static int
+access(char *file)
+{
+	Dir d;
+
+	return dirstat(file, &d) == 0 ? 0 : -1;
+}
+
 static Arena*
 open1(int write)
 {
 	Arena *a;
 
+	names();
 	if((a = arenaopen(arenafile, indexfile, write)) == nil)
 		sysfatal("%r");
 	return a;
@@ -132,6 +168,7 @@ format(int argc, char **argv)
 	}ARGEND
 	if(argc != 0)
 		usage();
+	names();
 	if(arenaformat(arenafile, indexfile, sz) < 0)
 		sysfatal("%r");
 }
@@ -139,14 +176,25 @@ format(int argc, char **argv)
 static void
 dosnap(int argc, char **argv)
 {
-	char *tree, *name, path[Maxpath];
+	char *tree, *name, path[Maxpath], *remote, *addr, *keys;
 	Arena *a;
 	int fd, v;
 
-	tree = "/";
+	tree = nil;
 	name = nil;
+	remote = addr = nil;
+	keys = "/n/keys";
 	v = 0;
 	ARGBEGIN{
+	case 'r':
+		remote = EARGF(usage());
+		break;
+	case 'h':
+		addr = EARGF(usage());
+		break;
+	case 'k':
+		keys = EARGF(usage());
+		break;
 	case 't':
 		tree = EARGF(usage());
 		break;
@@ -161,11 +209,22 @@ dosnap(int argc, char **argv)
 	}ARGEND
 	if(argc != 0)
 		usage();
+	if(tree == nil){
+		if(remote == nil)
+			names();
+		tree = ctree != nil ? ctree : "/";
+	}
 	/* the tree by its whole name, which is where serve shows it */
 	if((fd = open(tree, OREAD)) < 0 || fd2path(fd, path, sizeof path) < 0)
 		sysfatal("%s: %r", tree);
 	close(fd);
-	a = open1(1);
+	if(remote != nil){
+		if(arenafile != nil)
+			usage();
+		if((a = arenadial(keys, remote, addr)) == nil)
+			sysfatal("%r");
+	}else
+		a = open1(1);
 	if(snap(a, path, name, v) < 0)
 		sysfatal("%r");
 	arenaclose(a);
@@ -193,6 +252,41 @@ doserve(int argc, char **argv)
 	if(src == nil && (src = sysname()) == nil)
 		sysfatal("sysname: %r");
 	serve(open1(0), src, mtpt);
+}
+
+static void
+doprune(int argc, char **argv)
+{
+	Arena *a;
+	char *k;
+	int n, v, stop;
+
+	k = nil;
+	n = v = stop = 0;
+	ARGBEGIN{
+	case 'k':
+		k = EARGF(usage());
+		break;
+	case 'n':
+		n = 1;
+		break;
+	case 'v':
+		v = 1;
+		break;
+	case 'x':
+		stop = atoi(EARGF(usage()));	/* stop where a crash would: for tests */
+		break;
+	default:
+		usage();
+	}ARGEND
+	if(argc != 0)
+		usage();
+	a = open1(1);
+	if(k == nil)
+		k = keep != nil ? keep : "all";
+	if(prune(a, k, n, v, stop) < 0)
+		sysfatal("%r");
+	arenaclose(a);
 }
 
 static void
@@ -333,10 +427,6 @@ main(int argc, char **argv)
 	}ARGEND
 	if(argc < 1)
 		usage();
-	if(arenafile == nil)
-		config();
-	if(indexfile == nil && (indexfile = smprint("%s.index", arenafile)) == nil)
-		sysfatal("%r");
 	cmd = argv[0];
 	if(strcmp(cmd, "format") == 0)
 		format(argc, argv);
@@ -344,12 +434,20 @@ main(int argc, char **argv)
 		dosnap(argc, argv);
 	else if(strcmp(cmd, "serve") == 0)
 		doserve(argc, argv);
+	else if(strcmp(cmd, "prune") == 0)
+		doprune(argc, argv);
 	else if(strcmp(cmd, "roots") == 0 && argc == 1)
 		roots();
 	else if(strcmp(cmd, "check") == 0 && argc == 1)
 		check();
 	else if(strcmp(cmd, "index") == 0 && argc == 1)
 		reindex();
+	else if(strcmp(cmd, "store") == 0 && argc == 1){
+		/* with no arena, store says so to the caller */
+		if(arenafile != nil || access("/adm/ash") == 0)
+			names();
+		store(arenafile, indexfile);
+	}
 	else
 		usage();
 	exits(nil);

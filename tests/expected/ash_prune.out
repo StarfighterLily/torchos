@@ -1,0 +1,223 @@
+Torch x86_64
+Torch: light it and see.
+% echo writable > /dev/sdC1/ctl
+% echo attach main /dev/sdC1/hearth > '#H/ctl'
+% bind -c '#H/main' /n/seg
+% mkdir /n/seg/home /n/seg/home/d /n/seg/ash
+% A=(-a /n/seg/ash/arena)
+% echo 1790823600 > /dev/time
+% cd /n/seg/home
+% echo day 1001 > notes
+% read -m -n 37 /dev/random >d/big
+% mkdir many
+% { for(i in 0 1 2 3 4 5) for(j in 0 1 2 3 4 5 6 7 8 9) for(k in 0 1 2 3 4 5 6 7 8 9) echo $i$j$k >many/$i$j$k } | cat
+% ash $A format
+% ash $A snap -t /n/seg/home
+2026/1001: 604 files, 602 read, 611 new blocks
+% ash $A serve
+% t=(1791255600 1791687600 1792119600 1792551600 1792983600 1793415600 1793847600 1794279600 1794711600 1795143600 1795575600)
+% n=(1 2 3 4 5 6 7 8 9 10 11)
+% { for(i in $n) { echo $t($i) >/dev/time; echo day $i >>notes; if(~ $i 3 8) echo week >>d/big; ash $A snap -t /n/seg/home } } | cat
+2026/1006: 604 files, 1 read, 3 new blocks
+2026/1011: 604 files, 1 read, 3 new blocks
+2026/1016: 604 files, 2 read, 6 new blocks
+2026/1021: 604 files, 1 read, 3 new blocks
+2026/1026: 604 files, 1 read, 3 new blocks
+2026/1031: 604 files, 1 read, 3 new blocks
+2026/1105: 604 files, 1 read, 3 new blocks
+2026/1110: 604 files, 2 read, 6 new blocks
+2026/1115: 604 files, 1 read, 3 new blocks
+2026/1120: 604 files, 1 read, 3 new blocks
+2026/1125: 604 files, 1 read, 3 new blocks
+% ash $A snap -t /n/seg/home/d
+2026/1125.1: 1 file, 1 read, 1 new block
+% echo again >>notes
+% ash $A snap -t /n/seg/home
+2026/1125.2: 604 files, 1 read, 3 new blocks
+% ls /n/ash/2026 | wc -l
+     14
+% ash $A prune -k 'hourly 3'
+ash: a policy is rules like daily 30, weekly 52, monthly all, yearly all, last 10, or all
+% ash $A prune -k 'daily x'
+ash: a policy is rules like daily 30, weekly 52, monthly all, yearly all, last 10, or all
+% ash $A prune -k ''
+ash: a policy is rules like daily 30, weekly 52, monthly all, yearly all, last 10, or all
+% ash $A prune -n -k 'last 2'
+2026/1001 torch /n/seg/home: removed
+2026/1006 torch /n/seg/home: removed
+2026/1011 torch /n/seg/home: removed
+2026/1016 torch /n/seg/home: removed
+2026/1021 torch /n/seg/home: removed
+2026/1026 torch /n/seg/home: removed
+2026/1031 torch /n/seg/home: removed
+2026/1105 torch /n/seg/home: removed
+2026/1110 torch /n/seg/home: removed
+2026/1115 torch /n/seg/home: removed
+2026/1120 torch /n/seg/home: removed
+3 of 14 snapshots kept
+% ash $A prune -v -k 'daily 3, weekly 2, monthly all'
+2026/1001 torch /n/seg/home: removed
+2026/1006 torch /n/seg/home: removed
+2026/1011 torch /n/seg/home: removed
+2026/1016 torch /n/seg/home: removed
+2026/1021 torch /n/seg/home: removed
+2026/1026 torch /n/seg/home: removed
+2026/1105 torch /n/seg/home: removed
+2026/1110 torch /n/seg/home: removed
+2026/1125 torch /n/seg/home: removed
+5 of 14 snapshots kept, 624 of 654 blocks
+% ash $A roots
+2026/1031 torch /n/seg/home: 604 files, 1 read
+2026/1115 torch /n/seg/home: 604 files, 1 read
+2026/1120 torch /n/seg/home: 604 files, 1 read
+2026/1125.1 torch /n/seg/home/d: 1 files, 1 read
+2026/1125.2 torch /n/seg/home: 604 files, 1 read
+% ash $A check
+624 blocks: 610 data, 2 pointer, 7 directory, 5 root; 5 snapshots, 2422 files
+% ls /n/ash/2026
+1031/
+1115/
+1120/
+1125.1/
+1125.2/
+% cat /n/ash/2026/1031/n/seg/home/notes | wc -l
+      7
+% ls /n/ash/2026/1110
+ls: /n/ash/2026/1110: file does not exist
+% yesterday -n 11 /n/seg/home/notes
+/n/ash/2026/1031/n/seg/home/notes
+% wc -l `{yesterday -n 11 notes}
+      7 /n/ash/2026/1031/n/seg/home/notes
+% yesterday -n 30 d/big
+yesterday: no snapshot that old
+% wc -c `{yesterday -n 25 d/big}
+ 303109 /n/ash/2026/1031/n/seg/home/d/big
+% echo 1795662000 > /dev/time
+% echo day 26 >>notes
+% ash $A snap -t /n/seg/home
+2026/1126: 604 files, 1 read, 3 new blocks
+% ls /n/ash/2026 | wc -l
+      6
+% ash $A prune
+6 of 6 snapshots kept, 627 of 627 blocks
+% ash $A prune -x 1 -k 'last 1'
+2 of 6 snapshots kept, 612 of 627 blocks
+% ls /n/seg/ash
+arena
+arena.index
+arena.index.lock
+arena.index.prune
+arena.prune.new
+% ash $A roots | wc -l
+      6
+% ash $A prune -x 2 -k 'last 3'
+4 of 6 snapshots kept, 618 of 627 blocks
+% ash $A roots
+2026/1031 torch /n/seg/home: 604 files, 1 read
+2026/1115 torch /n/seg/home: 604 files, 1 read
+2026/1120 torch /n/seg/home: 604 files, 1 read
+2026/1125.1 torch /n/seg/home/d: 1 files, 1 read
+2026/1125.2 torch /n/seg/home: 604 files, 1 read
+2026/1126 torch /n/seg/home: 604 files, 1 read
+% ash $A snap -t /n/seg/home
+2026/1126.1: 604 files, 0 read, 1 new block
+% ls /n/seg/ash
+arena
+arena.index
+arena.index.lock
+% ash $A roots
+2026/1120 torch /n/seg/home: 604 files, 1 read
+2026/1125.1 torch /n/seg/home/d: 1 files, 1 read
+2026/1125.2 torch /n/seg/home: 604 files, 1 read
+2026/1126 torch /n/seg/home: 604 files, 1 read
+2026/1126.1 torch /n/seg/home: 604 files, 0 read
+% ls /n/ash/2026
+1120/
+1125.1/
+1125.2/
+1126/
+1126.1/
+% ash $A check
+619 blocks: 608 data, 1 pointer, 5 directory, 5 root; 5 snapshots, 2422 files
+% ash -a /n/seg/ash/small format -s 100k
+% ash -a /n/seg/ash/small snap -t /n/seg/home
+ash: arena full
+% mkdir /n/seg/little
+% echo x > /n/seg/little/x
+% ash -a /n/seg/ash/small snap -t /n/seg/little
+2026/1126: 1 file, 1 read, 3 new blocks
+% ash -a /n/seg/ash/small prune
+1 of 1 snapshot kept, 3 of 4 blocks
+% ash -a /n/seg/ash/small check
+3 blocks: 1 data, 0 pointer, 1 directory, 1 root; 1 snapshots, 2 files
+% P=(-a /dev/sdC1/ash -i /n/seg/ash/p.index)
+% ash $P format
+% ash $P snap -t /n/seg/home
+2026/1126: 604 files, 602 read, 611 new blocks
+% echo 1795748400 > /dev/time
+% echo day 27 >>notes
+% ash $P snap -t /n/seg/home
+2026/1127: 604 files, 1 read, 3 new blocks
+% echo 1795834800 > /dev/time
+% echo day 28 >>notes
+% ash $P snap -t /n/seg/home
+2026/1128: 604 files, 1 read, 3 new blocks
+% ash $P prune -x 1 -k 'last 1'
+1 of 3 snapshots kept, 611 of 617 blocks
+% ls /n/seg/ash
+arena
+arena.index
+arena.index.lock
+p.index
+p.index.arena.new
+p.index.lock
+p.index.prune
+small
+small.index
+small.index.lock
+% ash $P roots
+2026/1126 torch /n/seg/home: 604 files, 602 read
+2026/1127 torch /n/seg/home: 604 files, 1 read
+2026/1128 torch /n/seg/home: 604 files, 1 read
+% ash $P prune -k 'last 2'
+2 of 3 snapshots kept, 614 of 617 blocks
+% ash $P roots
+2026/1127 torch /n/seg/home: 604 files, 1 read
+2026/1128 torch /n/seg/home: 604 files, 1 read
+% ash $P prune -x 2 -k 'last 1'
+1 of 2 snapshots kept, 611 of 614 blocks
+% ls /n/seg/ash
+arena
+arena.index
+arena.index.lock
+p.index
+p.index.arena
+p.index.lock
+p.index.prune
+small
+small.index
+small.index.lock
+% ash $P roots
+2026/1127 torch /n/seg/home: 604 files, 1 read
+2026/1128 torch /n/seg/home: 604 files, 1 read
+% ash $P snap -t /n/seg/home
+2026/1128.1: 604 files, 0 read, 1 new block
+% ls /n/seg/ash
+arena
+arena.index
+arena.index.lock
+p.index
+p.index.lock
+small
+small.index
+small.index.lock
+% ash $P roots
+2026/1128 torch /n/seg/home: 604 files, 1 read
+2026/1128.1 torch /n/seg/home: 604 files, 0 read
+% ash $P check
+612 blocks: 606 data, 1 pointer, 3 directory, 2 root; 2 snapshots, 1210 files
+% cd /
+% unmount /n/ash
+% rm /srv/ash
+% echo detach main > '#H/ctl'
+% exit

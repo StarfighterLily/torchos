@@ -1,0 +1,4 @@
+# /lib/cron: the system's times (cron(8)); the owner's own go in /adm/cron.
+# minute hour day-of-month month day-of-week command, in UTC
+# the day's snapshot, where an arena is configured (ash(8))
+0 3 * * * if(test -e /adm/ash) ash snap

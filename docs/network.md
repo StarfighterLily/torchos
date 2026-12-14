@@ -237,7 +237,7 @@ Every call between paired machines, to TCP port 17019 (`torch` in `ndb`), is **s
    trip. An unknown key is refused before any 9P is read.
 2. Then records: a 2-byte length, ChaCha20-Poly1305 ciphertext and tag, with a counter nonce per direction. Records
    carry the 9P messages; a record that fails authentication ends the connection.
-3. The first record names the service (`export`, `carry cmd`, `ash` to come); the answering end says `ok`, or why
+3. The first record names the service (`export`, `carry cmd`, `ash`); the answering end says `ok`, or why
    not, in the second; then 9P or the service's own protocol. (`import`'s remote path is its attach's name, as
    unsealed.)
 
@@ -245,10 +245,10 @@ This is done in user mode, by libsec (`sealdial`, `sealrelay`): `import` and `ca
 processes move records between it and a pipe, whose plaintext end `import` mounts. On the answering side, `listen`
 (started by `/lib/startup` where the root is on a disk, so there's somewhere to keep keys) runs `seal -s`, which runs
 the service on the plaintext end of a pipe of its own, with `$peer` and `$profile` set: `export -s -n
-/lib/export/PROFILE`, or `carry -s cmd`. A call is refused before anything is read if Tinderbox doesn't know the
-caller's key; the caller's Tinderbox refuses to call a machine it doesn't know. The cost is a pipe hop and a copy per
-message; if that shows up in `#k/prof`, sealing moves into the kernel as a protocol device, as Plan 9's TLS device
-did.
+/lib/export/PROFILE`, `carry -s cmd`, or `ash store` ([storage.md](storage.md), "Snapshots on another machine").
+A call is refused before anything is read if Tinderbox doesn't know the caller's key; the caller's Tinderbox refuses
+to call a machine it doesn't know. The cost is a pipe hop and a copy per message; if that shows up in `#k/prof`,
+sealing moves into the kernel as a protocol device, as Plan 9's TLS device did.
 
 `carry` serves this namespace on the call, as `export -s`; the other end mounts it at `/mnt/term`, binds its
 `dev/cons`, `consctl`, `kbd` and `mouse` over its own, and runs the command with rc, in a note group of its own.

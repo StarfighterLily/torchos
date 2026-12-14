@@ -72,7 +72,8 @@ lockarena(Arena *a)
 		fd = create(f, ORDWR, DMEXCL|0600);
 	if(fd < 0){
 		errstr(err, sizeof err);
-		if(strstr(err, "exclusive") != nil)
+		/* Hearth's word for it, and lib9p servers' (ramfs) */
+		if(strstr(err, "exclusive") != nil || strstr(err, "in use") != nil)
 			werrstr("%s: in use", a->file);
 		else
 			werrstr("%s: %s", f, err);
@@ -224,6 +225,16 @@ arenareadat(Arena *a, uvlong off, int *type, uchar *hash, uchar *buf)
 {
 	int ns;
 
+	if(a->rfd >= 0){
+		/* another machine's: off is which root */
+		if(off >= (uvlong)a->nroot){
+			werrstr("no root %llu", off);
+			return -1;
+		}
+		memmove(hash, a->rhash + off*Hashsize, Hashsize);
+		*type = Troot;
+		return arenaread(a, hash, Troot, buf, Blocksize);
+	}
 	if(off < Arenahdr || off >= a->end){
 		werrstr("no block at %llu", off);
 		return -1;
@@ -255,7 +266,7 @@ arenaformat(char *file, char *ifile, uvlong size)
 	memset(&a, 0, sizeof a);
 	a.file = file;
 	a.ifile = ifile;
-	a.ifd = -1;
+	a.ifd = a.rfd = -1;
 	if(lockarena(&a) < 0)
 		return -1;
 	if((fd = open(file, ORDWR)) >= 0){
@@ -314,12 +325,13 @@ arenaopen(char *file, char *ifile, int write)
 {
 	uchar h[Arenahdr];
 	Arena *a;
+	char *p;
 	Dir d;
 	int i, r;
 
 	if((a = mallocz(sizeof *a, 1)) == nil)
 		return nil;
-	a->fd = a->ifd = a->lockfd = -1;
+	a->fd = a->ifd = a->lockfd = a->rfd = -1;
 	a->file = strdup(file);
 	a->ifile = strdup(ifile);
 	if(a->file == nil || a->ifile == nil)
@@ -328,7 +340,23 @@ arenaopen(char *file, char *ifile, int write)
 		a->cache[i].n = -1;
 	if(write && lockarena(a) < 0)
 		goto bad;
-	if((a->fd = open(file, write ? ORDWR : OREAD)) < 0)
+	/* a prune cut short once its new arena was whole: put in place */
+	if(write && pruneresume(file) < 0)
+		goto bad;
+	if((a->fd = open(file, write ? ORDWR : OREAD)) < 0){
+		if(!write && (p = smprint("%s.prune", file)) != nil){
+			if(dirstat(p, &d) == 0)
+				werrstr("%s: a prune not finished (a writer finishes it: ash index)", file);
+			free(p);
+		}
+		goto bad;
+	}
+	if(dirfstat(a->fd, &d) < 0)
+		goto bad;
+	a->dev = d.type == 'S';
+	d.name = d.uid = d.gid = d.muid = nil;	/* dirfstat's, gone at the next */
+	/* a prune cut short on a partition: its new arena written there first */
+	if(write && a->dev && pruneresumedev(a) < 0)
 		goto bad;
 	if(pread(a->fd, h, Arenahdr, 0) != Arenahdr || memcmp(h, Arenamagic, 16) != 0 || g32(h+16) != 1){
 		werrstr("%s: not an arena", file);
@@ -336,11 +364,10 @@ arenaopen(char *file, char *ifile, int write)
 	}
 	memmove(a->id, h+20, Idlen);
 	a->size = g64(h+36);
-	if(dirfstat(a->fd, &d) < 0)
-		goto bad;
-	a->dev = d.type == 'S';
-	d.name = d.uid = d.gid = d.muid = nil;	/* dirfstat's, gone at the next */
 	r = indexload(a);
+	/* a prune cut short between the arena's rename and the index's */
+	if(r < 0 && write && pruneadopt(a) == 0)
+		r = indexload(a);
 	if(r == 0 && !a->dev && a->end > (uvlong)d.length){
 		werrstr("says the arena is longer than it is");
 		r = -1;
@@ -373,6 +400,10 @@ arenaclose(Arena *a)
 		close(a->ifd);
 	if(a->lockfd >= 0)
 		close(a->lockfd);
+	if(a->rfd >= 0)
+		close(a->rfd);
+	free(a->rhash);
+	free(a->source);
 	for(i = 0; i < Ncache; i++)
 		free(a->cache[i].data);
 	free(a->roots);
@@ -399,6 +430,8 @@ arenawrite(Arena *a, int type, uchar *data, int n, uchar *hash)
 		return -1;
 	}
 	blockhash(type, data, n, hash);
+	if(a->rfd >= 0)
+		return rwrite(a, type, data, n, hash);
 	if(indexfind(a, hash) >= 0)
 		return 0;
 	s = data;
@@ -430,6 +463,47 @@ arenawrite(Arena *a, int type, uchar *data, int n, uchar *hash)
 	return 0;
 }
 
+/*
+ * The block with this hash and type, from one arena into another as it's
+ * stored there (not deflated again), unless it's there already.
+ */
+int
+arenacopy(Arena *from, uchar *hash, int type, Arena *to)
+{
+	static uchar data[Blocksize];
+	uchar h[Hashsize];
+	vlong off;
+	int t, ns;
+
+	if(indexfind(to, hash) >= 0)
+		return 0;
+	if((off = indexfind(from, hash)) < 0){
+		werrstr("block %s not in the arena", hashfmt(hash));
+		return -1;
+	}
+	if(getblock(from, off, &t, h, data, &ns) < 0 || memcmp(h, hash, Hashsize) != 0){
+		werrstr("block %s damaged", hashfmt(hash));
+		return -1;
+	}
+	if(t != type){
+		werrstr("block %s: wrong type", hashfmt(hash));
+		return -1;
+	}
+	if(to->size != 0 && to->end + Bhdr + ns > to->size){
+		werrstr("arena full");
+		return -1;
+	}
+	/* rbuf holds it as stored: only the id changes */
+	memmove(rbuf, to->id, 8);
+	if(pwrite(to->fd, rbuf, Bhdr + ns, to->end) != Bhdr + ns)
+		return -1;
+	if(indexadd(to, hash, to->end) < 0)
+		return -1;
+	to->end += Bhdr + ns;
+	to->nwrite++;
+	return 0;
+}
+
 /* a block by its hash, of this type, into buf: its length */
 int
 arenaread(Arena *a, uchar *hash, int type, uchar *buf, int max)
@@ -448,6 +522,17 @@ arenaread(Arena *a, uchar *hash, int type, uchar *buf, int max)
 		if(c->used < old->used)
 			old = c;
 	}
+	if(a->rfd >= 0){
+		/* the far end checks the hash and the type as below */
+		if((n = rread(a, hash, type, data, Blocksize)) < 0)
+			return -1;
+		blockhash(type, data, n, h);
+		if(memcmp(h, hash, Hashsize) != 0){
+			werrstr("block %s damaged", hashfmt(hash));
+			return -1;
+		}
+		goto got;
+	}
 	if((off = indexfind(a, hash)) < 0){
 		werrstr("block %s not in the arena", hashfmt(hash));
 		return -1;
@@ -460,6 +545,7 @@ arenaread(Arena *a, uchar *hash, int type, uchar *buf, int max)
 		werrstr("block %s: wrong type", hashfmt(hash));
 		return -1;
 	}
+got:
 	c = old;
 	if(c->data == nil && (c->data = malloc(Blocksize)) == nil)
 		return -1;
@@ -489,10 +575,24 @@ arenaroot(Arena *a, uvlong off)
 	return 0;
 }
 
+int
+arenaaddroot(Arena *a, uchar *hash)
+{
+	vlong off;
+
+	if(a->rfd >= 0)
+		return rroot(a, hash);
+	if((off = arenablock(a, hash)) < 0 || arenaroot(a, off) < 0)
+		return -1;
+	return arenasync(a);
+}
+
 /* the blocks on the disk, then the index saying where they end */
 int
 arenasync(Arena *a)
 {
+	if(a->rfd >= 0)
+		return 0;	/* the far end syncs as it takes each root */
 	if(fsync(a->fd) < 0 && !a->dev)
 		return -1;	/* a partition says permission denied: its writes go straight to the disk */
 	if(indexwriteroots(a) < 0 || indexwritehdr(a) < 0)

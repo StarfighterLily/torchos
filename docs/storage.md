@@ -459,7 +459,9 @@ and the roots.
 
 A **slot** is 40 bytes: a hash, then the u64 place of its block in the arena (0 in an empty slot). A hash's first slot
 is its first 8 bytes, as a u64, modulo the slots, and it's looked for from there on (linear probing). When half the
-slots are used, the table is written again twice the size, as `INDEX.new`, which is renamed over the index. The
+slots are used, the table is written again twice the size, as `INDEX.new`, which takes the index's place (the old
+removed, then the new renamed: Hearth, as Plan 9, won't rename a file over another; a crash between leaves no index,
+which a writer makes again). The
 **roots** follow the table: a u64 place in the arena for each root block, in the order they were written.
 
 **A stream**, a file's contents or a directory's entries, is cut into 64 KB blocks, of type data or directory; its
@@ -530,15 +532,66 @@ newest taken on or before that day); `-d` diffs, `-c` copies back.
 |-|-|
 | A partition of its own on the same disk | `ash` in the GPT; protects against mistakes, not against the disk dying |
 | A second disk or a USB disk | `#H` isn't used: the arena partition is raw, written by `ash` through `/dev/sdU0/ash` |
-| Another of your machines | `ash snap -r laptop` sends blocks over a sealed 9P link to the laptop's `ash serve`, which stores them in its arena; the phone's history lives on the laptop ([network.md](network.md)) |
+| Another of your machines | `ash snap -r laptop` sends blocks over a sealed link to the laptop's `ash store`, which stores them in its arena; the phone's history lives on the laptop ([network.md](network.md); below) |
 
-`/lib/startup` runs `ash snap` once a day through `cron` when an arena is configured (`/adm/ash`, a ctl-style file:
-`arena /dev/sdC0/ash`, `index /adm/ash.index`, `daily 03:00`, `keep all`). An arena on a partition has its index
-named there, since a partition has no room beside it for a file. `ash format` writes an arena's header (and makes
+`ash snap` runs once a day, at 03:00 UTC, through `cron` when an arena is configured: `/lib/cron` has the line, and
+`/lib/startup` starts `cron`. `/adm/ash` is a ctl-style file: `arena /dev/sdC0/ash`, `index /adm/ash.index`, `tree
+/home` (what `ash snap` takes when `-t` doesn't say; `/` if no line does), `keep daily 30, weekly 52, monthly all`
+(prune's policy; `all` if no line says). An arena on a partition has its index named there, since a partition has no
+room beside it for a file. A different time, or a prune now and then, is a line of the owner's `/adm/cron`. `ash format` writes an arena's header (and makes
 the file, for one that's a file); `-s` limits a file's size.
 
-**Removing** old snapshots is `ash prune -keep 'daily 30, weekly 52, monthly all'`, which writes a new arena with
-only the blocks still reachable and swaps it in: the arena itself is never edited in place.
+### Snapshots on another machine
+
+`ash snap -r machine` (`-h address`, `-k keys` as `import`'s) calls a paired machine over a sealed link
+([network.md](network.md), "Sealed links"), asking for the service `ash`; `seal` there runs `ash store`, which
+opens the arena `/adm/ash` names for writing, and so holds its lock, for as long as the call lasts. The snapshot is
+taken as it is locally, each block sent as it fills and read back the same way, and its name, its previous
+snapshot and its `source` are the far arena's: the source is the name the caller was paired as there (`$peer`),
+which may not be its `sysname`. The far end takes a root only with that source, and lists only those roots: a
+machine adds its own snapshots, and sees only its own. On the far machine, `ash serve -s phone` shows them.
+
+Not 9P: what's wanted is a block by its hash, which 9P would make a walk to a made-up name and a read, or an RPC
+over a file. The service speaks its own protocol after the sealed link's `ok`, as the link allows. Each message,
+both ways, is a u32 length (little-endian) and then the op and what it carries:
+
+| Asked | Answered |
+|-|-|
+| `l` | `l`, a byte of length and the caller's name there, then the 32-byte hashes of its roots in the order they were taken: the newest that fit in a message (over 2,000), which is all a snapshot needs (the last of its tree, today's names) |
+| `r` type hash | `r` and the block's data (the caller checks its hash) |
+| `w` type data | `w`, a byte (1 if the block was new) and its hash |
+| `R` hash | `R`: the root block with that hash is a snapshot now, and the arena is synced |
+
+Any can be answered `e` and why not (`in use`, `arena full`, `a root of another machine's`). A message longer than a
+block and its header ends the call. Blocks a call stores for a root it never sends stay unreachable, as a failed
+snapshot's do, until a prune.
+
+### Removing snapshots
+
+`ash prune -k 'daily 30, weekly 52, monthly all'` (or `/adm/ash`'s `keep` line) writes a new arena with only the
+blocks still reachable and swaps it in: the arena itself is never edited in place. Each rule keeps the newest snapshot
+of each of the last *n* days, weeks (from Monday), months or years that have one, in UTC (`last n`: the newest *n*;
+`all` for *n*: no limit; `all` alone: every snapshot); what any rule keeps is kept, and the rules are applied to each
+series, a source's snapshots of one tree, apart. Counting periods that have a snapshot, not the calendar, means a
+machine that was off for a month still has its last thirty days of snapshots, not none.
+
+The kept snapshots are copied in the order they were taken, each block as stored (not deflated again), the blocks a
+pointer or directory block points at before it, so a directory found already copied has its whole tree there. The new
+arena has a new id, so an index of either is never taken for the other's. The swap:
+
+| The arena | Made as | Becomes the arena when | Then |
+|-|-|-|-|
+| A file | `ARENA.prune.new`, `INDEX.prune` | it's renamed `ARENA.prune`, whole | the arena removed and `ARENA.prune` renamed in its place; the same for the index and `INDEX.prune` |
+| A partition | `INDEX.arena.new` (a file), `INDEX.prune` | it's renamed `INDEX.arena`, whole | copied onto the partition (and a zero block header after it); the index removed and `INDEX.prune` renamed in its place; `INDEX.arena` removed |
+
+A file takes another's place by that one being removed and it renamed: Hearth, as Plan 9, won't rename a file over
+another. A machine that stops before the new arena is whole leaves the old one as it was, and the new one's files,
+which the next prune removes. After, the next writer finishes the swap before it does anything else: it puts an
+`ARENA.prune` in the arena's place, copies an `INDEX.arena` onto its partition again, and puts `INDEX.prune` in the
+index's place when the index is missing or another arena's and `INDEX.prune` is this arena's. Until a writer has, a reader sees the old arena, or refuses it if the machine stopped in the middle of
+putting a file in another's place. For a partition, the file system holding the index needs room
+for what's kept. `ash serve` sees the index name a new arena, opens it again, and stops showing the snapshots that
+went.
 
 ## The boot image, `#R`
 

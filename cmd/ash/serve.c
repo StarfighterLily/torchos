@@ -17,6 +17,10 @@
  * entry stored in the arena. Stored files keep their qid's version and
  * type; its path is made unique across snapshots with the snapshot's
  * number, since the mount table tells files apart by qid.
+ *
+ * After ash prune the index is a new arena's: it's opened again, and a
+ * snapshot no longer in it is marked gone, not taken from the list, so
+ * the numbers in nodes and qids never come to mean another snapshot.
  */
 
 enum {
@@ -35,6 +39,7 @@ struct Snapshot {
 	char	**elem;		/* the tree's path, an element each */
 	int	nelem;
 	char	*buf;
+	int	gone;		/* pruned */
 };
 
 typedef struct Node Node;
@@ -75,6 +80,39 @@ lasterr(void)
 	return ebuf;
 }
 
+/* the arena opened again, its snapshots all gone until its index lists them */
+static int
+reopen(void)
+{
+	Arena *a;
+	int i;
+
+	if((a = arenaopen(arena->file, arena->ifile, 0)) == nil){
+		fprint(2, "ash: %r\n");
+		return -1;
+	}
+	arenaclose(arena);
+	arena = a;
+	for(i = 0; i < nsnap; i++)
+		snaps[i].gone = 1;
+	nseen = 0;
+	return 0;
+}
+
+/* a snapshot we had, still in the arena (a prune kept it) */
+static int
+kept(Root *r)
+{
+	int i;
+
+	for(i = 0; i < nsnap; i++)
+		if(snaps[i].gone && memcmp(snaps[i].r->hash, r->hash, Hashsize) == 0){
+			snaps[i].gone = 0;
+			return 1;
+		}
+	return 0;
+}
+
 /* the snapshots the index lists that weren't yet */
 static void
 refresh(void)
@@ -84,14 +122,16 @@ refresh(void)
 	char *p, *f[64];
 	int n, i;
 
-	if(arenarefresh(arena) <= 0 && nseen > 0)
+	if((n = arenarefresh(arena)) < 0 && reopen() == 0)
+		n = 1;		/* another arena's index: pruned */
+	if(n <= 0 && nseen > 0)
 		return;
 	for(; nseen < arena->nroot; nseen++){
 		if((r = rootload(arena, arena->roots[nseen])) == nil){
 			fprint(2, "ash: %r\n");
 			continue;
 		}
-		if(strcmp(r->source, source) != 0 || (p = strchr(r->name, '/')) == nil){
+		if(strcmp(r->source, source) != 0 || (p = strchr(r->name, '/')) == nil || kept(r)){
 			rootfree(r);
 			continue;
 		}
@@ -257,7 +297,7 @@ child(Node *n, char *name)
 	case Ntop:
 		refresh();
 		for(i = 0; i < nsnap; i++)
-			if(strcmp(snaps[i].year, name) == 0){
+			if(!snaps[i].gone && strcmp(snaps[i].year, name) == 0){
 				madedir(&d, name, snaps[i].r->time);
 				return newnode(n, Nyear, i, &d, nil);
 			}
@@ -265,7 +305,7 @@ child(Node *n, char *name)
 	case Nyear:
 		refresh();
 		for(i = nsnap-1; i >= 0; i--)
-			if(strcmp(snaps[i].year, n->e.d.name) == 0 && strcmp(snaps[i].day, name) == 0)
+			if(!snaps[i].gone && strcmp(snaps[i].year, n->e.d.name) == 0 && strcmp(snaps[i].day, name) == 0)
 				return treenode(n, i, -1);
 		break;
 	default:
@@ -449,8 +489,10 @@ loaddir(Faux *f)
 	case Ntop:
 		refresh();
 		for(i = 0; i < nsnap; i++){
+			if(snaps[i].gone)
+				continue;
 			for(j = 0; j < i; j++)
-				if(strcmp(snaps[j].year, snaps[i].year) == 0)
+				if(!snaps[j].gone && strcmp(snaps[j].year, snaps[i].year) == 0)
 					break;
 			if(j < i)
 				continue;
@@ -463,7 +505,7 @@ loaddir(Faux *f)
 	case Nyear:
 		refresh();
 		for(i = 0; i < nsnap; i++)
-			if(strcmp(snaps[i].year, n->e.d.name) == 0){
+			if(!snaps[i].gone && strcmp(snaps[i].year, n->e.d.name) == 0){
 				x.kind = Nsnap;
 				x.snap = i;
 				if(madeent(f, snaps[i].day, snaps[i].r->time, nodeqid(&x)) < 0)

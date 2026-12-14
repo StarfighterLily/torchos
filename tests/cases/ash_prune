@@ -1,0 +1,98 @@
+# ash_prune: old snapshots removed (N13; docs/storage.md, "Removing snapshots"). Twelve snapshots of a home five days
+# apart from 2026-10-01, a second the last day, one of another tree; pruned by daily 3, weekly 2, monthly all, which
+# keeps 1031, 1115, 1120 and 1125.2 of the home's and the other tree's one. ash serve, running through it, shows only
+# those after, and reads them; yesterday finds them; a snapshot after costs what changed. Policies refused; a dry
+# run; keep all dropping only a failed snapshot's blocks. 600 small files make the index grow past its first 1,024
+# slots, the old arena's and the new's. Each swap stopped where a crash would leave it: a file
+# arena's before its rename and between the arena's rename and the index's; a partition's before its new arena is
+# whole and before it's written to the partition: the next writer finishes it. On AHCI (sdC1), so VirtualBox runs it.
+cmdline: root=rom
+disk: 32M gpt ahci
+part: linux 2048 40000 hearth
+part: linux 40001 60000 ash
+hearth: 1 -n main
+timeout: 240
+---
+echo writable > /dev/sdC1/ctl
+echo attach main /dev/sdC1/hearth > '#H/ctl'
+bind -c '#H/main' /n/seg
+mkdir /n/seg/home /n/seg/home/d /n/seg/ash
+A=(-a /n/seg/ash/arena)
+echo 1790823600 > /dev/time
+cd /n/seg/home
+echo day 1001 > notes
+read -m -n 37 /dev/random >d/big
+mkdir many
+{ for(i in 0 1 2 3 4 5) for(j in 0 1 2 3 4 5 6 7 8 9) for(k in 0 1 2 3 4 5 6 7 8 9) echo $i$j$k >many/$i$j$k } | cat
+ash $A format
+ash $A snap -t /n/seg/home
+ash $A serve
+t=(1791255600 1791687600 1792119600 1792551600 1792983600 1793415600 1793847600 1794279600 1794711600 1795143600 1795575600)
+n=(1 2 3 4 5 6 7 8 9 10 11)
+{ for(i in $n) { echo $t($i) >/dev/time; echo day $i >>notes; if(~ $i 3 8) echo week >>d/big; ash $A snap -t /n/seg/home } } | cat
+ash $A snap -t /n/seg/home/d
+echo again >>notes
+ash $A snap -t /n/seg/home
+ls /n/ash/2026 | wc -l
+ash $A prune -k 'hourly 3'
+ash $A prune -k 'daily x'
+ash $A prune -k ''
+ash $A prune -n -k 'last 2'
+ash $A prune -v -k 'daily 3, weekly 2, monthly all'
+ash $A roots
+ash $A check
+ls /n/ash/2026
+cat /n/ash/2026/1031/n/seg/home/notes | wc -l
+ls /n/ash/2026/1110
+yesterday -n 11 /n/seg/home/notes
+wc -l `{yesterday -n 11 notes}
+yesterday -n 30 d/big
+wc -c `{yesterday -n 25 d/big}
+echo 1795662000 > /dev/time
+echo day 26 >>notes
+ash $A snap -t /n/seg/home
+ls /n/ash/2026 | wc -l
+ash $A prune
+ash $A prune -x 1 -k 'last 1'
+ls /n/seg/ash
+ash $A roots | wc -l
+ash $A prune -x 2 -k 'last 3'
+ash $A roots
+ash $A snap -t /n/seg/home
+ls /n/seg/ash
+ash $A roots
+ls /n/ash/2026
+ash $A check
+ash -a /n/seg/ash/small format -s 100k
+ash -a /n/seg/ash/small snap -t /n/seg/home
+mkdir /n/seg/little
+echo x > /n/seg/little/x
+ash -a /n/seg/ash/small snap -t /n/seg/little
+ash -a /n/seg/ash/small prune
+ash -a /n/seg/ash/small check
+P=(-a /dev/sdC1/ash -i /n/seg/ash/p.index)
+ash $P format
+ash $P snap -t /n/seg/home
+echo 1795748400 > /dev/time
+echo day 27 >>notes
+ash $P snap -t /n/seg/home
+echo 1795834800 > /dev/time
+echo day 28 >>notes
+ash $P snap -t /n/seg/home
+ash $P prune -x 1 -k 'last 1'
+ls /n/seg/ash
+ash $P roots
+ash $P prune -k 'last 2'
+ash $P roots
+ash $P prune -x 2 -k 'last 1'
+ls /n/seg/ash
+ash $P roots
+ash $P snap -t /n/seg/home
+ls /n/seg/ash
+ash $P roots
+ash $P check
+cd /
+unmount /n/ash
+rm /srv/ash
+echo detach main > '#H/ctl'
+exit

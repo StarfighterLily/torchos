@@ -1,0 +1,39 @@
+# cron_run: commands run at their times (N13; cron(8)): /adm/cron (bound from /tmp/adm) and /lib/cron, read in UTC.
+# Started a moment before 03:00 on Sunday 2026-11-01, it runs that minute's jobs, among them /lib/cron's daily
+# snapshot of /adm/ash's tree. The clock set forward a day: what fell in it is run once each, a Monday job of 02:01 too,
+# and a job of other days not; the next snapshot is the day's. Lines that are wrong are said once. The cron
+# /lib/startup started is killed first, so this one's output can be kept. Each job appends to a file of its own,
+# made first: two appending to one file at once can write at the same place (rc's >> seeks to the end, then writes).
+cmdline: root=rom
+timeout: 120
+---
+kill cron
+mkdir /tmp/adm /tmp/home
+bind -c /tmp/adm /adm
+echo '0 3 * * * echo three >>/tmp/j/three' >/adm/cron
+echo '*/2 * * * * echo even >>/tmp/j/even' >>/adm/cron
+echo '1-5,30 2 * * 1 echo monday >>/tmp/j/monday' >>/adm/cron
+echo '0 3 * * 2-6 echo weekday >>/tmp/j/weekday' >>/adm/cron
+echo 'bad line' >>/adm/cron
+echo '61 * * * * echo never' >>/adm/cron
+echo hello >/tmp/home/notes
+mkdir /tmp/j
+for(f in three even monday weekday) cat /dev/null >/tmp/j/$f
+echo 'arena /tmp/arena' >/adm/ash
+echo 'tree /tmp/home' >>/adm/ash
+ash format
+echo 1793501985 >/dev/time
+cron >/tmp/log >[2]/tmp/err &
+while(! ~ `{cat /tmp/j/* | wc -l} 2) sleep 0.1
+while(! test -s /tmp/log) sleep 0.1
+wc -l /tmp/j/*
+cat /tmp/log
+echo 1793588430 >/dev/time
+while(! ~ `{cat /tmp/j/* | wc -l} 5) sleep 0.1
+while(! ~ `{cat /tmp/log | wc -l} 2) sleep 0.1
+wc -l /tmp/j/*
+cat /tmp/log
+cat /tmp/err
+ash roots
+kill cron
+exit

@@ -1,0 +1,49 @@
+Torch x86_64
+Torch: light it and see.
+% kill cron
+% mkdir /tmp/adm /tmp/home
+% bind -c /tmp/adm /adm
+% echo '0 3 * * * echo three >>/tmp/j/three' >/adm/cron
+% echo '*/2 * * * * echo even >>/tmp/j/even' >>/adm/cron
+% echo '1-5,30 2 * * 1 echo monday >>/tmp/j/monday' >>/adm/cron
+% echo '0 3 * * 2-6 echo weekday >>/tmp/j/weekday' >>/adm/cron
+% echo 'bad line' >>/adm/cron
+% echo '61 * * * * echo never' >>/adm/cron
+% echo hello >/tmp/home/notes
+% mkdir /tmp/j
+% for(f in three even monday weekday) cat /dev/null >/tmp/j/$f
+% echo 'arena /tmp/arena' >/adm/ash
+% echo 'tree /tmp/home' >>/adm/ash
+% ash format
+% echo 1793501985 >/dev/time
+% cron >/tmp/log >[2]/tmp/err &
+% while(! ~ `{cat /tmp/j/* | wc -l} 2) sleep 0.1
+% while(! test -s /tmp/log) sleep 0.1
+% wc -l /tmp/j/*
+      1 /tmp/j/even
+      0 /tmp/j/monday
+      1 /tmp/j/three
+      0 /tmp/j/weekday
+      2 total
+% cat /tmp/log
+2026/1101: 1 file, 1 read, 3 new blocks
+% echo 1793588430 >/dev/time
+% while(! ~ `{cat /tmp/j/* | wc -l} 5) sleep 0.1
+% while(! ~ `{cat /tmp/log | wc -l} 2) sleep 0.1
+% wc -l /tmp/j/*
+      2 /tmp/j/even
+      1 /tmp/j/monday
+      2 /tmp/j/three
+      0 /tmp/j/weekday
+      5 total
+% cat /tmp/log
+2026/1101: 1 file, 1 read, 3 new blocks
+2026/1102: 1 file, 0 read, 1 new block
+% cat /tmp/err
+cron: /adm/cron:5: bad line
+cron: /adm/cron:6: bad line
+% ash roots
+2026/1101 torch /tmp/home: 1 files, 1 read
+2026/1102 torch /tmp/home: 1 files, 0 read
+% kill cron
+% exit

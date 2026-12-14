@@ -27,7 +27,7 @@ if(! ~ $nonet 1 && test -e /net/ether0){
     }
 }
 if(test -e /adm/ash) ash serve
-cron &
+cron &                                        # /lib/cron and /adm/cron, UTC; the day's snapshot at 03:00 (cron(8))
 cat /lib/motd
 ```
 

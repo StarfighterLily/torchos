@@ -39,6 +39,13 @@ the profile the caller was paired with.
 .IR carry (1)
 .BR -s :
 the command, with the caller's terminal.
+.TP
+.B ash
+.IR ash (8)
+.BR store :
+the caller's snapshots, into the arena
+.B /adm/ash
+names.
 .PP
 .I Seal
 answers
@@ -50,9 +57,10 @@ and
 the caller's name and its profile.
 Two processes carry the records; when either side ends, both go.
 .PP
-.I Import
-and
+.IR Import ,
 .I carry
+and
+.I ash snap -r
 make the calls, with
 .I sealdial
 .RI ( sec (2)).
@@ -62,6 +70,7 @@ and
 .B lib/libsec/seal.c
 .SH SEE ALSO
 .IR carry (1),
+.IR ash (8),
 .IR import (1),
 .IR pair (1),
 .IR tinderbox (4),

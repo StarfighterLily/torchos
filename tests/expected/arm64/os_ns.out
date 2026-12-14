@@ -69,6 +69,7 @@ status
 4/
 6/
 8/
+cron
 export/
 font/
 limine/
@@ -87,6 +88,7 @@ usbether
 4/
 6/
 8/
+cron
 export/
 font/
 limine/
@@ -125,6 +127,7 @@ bind -a /lib /n
 4/
 6/
 8/
+cron
 export/
 font/
 limine/
@@ -214,7 +217,7 @@ limit fds 1024
 limit mem none
 devmask -ep
 ls: #p: mount/attach disallowed
-      6
+      7
 % rc -c 'echo nomount >/proc/$pid/ctl; bind ''#c'' /n; bind /sys /n; ls /n; cat /proc/$pid/ctl'
 bind #c /n: mount/attach disallowed
 licence/
