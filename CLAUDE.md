@@ -51,7 +51,9 @@ Ports (`lua`, `awk`) are built unchanged from `third_party/` against `lib/ape` (
 `lib/ape/include`, the calls whose meaning differs under `_ape_` asm labels, `errno` from the error string; ape(2),
 design.md D17) and `lib/libm` (musl's mathematics), linked `--wrap=main`; awk's parser is made by byacc on the host
 (`tools/mkawk.py`). The C compiler's passes (N14, D18) are `cpp` (Plan 9's, `third_party/cpp`, on libc with
-`ports/cpp`'s glue), `cproc-qbe` and `qbe` (on ape); `cc_suites` runs QBE's and cproc's own tests on Torch from the
+`ports/cpp`'s glue), `cproc-qbe` and `qbe` (on ape), run by `cproc`, cproc's driver (`ports/cproc/config.h`; as far as `-S` until
+there's an `as`), with the headers in `/sys/include` and ape's (its own `stddef.h`, `stdint.h`, `limits.h`...) in
+`/sys/include/ape` (`mkroot.py`'s `dest=path`); `cc_suites` runs QBE's and cproc's own tests on Torch from the
 host's `build/hearth/ccshare` (`tools/ccshare.py`; a case's `share:` puts a directory in its 9P peer's share), the
 host's QBE built with Torch's `qsort`, since how ties are ordered changes QBE's output. `/tmp` is a `ramfs`
 that `/lib/startup` mounts; with a network card it starts `dns`, `cs`, `ipconfig` and `timesync` too (the word `nonet` on the command line stops it).

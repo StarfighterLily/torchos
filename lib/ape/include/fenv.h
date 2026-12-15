@@ -1,7 +1,8 @@
 /*
  * fenv.h: the floating-point environment, musl's (its fenv.s for each
  * architecture). The constants and fenv_t are the architecture's, from
- * musl's bits/fenv.h (third_party/musl/arch/ARCH, on ape's include path).
+ * musl's bits/fenv.h (third_party/musl/arch/ARCH, on ape's include path;
+ * on Torch it's /$objtype/include/bits/fenv.h, design.md D18).
  */
 #ifndef _APE_FENV_H
 #define _APE_FENV_H

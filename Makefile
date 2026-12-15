@@ -105,11 +105,20 @@ AWKOBJ	:= $(patsubst third_party/awk/%.c,$(B)/ports/awk/%.o,$(filter-out %/maket
 # QBE (third_party/qbe, N14): the compiler's back end, every target it has (-t); ports/qbe/config.h says the default
 QBESRC	:= $(wildcard third_party/qbe/*.c third_party/qbe/amd64/*.c third_party/qbe/arm64/*.c third_party/qbe/rv64/*.c)
 QBEOBJ	:= $(patsubst third_party/qbe/%.c,$(B)/ports/qbe/%.o,$(QBESRC))
-# cproc (third_party/cproc, N14): cproc-qbe, the compiler proper, C to QBE's language (driver.c is the cproc driver's)
+# cproc (third_party/cproc, N14): cproc-qbe, the compiler proper, C to QBE's language; driver.c is cproc, the driver
+# that runs the passes (ports/cproc/config.h says which, and what it defines)
 CPROCOBJ := $(patsubst third_party/cproc/%.c,$(B)/ports/cproc/%.o,$(filter-out %/driver.c,$(wildcard third_party/cproc/*.c)))
 # Plan 9's cpp (third_party/cpp, N14), on Torch's libc as it was on Plan 9's: ports/cpp has the little it wants besides
 CPPOBJ	:= $(patsubst third_party/cpp/%.c,$(B)/ports/cpp/%.o,$(wildcard third_party/cpp/*.c)) $(B)/ports/cpp/plan9.o
-PORTBIN	:= $(B)/root/bin/lua $(B)/root/bin/awk $(B)/root/bin/qbe $(B)/root/bin/cproc-qbe $(B)/root/bin/cpp
+PORTBIN	:= $(B)/root/bin/lua $(B)/root/bin/awk $(B)/root/bin/qbe $(B)/root/bin/cproc-qbe $(B)/root/bin/cproc $(B)/root/bin/cpp
+# the headers a C program on Torch includes (docs/files.md, "Standard directories"): libc's and the libraries' that
+# stand alone in /sys/include, ape's in /sys/include/ape (mkroot.py puts them there)
+SYSINCLUDE := lib/libc/include/u.h lib/libc/include/libc.h lib/libc/include/fcall.h lib/libbio/bio.h lib/lib9p/9p.h \
+	lib/libthread/thread.h lib/libregexp/regexp.h lib/libflate/flate.h lib/libip/ip.h lib/libgfx/gfx.h lib/libfat/fat.h
+APEINCLUDE := $(wildcard lib/ape/include/*.h lib/ape/include/*/*.h)
+# each machine's own, in /$objtype/include, and every image has both machines' as Plan 9's tree had (it's what
+# compiling for the other wants): musl's constants for ape's fenv.h
+ARCHINCLUDE := third_party/musl/arch/x86_64/bits/fenv.h third_party/musl/arch/aarch64/bits/fenv.h
 # libthread has main (a program using it has threadmain): only one without its own takes it
 ULIBS	:= $(B)/lib/lib9p.a $(B)/lib/libbio.a $(B)/lib/libthread.a $(B)/lib/libhearth.a $(B)/lib/libfat.a \
 	$(B)/lib/libregexp.a $(B)/lib/libgfx.a $(B)/lib/libflate.a $(B)/lib/libip.a $(B)/lib/libusb.a $(B)/lib/libsec.a \
@@ -306,7 +315,9 @@ $(B)/ports/qbe/%.o: third_party/qbe/%.c
 	$(CC) $(APECFLAGS) -Iports/qbe -w -c -o $@ $<
 
 $(B)/ports/cproc/%.o: third_party/cproc/%.c
-	$(CC) $(APECFLAGS) -w -c -o $@ $<
+	$(CC) $(APECFLAGS) -Iports/cproc -w -c -o $@ $<
+
+$(B)/ports/cproc/driver.o: ports/cproc/config.h
 
 # cpp is a Plan 9 program: libc's headers, ports/cpp's in front (its libc.h includes libc's as <include/libc.h>)
 CPPCFLAGS := $(filter-out -Wall -Wextra -Werror -Wno-format-invalid-specifier -I%,$(UCFLAGS)) -Iports/cpp -Ilib/libc/include -Ilib/libc
@@ -314,7 +325,7 @@ $(B)/ports/cpp/%.o: third_party/cpp/%.c
 	$(CC) $(CPPCFLAGS) -w -c -o $@ $<
 
 $(B)/ports/cpp/plan9.o: ports/cpp/plan9.c
-	$(CC) $(CPPCFLAGS) -Wall -Wextra -Werror -c -o $@ $<
+	$(CC) $(CPPCFLAGS) -Wall -Wextra -Werror -Wno-format-invalid-specifier -c -o $@ $<
 
 ULINK	= $(LD) $(ARCHLDFLAGS) -nostdlib -static --build-id=none --gc-sections -T lib/libc/$(ARCH)/user.ld -o $@ $(CRT0)
 
@@ -334,8 +345,12 @@ $(B)/root/bin/qbe: $(QBEOBJ) $(CRT0) $(APELIBS) lib/libc/$(ARCH)/user.ld
 $(B)/root/bin/cproc-qbe: $(CPROCOBJ) $(CRT0) $(APELIBS) lib/libc/$(ARCH)/user.ld
 	$(ULINK) --wrap=main $(CPROCOBJ) $(APELIBS)
 
+$(B)/root/bin/cproc: $(B)/ports/cproc/driver.o $(B)/ports/cproc/util.o $(CRT0) $(APELIBS) lib/libc/$(ARCH)/user.ld
+	$(ULINK) --wrap=main $(B)/ports/cproc/driver.o $(B)/ports/cproc/util.o $(APELIBS)
+
+# cpp's main is wrapped too, by ports/cpp/plan9.c, which takes the driver's -o and -
 $(B)/root/bin/cpp: $(CPPOBJ) $(CRT0) $(B)/lib/libc.a lib/libc/$(ARCH)/user.ld
-	$(ULINK) $(CPPOBJ) $(B)/lib/libc.a
+	$(ULINK) --wrap=main $(CPPOBJ) $(B)/lib/libc.a
 
 # a directory's program: every object from it (secondary expansion finds them by the stem)
 .SECONDEXPANSION:
@@ -367,8 +382,9 @@ LIMINEROOT := $(B)/root/lib/limine/$(LIMINEEFI)
 $(LIMINEROOT): tools/mklimine.py $(wildcard third_party/limine/*)
 	$(PYTHON) tools/mklimine.py --arch $(ARCH) $(B)/root/lib/limine
 
-$(B)/root.tar: tools/mkroot.py $(ROOTFILES) $(CMDBIN) $(DIRBIN) $(PORTBIN) $(FONTSTAMP) $(SOUNDS) $(TLSROOTS) $(LICENCES) $(LIMINEROOT)
-	$(PYTHON) tools/mkroot.py --objcopy $(OBJCOPY) $@ root $(B)/root
+$(B)/root.tar: tools/mkroot.py $(ROOTFILES) $(CMDBIN) $(DIRBIN) $(PORTBIN) $(FONTSTAMP) $(SOUNDS) $(TLSROOTS) $(LICENCES) $(LIMINEROOT) $(SYSINCLUDE) $(APEINCLUDE) $(ARCHINCLUDE)
+	$(PYTHON) tools/mkroot.py --objcopy $(OBJCOPY) $@ root $(B)/root $(addprefix sys/include=,$(SYSINCLUDE)) sys/include/ape=lib/ape/include x86_64/include/bits=third_party/musl/arch/x86_64/bits/fenv.h \
+		arm64/include/bits=third_party/musl/arch/aarch64/bits/fenv.h
 
 $(B)/torch.img: tools/mkimage.py tools/licences.py $(LICENCES) $(B)/torch $(B)/root.tar
 	$(PYTHON) tools/mkimage.py --arch $(ARCH) --out $@ --kernel $(B)/torch --module $(B)/root.tar --cmdline "root=rom"

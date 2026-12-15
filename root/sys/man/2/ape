@@ -52,15 +52,24 @@ The headers are
 .BR errno.h ,
 .BR fcntl.h ,
 .BR fenv.h ,
+.BR float.h ,
 .BR getopt.h ,
 .BR inttypes.h ,
+.BR iso646.h ,
+.BR limits.h ,
 .BR locale.h ,
 .BR math.h ,
 .BR setjmp.h ,
 .BR signal.h ,
 .BR spawn.h ,
+.BR stdalign.h ,
+.BR stdarg.h ,
+.BR stdbool.h ,
+.BR stddef.h ,
+.BR stdint.h ,
 .BR stdio.h ,
 .BR stdlib.h ,
+.BR stdnoreturn.h ,
 .BR string.h ,
 .BR strings.h ,
 .BR time.h ,
@@ -71,13 +80,23 @@ The headers are
 .B sys/types.h
 and
 .BR sys/wait.h ,
-and the compiler's own
-.BR stdarg.h ,
-.BR stddef.h ,
+in
+.BR /sys/include/ape ,
+where
+.IR cproc (1)
+looks first. Those C has for a program with no library
+.RB ( stddef.h ,
 .BR stdint.h ,
-.B limits.h
-and
-.BR float.h .
+.BR limits.h ,
+.BR float.h ...)
+are ape's own too, since Torch has no compiler's headers: their types
+are the ones clang gives, so a program is the same built by either.
+.I Readlink
+always fails
+.RB ( EINVAL ),
+since Torch has no links, and
+.I strsignal
+names a signal by the note that brings it.
 .PP
 A call that fails returns \-1 (or
 .BR NULL ,

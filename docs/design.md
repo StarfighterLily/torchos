@@ -247,7 +247,13 @@ Plan 9's: Dennis Ritchie's `cpp`, under the Plan 9 Foundation's MIT licence sinc
 variadic macros. It's built on Torch's own libc, which is near enough to Plan 9's that the difference is a page of
 glue in `ports/cpp` (its stdio's messages, `ctime`, `getwd`, `strncpy`, `strtok`, `atol`, and a `dirfstat` that
 allocates), unchanged otherwise. The owner's choice (2026-12-15) over writing a preprocessor, porting mcpp or ucpp,
-or finishing cproc's own.
+or finishing cproc's own. A program's headers are where Plan 9 kept them, which is where Plan 9's `cpp` already
+looks: Torch's own (`u.h`, `libc.h`, `fcall.h` and the libraries') in `/sys/include`, a machine's own in
+`/$objtype/include` (every image has both machines', as Plan 9's tree had every machine's), and ape's in `/sys/include/ape`, which the driver (`cproc`, its `config.h` in `ports/cproc`)
+puts first, so that a program from elsewhere compiles as it is; Torch has no compiler's headers, so ape has its own
+`stddef.h`, `stdarg.h`, `stdint.h`, `limits.h` and `float.h`, each type the one clang's give, which the host's builds
+use too. The libraries and start files go in `/$objtype/lib` when there's an `ld`. That Plan 9's `cpp` takes no `-o`
+and no `-` for its input, as the driver gives them, is a few lines in `ports/cpp`'s glue, not a change to the driver.
 
 ## 5. Left out on purpose
 

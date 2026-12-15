@@ -40,6 +40,7 @@ int	dup2(int, int);
 int	pipe(int[2]) __asm__("_ape_pipe");
 int	unlink(const char*);
 int	rmdir(const char*);
+ssize_t	readlink(const char*, char*, size_t);
 int	access(const char*, int);
 int	chdir(const char*) __asm__("_ape_chdir");
 char*	getcwd(char*, size_t);

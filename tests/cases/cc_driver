@@ -1,0 +1,65 @@
+# cc_driver: cproc, the C compiler's driver (N14, D18), running cpp, cproc-qbe and qbe for itself: -E, -emit-qbe,
+# -S, -o, -v and -x; what it defines; every header in /sys/include/ape and /sys/include through the compiler, with
+# static assertions that ape's freestanding ones (limits.h, stdint.h, stddef.h, float.h) say what the machine is;
+# cpp's -o and -; and what a failing pass and the missing assembler look like (a pass's process number is made N;
+# cproc kills the other passes when one fails, and whether each is still there to be killed is a race, so the lines
+# saying one was are left out).
+cmdline: root=rom nonet
+timeout: 120
+---
+cd /tmp
+cproc -dumpmachine
+echo 'torch __torch__ std __STDC__ __STDC_VERSION__ hosted __STDC_HOSTED__ lp64 __LP64__' >m.c
+echo '#ifdef __x86_64__' >>m.c
+echo 'machine x86_64' >>m.c
+echo '#endif' >>m.c
+echo '#ifdef __aarch64__' >>m.c
+echo 'machine aarch64' >>m.c
+echo '#endif' >>m.c
+cproc -E m.c
+cproc -E -DNAME=torch -o m.i m.c; echo $status; cat m.i
+cat m.c | cproc -E -x c -
+cpp m.c >m1.i; cpp -o m2.i m.c; cmp m1.i m2.i && echo cpp -o: same
+cat m.c | cpp -P -nostdinc -o m3.i -; cat m3.i
+echo '#include <stdio.h>' >hello.c
+echo '#include <string.h>' >>hello.c
+echo 'int main(int argc, char **argv) { printf("hello, %s\n", argc > 1 ? argv[1] : "world"); return strlen(argv[0]) > 99; }' >>hello.c
+cproc -S hello.c; echo $status
+cat hello.s
+cproc -emit-qbe hello.c; echo $status
+cat hello.qbe
+qbe hello.qbe | cmp - hello.s && echo qbe of hello.qbe: same
+cproc -v -S -o h2.s hello.c >[2=1] | awk '{ gsub(/ -D [^ ]*/, ""); print }'
+cmp hello.s h2.s && echo -o: same
+cproc -S -o - hello.c | cmp - hello.s && echo -o -: same
+ls /sys/include /sys/include/ape /sys/include/ape/sys /$objtype/include/bits
+echo '#include <assert.h>' >ape.c
+for(h in ctype dirent errno fcntl fenv float getopt inttypes iso646 limits locale math setjmp signal spawn stdalign) echo '#include <'^$h^'.h>' >>ape.c
+for(h in stdarg stdbool stddef stdint stdio stdlib stdnoreturn string strings time unistd wchar wctype sys/stat sys/types sys/wait) echo '#include <'^$h^'.h>' >>ape.c
+echo '_Static_assert(CHAR_BIT == 8 && SCHAR_MIN == -128 && UCHAR_MAX == 255, "char");' >>ape.c
+echo '_Static_assert((CHAR_MIN < 0) == ((char)-1 < 0) && CHAR_MAX == ((char)-1 < 0 ? 127 : 255), "char sign");' >>ape.c
+echo '_Static_assert(SHRT_MAX == 32767 && INT_MAX == 2147483647 && UINT_MAX == ~0u, "int");' >>ape.c
+echo '_Static_assert(LONG_MAX == INT64_MAX && ULONG_MAX == ~0ul && LLONG_MIN == -LLONG_MAX - 1, "long");' >>ape.c
+echo '_Static_assert(sizeof(int8_t) == 1 && sizeof(int16_t) == 2 && sizeof(int32_t) == 4 && sizeof(int64_t) == 8, "intN_t");' >>ape.c
+echo '_Static_assert(sizeof(intptr_t) == sizeof(void *) && sizeof(size_t) == sizeof(void *), "pointers");' >>ape.c
+echo '_Static_assert(SIZE_MAX == (size_t)-1 && UINTMAX_MAX == (uintmax_t)-1 && UINT64_C(1) << 63 > 0, "size");' >>ape.c
+echo '_Static_assert((WCHAR_MIN < 0) == ((wchar_t)-1 < 0) && sizeof(wchar_t) == 4, "wchar_t");' >>ape.c
+echo '_Static_assert(offsetof(struct { char c; long l; }, l) == 8 && alignof(max_align_t) == 16, "stddef");' >>ape.c
+echo '_Static_assert(FLT_MANT_DIG == 24 && DBL_MANT_DIG == 53 && FLT_RADIX == 2 && sizeof(va_list) >= 8, "float");' >>ape.c
+echo '_Static_assert(true && !false && sizeof(bool) == 1, "bool");' >>ape.c
+echo 'double dmax = DBL_MAX, deps = DBL_EPSILON, dmin = DBL_MIN; float flmax = FLT_MAX, fleps = FLT_EPSILON;' >>ape.c
+cproc -S ape.c; echo $status
+cproc -emit-qbe -o - ape.c | awk '/^export data .(dmax|deps|dmin|flmax|fleps) /'
+echo '#include <u.h>' >native.c
+for(h in libc fcall bio 9p thread regexp flate ip gfx fat) echo '#include <'^$h^'.h>' >>native.c
+echo 'void main(int argc, char **argv) { USED(argc); print("%s\n", argv[0]); exits(nil); }' >>native.c
+cproc -S native.c; echo $status
+echo 'int f(void) { return y; }' >bad.c
+cproc -S bad.c >[2=1] | awk '!/process signaled/ { gsub(/process [0-9]+/, "process N"); print }'
+ls bad.s
+cproc -S none.c >[2=1] | awk '!/process signaled/ { gsub(/process [0-9]+/, "process N"); print }'
+cproc -c hello.c >[2=1] | awk '!/process signaled/'
+ls hello.o
+cproc -S -o x.s hello.c m.c
+cproc -q hello.c
+exit

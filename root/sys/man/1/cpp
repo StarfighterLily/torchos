@@ -21,6 +21,9 @@ cpp \- the C preprocessor
 ] [
 .B -.
 ] [
+.B -o
+.I ofile
+] [
 .I file
 [
 .I ofile
@@ -31,7 +34,9 @@ cpp \- the C preprocessor
 is Plan 9's C preprocessor, Dennis Ritchie's: C99's, with its variadic
 macros. It reads the
 .I file
-(the standard input if there's none), follows its
+(the standard input if there's none, or it's
+.BR - ),
+follows its
 .BR #include s,
 expands its macros and keeps what its
 .BR #if s
@@ -44,17 +49,21 @@ lines saying where each part came from, for the compiler
 to read.
 .PP
 .B #include "file"
-is looked for in the directory of the file being read first;
+is looked for in the directory of the
+.I file
+named on the command line first;
 .B <file>
-and then the quoted kind in each
+and then the quoted kind in the directories of the environment
+variable
+.BR $include ,
+separated by blanks, then in each
 .B -I
 directory, in the order given, then in
 .B /$objtype/include
 and
-.BR /sys/include ,
-and then in the directories of the environment variable
-.BR $include ,
-separated by blanks.
+.BR /sys/include .
+A quoted name found in none of them is looked for last in the directory
+of the file that includes it.
 .TP
 .BI -D " name=def"
 Defines
@@ -67,6 +76,17 @@ it's 1.
 .TP
 .BI -U " name"
 Takes a definition away.
+.TP
+.BI -o " ofile"
+Writes to
+.IR ofile ,
+as
+.IR cproc (1)
+asks.
+.TP
+.B -nostdinc
+Is
+.BR -N .
 .TP
 .B -N
 Doesn't look in
@@ -91,11 +111,18 @@ wants instead.
 .PP
 .BR __FILE__ ,
 .BR __LINE__ ,
-.BR __DATE__ ,
-.B __TIME__
+.B __DATE__
 and
-.B __STDC__
+.B __TIME__
 are defined (the date and time are UTC);
+.B __STDC__
+isn't, unless a
+.B -D
+defines it, as
+.IR cproc (1)
+does, though no
+.B #define
+can;
 .B #error
 stops it, and
 .B #warning
@@ -115,11 +142,18 @@ built on
 .I libc
 with
 .BR ports/cpp 's
-glue and no change of its own
+glue and no change of its own; the glue takes
+.BR -o ,
+.B -
+and
+.B -nostdinc
+for
+.IR cproc (1)
 .SH DIAGNOSTICS
 Each message says the file and line. The exit status is
 .B errors
 if there were any.
 .SH SEE ALSO
+.IR cproc (1),
 .IR cproc-qbe (1),
 .IR qbe (1)

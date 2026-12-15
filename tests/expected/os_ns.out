@@ -151,6 +151,7 @@ usbether
 /
 % ls
 adm/
+arm64/
 bin/
 dev/
 env/
@@ -163,6 +164,7 @@ proc/
 srv/
 sys/
 tmp/
+x86_64/
 % unmount /lib /n
 % ls /n
 1/
@@ -228,6 +230,7 @@ ls: #p: mount/attach disallowed
       8
 % rc -c 'echo nomount >/proc/$pid/ctl; bind ''#c'' /n; bind /sys /n; ls /n; cat /proc/$pid/ctl'
 bind #c /n: mount/attach disallowed
+include/
 licence/
 man/
 pri 8
@@ -255,7 +258,7 @@ host/
 keys/
 lantern/
 seg/
-     13
+     15
 % bind '#p' /n
 % rc -c 'cd /n/1; unmount /n; cd ..; ls; cd ..; pwd; ls | wc -l'
 ash/
@@ -265,7 +268,7 @@ keys/
 lantern/
 seg/
 /
-     13
+     15
 % @{ bind -a '#p' /; ls -d /1 /../1; cd /; cd ..; ls -d 1 lib }
 /1/
 /../1/

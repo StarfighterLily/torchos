@@ -185,7 +185,8 @@ prints them: `mount -c '#s/tmp' /tmp`.
 | `/lib` | System files: `namespace`, `startup`, `motd`, `ndb/`, `font/`, `keyboard/` |
 | `/adm` | The machine's own state: `keys/` (Tinderbox's store), `timezone`, `log/` |
 | `/home` | The owner's files. One owner, so one home |
-| `/sys` | Sources (`/sys/src`) and manual pages (`/sys/man`) |
+| `/sys` | Sources (`/sys/src`), C's headers (`/sys/include`, ape's in `/sys/include/ape`: design.md, D18) and manual pages (`/sys/man`) |
+| `/x86_64`, `/arm64` | Each machine's own: `include/` (D18), the C headers that differ by machine. Plan 9's `/$objtype`; every image has both, as Plan 9's tree had every machine's, so a program can be compiled for the other |
 | `/dev`, `/proc`, `/srv`, `/env`, `/net` | Bindings (above) |
 | `/n` | Mount points: `/n/ash`, `/n/boot` (the EFI system partition), `/n/seg`, imports from other machines |
 | `/tmp` | A `ramfs`, emptied at each boot |

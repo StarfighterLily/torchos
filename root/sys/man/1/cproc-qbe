@@ -73,10 +73,8 @@ Writes there and not to the standard output.
 An error is a line with the file, line and column, and the exit status
 is 1.
 .SH SEE ALSO
+.IR cproc (1),
 .IR cpp (1),
 .IR qbe (1)
 .SH BUGS
-There's no
-.I cproc
-driver yet to run the three passes, nor an assembler or a linker on
-Torch to finish the job.
+There's no assembler or linker on Torch yet to finish the job.

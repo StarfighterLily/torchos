@@ -11,6 +11,7 @@ usage: export -s|-u [-n nsfile] [-r root]
 % import -u tcp!127.0.0.1!564 / /n/seg
 % ls /n/seg
 adm/
+arm64/
 bin/
 dev/
 env/
@@ -23,6 +24,7 @@ proc/
 srv/
 sys/
 tmp/
+x86_64/
 % cat /n/seg/dev/sysname; echo
 torch
 % cat /n/seg/proc/1/status | wc -l
@@ -51,6 +53,7 @@ y
 cat: /n/seg/nonesuch: file does not exist
 % ls /n/seg/tmp/../../../..
 adm/
+arm64/
 bin/
 dev/
 env/
@@ -63,6 +66,7 @@ proc/
 srv/
 sys/
 tmp/
+x86_64/
 % sleep 1000 & echo kill >/n/seg/proc/$apid/ctl; wait $apid; echo $status
 kill
 % ping -q -n 2 -i 10 127.0.0.1

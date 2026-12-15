@@ -292,6 +292,19 @@ unlink(const char *path)
 	return remove(path);
 }
 
+/* Torch has no symbolic links (design.md, §5): nothing is one, so readlink fails as POSIX says it does for a file that isn't */
+ssize_t
+readlink(const char *path, char *buf, size_t n)
+{
+	struct stat st;
+
+	(void)buf;
+	(void)n;
+	if(stat(path, &st) < 0)
+		return -1;
+	return _seterr(EINVAL);
+}
+
 int
 rmdir(const char *path)
 {

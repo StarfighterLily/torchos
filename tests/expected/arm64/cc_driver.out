@@ -1,0 +1,249 @@
+Torch arm64
+Torch: light it and see.
+% cd /tmp
+% cproc -dumpmachine
+aarch64-unknown-torch
+% echo 'torch __torch__ std __STDC__ __STDC_VERSION__ hosted __STDC_HOSTED__ lp64 __LP64__' >m.c
+% echo '#ifdef __x86_64__' >>m.c
+% echo 'machine x86_64' >>m.c
+% echo '#endif' >>m.c
+% echo '#ifdef __aarch64__' >>m.c
+% echo 'machine aarch64' >>m.c
+% echo '#endif' >>m.c
+% cproc -E m.c
+#line 1 "/tmp/m.c"
+torch 1 std 1 201710L hosted 1 lp64 1
+
+
+
+
+machine aarch64
+
+% cproc -E -DNAME=torch -o m.i m.c; echo $status; cat m.i
+
+#line 1 "/tmp/m.c"
+torch 1 std 1 201710L hosted 1 lp64 1
+
+
+
+
+machine aarch64
+
+% cat m.c | cproc -E -x c -
+#line 1 "/tmp/<stdin>"
+torch 1 std 1 201710L hosted 1 lp64 1
+
+
+
+
+machine aarch64
+
+% cpp m.c >m1.i; cpp -o m2.i m.c; cmp m1.i m2.i && echo cpp -o: same
+cpp -o: same
+% cat m.c | cpp -P -nostdinc -o m3.i -; cat m3.i
+torch __torch__ std __STDC__ __STDC_VERSION__ hosted __STDC_HOSTED__ lp64 __LP64__
+
+
+
+
+
+
+% echo '#include <stdio.h>' >hello.c
+% echo '#include <string.h>' >>hello.c
+% echo 'int main(int argc, char **argv) { printf("hello, %s\n", argc > 1 ? argv[1] : "world"); return strlen(argv[0]) > 99; }' >>hello.c
+% cproc -S hello.c; echo $status
+
+% cat hello.s
+.data
+.balign 1
+.Lstring.2:
+	.ascii "world\000"
+/* end data */
+
+.data
+.balign 1
+.Lstring.3:
+	.ascii "hello, %s\012\000"
+/* end data */
+
+.text
+.balign 16
+.globl main
+main:
+	hint	#34
+	stp	x29, x30, [sp, -32]!
+	mov	x29, sp
+	str	x19, [x29, 24]
+	cmp	w0, #1
+	bgt	.L2
+	mov	x19, x1
+	adrp	x1, .Lstring.2
+	add	x1, x1, #:lo12:.Lstring.2
+	b	.L3
+.L2:
+	mov	x0, #8
+	add	x0, x1, x0
+	mov	x19, x1
+	ldr	x1, [x0]
+.L3:
+	adrp	x0, .Lstring.3
+	add	x0, x0, #:lo12:.Lstring.3
+	bl	printf
+	mov	x1, x19
+	ldr	x0, [x1]
+	bl	strlen
+	cmp	x0, #99
+	cset	w0, hi
+	ldr	x19, [x29, 24]
+	ldp	x29, x30, [sp], 32
+	ret
+.type main, @function
+.size main, .-main
+/* end function main */
+
+.section .note.GNU-stack,"",@progbits
+% cproc -emit-qbe hello.c; echo $status
+
+% cat hello.qbe
+data $.Lstring.2 = align 1 { b "world\000", }
+data $.Lstring.3 = align 1 { b "hello, %s\012\000", }
+export
+function w $main(w %.1, l %.3) {
+@start.1
+	%.2 =l alloc4 4
+	storew %.1, %.2
+	%.4 =l alloc8 8
+	storel %.3, %.4
+@body.2
+	%.5 =w loadw %.2
+	%.6 =w csgtw %.5, 1
+	jnz %.6, @cond_true.3, @cond_false.4
+@cond_true.3
+	%.7 =l loadl %.4
+	%.8 =l add %.7, 8
+	%.9 =l loadl %.8
+	jmp @cond_join.5
+@cond_false.4
+@cond_join.5
+	%.10 =l phi @cond_true.3 %.9, @cond_false.4 $.Lstring.2
+	%.11 =w call extern $printf(l $.Lstring.3, ..., l %.10)
+	%.12 =l loadl %.4
+	%.13 =l extsw 0
+	%.14 =l mul %.13, 8
+	%.15 =l add %.12, %.14
+	%.16 =l loadl %.15
+	%.17 =l call extern $strlen(l %.16)
+	%.18 =l extsw 99
+	%.19 =w cugtl %.17, %.18
+	ret %.19
+}
+% qbe hello.qbe | cmp - hello.s && echo qbe of hello.qbe: same
+qbe of hello.qbe: same
+% cproc -v -S -o h2.s hello.c >[2=1] | awk '{ gsub(/ -D [^ ]*/, ""); print }'
+cproc: spawning cpp -I /sys/include/ape hello.c
+cproc: spawning cproc-qbe -t aarch64 -
+cproc: spawning qbe -t arm64 -o h2.s -
+% cmp hello.s h2.s && echo -o: same
+-o: same
+% cproc -S -o - hello.c | cmp - hello.s && echo -o -: same
+-o -: same
+% ls /sys/include /sys/include/ape /sys/include/ape/sys /$objtype/include/bits
+/sys/include:
+9p.h
+ape/
+bio.h
+fat.h
+fcall.h
+flate.h
+gfx.h
+ip.h
+libc.h
+regexp.h
+thread.h
+u.h
+/sys/include/ape:
+assert.h
+ctype.h
+dirent.h
+errno.h
+fcntl.h
+fenv.h
+float.h
+getopt.h
+inttypes.h
+iso646.h
+limits.h
+locale.h
+math.h
+setjmp.h
+signal.h
+spawn.h
+stdalign.h
+stdarg.h
+stdbool.h
+stddef.h
+stdint.h
+stdio.h
+stdlib.h
+stdnoreturn.h
+string.h
+strings.h
+sys/
+time.h
+unistd.h
+wchar.h
+wctype.h
+/sys/include/ape/sys:
+stat.h
+types.h
+wait.h
+/arm64/include/bits:
+fenv.h
+% echo '#include <assert.h>' >ape.c
+% for(h in ctype dirent errno fcntl fenv float getopt inttypes iso646 limits locale math setjmp signal spawn stdalign) echo '#include <'^$h^'.h>' >>ape.c
+% for(h in stdarg stdbool stddef stdint stdio stdlib stdnoreturn string strings time unistd wchar wctype sys/stat sys/types sys/wait) echo '#include <'^$h^'.h>' >>ape.c
+% echo '_Static_assert(CHAR_BIT == 8 && SCHAR_MIN == -128 && UCHAR_MAX == 255, "char");' >>ape.c
+% echo '_Static_assert((CHAR_MIN < 0) == ((char)-1 < 0) && CHAR_MAX == ((char)-1 < 0 ? 127 : 255), "char sign");' >>ape.c
+% echo '_Static_assert(SHRT_MAX == 32767 && INT_MAX == 2147483647 && UINT_MAX == ~0u, "int");' >>ape.c
+% echo '_Static_assert(LONG_MAX == INT64_MAX && ULONG_MAX == ~0ul && LLONG_MIN == -LLONG_MAX - 1, "long");' >>ape.c
+% echo '_Static_assert(sizeof(int8_t) == 1 && sizeof(int16_t) == 2 && sizeof(int32_t) == 4 && sizeof(int64_t) == 8, "intN_t");' >>ape.c
+% echo '_Static_assert(sizeof(intptr_t) == sizeof(void *) && sizeof(size_t) == sizeof(void *), "pointers");' >>ape.c
+% echo '_Static_assert(SIZE_MAX == (size_t)-1 && UINTMAX_MAX == (uintmax_t)-1 && UINT64_C(1) << 63 > 0, "size");' >>ape.c
+% echo '_Static_assert((WCHAR_MIN < 0) == ((wchar_t)-1 < 0) && sizeof(wchar_t) == 4, "wchar_t");' >>ape.c
+% echo '_Static_assert(offsetof(struct { char c; long l; }, l) == 8 && alignof(max_align_t) == 16, "stddef");' >>ape.c
+% echo '_Static_assert(FLT_MANT_DIG == 24 && DBL_MANT_DIG == 53 && FLT_RADIX == 2 && sizeof(va_list) >= 8, "float");' >>ape.c
+% echo '_Static_assert(true && !false && sizeof(bool) == 1, "bool");' >>ape.c
+% echo 'double dmax = DBL_MAX, deps = DBL_EPSILON, dmin = DBL_MIN; float flmax = FLT_MAX, fleps = FLT_EPSILON;' >>ape.c
+% cproc -S ape.c; echo $status
+
+% cproc -emit-qbe -o - ape.c | awk '/^export data .(dmax|deps|dmin|flmax|fleps) /'
+export data $dmax = align 8 { d d_1.7976931348623157e+308, }
+export data $deps = align 8 { d d_2.2204460492503131e-16, }
+export data $dmin = align 8 { d d_2.2250738585072014e-308, }
+export data $flmax = align 4 { s s_3.4028234699999998e+38, }
+export data $fleps = align 4 { s s_1.1920929000000001e-07, }
+% echo '#include <u.h>' >native.c
+% for(h in libc fcall bio 9p thread regexp flate ip gfx fat) echo '#include <'^$h^'.h>' >>native.c
+% echo 'void main(int argc, char **argv) { USED(argc); print("%s\n", argv[0]); exits(nil); }' >>native.c
+% cproc -S native.c; echo $status
+
+% echo 'int f(void) { return y; }' >bad.c
+% cproc -S bad.c >[2=1] | awk '!/process signaled/ { gsub(/process [0-9]+/, "process N"); print }'
+/tmp/bad.c:1:22: error: undeclared identifier: y
+cproc: compile: process N exited with status 1
+% ls bad.s
+ls: bad.s: file does not exist
+% cproc -S none.c >[2=1] | awk '!/process signaled/ { gsub(/process [0-9]+/, "process N"); print }'
+cpp: Can't open input file none.c
+cproc: preprocess: process N exited with status 1
+% cproc -c hello.c >[2=1] | awk '!/process signaled/'
+cproc: assemble: spawn "as": file does not exist
+% ls hello.o
+ls: hello.o: file does not exist
+% cproc -S -o x.s hello.c m.c
+cproc: cannot specify -o with multiple input files without linking
+usage: cproc [-c|-S|-E] [-D name[=value]] [-U name] [-s] [-g] [-o output] input...
+% cproc -q hello.c
+cproc: unknown option '-q'
+usage: cproc [-c|-S|-E] [-D name[=value]] [-U name] [-s] [-g] [-o output] input...
+% exit

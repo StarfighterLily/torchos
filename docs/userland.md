@@ -186,8 +186,8 @@ the PC. Native Torch aims higher, last (roadmap N14):
    the three passes, `cpp`, `cproc-qbe` and `qbe`, each run by hand; the last two write the same, byte for byte, as
    the host's builds of the same sources (QBE's with Torch's `qsort`, whose ties decide what it spills), and QBE's
    and cproc's own test suites pass on Torch (`cc_suites`).
-   Owed: cproc's driver (which needs `posix_spawn`, now in `ape`, and the headers' places on Torch). QBE writes
-   assembly, so Torch also needs:
+   cproc's driver, `cproc`, runs them for a C file as far as assembly (`-S`), with the headers in `/sys/include` and
+   ape's in `/sys/include/ape` (D18). QBE writes assembly, so Torch also needs:
 2. **`as` and `ld`**: an assembler for the subset of GNU syntax QBE and Torch's own assembly use, and a static ELF
    linker. Torch on Flare's `as` is the model: two passes, streaming, the same bytes as the host's tools (checked byte
    for byte, as M9 checked `as` against `flare -o`).

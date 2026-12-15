@@ -21,7 +21,7 @@ What was done, what was found, and what moved, milestone by milestone, newest la
 | N11 AArch64 | **Done**: QEMU's `virt` by UEFI (Limine on EDK2) and as a Linux Image (`-kernel`, from EL2 too), 1 and 4 CPUs, GICv2 and v3; every case passes there or is skipped saying why; MSI by the GICv3's ITS or a GICv2m frame; BARs placed on the Linux path. `torture all` at 4 CPUs; x86-64 unchanged in VirtualBox (BIOS, EFI). **Owed**: bridges' windows and spin-table on the Linux path; an indirect ITS device table; LPIs to CPUs other than the first |
 | N12 The phone | **Deferred** until a phone that unlocks and enters AArch64: none of the three on hand does ([hw/phones.md](hw/phones.md)). Rehearsed in QEMU meanwhile (roadmap.md, N12) |
 | N13 Pairing, Ash, audio, TLS | **Built**: Monocypher and `libsec` (Noise XX and KK, checked against cacophony's vectors); `tinderbox` (its key sealed under a passphrase, Argon2id), `pair`, `seal`, sealed `import`/`export`, `carry` (status, interrupts); two VMs paired, and the laptop with a VM for real ([hw/laptop.md](hw/laptop.md), run 5); Ash (the arena, the index, `snap`, `serve`, `yesterday`, `prune`, remote snapshots; a month of daily snapshots, `ash_month`), between real machines (run 7); `cron`; `#A` (HDA, AC'97, virtio-sound; the laptop's HDA for real, run 6), `play`; TLS by BearSSL, `hget https://`; `ape`, `libm`, `awk`, Lua. **Owed**: Ash on the laptop's own disk with the nightly snapshot from `/adm/cron` (the owner's to try); finding peers by broadcast; `carry`'s window |
-| N14 Building Torch on Torch | **Begun**: the C compiler's passes on Torch (D18): Plan 9's `cpp`, `cproc-qbe` and `qbe`, the last two the same byte for byte as the host's builds, and QBE's and cproc's own test suites passing there (`cc_suites`); `scanf`, `posix_spawn` and `FD_CLOEXEC` in `ape`. **Owed**: cproc's driver and the headers' places on Torch; `as`; `ld`; the userland rebuilt on Torch byte for byte; the kernel; `ec` |
+| N14 Building Torch on Torch | **Begun**: the C compiler's passes on Torch (D18): Plan 9's `cpp`, `cproc-qbe` and `qbe`, the last two the same byte for byte as the host's builds, and QBE's and cproc's own test suites passing there (`cc_suites`); `scanf`, `posix_spawn` and `FD_CLOEXEC` in `ape`; `cproc`, the driver, as far as `-S`, with the headers in `/sys/include`, `/sys/include/ape` and `/$objtype/include`, ape's freestanding ones its own. **Owed**: `as`; `ld` (and the libraries in `/$objtype/lib`); the userland rebuilt on Torch byte for byte; the kernel; `ec` |
 
 ## 2026-11-16: N0, and the first part of N1
 
@@ -3680,3 +3680,75 @@ N14's driver: cproc's `driver.c` on `ape` (its `posix_spawn` and `FD_CLOEXEC` ar
 clang headers. Plan 9's `cpp` defines only `__STDC__`: the driver passes `__STDC_VERSION__`, `__STDC_HOSTED__` and the
 machine's (`__x86_64__`, `__LP64__`...), as cproc's `configure` does, but not `-undef`, which Plan 9's refuses. libc's
 `u.h` and `libc.h` already go through `cproc-qbe` (tried on the host). Then `as`, then `ld`.
+
+## 2026-12-15: N14, cproc's driver and the headers on Torch
+
+### Done
+
+- **`/bin/cproc`**, cproc's `driver.c` built unchanged on `ape`, with `ports/cproc/config.h`, what cproc's
+  `configure` would write for Torch: `cpp`, `cproc-qbe` and `qbe` as the passes, `as` and `ld` after them,
+  configure's definitions for x86-64 or AArch64 and LP64, and `__torch__`, `__STDC__`, `__STDC_VERSION__`
+  (`201710L`), `__STDC_HOSTED__`, `__STDC_NO_THREADS__`. `-E`, `-emit-qbe` and `-S` work; `-c` says
+  `spawn "as": file does not exist`. cproc(1).
+- **Where a C program's headers are** (D18, files.md): Torch's in `/sys/include` (libc's `u.h`, `libc.h`,
+  `fcall.h`, and the libraries' that stand alone: `bio.h 9p.h thread.h regexp.h flate.h ip.h gfx.h fat.h`), ape's in
+  `/sys/include/ape`, which the driver gives `cpp` first, and a machine's own in `/$objtype/include` (musl's
+  `bits/fenv.h`, which ape's `fenv.h` wants). Plan 9's `cpp` already looked in `/$objtype/include` and `/sys/include`.
+  Every image has both `/x86_64` and `/arm64`, as Plan 9's tree had every machine's: with only its own, `/` would
+  read differently on each machine, and five cases (`os_boot` among them, re-recorded for each new program) would
+  need a second transcript. `mkroot.py` takes `dest=path` to put them there.
+- **ape's own freestanding headers**, since Torch has no compiler's: `stddef.h`, `stdarg.h`, `stdint.h`, `stdbool.h`,
+  `limits.h` (with `PATH_MAX`), `float.h`, `stdalign.h`, `stdnoreturn.h`, `iso646.h`, each type the one clang's
+  give. The host's builds use them too. **ape**: `strsignal` (a signal's note), `readlink` (always `EINVAL`: no
+  links), and `posix_spawn` finds a missing program before it forks, so the caller is told, as glibc's and musl's do.
+- **cpp's glue** (`ports/cpp/plan9.c`) wraps its `main` to take the driver's `-o FILE`, `-` and `-nostdinc`.
+- `cc_driver` (both machines): the driver's options, what it defines, every header in `/sys/include/ape` and
+  `/sys/include` through the compiler, static assertions that ape's `limits.h`, `stdint.h`, `stddef.h` and `float.h`
+  say what the machine is (`char` and `wchar_t` unsigned on AArch64), and its failures. `guide_cc` and section 16 of
+  the user's guide; cpp(1), cproc-qbe(1), qbe(1), ape(2).
+
+### Found
+
+- **ape's headers against clang's**: every source built on ape (ape, Lua, awk, QBE, cproc, 400 of musl's) compiled
+  with ape's new headers and with clang's, on both machines: 546 objects, all the same bytes. The one left,
+  `driver.c`, doesn't compile with clang's (no `PATH_MAX`).
+- **Plan 9's `cpp` defines no `__STDC__`**: the name is only marked as one `#define` can't change, so `#ifdef
+  __STDC__` was false and `__STDC__` came through as itself. The last entry said it was defined, and cpp(1) did too.
+  `-D` doesn't check the mark, so the driver gives `__STDC__=1`.
+- cpp(1) had the search order wrong: `$include`'s directories come before the `-I` ones (cpp puts them in its list
+  first), and a quoted name is looked for first in the directory of the file named on the command line, and only
+  last in the including file's.
+- `-I` directories are searched after `/sys/include/ape`, the driver's own `-I`, since Plan 9's `cpp` searches its
+  `-I`s in the order given: a program can't have its own header with a C header's name (cproc(1) BUGS).
+- When a pass fails, cproc kills the others and reports each it killed (`process signaled`); which are still there to
+  be killed is a race, so the case leaves those lines out. That's cproc's own behaviour, the same on Linux.
+- `sec.h` and `usb.h` include another library's header (`monocypher.h`, the kernel's `desc.h`), so they aren't in
+  `/sys/include` yet.
+- A case's typed line is at most 240 bytes (`torchrun.py` says so before it boots).
+- `root.tar` isn't made again when only its recipe in the Makefile changes (no rule depends on the Makefile): after
+  changing what `mkroot.py` is given, remove `build/ARCH/root.tar`. AArch64's kept the old tree so, and its cases
+  failed for that alone.
+- `hearth_files` failed once on AArch64, its output ending at `% e` of the last line, after `detach main`; it passed
+  three times alone after. Not looked into further.
+- `sd_bcache` (UEFI, a kernel self-test, the kernel unchanged here) failed once in the last `test-all`, its
+  `block 151: disk is read-only` line missing; it passed three times alone.
+
+### Results
+
+- Before: `test-all` 302 passed, 0 failed, 14 skipped; `make guide` 60 blocks, 0 problems.
+- At the end: `test-all` 303 passed, 1 failed (`sd_bcache`, above), 14 skipped; `make test ARCH=arm64` every case
+  passing (`hearth_files` once not, above), `cc_driver` and `guide_cc` among them; `make guide` 61 blocks, 0
+  problems; in VirtualBox (BIOS and EFI) `cc_driver` and `guide_cc`. The whole `test-vbox` not run: no driver or
+  kernel code changed.
+- Re-recorded, each diff read: `os_boot`, `os_rc` (`/bin` has `cproc`, 94 to 95), `os_ns`, `os_calls`,
+  `files_kernel`, `net_export`, `root_hearth`, `guide_look` (`/` has `arm64/` and `x86_64/`, `/sys` has `include/`),
+  AArch64's `os_calls` and `os_ns` the same; `guide_cc` (`cproc -S`). New: `cc_driver`, and AArch64's.
+- New code: ape's headers 300 lines, `lib/ape` 41, `ports/cproc/config.h` 56, `ports/cpp/plan9.c` 48,
+  `tools/mkroot.py` 12. The kernel unchanged: `port/` 28,357 of 30,000.
+
+### Next
+
+`as`: an assembler for what QBE writes (and then Torch's own `.S` files), for x86-64 and AArch64, two passes,
+writing ELF objects the same byte for byte as `llvm-mc`'s for the same input (or as close as can be shown to be
+equivalent: section order, symbol order). Then `ld`, and libc, ape and the libraries with their start files in
+`/$objtype/lib`, so that `cproc hello.c` makes a program.

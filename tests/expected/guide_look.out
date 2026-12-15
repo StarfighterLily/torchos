@@ -4,6 +4,7 @@ Torch: light it and see.
 hello world
 % ls /
 adm/
+arm64/
 bin/
 dev/
 env/
@@ -16,6 +17,7 @@ proc/
 srv/
 sys/
 tmp/
+x86_64/
 % cat /lib/motd
 Torch: light it and see.
 % pwd

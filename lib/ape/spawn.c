@@ -2,14 +2,17 @@
  * spawn.c: posix_spawn and its file actions, by fork and exec. The
  * actions are a list the child walks before it execs; an action or exec
  * that fails there ends the child with status 127, as POSIX allows when
- * the failure is found after posix_spawn has returned. Errors are
- * returned, not put in errno.
+ * the failure is found after posix_spawn has returned. A program that
+ * isn't there, or can't be run, is found before the fork, so that the
+ * caller is told so, as glibc's and musl's posix_spawn tell it. Errors
+ * are returned, not put in errno.
  */
 #include <spawn.h>
 #include <fcntl.h>
 #include <unistd.h>
 #include <stdlib.h>
 #include <string.h>
+#include <stdio.h>
 #include <errno.h>
 
 enum {
@@ -164,7 +167,15 @@ static int
 spawn(pid_t *pidp, const char *path, const posix_spawn_file_actions_t *fa, char *const argv[], int search)
 {
 	pid_t pid;
+	char buf[1024];
 
+	/* where execvp looks: a name with no slash is /bin's */
+	if(search && strchr(path, '/') == NULL){
+		snprintf(buf, sizeof buf, "/bin/%s", path);
+		if(access(buf, X_OK) < 0)
+			return errno;
+	}else if(access(path, X_OK) < 0)
+		return errno;
 	pid = fork();
 	if(pid < 0)
 		return errno;

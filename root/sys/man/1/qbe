@@ -57,5 +57,6 @@ Writes there and not to the standard output.
 .SH DIAGNOSTICS
 A message with the file and line, and the exit status 1.
 .SH SEE ALSO
+.IR cproc (1),
 .IR cpp (1),
 .IR cproc-qbe (1)

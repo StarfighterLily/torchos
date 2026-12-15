@@ -35,5 +35,6 @@ char*	strtok_r(char*, const char*, char**);
 char*	strdup(const char*);
 char*	strndup(const char*, size_t);
 char*	strerror(int);
+char*	strsignal(int);
 
 #endif

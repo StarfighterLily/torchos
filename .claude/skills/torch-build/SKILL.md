@@ -13,6 +13,8 @@ Run from the repository root. `make` on this host is `mingw32-make`, LLVM-MinGW'
 
 ```
 mingw32-make                        # kernel, root.tar, torch.img, disk.img; warnings are errors
+                                    # (no rule depends on the Makefile: after changing what a recipe is given,
+                                    # mkroot.py's arguments say, remove build/ARCH/root.tar or the old one stays)
 mingw32-make test                   # every case in tests/cases, QEMU, BIOS, 4 at a time (about 10 s)
 mingw32-make test ONLY=trap_        # one case, or every case with that prefix
 mingw32-make test-all               # BIOS and UEFI: required before a change is called done

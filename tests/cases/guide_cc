@@ -1,5 +1,5 @@
 # guide_cc: the user's guide's C on Torch (docs/userguide/users guide.md, section 16): the compiler's three passes in
-# a pipe, cpp's output, QBE's language, the assembly; and what an error looks like. The guide quotes this transcript;
+# a pipe, cpp's output, QBE's language, the assembly; what an error looks like; and cproc, the driver that runs them. The guide quotes this transcript;
 # tools/guidecheck.py checks that it still does. Change the guide with it.
 cmdline: root=rom nonet
 ---
@@ -11,4 +11,6 @@ cpp twice.c | cproc-qbe
 cpp twice.c | cproc-qbe | qbe
 echo 'int f(void) { return y; }' >bad.c
 cpp bad.c | cproc-qbe; echo $status
+cproc -S twice.c
+cat twice.s
 exit

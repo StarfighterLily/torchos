@@ -160,6 +160,7 @@ A command is a program's name, then its arguments, with spaces between:
 hello world
 % ls /
 adm/
+arm64/
 bin/
 dev/
 env/
@@ -172,6 +173,7 @@ proc/
 srv/
 sys/
 tmp/
+x86_64/
 % cat /lib/motd
 Torch: light it and see.
 ```
@@ -224,7 +226,8 @@ usbether
 | `/srv` | Connections to file servers, posted for others to use (section 10) |
 | `/n` | Places to attach things: `/n/boot` (the boot partition), `/n/ash` (snapshots), `/n/lantern` (windows) |
 | `/mnt` | Used by `carry` (section 15) |
-| `/sys` | `man` (the manual) and `licence` (the licences of the parts Torch didn't write) |
+| `/sys` | `man` (the manual), `include` (C's headers, section 16) and `licence` (the licences of the parts Torch didn't write) |
+| `/arm64`, `/x86_64` | The C headers that differ by machine, a directory for each kind of machine Torch runs on |
 
 On the live system, everything but `/tmp` is part of the read-only boot image:
 
@@ -261,7 +264,7 @@ The ones you'll use, by what they're for:
 | Your machines | `pair`, `import`, `export`, `carry`, `seal`, `tinderbox` |
 | Screen and sound | `lantern` (windows), `clock`, `img`, `screenshot`, `play` |
 | The machine | `pci`, `power`, `usb/probe` |
-| C (section 16) | `cpp`, `cproc-qbe`, `qbe`: the compiler's passes, as yet without an assembler or linker |
+| C (section 16) | `cproc`, which runs the compiler's passes `cpp`, `cproc-qbe` and `qbe`, as yet without an assembler or linker |
 
 The rest are started by the system (`init`, `cs`, `dns`, `timesync`, the `usb/` drivers) or are there for the tests
 (`calls`, `fcalls`, `mcalls`, `count`, `fault`, `heap`, `notes`, `threads`, `spin`, `torture`, `replay`, `keys`,
@@ -1767,8 +1770,29 @@ A mistake is a message with the file, line and column. A pipe's `$status` is eac
 |1
 ```
 
-What isn't there yet is the rest: the `cproc` driver that runs the passes for you, the assembler and the linker that
-make a program of the assembly, and then Ember, the language Torch on Flare was written in. Meanwhile:
+`cproc` runs the passes for you, as `cc` does elsewhere. `-S` stops at assembly, in a file named after the C file
+with `.s` in place of `.c`; `-E` stops after the preprocessor, and `-emit-qbe` after the compiler:
+
+<!-- transcript: guide_cc -->
+```
+% cproc -S twice.c
+% cat twice.s
+.text
+.balign 16
+.globl twice
+twice:
+	endbr64
+	imull $2, %edi, %eax
+	ret
+...
+```
+
+Its headers are in `/sys/include`: Torch's own, `u.h` and `libc.h` and the libraries', and in `/sys/include/ape`
+C's and POSIX's (`stdio.h`, `string.h`, `stdint.h`...), which it looks in first, so a program written for another
+system's C compiles as it is. `cproc -v` shows each pass it runs. cproc(1) says the rest.
+
+What isn't there yet is the assembler and the linker that make a program of the assembly (`cproc -c` says
+`spawn "as": file does not exist`), and then Ember, the language Torch on Flare was written in. Meanwhile:
 
 **On Torch**, write scripts in rc (section 5), awk or Lua (section 6). Lua is a complete language, with files
 (`io.open`), other programs (`io.popen`, `os.execute`) and its whole standard library.
@@ -1809,7 +1833,7 @@ libraries' manual pages are section 2 (`/sys/man/2`), and [userland.md](../userl
 directory to Torch at `/n/host`: copy `build/x86_64/root/bin/NAME` there and run `/n/host/NAME`.
 
 **Programs from elsewhere** are built against `ape`, a POSIX layer over Torch's library, with no changes to their
-source: that's how awk, Lua, `qbe` and `cproc-qbe` came. ape(2) says what it has; it has no `mmap`, sockets or `select`
+source: that's how awk, Lua, `qbe`, `cproc-qbe` and `cproc` came. ape(2) says what it has; it has no `mmap`, sockets or `select`
 yet.
 
 ## 17. How Torch differs, for Linux users
@@ -1852,7 +1876,7 @@ shape (files, processes, a shell, pipes, small programs that do one thing); what
 | `vi`, `nano` | `ed`; text in Lantern's windows can be edited in place |
 | `man ls` | `cat /sys/man/1/ls` for now |
 | `python`, `perl` | `lua`, `awk` |
-| `gcc` | Programs are built on the host; on Torch, `cpp`, `cproc-qbe` and `qbe` make assembly, and there's no assembler or linker yet |
+| `gcc` | Programs are built on the host; on Torch, `cproc -S` makes assembly, and there's no assembler or linker yet |
 | `shutdown -h now`, `reboot` | `exit` at the console, `power off`, `power reboot` |
 
 ### What Torch doesn't have, on purpose
@@ -1865,8 +1889,8 @@ shape (files, processes, a shell, pipes, small programs that do one thing); what
 
 ### What it doesn't have yet
 
-`grep`, `sed`, `sort` and the other text tools (section 6); `man`; a whole C compiler on Torch (its driver, an
-assembler and a linker); rc's here documents, `<{}` and functions given to children; a start-up file for rc; time zones (everything is UTC); keyboard layouts other than
+`grep`, `sed`, `sort` and the other text tools (section 6); `man`; a whole C compiler on Torch (an assembler
+and a linker); rc's here documents, `<{}` and functions given to children; a start-up file for rc; time zones (everything is UTC); keyboard layouts other than
 the US one; a shell on a second serial line; machines finding each other on the network; IPv6; TLS 1.3; NVMe disks;
 Wi-Fi. [roadmap.md](../roadmap.md) and [the log](../log.md) say what's next.
 

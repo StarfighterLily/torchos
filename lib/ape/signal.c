@@ -162,6 +162,19 @@ kill(pid_t pid, int sig)
 	return 0;
 }
 
+/* a signal's name is the note that brings it, as a Torch user sees it */
+char*
+strsignal(int sig)
+{
+	static char unknown[32];
+	char *n;
+
+	if((n = noteof(sig)) != NULL)
+		return n;
+	snprintf(unknown, sizeof unknown, "signal %d", sig);
+	return unknown;
+}
+
 int sigemptyset(sigset_t *s) { *s = 0; return 0; }
 int sigfillset(sigset_t *s) { *s = ~0UL; return 0; }
 int sigaddset(sigset_t *s, int sig) { *s |= 1UL << sig; return 0; }

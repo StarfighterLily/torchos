@@ -34,4 +34,18 @@ twice:
 % cpp bad.c | cproc-qbe; echo $status
 /tmp/bad.c:1:22: error: undeclared identifier: y
 |1
+% cproc -S twice.c
+% cat twice.s
+.text
+.balign 16
+.globl twice
+twice:
+	endbr64
+	imull $2, %edi, %eax
+	ret
+.type twice, @function
+.size twice, .-twice
+/* end function twice */
+
+.section .note.GNU-stack,"",@progbits
 % exit

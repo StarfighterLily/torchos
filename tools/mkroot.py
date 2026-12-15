@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """mkroot.py: a directory tree to root.tar, the boot image (#R).
 
-    python tools/mkroot.py [--objcopy llvm-objcopy] out.tar dir [dir ...]
+    python tools/mkroot.py [--objcopy llvm-objcopy] out.tar dir|dest=path ...
 
-Later directories overlay earlier ones. With --objcopy, the programs in bin/
+Later directories overlay earlier ones. dest=path puts a file, or a directory's
+tree, at dest in the archive instead (sys/include=lib/libbio/bio.h: the
+headers kept beside their libraries' sources). With --objcopy, the programs in bin/
 go in without their debug information (llvm-objcopy --strip-debug; their
 symbols stay): the copies the build keeps have it, for llvm-symbolizer and
 lldb, and the image is a third of the size, so that two root.tars fit in a
@@ -48,12 +50,22 @@ def main():
     for d in STANDARD:
         entries[d] = None
     for top in args[1:]:
+        prefix = ""
+        dest, eq, src = top.partition("=")
+        if eq:
+            parts = dest.split("/")
+            for i in range(1, len(parts) + 1):
+                entries.setdefault("/".join(parts[:i]), None)
+            if os.path.isfile(src):
+                entries[f"{dest}/{os.path.basename(src)}"] = src
+                continue
+            top, prefix = src, dest + "/"
         for dirpath, dirnames, filenames in os.walk(top):
             rel = os.path.relpath(dirpath, top).replace("\\", "/")
             if rel != ".":
-                entries.setdefault(rel, None)
+                entries.setdefault(prefix + rel, None)
             for name in filenames:
-                entries[name if rel == "." else f"{rel}/{name}"] = os.path.join(dirpath, name)
+                entries[prefix + (name if rel == "." else f"{rel}/{name}")] = os.path.join(dirpath, name)
 
     with tarfile.open(args[0], "w", format=tarfile.USTAR_FORMAT) as tar:
         for path in sorted(entries):
