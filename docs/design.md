@@ -225,6 +225,19 @@ stub, virtio devices and an exit device for tests, and emulates AArch64. Virtual
 Intel Ethernet, HDA, its own firmware), so every milestone that touches hardware is checked there too before real
 hardware ([build.md](build.md)).
 
+**D17. Ports go through `ape`; numbers come from musl and David Gay.** Programs written elsewhere (awk, Lua, and
+cproc and QBE in N14) are built unchanged against `ape`, a POSIX subset over libc ([userland.md](userland.md),
+"Libraries"), rather than libc being made POSIX. Its headers give each name whose meaning differs from libc's
+(`open`, `stat`, `dup`, `wait`, `sleep`, `gmtime`), and each call that can fail, since POSIX's set `errno` where
+libc's leave only the error string (`read`, `close`, `remove`), another symbol by an asm label, so a port's `open` is
+ape's and libc's own callers keep theirs, and the two link into one program. Floating point is ape's and libm's alone: libc's
+`print` stays integer, as every program but the ports needs. The math library is musl's (1.2.6, MIT: its double and
+float functions and `fenv`), not written here, because getting the last bit right is a project of its own;
+`printf`'s `%e %f %g` and `strtod` are David Gay's `dtoa.c` (netlib, permissive), which rounds correctly both ways,
+as Plan 9, the BSDs and Python use it. awk's grammar is made at build time by Berkeley yacc (byacc, public domain),
+built for the host by the build itself. All the owner's choices (2026-12-14) over FreeBSD's msun, musl's own conversions
+and code of our own.
+
 ## 5. Left out on purpose
 
 | Not in Torch | Instead |

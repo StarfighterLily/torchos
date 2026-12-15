@@ -73,13 +73,13 @@ torchos/
   docs/            these documents; docs/hw/ per-machine bring-up logs
   original docs/   Flare's documents, for reference
   kernel/          port/ x86_64/ arm64/ drivers/ include/ ([kernel.md](kernel.md))
-  lib/             libc libbio libregexp libthread lib9p libhearth libgfx libip libusb libsec libflate ape
+  lib/             libc libbio libregexp libthread lib9p libhearth libgfx libip libusb libsec libflate ape libm
   cmd/             one directory or file per program: rc/ init/ ls.c ... lantern/ ip/ usb/ ash/
   root/            files for the system image as they are: lib/namespace lib/startup lib/motd lib/ndb/ lib/font/ sys/man/
   tools/           host programs: hearth/ (mkhearth hearthck, and the host's side of Hearth's shared code) mkroot mklimine mksyms
                    hosttest.py (with fatck regexpgen flatecheck gfxcheck progcheck) hostlib/ u9srv.py netlog.py netpeer.py mktlscerts.py torchrun.py vbox.py
   tests/           cases/ expected/ host/ (unit tests built for the host) data/ tls/ (the TLS tests' certificates)
-  third_party/     limine/ monocypher/ bearssl/ uacpi/ lodepng/ fonts/ (each with VERSION and LICENSE)
+  third_party/     limine/ monocypher/ bearssl/ uacpi/ fonts/ cacert/ musl/ dtoa/ lua/ awk/ byacc/ (README: versions, sums, licences)
   Makefile         top level; mk/*.mk per architecture and per part
 ```
 
@@ -92,6 +92,13 @@ information (`tools/mkroot.py --objcopy`: `llvm-objcopy --strip-debug`, their sy
 `build/ARCH/root/bin/` keep it, for `llvm-symbolizer` and `lldb`. It's two thirds of them, and without it two
 `root.tar`s fit in a small disk's 40 MB ESP, as replacing one there needs (`disk_boot`). `tools/mkar.py` makes `libc.a` and `libbio.a` afresh
 each time. Manual pages are plain files in `root/sys/man/N/`.
+
+The ports (`lua`, `awk`; [userland.md](userland.md), "ape") are built from `third_party/` unchanged and with its
+warnings off (`-w`), against `lib/ape/include` rather than libc's headers, into `build/ARCH/ports/NAME/`, and linked
+with `--wrap=main` and `libape.a`, `libm.a` (musl's mathematics, built with `lib/libm/`'s headers in place of musl's
+internal ones) and `libc.a`. awk's parser is made on the host: `tools/mkawk.py` runs byacc (built from
+`third_party/byacc` by the host's clang into `build/hearth/byacc`) on `awkgram.y`, and builds and runs awk's own
+`maketab` for `proctab.c`, into `build/ARCH/gen/awk/`.
 
 ```
 make                       # ARCH=x86_64 by default: kernel, libraries, programs, root.tar, torch.iso, disk.img
@@ -145,8 +152,9 @@ entries still in front of it (52 of 128), their CRCs and headers made again.
 What other people's licences want said goes wherever their work does. `third_party/README` says what each thing is, where it came from, its checksum
 and its licence; `tools/licences.py` gathers the texts, unchanged, into `/boot/licences.txt` on every boot medium (`torch.img`, `disk.img`'s ESP, the ISO) and
 `/sys/licence/third-party` in `root.tar`, and each font's into `/lib/font/NAME/LICENCE`. So far: Spleen (BSD 2-Clause), GNU Unifont (taken under the SIL Open Font
-License 1.1), X.Org's font-adobe-75dpi (its own permission notice), and Limine (BSD 2-Clause) with the third-party code in its binaries. Anything put in
-`third_party/` that ends up in an image is added there in the same change. Tools the build only runs (xorriso, under the GPL) are in no image. The licence of Torch's own code is
+License 1.1), X.Org's font-adobe-75dpi (its own permission notice), Limine (BSD 2-Clause) with the third-party code in its binaries, uACPI, Monocypher, BearSSL,
+Mozilla's roots, musl, dtoa.c, Lua and awk. Anything put in
+`third_party/` that ends up in an image is added there in the same change. Tools the build only runs (xorriso, under the GPL; byacc, whose output is in the public domain) are in no image. The licence of Torch's own code is
 the owner's to choose ([design.md](design.md), §7).
 
 ## Running

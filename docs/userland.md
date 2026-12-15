@@ -57,7 +57,8 @@ links.
 | `libusb` | USB devices through `#u`: descriptors (the kernel's code), control transfers, HID report descriptors, NCM blocks | Torch's |
 | `libsec` | Hashes, AEAD, X25519, Argon2 (Monocypher); TLS client (BearSSL); Noise handshakes for `seal` | Ports (D10) |
 | `libflate` | Deflate and inflate, and gzip's CRC, for `gzip`, PNG and `tar z` | Torch's, checked against Python's `zlib` (the same size within 0.1% at `-6`) |
-| `ape` | A POSIX subset over libc for ports: `open`/`read` with `errno`, `stdio`, `fork` on `rfork`, `dirent`, `time.h`; no signals beyond mapping notes, no `mmap` | Plan 9's APE, smaller |
+| `ape` | A POSIX subset over libc for ports (D17; "ape" below): its own headers, `unistd.h` calls that set `errno` from the error string, `stdio` with `popen`, `printf` and `strtod` with floating point (dtoa.c), `environ` from `/env`, `wait` statuses, signals on notes, `dirent`, `time.h` (UTC), `getopt`, the C locale and UTF-8; no `mmap`, no `scanf` | Plan 9's APE, smaller; David Gay's dtoa.c |
+| `libm` | `math.h` and `fenv.h`, double and float, for ports (D17) | musl's |
 
 ## rc
 
@@ -142,9 +143,32 @@ Each lives in `third_party/` with its version and licence, and builds against `a
 | BearSSL | TLS client |
 | uACPI | ACPI's AML: power, battery, lid, PCI interrupt routing, sleep ([platforms.md](platforms.md)); in the kernel |
 | Spleen, GNU Unifont, X.Org's font-adobe-75dpi | Fonts (data: what `mksubfont.py` makes of them) |
-| the one true awk | `awk` |
-| Lua | A scripting language for those who want one |
+| musl (its mathematics) | `libm` |
+| David Gay's dtoa.c | Numbers as text and back, correctly rounded, in `ape` |
+| the one true awk | `awk`; its grammar made by byacc, on the host |
+| Lua 5.4 | `lua`: a scripting language for those who want one |
 | cproc and QBE | The C compiler on Torch (N14) |
+
+### ape
+
+A port is built against `lib/ape/include` instead of libc's headers, and linked with `libape`, `libm` and `libc`, the
+linker's `--wrap=main` putting ape's `main` before the port's: it makes `environ` from `/env`, and `exit` runs
+`atexit`'s functions, flushes the streams and `exits` with the number as the string (nil for 0). A port's code is
+unchanged; what doesn't fit is a flag in the Makefile (Lua's `-DLUA_USE_POSIX`), not an edit.
+
+The names POSIX gives another meaning than libc's (`open`, `read`, `write`, `close`, `dup`, `stat`, `sleep`, `wait`,
+`fork`, `remove`, `getenv`, `strtol`...) are ape's under symbols of their own (`_ape_open`, by an asm label in the
+header), so a program's `open` and libc's are both in it and neither is hidden. Every call that fails sets `errno`
+from Torch's error string ("file does not exist" is `ENOENT`), and `strerror` of that number gives the string Torch
+said, so a port's message reads as the system's own. `O_APPEND` is remembered per descriptor and each `write` seeks to
+the end first. `fork` is `rfork(RFFDG|RFPROC)`; `exec` of a name without a slash runs it from `/bin`, as rc does;
+`system` and `popen` run `rc -c`. A child's exit string is its status: `""` is 0, a number of up to three digits that
+number, a note it died of the signal of that name, anything else 1. Signals are notes: `signal` and `sigaction` catch
+the ones with a name (`interrupt` is `SIGINT`, `alarm` `SIGALRM`, `sys: trap: divide error` `SIGFPE`...), `kill` posts
+one. Local time is UTC; the locale is `C` or `C.UTF-8`, and the multibyte functions are always UTF-8.
+
+Not there: `mmap`, `scanf` and its family, `select`, sockets (a port dials with libc's `dial`), `WNOHANG`, `F_SETFD`
+(close-on-exec is `O_CLOEXEC` at `open`), users and groups beyond uid 0, wide `printf`.
 
 ## Ember and building Torch on Torch
 

@@ -18,6 +18,7 @@ sys/
 tmp/
 % ls /bin
 ash
+awk
 bind
 call
 calls
@@ -59,6 +60,7 @@ kill
 lantern
 listen
 ls
+lua
 mcalls
 mkdir
 mkfat

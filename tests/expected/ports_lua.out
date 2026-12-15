@@ -1,0 +1,70 @@
+Torch x86_64
+Torch: light it and see.
+% cd /tmp
+% lua -e 'print(1/3, 2^53, 10//3, 10.0//3, -7%3, 7/0, -7/0, math.maxinteger + 1 == math.mininteger, 0/0 ~= 0/0, 3 | 5, 7 >> 1)'
+0.33333333333333	9.007199254741e+15	3	3.0	2	inf	-inf	true	true	7	3
+% lua -e 'print(string.format("%5.2f|%e|%g|%a|%q|%-5d|%x|%10.4s|%i", 3.14159, 12345.678, 1e-5, 1.0, "a\nb", 42, 255, "abcdefg", -7))'
+ 3.14|1.234568e+04|1e-05|0x1p+0|"a\
+b"|42   |ff|      abcd|-7
+% lua -e 'print(math.pi, math.sqrt(2), math.sin(1), math.exp(1), math.log(8, 2), math.log(1000, 10), math.floor(-3.5), math.fmod(7, 3), math.tointeger(3.0), math.type(1), math.type(1.0), math.ult(1, -1))'
+3.1415926535898	1.4142135623731	0.8414709848079	2.718281828459	3.0	3.0	-4	1	3	integer	float	true
+% lua -e 'print(tonumber("0x1p4"), tonumber("  10  "), tonumber("1e400"), tonumber("z", 36), tonumber("0x10"), tonumber("1e"), 1e15, 1e16, 2^63, -0.0, 100 // 1e300)'
+16.0	10	inf	35	16	nil	1e+15	1e+16	9.2233720368548e+18	-0.0	0.0
+% lua -e 'local t = {} for w in ("the quick brown fox"):gmatch("%a+") do t[#t+1] = w:upper() end table.sort(t) print(table.concat(t, ","))'
+BROWN,FOX,QUICK,THE
+% lua -e 'print(("héllo"):len(), utf8.len("héllo"), utf8.char(72, 8364), ("x"):rep(3, "-"), ("hello world"):gsub("o", "0"))'
+6	5	H€	x-x-x	hell0 w0rld	2
+% lua -e 'local co = coroutine.wrap(function(a) local b = coroutine.yield(a + 1) return b * 2 end) print(co(1), co(10))'
+2	20
+% lua -e 'print(pcall(error, "boom", 0), select("#", nil, nil), select(2, "a", "b", "c"), pcall(function() return nil + 1 end))'
+false	2	b	false	(command line):1: attempt to perform arithmetic on a nil value
+% lua -e 'local f = assert(io.open("/tmp/t.txt", "w")) f:write("one\n", 2, "\n", 3.5, "\n") f:close() for l in io.lines("/tmp/t.txt") do io.write("[", l, "]") end print()'
+[one][2][3.5]
+% lua -e 'local f = io.open("/tmp/t.txt") print(f:read("l", "n", "n"), f:seek("cur"), f:seek("set", 4), f:read("l"), f:seek("end"), f:read("a") == "", f:read("l")) f:close()'
+one	9	4	2	10	true	nil
+% lua -e 'local f = io.open("/tmp/t.txt", "a") f:write("four\n") f:close() print(#io.open("/tmp/t.txt"):read("a"))'
+15
+% lua -e 'print(io.open("/tmp/none")) print(os.remove("/tmp/none")) print(os.rename("/tmp/t.txt", "/tmp/u.txt"), io.open("/tmp/u.txt"):read("l"))'
+nil	/tmp/none: file does not exist	2
+nil	/tmp/none: file does not exist	2
+true	one
+% lua -e 'mkdir = os.execute("mkdir /tmp/d") print(os.rename("/tmp/u.txt", "/tmp/d/v.txt"), io.open("/tmp/d/v.txt"):read("l"), io.open("/tmp/u.txt"))'
+true	one	nil	/tmp/u.txt: file does not exist	2
+% lua -e 'print(io.popen("echo hi there"):read("a")) print(os.execute("exit 3")) print(os.execute("echo -n")) print(os.execute())'
+hi there
+
+nil	exit	3
+true	exit	0
+true
+% lua -e 'local p = io.popen("cat", "w") p:write("to cat\n") print(p:close())'
+to cat
+true	exit	0
+% lua -e 'print(os.time{year=2026, month=12, day=14, hour=12}, os.date("!%Y-%m-%d %H:%M:%S %A %B %j %a %b", 0), os.date("!*t", 86400).wday, os.date("!%c", 1e9))'
+1797249600	1970-01-01 00:00:00 Thursday January 001 Thu Jan	6	Sun Sep  9 01:46:40 2001
+% lua -e 'print(os.getenv("nothere"), os.getenv("user") == os.getenv("user"), type(os.clock()), os.difftime(10, 4), type(os.tmpname()))'
+nil	true	number	6.0	string
+% lua -e 'print(string.pack(">I2", 258):byte(1, -1)) print(string.unpack("<i4", "\1\0\0\0")) print(("%d"):format(3.0), pcall(string.format, "%d", 3.5))'
+1	2
+1	5
+3	false	bad argument #2 to 'string.format' (number has no integer representation)
+% lua -e 'local mt = {__add = function(a, b) return a.v + b.v end, __index = function(t, k) return k .. "!" end} local a = setmetatable({v = 1}, mt) print(a + a, a.foo)'
+2	foo!
+% lua -e 'error("deliberate")' >[2=1] | wc -l; lua -e 'error("deliberate")' >[2]/dev/null; echo status $status
+      5
+status 1
+% lua -e 'os.exit(7)'; echo status $status
+status 7
+% lua -e 'os.exit(true)'; echo status $status
+status 
+% echo 'print("from stdin", ...)' | lua - a b
+from stdin	a	b
+% echo 'return 6*7' > /tmp/s.lua; lua -e 'print(dofile("/tmp/s.lua"))'
+42
+% echo 'print(#arg, arg[0], arg[1], arg[-1])' > /tmp/a.lua; lua /tmp/a.lua x
+1	/tmp/a.lua	x	lua
+% echo 'print(1 + 1)' | lua
+2
+% lua /tmp/none.lua; echo status $status
+lua: cannot open /tmp/none.lua: file does not exist
+status 1
+% exit

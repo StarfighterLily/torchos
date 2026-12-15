@@ -83,6 +83,25 @@ LIBUSBOBJ := $(patsubst %.c,$(B)/%.o,$(wildcard lib/libusb/*.c)) $(B)/lib/usb/de
 BEARSSLSRC := $(wildcard third_party/bearssl/src/*.c third_party/bearssl/src/*/*.c)
 BEARSSLOBJ := $(patsubst third_party/bearssl/src/%.c,$(B)/lib/bearssl/%.o,$(BEARSSLSRC))
 LIBSECOBJ := $(patsubst %.c,$(B)/%.o,$(wildcard lib/libsec/*.c)) $(B)/lib/sec/monocypher.o $(BEARSSLOBJ)
+# Ports (design.md, D17): built against ape (lib/ape: a POSIX subset over libc, and dtoa.c from third_party/dtoa
+# for printf's and strtod's numbers) and libm (musl's math, third_party/musl: an architecture's own files
+# over the generic ones, as musl's build takes them). Only ape's headers: no libc include path.
+MUSLARCH := $(if $(filter arm64,$(ARCH)),aarch64,x86_64)
+APECFLAGS := --target=$(TARGET) -std=c17 -ffreestanding -fno-builtin -nostdlib -fno-stack-protector -fno-pic \
+	-fno-omit-frame-pointer -fno-asynchronous-unwind-tables -O2 -g -Ilib/ape/include -Ithird_party/musl/arch/$(MUSLARCH) -MMD -MP
+LIBAPEOBJ := $(patsubst %.c,$(B)/%.o,$(wildcard lib/ape/*.c)) $(B)/lib/ape/dtoa.o
+MUSLARCHSRC := $(wildcard third_party/musl/src/math/$(MUSLARCH)/*.c)
+MUSLSRC := $(filter-out $(subst /$(MUSLARCH)/,/,$(MUSLARCHSRC)),$(wildcard third_party/musl/src/math/*.c)) $(MUSLARCHSRC) \
+	$(wildcard third_party/musl/src/fenv/*.c) third_party/musl/src/fenv/$(MUSLARCH)/fenv.s
+LIBMOBJ := $(patsubst third_party/musl/src/%,$(B)/lib/m/%.o,$(basename $(MUSLSRC)))
+APELIBS	:= $(B)/lib/libape.a $(B)/lib/libm.a $(B)/lib/libc.a
+# Lua (third_party/lua): the interpreter, not luac
+LUAOBJ	:= $(patsubst third_party/lua/src/%.c,$(B)/ports/lua/%.o,$(filter-out %/luac.c,$(wildcard third_party/lua/src/*.c)))
+# awk (third_party/awk): its grammar through byacc (third_party/byacc, built for the host), and maketab's table
+AWKGEN	:= $(B)/gen/awk
+AWKOBJ	:= $(patsubst third_party/awk/%.c,$(B)/ports/awk/%.o,$(filter-out %/maketab.c,$(wildcard third_party/awk/*.c))) \
+	$(B)/ports/awk/awkgram.tab.o $(B)/ports/awk/proctab.o
+PORTBIN	:= $(B)/root/bin/lua $(B)/root/bin/awk
 # libthread has main (a program using it has threadmain): only one without its own takes it
 ULIBS	:= $(B)/lib/lib9p.a $(B)/lib/libbio.a $(B)/lib/libthread.a $(B)/lib/libhearth.a $(B)/lib/libfat.a \
 	$(B)/lib/libregexp.a $(B)/lib/libgfx.a $(B)/lib/libflate.a $(B)/lib/libip.a $(B)/lib/libusb.a $(B)/lib/libsec.a \
@@ -97,7 +116,7 @@ CMDBIN	:= $(addprefix $(B)/root/bin/,$(CMDS) $(SUBCMDS))
 DIRBIN	:= $(addprefix $(B)/root/bin/,$(CMDDIRS))
 DIROBJ	:= $(patsubst %.c,$(B)/%.o,$(wildcard cmd/*/*.c))
 UOBJ	:= $(LIBCOBJ) $(LIBBIOOBJ) $(LIB9POBJ) $(LIBTHREADOBJ) $(LIBHEARTHOBJ) $(LIBFATOBJ) $(LIBREGEXPOBJ) $(LIBFLATEOBJ) $(LIBIPOBJ) $(LIBGFXOBJ) $(LIBUSBOBJ) $(LIBSECOBJ) $(CRT0) \
-	$(patsubst %,$(B)/cmd/%.o,$(CMDS)) $(DIROBJ)
+	$(patsubst %,$(B)/cmd/%.o,$(CMDS)) $(DIROBJ) $(LIBAPEOBJ) $(LIBMOBJ) $(LUAOBJ) $(AWKOBJ)
 
 # Hearth's shared code (kernel/port/hearth/) built for the host too
 # (docs/storage.md, "In the kernel: #H"): mkhearth and hearthck, and the
@@ -124,9 +143,9 @@ SECSRC	:= lib/libsec/noise.c lib/libsec/check.c third_party/monocypher/monocyphe
 GFXSRC	:= lib/libgfx/image.c lib/libgfx/shape.c lib/libgfx/png.c $(FLATESRC)
 
 # The output directories are made here, once, so no recipe needs mkdir.
-$(shell $(PYTHON) -c "import os,sys;[os.makedirs(d,exist_ok=True) for d in sys.argv[1:]]" $(sort $(dir $(KOBJ) $(UOBJ) $(CMDBIN))) $(B)/test $(HB))
+$(shell $(PYTHON) -c "import os,sys;[os.makedirs(d,exist_ok=True) for d in sys.argv[1:]]" $(sort $(dir $(KOBJ) $(UOBJ) $(CMDBIN))) $(B)/test $(HB) $(AWKGEN))
 
-.PHONY: all kernel iso run run-uefi run-iso run-disk debug test test-all test-smp test-vbox vbox budget hosttest clean
+.PHONY: all kernel iso run run-uefi run-iso run-disk debug test test-all test-smp test-vbox vbox budget clean
 
 all: $(B)/torch.img $(B)/disk.img $(ARCHALL)
 
@@ -235,10 +254,57 @@ $(B)/lib/libip.a: $(LIBIPOBJ)
 $(B)/lib/libsec.a: $(LIBSECOBJ)
 	$(PYTHON) tools/mkar.py $(AR) $@ $(LIBSECOBJ)
 
+# ape is ours, with our warnings; dtoa.c and musl's math are third-party, without them
+$(B)/lib/ape/%.o: lib/ape/%.c
+	$(CC) $(APECFLAGS) -Wall -Wextra -Werror -c -o $@ $<
+
+# IEEE doubles, least significant byte first; Long a 32-bit int (dtoa.c's own instructions)
+$(B)/lib/ape/dtoa.o: third_party/dtoa/dtoa.c
+	$(CC) $(APECFLAGS) -DIEEE_8087 -DLong=int -w -c -o $@ $<
+
+# lib/libm has the three of musl's own headers its math wants (features.h, endian.h, atomic.h); musl's math.h
+# includes features.h, ape's doesn't, so it is included first
+LIBMFLAGS := -include lib/libm/features.h -Ilib/libm -Ithird_party/musl/src/internal -Ithird_party/musl/arch/generic
+$(B)/lib/m/%.o: third_party/musl/src/%.c
+	$(CC) $(APECFLAGS) $(LIBMFLAGS) -w -c -o $@ $<
+
+$(B)/lib/m/%.o: third_party/musl/src/%.s
+	$(CC) --target=$(TARGET) -c -o $@ $<
+
+$(B)/lib/libape.a: $(LIBAPEOBJ)
+	$(PYTHON) tools/mkar.py $(AR) $@ $(LIBAPEOBJ)
+
+$(B)/lib/libm.a: $(LIBMOBJ)
+	$(PYTHON) tools/mkar.py $(AR) $@ $(LIBMOBJ)
+
+# Lua as POSIX has it: popen, mkstemp, isatty, sigaction (luaconf.h)
+$(B)/ports/lua/%.o: third_party/lua/src/%.c
+	$(CC) $(APECFLAGS) -DLUA_USE_POSIX -w -c -o $@ $<
+
+# byacc, for the host (as YYPATCH says which it is, as its configure would); then awk's grammar and table
+$(HB)/byacc$(EXE): $(wildcard third_party/byacc/*.c third_party/byacc/*.h)
+	$(HOSTCC) -std=c17 -O1 -w -DYYPATCH=20260126 -o $@ $(wildcard third_party/byacc/*.c)
+
+$(AWKGEN)/awkgram.tab.c $(AWKGEN)/awkgram.tab.h $(AWKGEN)/proctab.c &: tools/mkawk.py third_party/awk/awkgram.y third_party/awk/maketab.c $(HB)/byacc$(EXE)
+	$(PYTHON) tools/mkawk.py --byacc $(HB)/byacc$(EXE) --cc $(HOSTCC) --out $(AWKGEN) third_party/awk
+
+$(B)/ports/awk/%.o: third_party/awk/%.c $(AWKGEN)/awkgram.tab.h
+	$(CC) $(APECFLAGS) -I$(AWKGEN) -Ithird_party/awk -w -c -o $@ $<
+
+$(B)/ports/awk/%.o: $(AWKGEN)/%.c
+	$(CC) $(APECFLAGS) -I$(AWKGEN) -Ithird_party/awk -w -c -o $@ $<
+
 ULINK	= $(LD) $(ARCHLDFLAGS) -nostdlib -static --build-id=none --gc-sections -T lib/libc/$(ARCH)/user.ld -o $@ $(CRT0)
 
 $(CMDBIN): $(B)/root/bin/%: $(B)/cmd/%.o $(CRT0) $(ULIBS) lib/libc/$(ARCH)/user.ld
 	$(ULINK) $< $(ULIBS)
+
+# a port: libc's _start calls ape's __wrap_main, which calls the port's own main (lib/ape/main.c)
+$(B)/root/bin/lua: $(LUAOBJ) $(CRT0) $(APELIBS) lib/libc/$(ARCH)/user.ld
+	$(ULINK) --wrap=main $(LUAOBJ) $(APELIBS)
+
+$(B)/root/bin/awk: $(AWKOBJ) $(CRT0) $(APELIBS) lib/libc/$(ARCH)/user.ld
+	$(ULINK) --wrap=main $(AWKOBJ) $(APELIBS)
 
 # a directory's program: every object from it (secondary expansion finds them by the stem)
 .SECONDEXPANSION:
@@ -262,7 +328,7 @@ $(TLSROOTS): third_party/cacert/cacert.pem
 
 # what the licences of the fonts and of Limine want said wherever they go (third_party/README)
 LICENCES := $(B)/root/sys/licence/third-party
-$(LICENCES): tools/licences.py $(wildcard third_party/limine/* third_party/uacpi/LICENSE third_party/fonts/LICENSE third_party/fonts/*/* third_party/bearssl/LICENSE.txt third_party/cacert/MPL-2.0.txt)
+$(LICENCES): tools/licences.py $(wildcard third_party/limine/* third_party/uacpi/LICENSE third_party/fonts/LICENSE third_party/fonts/*/* third_party/bearssl/LICENSE.txt third_party/cacert/MPL-2.0.txt third_party/musl/COPYRIGHT third_party/dtoa/dtoa.c third_party/lua/src/lua.h third_party/awk/LICENSE)
 	$(PYTHON) tools/licences.py $(B)/root
 
 # Limine's files, for inst to put on a disk (docs/storage.md, "Installing")
@@ -270,7 +336,7 @@ LIMINEROOT := $(B)/root/lib/limine/$(LIMINEEFI)
 $(LIMINEROOT): tools/mklimine.py $(wildcard third_party/limine/*)
 	$(PYTHON) tools/mklimine.py --arch $(ARCH) $(B)/root/lib/limine
 
-$(B)/root.tar: tools/mkroot.py $(ROOTFILES) $(CMDBIN) $(DIRBIN) $(FONTSTAMP) $(SOUNDS) $(TLSROOTS) $(LICENCES) $(LIMINEROOT)
+$(B)/root.tar: tools/mkroot.py $(ROOTFILES) $(CMDBIN) $(DIRBIN) $(PORTBIN) $(FONTSTAMP) $(SOUNDS) $(TLSROOTS) $(LICENCES) $(LIMINEROOT)
 	$(PYTHON) tools/mkroot.py --objcopy $(OBJCOPY) $@ root $(B)/root
 
 $(B)/torch.img: tools/mkimage.py tools/licences.py $(LICENCES) $(B)/torch $(B)/root.tar

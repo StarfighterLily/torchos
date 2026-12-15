@@ -1,0 +1,127 @@
+.TH LUA 1
+.SH NAME
+lua \- the Lua language
+.SH SYNOPSIS
+.B lua
+[
+.B -e
+.I stat
+] [
+.B -l
+.I mod
+] [
+.B -i
+] [
+.B -v
+] [
+.B -E
+] [
+.B -W
+] [
+.I script
+[
+.I arg ...
+]
+]
+.SH DESCRIPTION
+.I Lua
+runs programs in Lua 5.4, the language its reference manual
+.RI ( https://www.lua.org/manual/5.4/ )
+describes. It runs each
+.B -e
+statement, loads each
+.B -l
+library (as
+.IB g = mod
+under the name
+.IR g ),
+then the
+.I script
+with its arguments in the table
+.B arg
+and as the chunk's
+.BR ... ;
+a
+.I script
+of
+.B -
+is the standard input. With no script and no
+.B -e
+it reads statements from the standard input, a line at a time with a
+prompt if that's the console
+.RB ( -i
+does it after a script too).
+.B -v
+prints the version,
+.B -E
+ignores
+.B LUA_INIT
+and the paths in the environment, and
+.B -W
+turns warnings on.
+.PP
+Its libraries are the standard ones, C's on Torch through
+.IR ape (2):
+numbers are 64-bit integers and doubles,
+.I math
+is musl's,
+.I io.popen
+and
+.I os.execute
+run
+.B rc -c
+.IR command ,
+.I os.getenv
+reads
+.BR /env ,
+and
+.I os.date
+and
+.I os.time
+are in UTC. An error from the system reads as Torch said it, with
+.IR errno 's
+number:
+.B "nil  /tmp/x: file does not exist  2" .
+.I os.execute
+gives
+.BR true ,
+or
+.BR nil ,
+.B exit
+and the status of a command that failed.
+There's no
+.I require
+of C libraries: a module is a
+.B .lua
+file that
+.B package.path
+finds, in the current directory
+.RB ( ./?.lua
+and
+.BR ./?/init.lua )
+or where
+.B $LUA_PATH
+says
+.RB ( ;;
+in it is the default); Lua's own default places, under
+.BR /usr/local ,
+aren't in Torch.
+.SH EXAMPLES
+.EX
+% lua -e 'print(2^53, 10 // 3, math.pi)'
+% echo 'for l in io.lines() do print(#l) end' >/tmp/len.lua
+% cat file | lua /tmp/len.lua
+.EE
+.SH SOURCE
+.B third_party/lua
+(5.4.9), built unchanged on
+.IR ape (2)
+as POSIX.
+.SH DIAGNOSTICS
+The exit status is
+.IR os.exit 's
+(true or nothing is success), or 1 after an error, whose message and
+traceback go to the standard error.
+.SH SEE ALSO
+.IR awk (1),
+.IR rc (1)

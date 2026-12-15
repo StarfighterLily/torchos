@@ -77,6 +77,38 @@ def bearssl():
             + read("bearssl", "LICENSE.txt"))
 
 
+def comment(path, first, last):
+    """A licence a source file keeps in a comment: the lines from the one holding first to the one holding last."""
+    lines = read(*path).splitlines()
+    a = next(i for i, l in enumerate(lines) if first in l)
+    b = next(i for i in range(a, len(lines)) if last in lines[i])
+    return "\n".join(lines[a:b + 1]) + "\n"
+
+
+def musl():
+    return ("musl 1.2.6, its mathematics: https://musl.libc.org/\n"
+            "In libm, and so in the ports (lua, awk): the functions of math.h and fenv.h.\n\n"
+            + read("musl", "COPYRIGHT"))
+
+
+def dtoa():
+    return ("dtoa.c, by David M. Gay: https://www.netlib.org/fp/\n"
+            "In ape, and so in the ports (lua, awk): their numbers turned into text and back (printf's %e %f %g, strtod).\n\n"
+            + comment(("dtoa", "dtoa.c"), "The author of this software", "OF THIS SOFTWARE OR ITS FITNESS"))
+
+
+def lua():
+    return ("Lua 5.4.9, by R. Ierusalimschy, L. H. de Figueiredo and W. Celes: https://www.lua.org/\n"
+            "In /bin/lua.\n\n"
+            + comment(("lua", "src", "lua.h"), "* Copyright (C) 1994", "SOFTWARE OR THE USE OR OTHER DEALINGS"))
+
+
+def awk():
+    return ("The one true awk, by Aho, Weinberger and Kernighan: https://github.com/onetrueawk/awk (20261106)\n"
+            "In /bin/awk. Its parser is made by Berkeley Yacc, which is in the public domain, as what it makes is.\n\n"
+            + read("awk", "LICENSE"))
+
+
 def cacert():
     return ("Mozilla's root certificates (certdata.txt), as curl publishes them in PEM: https://curl.se/docs/caextract.html\n"
             "In /lib/tls/roots, as they are, under the Mozilla Public License 2.0; the file is its own source.\n\n"
@@ -89,7 +121,7 @@ FONTS = {"spleen": spleen, "unifont": unifont, "sans": sans}
 def text():
     parts = ["Torch's images have these in them that others wrote, under the licences given here. Nothing here\n"
              "is the licence of Torch's own code.\n"]
-    for f in (spleen, unifont, sans, uacpi, monocypher, bearssl, cacert, limine):
+    for f in (spleen, unifont, sans, uacpi, monocypher, bearssl, cacert, musl, dtoa, lua, awk, limine):
         parts.append(RULE + f())
     return "\n".join(parts)
 

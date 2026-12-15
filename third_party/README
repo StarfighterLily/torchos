@@ -93,6 +93,55 @@ cacert/   Mozilla's root certificates (NSS's certdata.txt as of
           it), the roots tlsclient trusts (lib/libsec/tls.c). To update it,
           replace cacert.pem with curl's newer one and its sum here.
 
+musl/     musl 1.2.6, its mathematics only: src/math (the double and float
+          functions, and the C files x86_64's and aarch64's directories
+          have in place of generic ones), src/fenv (the C, and each
+          architecture's fenv.s), src/internal/libm.h, arch/generic and
+          arch/{x86_64,aarch64}'s fp_arch.h and bits/fenv.h, and COPYRIGHT,
+          from Debian's orig tarball of 1.2.6, sha256
+          d585fd3b613c66151fc3249e8ed44f77020cb5e6c1e635a616d3f9f82460512a
+          (as Debian's .dsc gives it), whose signature by musl's key
+          8364 8929 0BB6 B70F 99FF DA05 56BC DB59 3020 450F was checked
+          (musl.libc.org couldn't be reached that day). MIT (musl/COPYRIGHT).
+          https://musl.libc.org/
+          libm (lib/libm/, D17): built with lib/libm's three small headers
+          in place of musl's own internal ones.
+
+dtoa/     dtoa.c, by David M. Gay, from https://www.netlib.org/fp/dtoa.c
+          (netlib's changes file's last entry 20260911), sha256
+          ef79323711f162150ec377774320049f10733bd9bbdddcd4f1583e8c6ec25249.
+          Lucent's notice in the file: anything with a copy keeps it.
+          In ape (D17), built with -DIEEE_8087 -DLong=int: printf's %e %f
+          %g and strtod, correctly rounded both ways.
+
+lua/      Lua 5.4.9 (2026-08-10): src/ (its Makefile and lua.hpp left out;
+          luac.c is kept but not built), doc/lua.1, doc/readme.html and
+          README, from lua-5.4.9.tar.gz, sha256
+          2335b6c582a52654f94612bf10d2f4672805d05329aa6568b1d8cd9e5c6fb8e6
+          as lua.org gives it. MIT (the notice at the end of src/lua.h).
+          https://www.lua.org/
+          /bin/lua, built unchanged on ape with -DLUA_USE_POSIX.
+
+awk/      The one true awk, its Git repository
+          (https://github.com/onetrueawk/awk) at tag 20261106, commit
+          72e9b56caddb4a6f8d1405315a5183c26b8650a4 (tree
+          157c953fdcada93229bc91cf6930f93c0eacb474): the program's sources,
+          awk.1, FIXES, README.md and LICENSE (its tests, build files and
+          bundled yacc output left out). Lucent's permissive licence
+          (awk/LICENSE).
+          /bin/awk, built unchanged on ape: tools/mkawk.py makes its parser
+          with byacc and proctab.c with its own maketab, on the host.
+
+byacc/    Berkeley Yacc 20260126, by Thomas E. Dickey: the program's .c
+          files, defs.h, LICENSE, README, VERSION and AUTHORS, from
+          byacc-20260126.tgz, sha256
+          b618c5fb44c2f5f048843db90f7d1b24f78f47b07913c8c7ba8c942d3eb24b00,
+          whose signature by Dickey's key
+          1988 2D92 DDA4 C400 C22C 0D56 CC2A F447 2167 BE03 was checked.
+          Public domain, and so is what it makes (byacc/LICENSE).
+          https://invisible-island.net/byacc/
+          A host tool only (build/hearth/byacc): awk's grammar.
+
 zlib/     zlib 1.4 (2026-11-05): the library's own .c and .h files, LICENSE
           and README, as in zlib-1.4.tar.gz (its build files, tests,
           examples, contrib/ and ports left out), whose signature by Mark
@@ -108,5 +157,5 @@ What each of these wants said goes into every image Torch's build makes:
 tools/licences.py puts them in /boot/licences.txt on the boot medium and
 /sys/licence/third-party in root.tar, and each font's beside it, in
 /lib/font/*/LICENCE. Anything added here that ends up in an image is added
-there. xorriso is not in any image: it's a host tool, under the GPL. Nor is
-zlib.
+there. xorriso is not in any image: it's a host tool, under the GPL. Nor are
+zlib and byacc.

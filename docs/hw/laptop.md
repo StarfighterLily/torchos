@@ -25,7 +25,7 @@ Addresses are as `lspci` has them, in hexadecimal; Torch's are decimal (`0.11.0`
 | Address | Id | What | Interrupt (Linux) | Torch |
 |-|-|-|-|-|
 | 0.1.0 | 1002:9641 | Display | MSI | The firmware's framebuffer (D12) |
-| 0.1.1 | 1002:1714 | HDA (HDMI) | MSI | N13 |
+| 0.1.1 | 1002:1714 | HDA (HDMI) | MSI | Passed over by `drivers/hda.c`: its codec has no analog output |
 | 0.4.0 0.5.0 0.6.0 | 1022:1709 170a 170b | Bridges to buses 1, 2, 3 | MSI | Walked |
 | 0.10.0 0.10.1 | 1022:7812 | xHCI 0.96, rev 03, two of them: 2 ports at each speed, 8 vectors | MSI-X | `drivers/xhci.c`, by class |
 | 0.11.0 | 1022:7804 | AHCI 1.3, ports 0 (disk) and 2 (DVD, ATAPI), both 1.5 Gb/s | MSI | `drivers/ahci.c`, by class; the DVD is passed over |
@@ -33,7 +33,7 @@ Addresses are as `lspci` has them, in hexadecimal; Torch's are decimal (`0.11.0`
 | 0.12.2 0.13.2 | 1022:7808 | EHCI 1.0, rev 11, 5 ports each, the OHCIs' partners | Line 17, pin B | `drivers/ehci.c`, by class |
 | 0.14.0 | 1022:780b | SMBus | | Nothing |
 | 0.14.1 | 1022:780c | IDE, with nothing on it | Line 17 | Nothing |
-| 0.14.2 | 1022:780d | HDA (speakers, headphones) | Line 16 | N13 |
+| 0.14.2 | 1022:780d | HDA (speakers, headphones) | Line 16 | `drivers/hda.c`, by class: `#A` (run 6) |
 | 0.14.3 0.14.4 | 1022:780e 780f | LPC; PCI bridge (subtractive) to bus 4, empty | | |
 | 1.0.0 | 10ec:8168 rev 06 | Ethernet: RTL8168evl (XID 2c9), its PHY an RTL8211E. Registers: BAR 2 (4 KB, memory) or BAR 0 (ports); BAR 4 has the MSI-X table | MSI-X (MSI too) | `drivers/rtl8169.c` |
 | 2.0.0 | 10ec:8176 | Wi-Fi, RTL8188CE | Line 17 (MSI too) | Not supported (D15) |
@@ -237,3 +237,39 @@ Windows' firewall (its Public profile blocks what comes in) let the laptop's cal
 Found on the VM's side: after `exit` from a carried shell in which ^C had been typed, the caller's `$status` said
 `interrupt`; the caller's rc had the note too (the console posts to the group of whoever opened it last) and put
 `interrupt` over carry's own status. Plan 9's rc doesn't; Torch's rc no longer does when a child ended to say.
+
+### 6: audio (N13), recorded 2026-12-14
+
+A build with `#A` and `play` (`drivers/hda.c`), reported by the owner after the run; the build, command line, date
+and which output played weren't written down at the time. What the HD Audio cases do in QEMU and VirtualBox
+(`audio_hda`, and the AC'97 and virtio-sound entries' cases) was done on the laptop's SB900 HDA, and all of it worked
+as expected:
+
+- `/dev/audioctl` read, and written back.
+- `/dev/random` fed into `/dev/audio`.
+- The volume read and set before playing and after, and changed while playing.
+
+Nothing was seen that needed a GPIO-driven amplifier or a codec quirk. Following a headphone plug wasn't tried: the
+output is still chosen at boot, or by `out`.
+
+### 7: 2026-12-14, Ash's snapshots kept on the laptop (N13)
+
+The laptop on the live root (`root=rom`), on the wired network (192.168.1.132), and a VM in QEMU on the PC calling
+it through QEMU's NAT; the build wasn't written down. Both kept the sysname `torch`, so each knew the other as
+`torch`. The VM's console was recorded; the laptop's was seen, not recorded. On each, `tinderbox` (the key for the
+boot only, as in run 5).
+
+- **`pair`**: `pair` waiting on the laptop, `pair 192.168.1.132` on the VM; 615392 on both, `yes`, `paired with
+  torch`. A first try had called the pair service with only `listen -b tcp!*!torch seal -s` running on the
+  laptop: `connection refused`, as it should be (`pair` answers port 17020, `seal` 17019).
+- **The laptop's arena**, as `ash_remote`'s: `/tmp/adm/ash` naming `/tmp/adm/arena`, formatted, `bind /tmp/adm /adm`,
+  then `listen -b tcp!*!torch seal -s` started again so that `seal` and `ash store` see it.
+- **`ash snap -r torch -h 192.168.1.132 -t /tmp/home`** on the VM: `2026/1215: 1 file, 1 read, 3 new blocks`; after
+  `echo two >>/tmp/home/notes`, `2026/1215.1`, 3 new blocks. The name is the VM's date in UTC, already the 15th. On the
+  laptop `ash serve -s torch`: the first snapshot's `notes` said `one`, the second's `one` and `two`. `-r laptop`
+  said `not a paired machine`: the peer's name is its sysname.
+- **Refused**: the laptop forgetting the VM (`pair -d`): `ash: torch: the call was refused`, twice; paired again
+  (367454), then `/adm` unmounted on the laptop: `ash: torch: no arena here: no /adm/ash`.
+
+Not tried: the arena on the laptop's disk (booting `disk.img`), so that it and the pairing outlast the boot, and
+`ash snap -r` nightly from the VM's `/adm/cron`.

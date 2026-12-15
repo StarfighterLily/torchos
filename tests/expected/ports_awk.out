@@ -1,0 +1,77 @@
+Torch x86_64
+Torch: light it and see.
+% cd /tmp
+% for(i in 'alice 23 paris' 'bob 31 oslo' 'carol 27 lima' 'dave 45 rome') echo $i >> people
+% awk '{ print NR, $1, $NF, NF }' people
+1 alice paris 3
+2 bob oslo 3
+3 carol lima 3
+4 dave rome 3
+% awk '$2 > 26 { n++; s += $2 } END { print n, s, s/n }' people
+3 103 34.3333
+% awk -F a '{ print NF }' people
+3
+1
+3
+2
+% awk '/o/ && !/oslo/' people
+carol 27 lima
+dave 45 rome
+% awk 'BEGIN { printf "%d|%5.2f|%-6s|%x|%o|%e|%g|%c|%%|%*d|%.3s\n", 42.9, 3.14159, "ab", 255, 8, 12345.678, 0.0001, 65, 4, 7, "abcdef" }'
+42| 3.14|ab    |ff|10|1.234568e+04|0.0001|A|%|   7|abc
+% awk 'BEGIN { print 1/3, 2^53, 2^-3, int(-3.7), 7%3, -7%3, 2**10, 1e6, 1e7, 123456789, 0.1+0.2 }'
+0.333333 9007199254740992 0.125 -3 1 -1 1024 1000000 10000000 123456789 0.3
+% awk 'BEGIN { x = "3.0"; y = 3; print (x == y), (x+0 == y), ("10" < "9"), (10 < 9), length(12345), substr("hello", 2, 3), index("hello", "ll") }'
+0 1 1 0 5 ell 3
+% awk 'BEGIN { s = "the cat sat on the mat"; n = gsub(/at/, "og", s); print n, s; sub(/^the/, "a", s); print s }'
+3 the cog sog on the mog
+a cog sog on the mog
+% awk 'BEGIN { if (match("foobarbaz", /ba[rz]/)) print RSTART, RLENGTH; n = split("a:b::c", a, ":"); print n, a[1], (a[3] == ""), a[4] }'
+4 3
+4 a 1 c
+% awk 'BEGIN { s = "héllo wörld"; print length(s), toupper(s), substr(s, 2, 4), index(s, "ö") }'
+11 HÉLLO WÖRLD éllo 8
+% awk 'function fib(n) { return n < 2 ? n : fib(n-1) + fib(n-2) } BEGIN { print fib(20) }'
+6765
+% awk 'BEGIN { printf "%.10f %.3e %g %g %g %g\n", atan2(0, -1), exp(1), log(100)/log(10), sqrt(2)^2, sin(1), cos(0) }'
+3.1415926536 2.718e+00 2 2 0.841471 1
+% awk '{ print $2 > "/tmp/ages" } END { close("/tmp/ages"); while ((getline l < "/tmp/ages") > 0) t += l; print t }' people
+126
+% awk 'BEGIN { while (("echo one two" | getline w) > 0) print "got", w; print "piped" | "cat"; close("cat"); print "after" }'
+got one two
+piped
+after
+% awk 'BEGIN { r = system("exit 3"); print r; print system("echo hi") }'
+3
+hi
+0
+% gaga=xyz awk 'BEGIN { print ENVIRON["gaga"] }'
+xyz
+% awk -v n=5 '{ print n * 2, ARGC, ARGV[1], FILENAME; exit }' people
+10 2 people people
+% awk 'BEGIN { exit 3 }'; echo status $status
+status 3
+% awk '{ print FILENAME, FNR }' people people | wc -l
+      8
+% echo 'a,"b,c",d' | awk --csv '{ print NF, $2 }'
+3 b,c
+% awk 'BEGIN { print "r", (getline y < "/tmp/nonexistent") }'
+r -1
+% awk 'BEGIN { OFMT = "%.2f"; x = 3.14159; print x; CONVFMT = "%.3f"; y = x ""; print y; print 17 "" }'
+3.14
+3.142
+17
+% awk 'BEGIN { srand(1); a = rand(); srand(1); b = rand(); print (a == b), (a >= 0 && a < 1), srand(5) }'
+1 1 1
+% { echo a b; echo c; echo; echo; echo d e f } > para
+% awk 'BEGIN { RS = "" } { print NR ": " $1 " " NF }' para
+1: a 3
+2: d 3
+% awk '{' >[2=1]; echo status $status
+awk: syntax error at source line 1
+ context is
+	 >>> { <<< 
+awk: illegal statement at source line 1
+	missing }
+status 2
+% exit

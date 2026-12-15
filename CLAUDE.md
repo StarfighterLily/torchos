@@ -45,13 +45,17 @@ console (a `% ` prompt on the screen and the serial line); `exit` or Ctrl+D at r
 
 The userland: `lib/libc` (with `fcall.h`, 9P messages), `lib/libbio`, `lib/lib9p` (file servers), `lib/libthread`
 (procs, threads, channels: a program using it defines `threadmain`), `lib/libhearth` (Hearth's shared code built for
-programs: `mkhearth`, `hearthck`), `lib/libfat` (FAT: `fatfs`, `mkfat`), `lib/libregexp` (`ed`), `lib/libflate` (`gzip`, PNG), `lib/libip` (addresses, ndb, DNS's and DHCP's messages), `lib/libgfx` (images, fonts, PNG, a graphical program's window), `lib/libusb` (USB devices through `#u`, HID, NCM; `kernel/port/usb/desc.c` is its too), `lib/libsec` (Monocypher's crypto, from `third_party/monocypher`, and the Noise handshakes; `seccheck()` the published answers; `tlsclient`, TLS 1.2 by BearSSL from `third_party/bearssl`, for `hget https://` and the `tlsclient` program); a program is `cmd/NAME.c`, or every `.c` in `cmd/NAME/` (rc), but `cmd/usb/` is a program a file (`usb/start`). `/tmp` is a `ramfs`
+programs: `mkhearth`, `hearthck`), `lib/libfat` (FAT: `fatfs`, `mkfat`), `lib/libregexp` (`ed`), `lib/libflate` (`gzip`, PNG), `lib/libip` (addresses, ndb, DNS's and DHCP's messages), `lib/libgfx` (images, fonts, PNG, a graphical program's window), `lib/libusb` (USB devices through `#u`, HID, NCM; `kernel/port/usb/desc.c` is its too), `lib/libsec` (Monocypher's crypto, from `third_party/monocypher`, and the Noise handshakes; `seccheck()` the published answers; `tlsclient`, TLS 1.2 by BearSSL from `third_party/bearssl`, for `hget https://` and the `tlsclient` program); a program is `cmd/NAME.c`, or every `.c` in `cmd/NAME/` (rc), but `cmd/usb/` is a program a file (`usb/start`).
+Ports (`lua`, `awk`) are built unchanged from `third_party/` against `lib/ape` (POSIX over libc: its own headers in
+`lib/ape/include`, the calls whose meaning differs under `_ape_` asm labels, `errno` from the error string; ape(2),
+design.md D17) and `lib/libm` (musl's mathematics), linked `--wrap=main`; awk's parser is made by byacc on the host
+(`tools/mkawk.py`). `/tmp` is a `ramfs`
 that `/lib/startup` mounts; with a network card it starts `dns`, `cs`, `ipconfig` and `timesync` too (the word `nonet` on the command line stops it).
 Ash (`cmd/ash/`, ash(8)) keeps snapshots: `ash -a FILE format`, `ash -a FILE snap -t TREE`, `ash -a FILE serve` (`/n/ash/YYYY/MMDD/` then the
 tree's own path), `ash -a FILE prune -k 'daily 30, weekly 52'` (`-x N` stops where a crash would), `ash snap -r MACHINE` (a
 paired machine's arena: `seal` runs `ash store`), and `yesterday`; cases step the clock with `echo SECONDS >/dev/time`
 (`ash_month`). `cron` (`/lib/cron`, `/adm/cron`, UTC) is started by `/lib/startup` in every boot: a case that runs its
-own kills it first (`cron_run`). Torch has no `grep`, `sort` or `seq`: cases count with `wc` and loop in rc.
+own kills it first (`cron_run`). Torch has no `grep`, `sort` or `seq`: cases count with `wc`, loop in rc, or use `awk`.
 `play /lib/sound/bell.wav` plays through `#A` (`kernel/drivers/hda.c`, `virtio-sound.c`, `ac97.c` (x86 only); a case says `audio: hda`,
 `ac97` or `virtio`, and `sound:` to have QEMU record it and compare it sample for sample).
 `lantern &` at rc starts the window system (`cmd/lantern/`): the shell on the serial line goes on, and drives it through `/n/lantern`
@@ -73,12 +77,14 @@ kernel/drivers/  one file per driver; listed per architecture in mk/ARCH.mk
 kernel/include/  u.h (types) lib.h (print, mem*, str*) port.h (portable data and functions) archfns.h (what an
                  architecture must provide)
 lib/libc/        the C library for programs; cmd/ a program per file, built into root.tar's /bin
-tools/           host tools in Python: mkimage (torch.img) mkdisk (disk.img) mkpart (GPT, MBR) mkiso mkxorriso mkroot mklimine (Limine's files for /lib/limine) mkar mkfont mksyms qemu torchrun budget
+lib/ape/         POSIX for ports (include/ its headers; sys9.h how its code reaches libc's own calls); lib/libm/ musl's math's glue
+tools/           host tools in Python: mkimage (torch.img) mkdisk (disk.img) mkpart (GPT, MBR) mkiso mkxorriso mkroot mklimine (Limine's files for /lib/limine) mkawk (awk's parser, by byacc) mkar mkfont mksyms qemu torchrun budget
                  hosttest (fatck regexpgen flatecheck gfxcheck progcheck) mksubfont netpeer u9srv netlog; in C tools/hearth/ (mkhearth, hearthck, the host's hearthsys.h: Hearth's code is shared) and
                  tools/hostlib/ (u.h, libc.h: Torch's libraries built for the host's tests; prog.h: its programs)
 tests/cases/     transcript tests; tests/expected/ their recorded output; tests/host/ tests built for the host
 root/            files that go into root.tar as they are
-third_party/     uacpi/ (in the kernel, without UBSan or our warnings) monocypher/ and bearssl/ (in libsec, the same way) cacert/ (Mozilla's roots, curl's PEM: /lib/tls/roots) limine/ (binary release) fonts/ (Spleen, unifont/, adobe-75dpi/). Not ours: don't edit. README has versions and licences
+third_party/     uacpi/ (in the kernel, without UBSan or our warnings) monocypher/ and bearssl/ (in libsec, the same way) cacert/ (Mozilla's roots, curl's PEM: /lib/tls/roots) limine/ (binary release) fonts/ (Spleen, unifont/, adobe-75dpi/)
+                 musl/ (its math: libm) dtoa/ (ape's printf and strtod) lua/ awk/ (the ports) byacc/ (a host tool, for awk). Not ours: don't edit. README has versions and licences
 build/           everything generated
 ```
 

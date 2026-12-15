@@ -3475,3 +3475,82 @@ headphone plug, when the owner can try them.
 
 Awk, Lua and the other ports of userland.md (and `ape` under them).
 The laptop's HDA and the two machines paired for real are still the owner's to try.
+
+## 2026-12-14: N13, ape, libm, awk and Lua
+
+### Done
+
+- **D17** in design.md, the owner's choices: ports are built unchanged against `ape`, a POSIX subset over libc;
+  floating point is ape's and libm's alone (libc's `print` stays integer); the mathematics is musl's, the conversions
+  between numbers and text David Gay's `dtoa.c`; awk's grammar is made by byacc on the host.
+- **`lib/ape`** (ape(2); userland.md, "ape"): its own headers in `lib/ape/include` (a port never sees `u.h` or
+  `libc.h`), 4,090 lines of C and 1,152 of headers. A POSIX name that means something else in libc, or that must set
+  `errno` where libc's leaves only the error string, is ape's under an asm label (`read` is `_ape_read`); ape reaches
+  libc's own through `sys9.h` (`_READ`), as Plan 9's APE had `_OPEN`. `errno` is mapped from Torch's error strings,
+  and `strerror` of it gives the system's own words. `--wrap=main` puts ape's `main` first: `environ` from `/env`,
+  and `exit` flushes and `exits` with the number. `O_APPEND` per descriptor, `stat` from the `Dir`, `rename` (a
+  wstat in one directory, a copy across), `fork`/`exec`/`waitpid` with statuses from exit strings, `system` and
+  `popen` by `rc -c`, signals on notes, `time.h` in UTC, `strftime`, UTF-8 multibyte functions, `getopt`, `dirent`.
+  `printf` has every verb but the wide ones; `%e %f %g` and `strtod` are dtoa.c's; `%a` is ape's.
+- **`lib/libm`**: musl 1.2.6's `src/math` (double and float; each architecture's own C files where it has them) and
+  `src/fenv` (with its `fenv.s`), built with three small headers in `lib/libm` in place of musl's internal ones.
+  AArch64's `long double` is binary128, and `lib/ape/quad.c` has the two conversions the compiler calls for it.
+- **`/bin/awk`**: the one true awk, tag 20261106; `tools/mkawk.py` runs byacc (built from `third_party/byacc` into
+  `build/hearth/byacc`) on its grammar and its own `maketab` for `proctab.c`. **`/bin/lua`**: Lua 5.4.9 with
+  `-DLUA_USE_POSIX`. Neither has a line changed.
+- **The laptop's HD Audio, for real** ([hw/laptop.md](hw/laptop.md), run 6, recorded here though run before this
+  work): the owner did on the SB900 HDA what the `#A` entries' cases do: `audioctl` read and written back,
+  `/dev/random` fed into `/dev/audio`, the volume set before and after playing and changed while playing, all as
+  expected. Not tried: following a headphone plug (still not done: the output is chosen at boot or by `out`).
+- Cases **`ports_awk`** and **`ports_lua`**. Manual pages awk(1), lua(1), ape(2). Licences of musl, dtoa.c, Lua and
+  awk in `tools/licences.py`; all five in `third_party/README` with their sums and where they came from.
+
+### Found
+
+- musl.libc.org couldn't be reached: musl came from Debian's orig tarball, whose sum matched Debian's `.dsc` and
+  whose signature, by the key Debian keeps for musl, was good. The awk repository is `onetrueawk/awk` (no hyphen).
+- **Every number checked against the host's**: 4,786 lines of `printf` formats and `strtod` round trips compared
+  with Python's (only `%#o` differed: Python writes `0o`, C `0`); 1,879 libm answers against the host's C library,
+  none more than one ulp apart, 25 one ulp (`sin`, `cos`, `tan`, `atan`: which of the two is nearer wasn't asked);
+  AArch64's quad conversions 40 million times against the host's `__float128` casts. `ports_awk`'s commands give
+  gawk's answers in Git Bash, line for line.
+- libc's `remove` (and `read`, `close`...) set the error string but not `errno`, so Lua's `os.remove` of a missing
+  file said `(no extra info)`: every call that can fail is now ape's.
+- `_syserr` swapped the error string out to read it and back, and the second swap left the caller's empty buffer:
+  every message read `i/o error` until it copied the string first.
+- A first libm check said `atan` and `log` were wrong: the test's `string.unpack` returns two values, so `atan(x)`
+  was `atan(x, 9)`.
+- Windows' `CreateProcess` won't run a relative path with `/` in it: `mkawk.py` makes byacc's and maketab's paths
+  absolute.
+- onetrue awk prints each item of `print` as it's evaluated, so `print system("exit 3"), system("echo hi")` writes
+  `hi` before `3`; and `print a == b` is a syntax error there (it wants parentheses). Both were my case's mistakes.
+
+### Accepted for now
+
+- No `scanf`, `mmap`, `select`, sockets, `WNOHANG` (`ENOSYS`), `F_SETFD` (`O_CLOEXEC` at `open` instead), wide
+  `printf`, time zones (UTC), or `ctype` beyond ASCII. Lua's default `package.path` is its `/usr/local` one;
+  `LUA_PATH` or the current directory find modules.
+- `root.tar` 8.4 MB on x86-64 (+0.75), 7.7 on AArch64: `lua` 413 KB and `awk` 359 KB stripped.
+
+### Results
+
+- Before: `test-all` 267 passed, 1 failed (`time_clock`, UEFI, "about 100 ticks": its known flake under load; it
+  passed six times alone), 14 skipped.
+- At the end: `test-all` 272 passed, 0 failed, 14 skipped; `make test ARCH=arm64` 125 passed, 0 failed, 18 skipped
+  (the ports with x86-64's transcripts); `test-smp ONLY=ports_` 2 passed; the whole `test-vbox` 174 passed, 0 failed,
+  112 skipped.
+- Re-recorded, each diff read: `/bin/awk` and `/bin/lua` in `os_boot`'s listing and `os_rc`'s count (89 to 91).
+  `ports_awk` and `ports_lua` new.
+- New code: `lib/ape` 4,090 lines of C and 1,152 of headers, `lib/libm` 19, `tools/mkawk.py` 46; third party's
+  about 56,000 (musl's mathematics, dtoa.c, Lua, awk) and byacc's for the host. The kernel unchanged: `port/` 28,357
+  of 30,000.
+
+### Next
+
+N13's bullets are built. On real machines: the laptop and a VM paired (2026-12-13, run 5 of
+[hw/laptop.md](hw/laptop.md); the last entry's "Next" was wrong to say it was still to try), and the laptop's HDA
+played (run 6, recorded below). Ash between real machines worked on 2026-12-14 (run 7): a VM's `ash snap -r` into
+an arena in the laptop's `/tmp`, read back by `ash serve -s` there, and both refusals. What's left of N13's "Done when"
+is the same on the laptop's disk (`disk.img`, so the arena and the pairing outlast a boot) with the VM's snapshot
+nightly from `/adm/cron`, the owner's to try. Then N14:
+cproc and QBE through `ape` (which will want `scanf`'s absence looked at, and `WNOHANG`).
