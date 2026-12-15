@@ -16,7 +16,9 @@ ld.lld ... --wrap=main start.o prog.o libape.a libm.a libc.a
 .I Ape
 is a C library in POSIX's words, for programs written elsewhere
 .RI ( lua (1),
-.IR awk (1)),
+.IR awk (1),
+.IR qbe (1),
+.IR cproc-qbe (1)),
 over Torch's own
 .IR libc .
 A port is compiled against
@@ -50,10 +52,13 @@ The headers are
 .BR errno.h ,
 .BR fcntl.h ,
 .BR fenv.h ,
+.BR getopt.h ,
+.BR inttypes.h ,
 .BR locale.h ,
 .BR math.h ,
 .BR setjmp.h ,
 .BR signal.h ,
+.BR spawn.h ,
 .BR stdio.h ,
 .BR stdlib.h ,
 .BR string.h ,
@@ -133,6 +138,12 @@ is the file's
 in POSIX's words: the qid's path is
 .BR st_ino ,
 everything belongs to uid 0, and a directory is one by its mode.
+.B FD_CLOEXEC
+set by
+.I fcntl
+is remembered for the descriptor in the same way, and
+.I exec
+closes those descriptors before it's tried, so one that fails has closed them too.
 .I Rename
 in one directory is a
 .IR dirwstat
@@ -158,6 +169,14 @@ and the environment is
 which a child shares or copies:
 .IR execve 's
 is ignored.
+.I Posix_spawn
+is
+.IR fork ,
+the file actions in the order they were added, and
+.IR exec ;
+the attributes are ignored, and a child whose action or
+.I exec
+fails ends with status 127.
 .I System
 and
 .I popen
@@ -205,6 +224,16 @@ has every verb of C17 but the wide ones, and
 floating point and
 .I strtod
 are David Gay's, correctly rounded both ways.
+.I Scanf
+and its family have C17's conversions but the wide ones: a number is the
+longest run of characters that begins one, given to
+.I strtoull
+or
+.IR strtod ;
+one that doesn't end as a whole number
+.RB ( 1e+ )
+is a matching failure with the run read, since a stream gives back only one
+character.
 .B libm
 is musl's mathematics, the double and float functions of
 .B math.h
@@ -248,17 +277,9 @@ Latin, Greek and Cyrillic's.
 There's no
 .IR mmap ,
 no
-.I scanf
-or its family, no
 .IR select ,
 no sockets (a port dials with
 .IR libc 's
 .IR dial ),
-no
-.B WNOHANG
 and no
-.BR F_SETFD :
-close-on-exec is
-.B O_CLOEXEC
-at
-.IR open .
+.BR WNOHANG .

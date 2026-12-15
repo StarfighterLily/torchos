@@ -102,7 +102,14 @@ LUAOBJ	:= $(patsubst third_party/lua/src/%.c,$(B)/ports/lua/%.o,$(filter-out %/l
 AWKGEN	:= $(B)/gen/awk
 AWKOBJ	:= $(patsubst third_party/awk/%.c,$(B)/ports/awk/%.o,$(filter-out %/maketab.c,$(wildcard third_party/awk/*.c))) \
 	$(B)/ports/awk/awkgram.tab.o $(B)/ports/awk/proctab.o
-PORTBIN	:= $(B)/root/bin/lua $(B)/root/bin/awk
+# QBE (third_party/qbe, N14): the compiler's back end, every target it has (-t); ports/qbe/config.h says the default
+QBESRC	:= $(wildcard third_party/qbe/*.c third_party/qbe/amd64/*.c third_party/qbe/arm64/*.c third_party/qbe/rv64/*.c)
+QBEOBJ	:= $(patsubst third_party/qbe/%.c,$(B)/ports/qbe/%.o,$(QBESRC))
+# cproc (third_party/cproc, N14): cproc-qbe, the compiler proper, C to QBE's language (driver.c is the cproc driver's)
+CPROCOBJ := $(patsubst third_party/cproc/%.c,$(B)/ports/cproc/%.o,$(filter-out %/driver.c,$(wildcard third_party/cproc/*.c)))
+# Plan 9's cpp (third_party/cpp, N14), on Torch's libc as it was on Plan 9's: ports/cpp has the little it wants besides
+CPPOBJ	:= $(patsubst third_party/cpp/%.c,$(B)/ports/cpp/%.o,$(wildcard third_party/cpp/*.c)) $(B)/ports/cpp/plan9.o
+PORTBIN	:= $(B)/root/bin/lua $(B)/root/bin/awk $(B)/root/bin/qbe $(B)/root/bin/cproc-qbe $(B)/root/bin/cpp
 # libthread has main (a program using it has threadmain): only one without its own takes it
 ULIBS	:= $(B)/lib/lib9p.a $(B)/lib/libbio.a $(B)/lib/libthread.a $(B)/lib/libhearth.a $(B)/lib/libfat.a \
 	$(B)/lib/libregexp.a $(B)/lib/libgfx.a $(B)/lib/libflate.a $(B)/lib/libip.a $(B)/lib/libusb.a $(B)/lib/libsec.a \
@@ -117,7 +124,7 @@ CMDBIN	:= $(addprefix $(B)/root/bin/,$(CMDS) $(SUBCMDS))
 DIRBIN	:= $(addprefix $(B)/root/bin/,$(CMDDIRS))
 DIROBJ	:= $(patsubst %.c,$(B)/%.o,$(wildcard cmd/*/*.c))
 UOBJ	:= $(LIBCOBJ) $(LIBBIOOBJ) $(LIB9POBJ) $(LIBTHREADOBJ) $(LIBHEARTHOBJ) $(LIBFATOBJ) $(LIBREGEXPOBJ) $(LIBFLATEOBJ) $(LIBIPOBJ) $(LIBGFXOBJ) $(LIBUSBOBJ) $(LIBSECOBJ) $(CRT0) \
-	$(patsubst %,$(B)/cmd/%.o,$(CMDS)) $(DIROBJ) $(LIBAPEOBJ) $(LIBMOBJ) $(LUAOBJ) $(AWKOBJ)
+	$(patsubst %,$(B)/cmd/%.o,$(CMDS)) $(DIROBJ) $(LIBAPEOBJ) $(LIBMOBJ) $(LUAOBJ) $(AWKOBJ) $(QBEOBJ) $(CPROCOBJ) $(CPPOBJ)
 
 # Hearth's shared code (kernel/port/hearth/) built for the host too
 # (docs/storage.md, "In the kernel: #H"): mkhearth and hearthck, and the
@@ -295,6 +302,20 @@ $(B)/ports/awk/%.o: third_party/awk/%.c $(AWKGEN)/awkgram.tab.h
 $(B)/ports/awk/%.o: $(AWKGEN)/%.c
 	$(CC) $(APECFLAGS) -I$(AWKGEN) -Ithird_party/awk -w -c -o $@ $<
 
+$(B)/ports/qbe/%.o: third_party/qbe/%.c
+	$(CC) $(APECFLAGS) -Iports/qbe -w -c -o $@ $<
+
+$(B)/ports/cproc/%.o: third_party/cproc/%.c
+	$(CC) $(APECFLAGS) -w -c -o $@ $<
+
+# cpp is a Plan 9 program: libc's headers, ports/cpp's in front (its libc.h includes libc's as <include/libc.h>)
+CPPCFLAGS := $(filter-out -Wall -Wextra -Werror -Wno-format-invalid-specifier -I%,$(UCFLAGS)) -Iports/cpp -Ilib/libc/include -Ilib/libc
+$(B)/ports/cpp/%.o: third_party/cpp/%.c
+	$(CC) $(CPPCFLAGS) -w -c -o $@ $<
+
+$(B)/ports/cpp/plan9.o: ports/cpp/plan9.c
+	$(CC) $(CPPCFLAGS) -Wall -Wextra -Werror -c -o $@ $<
+
 ULINK	= $(LD) $(ARCHLDFLAGS) -nostdlib -static --build-id=none --gc-sections -T lib/libc/$(ARCH)/user.ld -o $@ $(CRT0)
 
 $(CMDBIN): $(B)/root/bin/%: $(B)/cmd/%.o $(CRT0) $(ULIBS) lib/libc/$(ARCH)/user.ld
@@ -306,6 +327,15 @@ $(B)/root/bin/lua: $(LUAOBJ) $(CRT0) $(APELIBS) lib/libc/$(ARCH)/user.ld
 
 $(B)/root/bin/awk: $(AWKOBJ) $(CRT0) $(APELIBS) lib/libc/$(ARCH)/user.ld
 	$(ULINK) --wrap=main $(AWKOBJ) $(APELIBS)
+
+$(B)/root/bin/qbe: $(QBEOBJ) $(CRT0) $(APELIBS) lib/libc/$(ARCH)/user.ld
+	$(ULINK) --wrap=main $(QBEOBJ) $(APELIBS)
+
+$(B)/root/bin/cproc-qbe: $(CPROCOBJ) $(CRT0) $(APELIBS) lib/libc/$(ARCH)/user.ld
+	$(ULINK) --wrap=main $(CPROCOBJ) $(APELIBS)
+
+$(B)/root/bin/cpp: $(CPPOBJ) $(CRT0) $(B)/lib/libc.a lib/libc/$(ARCH)/user.ld
+	$(ULINK) $(CPPOBJ) $(B)/lib/libc.a
 
 # a directory's program: every object from it (secondary expansion finds them by the stem)
 .SECONDEXPANSION:
@@ -329,7 +359,7 @@ $(TLSROOTS): third_party/cacert/cacert.pem
 
 # what the licences of the fonts and of Limine want said wherever they go (third_party/README)
 LICENCES := $(B)/root/sys/licence/third-party
-$(LICENCES): tools/licences.py $(wildcard third_party/limine/* third_party/uacpi/LICENSE third_party/fonts/LICENSE third_party/fonts/*/* third_party/bearssl/LICENSE.txt third_party/cacert/MPL-2.0.txt third_party/musl/COPYRIGHT third_party/dtoa/dtoa.c third_party/lua/src/lua.h third_party/awk/LICENSE)
+$(LICENCES): tools/licences.py $(wildcard third_party/limine/* third_party/uacpi/LICENSE third_party/fonts/LICENSE third_party/fonts/*/* third_party/bearssl/LICENSE.txt third_party/cacert/MPL-2.0.txt third_party/musl/COPYRIGHT third_party/dtoa/dtoa.c third_party/lua/src/lua.h third_party/awk/LICENSE third_party/qbe/LICENSE third_party/cproc/LICENSE third_party/cpp/LICENSE)
 	$(PYTHON) tools/licences.py $(B)/root
 
 # Limine's files, for inst to put on a disk (docs/storage.md, "Installing")
@@ -370,19 +400,22 @@ run-disk: all
 debug: all
 	$(PYTHON) tools/qemu.py --arch $(ARCH) --debug
 
-test: all $(HB)/mkhearth$(EXE) $(HB)/hearthck$(EXE) $(HB)/hearthls$(EXE)
+# what the cases want of the host: Hearth's tools, and the compiler's answers (cc_, tools/ccshare.py)
+TESTHOST := $(HB)/mkhearth$(EXE) $(HB)/hearthck$(EXE) $(HB)/hearthls$(EXE) $(HB)/ccshare/stamp
+
+test: all $(TESTHOST)
 	$(PYTHON) tools/torchrun.py --arch $(ARCH) $(if $(ONLY),--only $(ONLY)) $(if $(UPDATE),--update)
 	$(PYTHON) tools/guidecheck.py
 
-test-all: all $(HB)/mkhearth$(EXE) $(HB)/hearthck$(EXE) $(HB)/hearthls$(EXE)
+test-all: all $(TESTHOST)
 	$(PYTHON) tools/torchrun.py --arch $(ARCH) --fw all $(if $(ONLY),--only $(ONLY))
 	$(PYTHON) tools/guidecheck.py
 
 SMP	?= 4
-test-smp: all $(HB)/mkhearth$(EXE) $(HB)/hearthck$(EXE) $(HB)/hearthls$(EXE)
+test-smp: all $(TESTHOST)
 	$(PYTHON) tools/torchrun.py --arch $(ARCH) --smp $(SMP) -j 2 $(if $(ONLY),--only $(ONLY))
 
-test-vbox: all $(HB)/mkhearth$(EXE) $(HB)/hearthck$(EXE) $(HB)/hearthls$(EXE)
+test-vbox: all $(TESTHOST)
 	$(PYTHON) tools/torchrun.py --arch $(ARCH) --vm vbox --fw all $(if $(ONLY),--only $(ONLY))
 
 vbox: all
@@ -394,6 +427,14 @@ budget:
 # the user's guide's sessions against their transcripts (docs/userguide, section 19)
 guide:
 	$(PYTHON) tools/guidecheck.py
+
+# QBE for the host, unchanged, with Torch's qsort (lib/libc/qsort.c, a heapsort) in place of the host's: how a sort
+# orders ties changes which temporaries QBE spills, so it's what makes the host's QBE answer as Torch's does
+$(HB)/qbe$(EXE): $(QBESRC) $(wildcard third_party/qbe/*.h third_party/qbe/*/*.h) ports/qbe/config.h lib/libc/qsort.c
+	$(HOSTCC) -std=c99 -O1 -w -Iports/qbe -o $@ $(QBESRC) -x c -std=c17 -Itools/hostlib lib/libc/qsort.c
+
+$(HB)/ccshare/stamp: tools/ccshare.py $(HB)/qbe$(EXE) $(wildcard third_party/qbe/test/* third_party/cproc/test/* third_party/cproc/test/constraint/*)
+	$(PYTHON) tools/ccshare.py --qbe $(HB)/qbe$(EXE) --out $(HB)/ccshare
 
 $(HB)/mkhearth$(EXE): tools/hearth/mkhearth.c $(HEARTHDEP)
 	$(HOSTCC) $(HOSTCFLAGS) -o $@ tools/hearth/mkhearth.c $(HEARTHSRC)

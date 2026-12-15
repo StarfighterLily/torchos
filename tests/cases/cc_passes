@@ -1,0 +1,40 @@
+# cc_passes: the C compiler's three passes on Torch (N14), each a program of its own as yet: Plan 9's cpp
+# (on libc), cproc-qbe (C to QBE's language) and qbe (that to assembly), the two built unchanged on ape;
+# the assembly for both of Torch's machines (qbe -t), and what each says of a mistake.
+cmdline: root=rom
+timeout: 120
+---
+cd /tmp
+echo '#define N 10' >t.h
+echo '#define SQ(x) ((x) * (x))' >>t.h
+echo '#define CAT(a, b) a ## b' >>t.h
+echo '#define SHOW(...) show(#__VA_ARGS__, __VA_ARGS__)' >>t.h
+echo '#include "t.h"' >t.c
+echo '#ifdef N' >>t.c
+echo 'static const char msg[] = "sum of squares";' >>t.c
+echo '#else' >>t.c
+echo '#error N' >>t.c
+echo '#endif' >>t.c
+echo 'int show(const char *, ...);' >>t.c
+echo 'struct pt { int x; long y; };' >>t.c
+echo 'long CAT(sum, sq)(struct pt *p, int n)' >>t.c
+echo '{' >>t.c
+echo '	long s = 0;' >>t.c
+echo '	for(int i = 0; i < n && i < N; i++)' >>t.c
+echo '		s += SQ(p[i].x) + p[i].y;' >>t.c
+echo '	return s;' >>t.c
+echo '}' >>t.c
+echo 'double half(double d) { SHOW(d, msg); return d / 2; }' >>t.c
+cpp t.c >t.i; echo cpp $status
+cat t.i
+cproc-qbe t.i >t.qbe; echo cproc-qbe $status
+cat t.qbe
+qbe -t amd64_sysv t.qbe >t.s; echo qbe $status
+cat t.s
+qbe -t arm64 -o t-arm64.s t.qbe; echo qbe $status
+cat t-arm64.s
+echo '#if 1 +' >e.c; cpp e.c; echo cpp $status
+echo '#include "none.h"' >e.c; cpp e.c; echo cpp $status
+echo 'int f(void) { return x; }' >e.c; cproc-qbe e.c; echo cproc-qbe $status
+echo 'function w $f() { @s ret %x }' >e.qbe; qbe e.qbe; echo qbe $status
+exit

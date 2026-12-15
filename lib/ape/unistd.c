@@ -5,7 +5,10 @@
  * open: O_CREAT is create when the file isn't there (Torch's create
  * truncates one that is), O_EXCL create's OEXCL. O_APPEND is kept per
  * descriptor and each write seeks to the end first, since a Torch file
- * appends only if its mode says so. stat is the 9P record in POSIX's
+ * appends only if its mode says so. FD_CLOEXEC set by fcntl is kept the
+ * same way, and exec closes those descriptors first (a Torch descriptor's
+ * close-on-exec is fixed at open: O_CLOEXEC is the kernel's own). stat
+ * is the 9P record in POSIX's
  * words: a qid's path is the inode number, everything is the owner's.
  * exec looks in /bin for a name without a slash, as rc does.
  */
@@ -24,9 +27,10 @@
 #include "sys9.h"
 
 enum {
-	Nappend	= 256,	/* descriptors whose O_APPEND is remembered */
+	Nappend	= 256,	/* descriptors whose O_APPEND or FD_CLOEXEC is remembered */
 };
 static unsigned char	appends[Nappend/8];
+static unsigned char	cloexecs[Nappend/8];
 
 int
 _isappend(int fd)
@@ -43,6 +47,23 @@ _setappend(int fd, int on)
 		appends[fd/8] |= 1<<(fd%8);
 	else
 		appends[fd/8] &= ~(1<<(fd%8));
+}
+
+static int
+iscloexec(int fd)
+{
+	return fd >= 0 && fd < Nappend && (cloexecs[fd/8] & 1<<(fd%8)) != 0;
+}
+
+static void
+setcloexec(int fd, int on)
+{
+	if(fd < 0 || fd >= Nappend)
+		return;
+	if(on)
+		cloexecs[fd/8] |= 1<<(fd%8);
+	else
+		cloexecs[fd/8] &= ~(1<<(fd%8));
 }
 
 int
@@ -77,6 +98,7 @@ open(const char *path, int flags, ...)
 		}
 	}
 	_setappend(fd, (flags & O_APPEND) != 0);
+	setcloexec(fd, (flags & O_CLOEXEC) != 0);
 	return fd;
 }
 
@@ -115,7 +137,9 @@ fcntl(int fd, int cmd, ...)
 			return nfd;
 		}
 	case F_GETFD:
-	case F_SETFD:		/* close-on-exec is chosen at open (O_CLOEXEC) */
+		return iscloexec(fd) ? FD_CLOEXEC : 0;
+	case F_SETFD:
+		setcloexec(fd, (v & FD_CLOEXEC) != 0);
 		return 0;
 	case F_GETFL:
 		return _isappend(fd) ? O_APPEND|O_RDWR : O_RDWR;
@@ -144,6 +168,7 @@ dup(int fd)
 	if((nfd = _DUP(fd, -1)) < 0)
 		return _syserr();
 	_setappend(nfd, _isappend(fd));
+	setcloexec(nfd, 0);
 	return nfd;
 }
 
@@ -155,6 +180,7 @@ dup2(int fd, int nfd)
 	if(_DUP(fd, nfd) < 0)
 		return _syserr();
 	_setappend(nfd, _isappend(fd));
+	setcloexec(nfd, 0);
 	return nfd;
 }
 
@@ -206,6 +232,7 @@ close(int fd)
 	if(_CLOSE(fd) < 0)
 		return _syserr();
 	_setappend(fd, 0);
+	setcloexec(fd, 0);
 	return 0;
 }
 
@@ -216,6 +243,8 @@ pipe(int fd[2])
 		return _syserr();
 	_setappend(fd[0], 0);
 	_setappend(fd[1], 0);
+	setcloexec(fd[0], 0);
+	setcloexec(fd[1], 0);
 	return 0;
 }
 
@@ -495,9 +524,15 @@ binpath(const char *file, char *buf, size_t n)
 	return buf;
 }
 
+/* FD_CLOEXEC's descriptors are closed before the exec is tried, so one that fails has closed them too */
 int
 execv(const char *path, char *const argv[])
 {
+	int fd;
+
+	for(fd = 0; fd < Nappend; fd++)
+		if(iscloexec(fd))
+			close(fd);
 	_EXEC(path, argv);
 	return _syserr();
 }

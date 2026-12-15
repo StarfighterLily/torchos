@@ -94,5 +94,5 @@ ash $P check
 cd /
 unmount /n/ash
 rm /srv/ash
-echo detach main > '#H/ctl'
+while(! echo detach main >'#H/ctl' >[2]/dev/null) sleep 0.1
 exit

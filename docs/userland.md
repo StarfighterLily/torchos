@@ -99,7 +99,7 @@ C; then what native Torch adds. Each has a manual page (`man 1 name`).
 | Machines | `pair`, `import`, `export`, `carry`, `seal`, `tinderbox` |
 | Screen | `lantern`, `play`, `screenshot` (writes the framebuffer as PNG, or a window of it), `img` (shows an image in a window), `clock` |
 | Devices | `usb/start` and the USB class drivers (`usb/kb`, `usb/mouse`, `usb/disk`, `usb/ether`, `usb/hub`), `usb/probe` (what's plugged in), `pci`, `cpuinfo`, `power` |
-| Programming | `lisp` (from Flare), `man`, and later `ec` (Ember), `as`, `ld` (N14) |
+| Programming | `cpp`, `cproc-qbe`, `qbe` (the C compiler's passes, D18), `lua`; `lisp` (from Flare), `man`, and later the `cproc` driver, `ec` (Ember), `as`, `ld` (N14) |
 | System | `init`, `login`, `rc`, `inst`, `sysinfo` |
 | Tests | `torture` (every limit, every table, a system-call fuzzer: Flare's, extended), `tcptest`, `nettest`, `wintest` (what a program in a window can do, and how fast), `fstest`, `replay` (the ctl replay test), and the per-call checkers (`calls`, `fcalls`, `mcalls`, `heap`, `notes`) as on Flare; `keys` (raw keys, as hex) |
 
@@ -147,7 +147,7 @@ Each lives in `third_party/` with its version and licence, and builds against `a
 | David Gay's dtoa.c | Numbers as text and back, correctly rounded, in `ape` |
 | the one true awk | `awk`; its grammar made by byacc, on the host |
 | Lua 5.4 | `lua`: a scripting language for those who want one |
-| cproc and QBE | The C compiler on Torch (N14) |
+| cproc, QBE and Plan 9's cpp | The C compiler on Torch (N14, D18): `cproc-qbe` and `qbe` on `ape`, `cpp` on libc with `ports/cpp`'s glue |
 
 ### ape
 
@@ -167,16 +167,27 @@ number, a note it died of the signal of that name, anything else 1. Signals are 
 the ones with a name (`interrupt` is `SIGINT`, `alarm` `SIGALRM`, `sys: trap: divide error` `SIGFPE`...), `kill` posts
 one. Local time is UTC; the locale is `C` or `C.UTF-8`, and the multibyte functions are always UTF-8.
 
-Not there: `mmap`, `scanf` and its family, `select`, sockets (a port dials with libc's `dial`), `WNOHANG`, `F_SETFD`
-(close-on-exec is `O_CLOEXEC` at `open`), users and groups beyond uid 0, wide `printf`.
+`scanf` and its family read a number as the longest run of characters that begins one and give it to `strtoull` or
+`strtod`; a run that doesn't end as a whole number (`1e+`) is a matching failure with the run read, since a stream
+gives back one character. `FD_CLOEXEC` set by `fcntl` is remembered per descriptor, as `O_APPEND` is, and `exec`
+closes those descriptors before it's tried (`O_CLOEXEC` at `open` is the kernel's own). `posix_spawn` is `fork`, the
+file actions in order, and `exec`; a child whose action or `exec` fails ends with status 127.
+
+Not there: `mmap`, `select`, sockets (a port dials with libc's `dial`), `WNOHANG`, users and groups beyond uid 0, wide
+`printf` and `scanf`.
 
 ## Ember and building Torch on Torch
 
 Torch on Flare could build programs on itself in assembly (`as`, M9) but not compile Ember, whose compiler is LPC on
 the PC. Native Torch aims higher, last (roadmap N14):
 
-1. **A C compiler on Torch**: cproc (a C11 front end) with QBE (a small compiler back end that targets x86-64 and
-   AArch64), ported through `ape`. QBE writes assembly, so Torch also needs:
+1. **A C compiler on Torch** (D18): cproc (a C11 front end) with QBE (a small compiler back end that targets x86-64
+   and AArch64), ported through `ape`, and Plan 9's `cpp`, since cproc's own preprocessor isn't finished. Built:
+   the three passes, `cpp`, `cproc-qbe` and `qbe`, each run by hand; the last two write the same, byte for byte, as
+   the host's builds of the same sources (QBE's with Torch's `qsort`, whose ties decide what it spills), and QBE's
+   and cproc's own test suites pass on Torch (`cc_suites`).
+   Owed: cproc's driver (which needs `posix_spawn`, now in `ape`, and the headers' places on Torch). QBE writes
+   assembly, so Torch also needs:
 2. **`as` and `ld`**: an assembler for the subset of GNU syntax QBE and Torch's own assembly use, and a static ELF
    linker. Torch on Flare's `as` is the model: two passes, streaming, the same bytes as the host's tools (checked byte
    for byte, as M9 checked `as` against `flare -o`).

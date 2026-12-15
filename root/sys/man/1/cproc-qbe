@@ -1,0 +1,82 @@
+.TH CPROC-QBE 1
+.SH NAME
+cproc-qbe \- the C compiler proper
+.SH SYNOPSIS
+.B cproc-qbe
+[
+.B -t
+.I target
+] [
+.B -E
+] [
+.B -o
+.I ofile
+] [
+.I file
+]
+.SH DESCRIPTION
+.I Cproc-qbe
+is cproc's compiler: it reads C that
+.IR cpp (1)
+has preprocessed (from the
+.IR file ,
+or the standard input) and writes it in QBE's intermediate language, for
+.IR qbe (1)
+to make assembly of. It knows C11 and much of C23
+.RB ( typeof ,
+.BR [[attributes]] ,
+.BR bool ),
+and a few of GNU's extensions:
+.BR __asm__ (
+.IR name )
+for a declaration's symbol, the
+.B __builtin_va_
+functions,
+.BR __builtin_offsetof ,
+.BR __builtin_alloca ,
+and
+.B a ?: b
+(the third_party/cproc/doc/extensions.md list). It hasn't
+statement expressions,
+.BR volatile 's
+meaning (it's accepted and ignored),
+.B long double
+of its own, atomic or complex types, or inline assembly.
+.TP
+.BI -t " target"
+.B x86_64-sysv
+(the default),
+.B aarch64
+or
+.BR riscv64 :
+the sizes of the types and how a
+.I va_list
+is made.
+.TP
+.B -E
+Writes the tokens as its own (unfinished) preprocessor leaves them, in
+place of QBE's language.
+.TP
+.BI -o " ofile"
+Writes there and not to the standard output.
+.SH EXAMPLES
+.EX
+% cpp prog.c >prog.i
+% cproc-qbe prog.i >prog.qbe
+% qbe -o prog.s prog.qbe
+.EE
+.SH SOURCE
+.B third_party/cproc
+(the repository's d1c53dd), built unchanged on
+.IR ape (2)
+.SH DIAGNOSTICS
+An error is a line with the file, line and column, and the exit status
+is 1.
+.SH SEE ALSO
+.IR cpp (1),
+.IR qbe (1)
+.SH BUGS
+There's no
+.I cproc
+driver yet to run the three passes, nor an assembler or a linker on
+Torch to finish the job.

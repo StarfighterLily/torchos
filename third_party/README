@@ -132,6 +132,33 @@ awk/      The one true awk, its Git repository
           /bin/awk, built unchanged on ape: tools/mkawk.py makes its parser
           with byacc and proctab.c with its own maketab, on the host.
 
+qbe/      QBE 1.3, by Quentin Carbonneaux: the whole release (its
+          .gitignore files left out), from Debian's orig tarball of 1.3,
+          sha256
+          d587905d620dc5e1d2bfa7c2cc642b9b837aa89a3188c6e37b53d756cf66e320
+          as Debian's signed .dsc (qbe 1.3-1) gives it (c9x.me couldn't be
+          reached that day). MIT (qbe/LICENSE). https://c9x.me/compile/
+          /bin/qbe (D18), built unchanged on ape with ports/qbe/config.h
+          for its default target.
+
+cproc/    cproc, by Michael Forney, its Git repository
+          (https://git.sr.ht/~mcf/cproc) at commit
+          d1c53ddf56571573a7025324c8dd5c6d547a4d1f (2026-06-01; tree
+          820f526e40c45552cd3c2c15433be07240d1a943), as git archive gives
+          it but for .builds/ and .gitignore, and with the two links in
+          test/ (varargs+aarch64.c and varargs+riscv64.c, to
+          varargs+x86_64-sysv.c) made copies. ISC (cproc/LICENSE).
+          /bin/cproc-qbe (D18), the compiler proper, built unchanged on ape.
+
+cpp/      Plan 9's cpp, by Dennis Ritchie: sys/src/cmd/cpp of the Plan 9
+          Foundation's release (https://github.com/plan9foundation/plan9;
+          the directory's last commit is
+          39e9a3f16a02917facc249a68c87044e5601acab, 2012-07-17), and the
+          release's LICENSE.
+          MIT, Plan 9 Foundation, 2021 (cpp/LICENSE).
+          /bin/cpp (D18), built on Torch's libc with ports/cpp's glue and
+          no change of its own.
+
 byacc/    Berkeley Yacc 20260126, by Thomas E. Dickey: the program's .c
           files, defs.h, LICENSE, README, VERSION and AUTHORS, from
           byacc-20260126.tgz, sha256

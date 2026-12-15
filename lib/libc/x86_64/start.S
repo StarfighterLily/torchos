@@ -33,7 +33,8 @@ _start:
 .globl _tos
 _tos:
 	.quad	0
-.globl argv0
+/* weak: a port with an argv0 of its own (cproc's util.c) makes it the one variable */
+.weak argv0
 argv0:
 	.quad	0
 .globl _privates

@@ -29,6 +29,8 @@ clock
 cmp
 count
 cp
+cpp
+cproc-qbe
 crashfs
 cron
 cs
@@ -79,6 +81,7 @@ play
 power
 ps
 pwd
+qbe
 ramfs
 rc
 read

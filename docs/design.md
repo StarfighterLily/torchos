@@ -238,6 +238,17 @@ as Plan 9, the BSDs and Python use it. awk's grammar is made at build time by Be
 built for the host by the build itself. All the owner's choices (2026-12-14) over FreeBSD's msun, musl's own conversions
 and code of our own.
 
+**D18. Torch's C compiler is cproc, QBE and Plan 9's cpp.** N14's compiler is three programs, as C compilers were
+before they were one: `cpp`, the preprocessor; `cproc-qbe`, cproc's compiler proper (C11 and some of C23, ISC),
+which writes QBE's intermediate language; and `qbe` (QBE 1.3, MIT), which writes assembly for x86-64 and AArch64
+alike (`-t`). cproc's driver runs them. cproc and QBE are built unchanged on `ape` (D17). cproc has no preprocessor
+of its own that works (its `pp.c` stops at `#include` and `#if`), and its README asks for the system's, so Torch's is
+Plan 9's: Dennis Ritchie's `cpp`, under the Plan 9 Foundation's MIT licence since 2021, about 3,000 lines, with C99's
+variadic macros. It's built on Torch's own libc, which is near enough to Plan 9's that the difference is a page of
+glue in `ports/cpp` (its stdio's messages, `ctime`, `getwd`, `strncpy`, `strtok`, `atol`, and a `dirfstat` that
+allocates), unchanged otherwise. The owner's choice (2026-12-15) over writing a preprocessor, porting mcpp or ucpp,
+or finishing cproc's own.
+
 ## 5. Left out on purpose
 
 | Not in Torch | Instead |

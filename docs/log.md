@@ -20,8 +20,8 @@ What was done, what was found, and what moved, milestone by milestone, newest la
 | N10 The old laptop | **Done** ([hw/laptop.md](hw/laptop.md), runs 1 to 4): erratum 665 and the MTRRs; uACPI (INTx, power off, the button, `/dev/power`, the backlight); RTL8168; EHCI and OHCI; `inst`; `debug=step`, `debug=early`. `pair` moved to N13 |
 | N11 AArch64 | **Done**: QEMU's `virt` by UEFI (Limine on EDK2) and as a Linux Image (`-kernel`, from EL2 too), 1 and 4 CPUs, GICv2 and v3; every case passes there or is skipped saying why; MSI by the GICv3's ITS or a GICv2m frame; BARs placed on the Linux path. `torture all` at 4 CPUs; x86-64 unchanged in VirtualBox (BIOS, EFI). **Owed**: bridges' windows and spin-table on the Linux path; an indirect ITS device table; LPIs to CPUs other than the first |
 | N12 The phone | **Deferred** until a phone that unlocks and enters AArch64: none of the three on hand does ([hw/phones.md](hw/phones.md)). Rehearsed in QEMU meanwhile (roadmap.md, N12) |
-| N13 Pairing, Ash, audio, TLS | **Begun**: Monocypher and `libsec` (Noise XX and KK, checked against cacophony's vectors); `tinderbox` (its key sealed under a passphrase, Argon2id), `pair`, `seal`, sealed `import`/`export`, `carry` (status, interrupts); two VMs paired, and the laptop with a VM for real ([hw/laptop.md](hw/laptop.md), run 5); Ash (the arena, the index, `snap`, `serve`, `yesterday`; a month of daily snapshots, `ash_month`). **Owed**: finding peers by broadcast; `carry`'s window; `ash prune`, remote snapshots, `cron`; Ash on the laptop for real; `#A`; TLS; the ports |
-| N14 onwards | Not started |
+| N13 Pairing, Ash, audio, TLS | **Built**: Monocypher and `libsec` (Noise XX and KK, checked against cacophony's vectors); `tinderbox` (its key sealed under a passphrase, Argon2id), `pair`, `seal`, sealed `import`/`export`, `carry` (status, interrupts); two VMs paired, and the laptop with a VM for real ([hw/laptop.md](hw/laptop.md), run 5); Ash (the arena, the index, `snap`, `serve`, `yesterday`, `prune`, remote snapshots; a month of daily snapshots, `ash_month`), between real machines (run 7); `cron`; `#A` (HDA, AC'97, virtio-sound; the laptop's HDA for real, run 6), `play`; TLS by BearSSL, `hget https://`; `ape`, `libm`, `awk`, Lua. **Owed**: Ash on the laptop's own disk with the nightly snapshot from `/adm/cron` (the owner's to try); finding peers by broadcast; `carry`'s window |
+| N14 Building Torch on Torch | **Begun**: the C compiler's passes on Torch (D18): Plan 9's `cpp`, `cproc-qbe` and `qbe`, the last two the same byte for byte as the host's builds, and QBE's and cproc's own test suites passing there (`cc_suites`); `scanf`, `posix_spawn` and `FD_CLOEXEC` in `ape`. **Owed**: cproc's driver and the headers' places on Torch; `as`; `ld`; the userland rebuilt on Torch byte for byte; the kernel; `ec` |
 
 ## 2026-11-16: N0, and the first part of N1
 
@@ -3604,3 +3604,79 @@ the owner; the guide says what the system does):
 - `test-all`: 295 passed, 1 failed (`net_http`, BIOS: `connection refused` in `/round`'s ten calls, as in the TLS
   entry's runs; it passed alone), 14 skipped.
 - The kernel and the programs unchanged.
+
+## 2026-12-15: N14, the C compiler's passes on Torch
+
+### Done
+
+- **D18** in design.md, the owner's choice: Torch's C compiler is cproc's compiler proper, QBE and Plan 9's `cpp`.
+  cproc's own preprocessor stops at `#include` and `#if`; Plan 9's (Ritchie's, MIT since 2021, about 3,000 lines,
+  with variadic macros) was chosen over writing one, mcpp or ucpp, or finishing cproc's.
+- **`/bin/qbe`** (QBE 1.3, every target it has) and **`/bin/cproc-qbe`** (cproc at d1c53dd, its `driver.c` not yet),
+  built unchanged on `ape`; `ports/qbe/config.h` is what QBE's Makefile would write. **`/bin/cpp`**, Plan 9's, built
+  unchanged on Torch's libc: `ports/cpp` has the page of glue it wants (a `libc.h` that includes libc's own as
+  `<include/libc.h>` and adds `ctime`, `getwd`, `strncpy`, `strtok`, `atol`, `ulong`, and a `dirfstat` that allocates,
+  renamed as plan9port's `libc.h` renames; a `stdio.h` for its messages). `ports/` is new: a port's glue, never in
+  `third_party/`.
+- **`ape`**: `scanf` and its family (`lib/ape/scanf.c`; QBE reads its floating-point constants with `fscanf`),
+  `posix_spawn` and its file actions (`lib/ape/spawn.c`, for cproc's driver), `FD_CLOEXEC` remembered per descriptor
+  and honoured by `exec`, `inttypes.h`, `getopt.h`, `strtoimax` and the rest.
+- **`init` sets `$objtype`** (`x86_64` or `arm64`), as Plan 9's boot did: Plan 9's `cpp` warned without it, and looks
+  in `/$objtype/include`.
+- **libc's `argv0` is weak** (both `start.S`): cproc's `util.c` defines its own, and the two are now one variable.
+- **The checks**: `cc_passes`, a C file with `#include`, `##`, `#__VA_ARGS__` and `#ifdef` through the three passes
+  for both targets, and each pass's error; `cc_suites`, QBE's 76 tests on both targets compared with `cmp -s` against
+  the host's build of the same QBE, and cproc's 196 tests (its `runtests`' three kinds) against the answers its
+  authors recorded, all passing, on x86-64 and AArch64. The inputs and answers are `build/hearth/ccshare`
+  (`tools/ccshare.py`), put in the 9P peer's share by a new header, `share:`. `guide_cc` and section 16 of the user's
+  guide; cpp(1), cproc-qbe(1), qbe(1); init(8) and ape(2).
+- **`ash_arena`, `ash_month`, `ash_prune` retry the detach** till it's taken: `ash serve` ends only when it sees its
+  `/srv` posting gone, and till then has its arena open on `main` (`ash_month` failed once so on UEFI before this
+  work, `file in use`).
+
+### Found
+
+- c9x.me couldn't be reached (as musl.libc.org last time): QBE came from Debian's orig tarball, its sum as Debian's
+  signed `.dsc` gives it. cproc's repository has two links in `test/`, which `git archive` gives as links that
+  Windows can't make; they're copies here.
+- **QBE's output depends on `qsort`**: it sorts temporaries to spill with comparisons that tie, and how a sort orders
+  ties is the C library's. The host's QBE built with MinGW's `qsort` differs from Torch's on `_chacha20` and `spill1`;
+  built with Torch's heapsort (`lib/libc/qsort.c`), all 76 agree on both targets. The same will hold for the self-
+  hosting proof: the host's build of the compiler must use what Torch's does wherever the answer depends on it.
+- The host's tools write CRLF on Windows (text-mode stdout, even with `binmode.o`), and a checkout with
+  `core.autocrlf` gives the tests CRLF: `ccshare.py` takes the carriage returns out of everything it copies.
+- **`scanf` against the host's** (MinGW's UCRT), 2,508 format and input pairs, the stored bytes and the counts
+  compared: they agree but where C11 and UCRT differ. A number cut off by the end of the input (`-`, `0x`, `1e+`,
+  `nan(`) is C11's matching failure, 0, where UCRT says EOF; `%%` with only blanks left is an input failure, EOF,
+  where UCRT says 0. Two of ape's were mine and are fixed: `%lld` of a number too big now saturates as `strtoll`
+  does, and an input failure returns EOF when nothing was assigned (`%*d %d` of `42`), which is glibc's and musl's
+  reading, not the letter of C11's, kept because ports loop till `scanf` gives EOF.
+- A case's typed line with an apostrophe (`QBE's`) opens an rc quote: rc waits for the line that ends it, and the
+  harness reports "no prompt before" the next line at the case's timeout. It looked like a hang in rc.
+- The QBE suite takes about 8 s on Torch under QEMU, every test under half a second but `_bfmandel` (4.6 s);
+  `_slow.qbe`, QBE's test of its own speed, is left out.
+- A `make test ONLY=...` run while `test-all` runs rebuilds `root.tar` under it: `audio_hda` (UEFI) booted from a
+  half-written one and panicked, `#R: a member runs past the end of root.tar`. It passed alone. Nothing that builds
+  runs beside a test run.
+
+### Results
+
+- Before: `test-all` 295 passed, 1 failed (`ash_month`, UEFI: the detach's race above), 14 skipped.
+- At the end: `test-all` 302 passed, 0 failed, 14 skipped; `make test ARCH=arm64` 140 passed, 0 failed, 18 skipped;
+  `make guide` 60 blocks, 0 problems; in VirtualBox (BIOS and EFI) `cc_passes`, `guide_cc` and the `ash_` cases, 12
+  passed (`cc_suites` is QEMU's only, for its 9P peer). The whole `test-vbox` not run: no driver or kernel code changed.
+- Re-recorded, each diff read: `os_boot` (`/bin` has `cpp`, `cproc-qbe`, `qbe`), `os_rc` (91 to 94), and the `ash_`
+  cases' typed detach line. New: `cc_passes`, `cc_suites`, `guide_cc` (and AArch64's own, its assembly).
+- New code: `lib/ape` 955 lines (`scanf.c` 546, `spawn.c` 197, the headers, 65 in `unistd.c` and `stdlib.c`),
+  `ports/` 198, `tools/ccshare.py` 104; third party's 29,851 (QBE 17,902, cproc 8,923, cpp 3,026). The kernel
+  unchanged: `port/` 28,357 of 30,000.
+
+### Next
+
+N14's driver: cproc's `driver.c` on `ape` (its `posix_spawn` and `FD_CLOEXEC` are there now), with a `config.h` in
+`ports/cproc` naming Torch's places. That wants deciding where a C program's headers and libraries live on Torch
+(`/sys/include` for libc's, as Plan 9 had, and `/sys/include/ape`; the libraries and `start.o` somewhere by
+`$objtype`), and `ape`'s own `stddef.h`, `stdarg.h`, `stdint.h`, `limits.h` and `float.h`, since on Torch there are no
+clang headers. Plan 9's `cpp` defines only `__STDC__`: the driver passes `__STDC_VERSION__`, `__STDC_HOSTED__` and the
+machine's (`__x86_64__`, `__LP64__`...), as cproc's `configure` does, but not `-undef`, which Plan 9's refuses. libc's
+`u.h` and `libc.h` already go through `cproc-qbe` (tried on the host). Then `as`, then `ld`.

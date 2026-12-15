@@ -110,12 +110,18 @@ tar: 1 lib/ lib/motd                partition 1 begins with a tar archive (gzipp
 mktar: 2 gnu gz                     partition 2 begins with an archive made by Python's tarfile: long names (pax or gnu),
                                     links, names with .. (torchrun.py's mktar(); os_tar)
 hearthck: no                        left attached on purpose (a journal to replay: hearthck refuses it)
+peer: 9p                            the host's end of a service (tools/netpeer.py): 9p serves a fresh share directory,
+                                    which cmdline: devhost=10.0.2.2!{9p} mounts at /n/host (net_host; wants net: virtio)
+share: build/hearth/ccshare         that directory's contents go in the 9P share too, made by a Makefile target in
+                                    TESTHOST (cc_suites: inputs and the host's answers, compared on Torch with cmp -s)
 boot: disk                          boot from a disk made as disk.img is (tools/mkdisk.py: GPT, esp, hearth from
                                     root.tar) instead of torch.img; with cmdline: root=hearth:746f7263-6864-6973-6b00-
                                     000000000001 the root is on it (sdC0); hearthck checks it after, and fatck.py
                                     the ESP (disk_boot)
 ---
-echo hello                          typed on the serial line at rc's next "% " prompt (cmdline: root=rom)
+echo hello                          typed on the serial line at rc's next "% " prompt (cmdline: root=rom). An apostrophe
+                                    (QBE's) starts an rc quote: rc waits for the line that ends it, and the case
+                                    times out with "no prompt before" the next line
 echo abd\x08c                       \xHH is that byte: \x08 backspace, \x1b[A up, \x15 ^U, \x12 ^R
 \w500;                              wait 500 ms
 \eq                                 typed without waiting for a prompt (at a command that is reading)
@@ -184,14 +190,19 @@ are (`root/bin/script` is a `#!` test). User code is built with the kernel's war
 formats; it may use SSE (the kernel saves the registers). After changing compiler flags, delete `build/x86_64/cmd`
 and `build/x86_64/lib`: make doesn't notice flags.
 
-A port (`lua`, `awk`) is third-party C built unchanged with `-w` against `lib/ape/include` (`APECFLAGS`), never libc's
+A port (`lua`, `awk`, `qbe`, `cproc-qbe`) is third-party C built unchanged with `-w` against `lib/ape/include` (`APECFLAGS`), never libc's
 headers, into `build/ARCH/ports/NAME/`, and linked `$(ULINK) --wrap=main ... $(APELIBS)` (libape, libm, libc, in that
 order) into `PORTBIN`. A POSIX name that means something else in libc gets an asm label in ape's header
 (`read` is `_ape_read`) and its body in `lib/ape/`, which reaches libc's own through `lib/ape/sys9.h` (`_READ`); a
 failure there returns `_syserr()`, which sets `errno` from the error string. ape's own code is built with our warnings.
 To check a port's answers against the host's: Git Bash has gawk, Python has C's formats and `math`. `/n/host`
 (`qemu.py --devhost`) is read-only to Torch, so a script run there prints its answers on the serial line, between
-markers, for a host script to compare.
+markers, for a host script to compare; or, for many files, a case's `share:` puts the inputs and the host's answers
+in its 9P peer's share and Torch `cmp -s`es its own (`cc_suites`). A port's own glue (a config.h, a missing header)
+goes in `ports/NAME/`, never in `third_party/`. A host build of a port compared byte for byte with Torch's must use
+what Torch's uses where the answer depends on it: QBE's depends on `qsort`'s ties, so the host's QBE links
+`lib/libc/qsort.c`. Plan 9's `cpp` (`ports/cpp`) is a Plan 9 program on libc: its glue `libc.h` includes libc's own
+as `<include/libc.h>` (`-Ilib/libc`).
 
 ## Kernel self-tests
 

@@ -81,7 +81,13 @@ Then, on a Hearth root,
 .B $rootdisk
 is set to the disk it's on
 .RB ( sdC0 );
-the live system has none. Then it runs
+the live system has none.
+.B $objtype
+is the machine's kind,
+.B x86_64
+or
+.BR arm64 ,
+as Plan 9's was. Then it runs
 .B /lib/startup
 with
 .IR rc (1),

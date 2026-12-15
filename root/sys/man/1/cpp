@@ -1,0 +1,125 @@
+.TH CPP 1
+.SH NAME
+cpp \- the C preprocessor
+.SH SYNOPSIS
+.B cpp
+[
+.B -D
+.IR name [ =def ]
+] [
+.B -U
+.I name
+] [
+.B -I
+.I dir
+] [
+.B -N
+] [
+.B -P
+] [
+.B -M
+] [
+.B -.
+] [
+.I file
+[
+.I ofile
+]
+]
+.SH DESCRIPTION
+.I Cpp
+is Plan 9's C preprocessor, Dennis Ritchie's: C99's, with its variadic
+macros. It reads the
+.I file
+(the standard input if there's none), follows its
+.BR #include s,
+expands its macros and keeps what its
+.BR #if s
+choose, and writes the result to
+.I ofile
+or the standard output, with
+.B #line
+lines saying where each part came from, for the compiler
+.RI ( cproc-qbe (1))
+to read.
+.PP
+.B #include "file"
+is looked for in the directory of the file being read first;
+.B <file>
+and then the quoted kind in each
+.B -I
+directory, in the order given, then in
+.B /$objtype/include
+and
+.BR /sys/include ,
+and then in the directories of the environment variable
+.BR $include ,
+separated by blanks.
+.TP
+.BI -D " name=def"
+Defines
+.I name
+as if by
+.BR "#define name def" ;
+without
+.BI = def
+it's 1.
+.TP
+.BI -U " name"
+Takes a definition away.
+.TP
+.B -N
+Doesn't look in
+.B /$objtype/include
+and
+.B /sys/include
+(nor
+.BR $include 's).
+.TP
+.B -.
+Doesn't look in the file's own directory.
+.TP
+.B -P
+Writes no
+.B #line
+lines.
+.TP
+.B -M
+Writes the dependencies a
+.I mkfile
+wants instead.
+.PP
+.BR __FILE__ ,
+.BR __LINE__ ,
+.BR __DATE__ ,
+.B __TIME__
+and
+.B __STDC__
+are defined (the date and time are UTC);
+.B #error
+stops it, and
+.B #warning
+and
+.B #pragma
+are passed on.
+.SH EXAMPLES
+.EX
+% cpp -I/sys/include/ape prog.c >prog.i
+% cpp -DNDEBUG -P macros.h
+.EE
+.SH SOURCE
+.B third_party/cpp
+(Plan 9's
+.BR sys/src/cmd/cpp ),
+built on
+.I libc
+with
+.BR ports/cpp 's
+glue and no change of its own
+.SH DIAGNOSTICS
+Each message says the file and line. The exit status is
+.B errors
+if there were any.
+.SH SEE ALSO
+.IR cproc-qbe (1),
+.IR qbe (1)

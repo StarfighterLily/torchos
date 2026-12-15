@@ -50,7 +50,10 @@ programs: `mkhearth`, `hearthck`), `lib/libfat` (FAT: `fatfs`, `mkfat`), `lib/li
 Ports (`lua`, `awk`) are built unchanged from `third_party/` against `lib/ape` (POSIX over libc: its own headers in
 `lib/ape/include`, the calls whose meaning differs under `_ape_` asm labels, `errno` from the error string; ape(2),
 design.md D17) and `lib/libm` (musl's mathematics), linked `--wrap=main`; awk's parser is made by byacc on the host
-(`tools/mkawk.py`). `/tmp` is a `ramfs`
+(`tools/mkawk.py`). The C compiler's passes (N14, D18) are `cpp` (Plan 9's, `third_party/cpp`, on libc with
+`ports/cpp`'s glue), `cproc-qbe` and `qbe` (on ape); `cc_suites` runs QBE's and cproc's own tests on Torch from the
+host's `build/hearth/ccshare` (`tools/ccshare.py`; a case's `share:` puts a directory in its 9P peer's share), the
+host's QBE built with Torch's `qsort`, since how ties are ordered changes QBE's output. `/tmp` is a `ramfs`
 that `/lib/startup` mounts; with a network card it starts `dns`, `cs`, `ipconfig` and `timesync` too (the word `nonet` on the command line stops it).
 Ash (`cmd/ash/`, ash(8)) keeps snapshots: `ash -a FILE format`, `ash -a FILE snap -t TREE`, `ash -a FILE serve` (`/n/ash/YYYY/MMDD/` then the
 tree's own path), `ash -a FILE prune -k 'daily 30, weekly 52'` (`-x N` stops where a crash would), `ash snap -r MACHINE` (a
@@ -85,8 +88,9 @@ tools/           host tools in Python: mkimage (torch.img) mkdisk (disk.img) mkp
                  tools/hostlib/ (u.h, libc.h: Torch's libraries built for the host's tests; prog.h: its programs)
 tests/cases/     transcript tests; tests/expected/ their recorded output; tests/host/ tests built for the host
 root/            files that go into root.tar as they are
+ports/           what a port in third_party/ needs besides its own code: QBE's config.h, cpp's libc.h and stdio.h glue
 third_party/     uacpi/ (in the kernel, without UBSan or our warnings) monocypher/ and bearssl/ (in libsec, the same way) cacert/ (Mozilla's roots, curl's PEM: /lib/tls/roots) limine/ (binary release) fonts/ (Spleen, unifont/, adobe-75dpi/)
-                 musl/ (its math: libm) dtoa/ (ape's printf and strtod) lua/ awk/ (the ports) byacc/ (a host tool, for awk). Not ours: don't edit. README has versions and licences
+                 musl/ (its math: libm) dtoa/ (ape's printf and strtod) lua/ awk/ qbe/ cproc/ cpp/ (the ports) byacc/ (a host tool, for awk). Not ours: don't edit. README has versions and licences
 build/           everything generated
 ```
 

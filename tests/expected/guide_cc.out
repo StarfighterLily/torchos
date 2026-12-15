@@ -1,0 +1,37 @@
+Torch x86_64
+Torch: light it and see.
+% cd /tmp
+% echo '#define TWICE(x) (2 * (x))' >twice.c
+% echo 'int twice(int x) { return TWICE(x); }' >>twice.c
+% cpp -P twice.c
+
+int twice(int x) { return(2 * (x)); }
+% cpp twice.c | cproc-qbe
+export
+function w $twice(w %.1) {
+@start.1
+	%.2 =l alloc4 4
+	storew %.1, %.2
+@body.2
+	%.3 =w loadw %.2
+	%.4 =w mul 2, %.3
+	ret %.4
+}
+% cpp twice.c | cproc-qbe | qbe
+.text
+.balign 16
+.globl twice
+twice:
+	endbr64
+	imull $2, %edi, %eax
+	ret
+.type twice, @function
+.size twice, .-twice
+/* end function twice */
+
+.section .note.GNU-stack,"",@progbits
+% echo 'int f(void) { return y; }' >bad.c
+% cpp bad.c | cproc-qbe; echo $status
+/tmp/bad.c:1:22: error: undeclared identifier: y
+|1
+% exit

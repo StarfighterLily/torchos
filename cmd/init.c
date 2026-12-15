@@ -19,7 +19,8 @@
  * /lib/namespace, the root's, in a clean namespace, and $rootdisk set to
  * the disk the root is on (sdC0), for /lib/startup; the live system has
  * none. The words nonet and notime on the command line set $nonet and $notime, for
- * the same.
+ * the same. $objtype is the machine's kind, as Plan 9's was (x86_64 or
+ * arm64, as the build names them), which cpp(1) looks for.
  *
  * A root that isn't on the machine's own disks may be on a USB one: then
  * (and to ask, since the keyboard may be USB too) usb/start is run early,
@@ -51,6 +52,12 @@ static Found found[Nfound];
 static int nfound;
 static uchar blk[Bsize];
 static int usbpid;		/* the early usb/start */
+#ifdef __aarch64__
+#define OBJTYPE	"arm64"
+#else
+#define OBJTYPE	"x86_64"
+#endif
+
 static char rootdisk[64];	/* the disk the root is on, once it is */
 
 /* the value of name= on the kernel's command line, in buf; 0 if there's none */
@@ -457,6 +464,7 @@ main(int argc, char *argv[])
 		addns(nil, "/lib/namespace");	/* the clean namespace mountroot made */
 	else
 		newns(nil, "/lib/namespace");
+	putenv("objtype", OBJTYPE);
 	if(rootdisk[0] != 0)
 		putenv("rootdisk", rootdisk);
 	if(bootword("nonet"))

@@ -1,0 +1,26 @@
+# cc_suites: QBE's and cproc's own tests on Torch (N14), from the host's directory (tools/ccshare.py): each of
+# QBE's on both targets, its assembly the same byte for byte as the host's build of QBE writes (with Torch's
+# qsort, since how ties are ordered changes what QBE spills: tools/ccshare.py); and each of
+# cproc's as its runtests has it (cproc-qbe's QBE, its -E, or its message after the place) against the answers
+# cproc's authors recorded. Only what differs is named.
+cmdline: root=rom devhost=10.0.2.2!{9p} notime
+vm: qemu
+net: virtio
+peer: 9p
+share: build/hearth/ccshare
+timeout: 600
+---
+while(! test -e /n/host/stamp) sleep 0.1
+cd /n/host/qbe
+fn q { qbe -t $1 -o /tmp/out.s $3.ssa && cmp -s /tmp/out.s $3.$2.s || echo differs: $3 $2 }
+for(t in `{cat list}){ q amd64_sysv amd64 $t; q arm64 arm64 $t }
+echo `{cat list | wc -l} tests of QBE
+cd /n/host/cproc
+fn c { cproc-qbe -t $2 -o /tmp/got $1.c && cmp -s /tmp/got $1.qbe || echo differs: $1 }
+x=`{cat qbe.list}; while(! ~ $#x 0){ c $x(1) $x(2); x=$x(3-) }
+fn p { cproc-qbe -t $2 -E -o /tmp/got $1.c && cmp -s /tmp/got $1.pp || echo differs: $1 }
+x=`{cat pp.list}; while(! ~ $#x 0){ p $x(1) $x(2); x=$x(3-) }
+fn e { cproc-qbe -t $2 -o /dev/null $1.c >[2=1] | awk '{ sub(/^[^ ]* /, ""); print }' >/tmp/got; cmp -s /tmp/got $1.err || echo differs: $1 }
+x=`{cat err.list}; while(! ~ $#x 0){ e $x(1) $x(2); x=$x(3-) }
+echo `{cat qbe.list pp.list err.list | wc -l} tests of cproc
+exit

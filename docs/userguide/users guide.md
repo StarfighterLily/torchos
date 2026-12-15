@@ -261,6 +261,7 @@ The ones you'll use, by what they're for:
 | Your machines | `pair`, `import`, `export`, `carry`, `seal`, `tinderbox` |
 | Screen and sound | `lantern` (windows), `clock`, `img`, `screenshot`, `play` |
 | The machine | `pci`, `power`, `usb/probe` |
+| C (section 16) | `cpp`, `cproc-qbe`, `qbe`: the compiler's passes, as yet without an assembler or linker |
 
 The rest are started by the system (`init`, `cs`, `dns`, `timesync`, the `usb/` drivers) or are there for the tests
 (`calls`, `fcalls`, `mcalls`, `count`, `fault`, `heap`, `notes`, `threads`, `spin`, `torture`, `replay`, `keys`,
@@ -1721,8 +1722,53 @@ shared. `/lib/export/backup` shares nothing of this machine, for one that only s
 
 ## 16. Writing programs
 
-There's no C compiler on Torch yet: it's the last milestone (N14), which will bring one (cproc and QBE), an assembler
-and a linker, and then Ember, the language Torch on Flare was written in. Meanwhile:
+Torch is getting a C compiler of its own: it's the last milestone (N14). Its three passes are there, each a program:
+`cpp` (Plan 9's preprocessor) follows the `#include`s and expands the macros, `cproc-qbe` (cproc's compiler) turns C
+into QBE's intermediate language, and `qbe` turns that into assembly, for this machine or, with `-t arm64` or `-t
+amd64_sysv`, for the other. They work in a pipe:
+
+<!-- transcript: guide_cc -->
+```
+% echo '#define TWICE(x) (2 * (x))' >twice.c
+% echo 'int twice(int x) { return TWICE(x); }' >>twice.c
+% cpp -P twice.c
+
+int twice(int x) { return(2 * (x)); }
+% cpp twice.c | cproc-qbe
+export
+function w $twice(w %.1) {
+@start.1
+	%.2 =l alloc4 4
+	storew %.1, %.2
+@body.2
+	%.3 =w loadw %.2
+	%.4 =w mul 2, %.3
+	ret %.4
+}
+% cpp twice.c | cproc-qbe | qbe
+.text
+.balign 16
+.globl twice
+twice:
+	endbr64
+	imull $2, %edi, %eax
+	ret
+...
+```
+
+A mistake is a message with the file, line and column. A pipe's `$status` is each program's, joined by `|`: here
+`cpp`'s was empty (it succeeded) and `cproc-qbe`'s 1.
+
+<!-- transcript: guide_cc -->
+```
+% echo 'int f(void) { return y; }' >bad.c
+% cpp bad.c | cproc-qbe; echo $status
+/tmp/bad.c:1:22: error: undeclared identifier: y
+|1
+```
+
+What isn't there yet is the rest: the `cproc` driver that runs the passes for you, the assembler and the linker that
+make a program of the assembly, and then Ember, the language Torch on Flare was written in. Meanwhile:
 
 **On Torch**, write scripts in rc (section 5), awk or Lua (section 6). Lua is a complete language, with files
 (`io.open`), other programs (`io.popen`, `os.execute`) and its whole standard library.
@@ -1763,7 +1809,8 @@ libraries' manual pages are section 2 (`/sys/man/2`), and [userland.md](../userl
 directory to Torch at `/n/host`: copy `build/x86_64/root/bin/NAME` there and run `/n/host/NAME`.
 
 **Programs from elsewhere** are built against `ape`, a POSIX layer over Torch's library, with no changes to their
-source: that's how awk and Lua came. ape(2) says what it has; it has no `mmap`, `scanf`, sockets or `select` yet.
+source: that's how awk, Lua, `qbe` and `cproc-qbe` came. ape(2) says what it has; it has no `mmap`, sockets or `select`
+yet.
 
 ## 17. How Torch differs, for Linux users
 
@@ -1805,7 +1852,7 @@ shape (files, processes, a shell, pipes, small programs that do one thing); what
 | `vi`, `nano` | `ed`; text in Lantern's windows can be edited in place |
 | `man ls` | `cat /sys/man/1/ls` for now |
 | `python`, `perl` | `lua`, `awk` |
-| `gcc` | Not on Torch yet: programs are built on the host |
+| `gcc` | Programs are built on the host; on Torch, `cpp`, `cproc-qbe` and `qbe` make assembly, and there's no assembler or linker yet |
 | `shutdown -h now`, `reboot` | `exit` at the console, `power off`, `power reboot` |
 
 ### What Torch doesn't have, on purpose
@@ -1818,8 +1865,8 @@ shape (files, processes, a shell, pipes, small programs that do one thing); what
 
 ### What it doesn't have yet
 
-`grep`, `sed`, `sort` and the other text tools (section 6); `man`; a C compiler on Torch; rc's here documents, `<{}`
-and functions given to children; a start-up file for rc; time zones (everything is UTC); keyboard layouts other than
+`grep`, `sed`, `sort` and the other text tools (section 6); `man`; a whole C compiler on Torch (its driver, an
+assembler and a linker); rc's here documents, `<{}` and functions given to children; a start-up file for rc; time zones (everything is UTC); keyboard layouts other than
 the US one; a shell on a second serial line; machines finding each other on the network; IPv6; TLS 1.3; NVMe disks;
 Wi-Fi. [roadmap.md](../roadmap.md) and [the log](../log.md) say what's next.
 

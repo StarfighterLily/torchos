@@ -109,6 +109,24 @@ def awk():
             + read("awk", "LICENSE"))
 
 
+def qbe():
+    return ("QBE 1.3, by Quentin Carbonneaux: https://c9x.me/compile/\n"
+            "In /bin/qbe, the C compiler's back end.\n\n"
+            + read("qbe", "LICENSE"))
+
+
+def cproc():
+    return ("cproc, by Michael Forney: https://sr.ht/~mcf/cproc/\n"
+            "In /bin/cproc-qbe, the C compiler proper.\n\n"
+            + read("cproc", "LICENSE"))
+
+
+def cpp():
+    return ("Plan 9's cpp, by Dennis Ritchie: https://github.com/plan9foundation/plan9\n"
+            "In /bin/cpp, the C preprocessor.\n\n"
+            + read("cpp", "LICENSE"))
+
+
 def cacert():
     return ("Mozilla's root certificates (certdata.txt), as curl publishes them in PEM: https://curl.se/docs/caextract.html\n"
             "In /lib/tls/roots, as they are, under the Mozilla Public License 2.0; the file is its own source.\n\n"
@@ -121,7 +139,7 @@ FONTS = {"spleen": spleen, "unifont": unifont, "sans": sans}
 def text():
     parts = ["Torch's images have these in them that others wrote, under the licences given here. Nothing here\n"
              "is the licence of Torch's own code.\n"]
-    for f in (spleen, unifont, sans, uacpi, monocypher, bearssl, cacert, musl, dtoa, lua, awk, limine):
+    for f in (spleen, unifont, sans, uacpi, monocypher, bearssl, cacert, musl, dtoa, lua, awk, qbe, cproc, cpp, limine):
         parts.append(RULE + f())
     return "\n".join(parts)
 

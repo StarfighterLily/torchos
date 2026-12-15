@@ -1,0 +1,301 @@
+Torch x86_64
+Torch: light it and see.
+% cd /tmp
+% echo '#define N 10' >t.h
+% echo '#define SQ(x) ((x) * (x))' >>t.h
+% echo '#define CAT(a, b) a ## b' >>t.h
+% echo '#define SHOW(...) show(#__VA_ARGS__, __VA_ARGS__)' >>t.h
+% echo '#include "t.h"' >t.c
+% echo '#ifdef N' >>t.c
+% echo 'static const char msg[] = "sum of squares";' >>t.c
+% echo '#else' >>t.c
+% echo '#error N' >>t.c
+% echo '#endif' >>t.c
+% echo 'int show(const char *, ...);' >>t.c
+% echo 'struct pt { int x; long y; };' >>t.c
+% echo 'long CAT(sum, sq)(struct pt *p, int n)' >>t.c
+% echo '{' >>t.c
+% echo '	long s = 0;' >>t.c
+% echo '	for(int i = 0; i < n && i < N; i++)' >>t.c
+% echo '		s += SQ(p[i].x) + p[i].y;' >>t.c
+% echo '	return s;' >>t.c
+% echo '}' >>t.c
+% echo 'double half(double d) { SHOW(d, msg); return d / 2; }' >>t.c
+% cpp t.c >t.i; echo cpp $status
+cpp 
+% cat t.i
+#line 1 "/tmp/t.c"
+#line 1 "/tmp/./t.h"
+
+
+
+
+#line 2 "/tmp/t.c"
+
+static const char msg[] = "sum of squares";
+
+
+
+int show(const char *, ...);
+struct pt { int x; long y; };
+long sumsq(struct pt *p, int n)
+{
+	long s = 0;
+	for(int i = 0; i < n && i < 10; i++)
+		s +=((p[i].x) * (p[i].x)) + p[i].y;
+	return s;
+}
+double half(double d) {show("d, msg",d, msg); return d / 2; }
+% cproc-qbe t.i >t.qbe; echo cproc-qbe $status
+cproc-qbe 
+% cat t.qbe
+data $msg = align 1 { b "sum of squares\000", }
+export
+function l $sumsq(l %.1, w %.3) {
+@start.1
+	%.2 =l alloc8 8
+	storel %.1, %.2
+	%.4 =l alloc4 4
+	storew %.3, %.4
+	%.5 =l alloc8 8
+	%.7 =l alloc4 4
+@body.2
+	%.6 =l extsw 0
+	storel %.6, %.5
+	storew 0, %.7
+@for_cond.3
+	%.8 =w loadw %.7
+	%.9 =w loadw %.4
+	%.10 =w csltw %.8, %.9
+	jnz %.10, @logic_and.7, @for_join.6
+@logic_and.7
+	%.11 =w loadw %.7
+	%.12 =w csltw %.11, 10
+	jnz %.12, @for_body.4, @for_join.6
+@for_body.4
+	%.13 =l loadl %.5
+	%.14 =l loadl %.2
+	%.15 =w loadw %.7
+	%.16 =l extsw %.15
+	%.17 =l mul %.16, 16
+	%.18 =l add %.14, %.17
+	%.19 =l add %.18, 0
+	%.20 =w loadw %.19
+	%.21 =l loadl %.2
+	%.22 =w loadw %.7
+	%.23 =l extsw %.22
+	%.24 =l mul %.23, 16
+	%.25 =l add %.21, %.24
+	%.26 =l add %.25, 0
+	%.27 =w loadw %.26
+	%.28 =w mul %.20, %.27
+	%.29 =l extsw %.28
+	%.30 =l loadl %.2
+	%.31 =w loadw %.7
+	%.32 =l extsw %.31
+	%.33 =l mul %.32, 16
+	%.34 =l add %.30, %.33
+	%.35 =l add %.34, 8
+	%.36 =l loadl %.35
+	%.37 =l add %.29, %.36
+	%.38 =l add %.13, %.37
+	storel %.38, %.5
+@for_cont.5
+	%.39 =w loadw %.7
+	%.40 =w add %.39, 1
+	storew %.40, %.7
+	jmp @for_cond.3
+@for_join.6
+	%.41 =l loadl %.5
+	ret %.41
+}
+data $.Lstring.3 = align 1 { b "d, msg\000", }
+export
+function d $half(d %.1) {
+@start.8
+	%.2 =l alloc8 8
+	stored %.1, %.2
+@body.9
+	%.3 =d loadd %.2
+	%.4 =w call extern $show(l $.Lstring.3, ..., d %.3, l $msg)
+	%.5 =d loadd %.2
+	%.6 =d swtof 2
+	%.7 =d div %.5, %.6
+	ret %.7
+}
+% qbe -t amd64_sysv t.qbe >t.s; echo qbe $status
+qbe 
+% cat t.s
+.data
+.balign 1
+msg:
+	.ascii "sum of squares\000"
+/* end data */
+
+.text
+.balign 16
+.globl sumsq
+sumsq:
+	endbr64
+	movl $0, %eax
+	movl $0, %ecx
+.p2align 4
+.Lbb2:
+	cmpl %esi, %ecx
+	jge .Lbb5
+	cmpl $10, %ecx
+	jge .Lbb5
+	movslq %ecx, %rdx
+	imulq $16, %rdx, %r8
+	movl (%rdi, %r8, 1), %edx
+	movl (%rdi, %r8, 1), %r9d
+	imull %r9d, %edx
+	movslq %edx, %rdx
+	movq 8(%rdi, %r8, 1), %r8
+	addq %r8, %rdx
+	addq %rdx, %rax
+	addl $1, %ecx
+	jmp .Lbb2
+.Lbb5:
+	ret
+.type sumsq, @function
+.size sumsq, .-sumsq
+/* end function sumsq */
+
+.data
+.balign 1
+.Lstring.3:
+	.ascii "d, msg\000"
+/* end data */
+
+.text
+.balign 16
+.globl half
+half:
+	endbr64
+	pushq %rbp
+	movq %rsp, %rbp
+	subq $16, %rsp
+	movsd %xmm0, -16(%rbp)
+	leaq msg(%rip), %rsi
+	leaq .Lstring.3(%rip), %rdi
+	movl $1, %eax
+	callq show@plt
+	movsd -16(%rbp), %xmm0
+	divsd ".Lfp0"(%rip), %xmm0
+	leave
+	ret
+.type half, @function
+.size half, .-half
+/* end function half */
+
+/* floating point constants */
+.section .rodata
+.p2align 3
+.Lfp0:
+	.quad 4611686018427387904 /* 2.000000 */
+
+.section .note.GNU-stack,"",@progbits
+% qbe -t arm64 -o t-arm64.s t.qbe; echo qbe $status
+qbe 
+% cat t-arm64.s
+.data
+.balign 1
+msg:
+	.ascii "sum of squares\000"
+/* end data */
+
+.text
+.balign 16
+.globl sumsq
+sumsq:
+	hint	#34
+	stp	x29, x30, [sp, -16]!
+	mov	x29, sp
+	mov	x2, #0
+	mov	w3, #0
+.L2:
+	cmp	w3, w1
+	bge	.L5
+	cmp	w3, #10
+	bge	.L5
+	sxtw	x4, w3
+	mov	x5, #16
+	mul	x4, x4, x5
+	add	x5, x0, x4
+	ldr	w4, [x5]
+	ldr	w6, [x5]
+	mul	w4, w4, w6
+	sxtw	x4, w4
+	mov	x6, #8
+	add	x5, x5, x6
+	ldr	x5, [x5]
+	add	x4, x4, x5
+	add	x2, x4, x2
+	mov	w4, #1
+	add	w3, w3, w4
+	b	.L2
+.L5:
+	mov	x0, x2
+	ldp	x29, x30, [sp], 16
+	ret
+.type sumsq, @function
+.size sumsq, .-sumsq
+/* end function sumsq */
+
+.data
+.balign 1
+.Lstring.3:
+	.ascii "d, msg\000"
+/* end data */
+
+.text
+.balign 16
+.globl half
+half:
+	hint	#34
+	stp	x29, x30, [sp, -32]!
+	mov	x29, sp
+	str	d8, [x29, 24]
+	adrp	x1, msg
+	add	x1, x1, #:lo12:msg
+	fmov	d8, d0
+	adrp	x0, .Lstring.3
+	add	x0, x0, #:lo12:.Lstring.3
+	bl	show
+	fmov	d0, d8
+	adrp	x0, ".Lfp0"
+	add	x0, x0, #:lo12:".Lfp0"
+	ldr	d1, [x0]
+	fdiv	d0, d0, d1
+	ldr	d8, [x29, 24]
+	ldp	x29, x30, [sp], 32
+	ret
+.type half, @function
+.size half, .-half
+/* end function half */
+
+/* floating point constants */
+.section .rodata
+.p2align 3
+.Lfp0:
+	.quad 4611686018427387904 /* 2.000000 */
+
+.section .note.GNU-stack,"",@progbits
+% echo '#if 1 +' >e.c; cpp e.c; echo cpp $status
+cpp: e.c:1 Syntax error in #if/#elif
+cpp: e.c:2 Unterminated #if/#ifdef/#ifndef
+#line 1 "/tmp/e.c"
+
+cpp errors
+% echo '#include "none.h"' >e.c; cpp e.c; echo cpp $status
+cpp: e.c:1 Could not find include file "none.h"
+#line 1 "/tmp/e.c"
+cpp errors
+% echo 'int f(void) { return x; }' >e.c; cproc-qbe e.c; echo cproc-qbe $status
+e.c:1:22: error: undeclared identifier: x
+cproc-qbe 1
+% echo 'function w $f() { @s ret %x }' >e.qbe; qbe e.qbe; echo qbe $status
+qbe:e.qbe:1: newline expected, got ?? instead
+qbe 1
+% exit

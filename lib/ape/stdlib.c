@@ -8,6 +8,7 @@
 #include <errno.h>
 #include <ctype.h>
 #include <wchar.h>
+#include <inttypes.h>
 
 /*
  * The digits of a number in base 2-36 (0: as C writes it), stopping at
@@ -117,6 +118,35 @@ strtoull(const char *s, char **end, int base)
 		return ULLONG_MAX;
 	}
 	return neg ? -v : v;
+}
+
+/* intmax_t is long long's width here: inttypes.h's are those */
+intmax_t
+strtoimax(const char *s, char **end, int base)
+{
+	return strtoll(s, end, base);
+}
+
+uintmax_t
+strtoumax(const char *s, char **end, int base)
+{
+	return strtoull(s, end, base);
+}
+
+intmax_t
+imaxabs(intmax_t v)
+{
+	return v < 0 ? -v : v;
+}
+
+imaxdiv_t
+imaxdiv(intmax_t n, intmax_t d)
+{
+	imaxdiv_t r;
+
+	r.quot = n / d;
+	r.rem = n % d;
+	return r;
 }
 
 long

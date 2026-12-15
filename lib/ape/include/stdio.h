@@ -1,6 +1,7 @@
 /*
  * stdio.h: C's buffered streams, over Torch's file descriptors. printf's
- * %e %f %g %a are David Gay's dtoa.c (design.md, D17); there is no scanf.
+ * %e %f %g %a, and scanf's %e %f %g (by strtod), are David Gay's dtoa.c
+ * (design.md, D17).
  * Each FILE is one process's: there are no locks, so flockfile and the
  * _unlocked forms are the plain ones.
  */
@@ -59,6 +60,13 @@ int	fileno(FILE*);
 
 size_t	fread(void*, size_t, size_t, FILE*);
 size_t	fwrite(const void*, size_t, size_t, FILE*);
+int	scanf(const char*, ...);
+int	fscanf(FILE*, const char*, ...);
+int	sscanf(const char*, const char*, ...);
+int	vscanf(const char*, va_list);
+int	vfscanf(FILE*, const char*, va_list);
+int	vsscanf(const char*, const char*, va_list);
+
 int	fgetc(FILE*);
 int	getc(FILE*);
 int	getchar(void);

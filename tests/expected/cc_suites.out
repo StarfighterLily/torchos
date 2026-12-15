@@ -1,0 +1,18 @@
+Torch x86_64
+Torch: light it and see.
+% while(! test -e /n/host/stamp) sleep 0.1
+% cd /n/host/qbe
+% fn q { qbe -t $1 -o /tmp/out.s $3.ssa && cmp -s /tmp/out.s $3.$2.s || echo differs: $3 $2 }
+% for(t in `{cat list}){ q amd64_sysv amd64 $t; q arm64 arm64 $t }
+% echo `{cat list | wc -l} tests of QBE
+76 tests of QBE
+% cd /n/host/cproc
+% fn c { cproc-qbe -t $2 -o /tmp/got $1.c && cmp -s /tmp/got $1.qbe || echo differs: $1 }
+% x=`{cat qbe.list}; while(! ~ $#x 0){ c $x(1) $x(2); x=$x(3-) }
+% fn p { cproc-qbe -t $2 -E -o /tmp/got $1.c && cmp -s /tmp/got $1.pp || echo differs: $1 }
+% x=`{cat pp.list}; while(! ~ $#x 0){ p $x(1) $x(2); x=$x(3-) }
+% fn e { cproc-qbe -t $2 -o /dev/null $1.c >[2=1] | awk '{ sub(/^[^ ]* /, ""); print }' >/tmp/got; cmp -s /tmp/got $1.err || echo differs: $1 }
+% x=`{cat err.list}; while(! ~ $#x 0){ e $x(1) $x(2); x=$x(3-) }
+% echo `{cat qbe.list pp.list err.list | wc -l} tests of cproc
+196 tests of cproc
+% exit

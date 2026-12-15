@@ -74,6 +74,8 @@ A case is tests/cases/NAME: a header, a line of ---, then what to type.
     peer: http dns              the host's end of these services (netpeer.py), each on a port of its own:
                                 {http} in the command line or a typed line is its number, and
                                 in the transcript the number is {http} again
+    share: build/hearth/ccshare  with peer: 9p, what this directory holds is in the share it serves (the case's
+                                /n/host, by devhost=), beside its hello; may repeat
     boot: disk                  (default img: a torch.img) boot a disk made as disk.img is (mkdisk.py: GPT, ESP, Hearth from
                                 root.tar, UUID mkdisk.UUID) with the case's cmdline, instead of a
                                 torch.img; its Hearth is checked after the run as hearth:'s is, and
@@ -203,6 +205,7 @@ class Case:
         self.sound = []         # (name in root.tar, times played)
         self.twin = None        # the second machine's card (twin:)
         self.peer = []
+        self.share = []         # directories whose contents go in the 9P peer's share
         self.script = []
         self.then = []          # the script after --- boot disk, the line itself first
         with open(path, encoding="utf-8") as f:
@@ -315,8 +318,12 @@ class Case:
                     self.twin = value
                 elif key == "peer":
                     self.peer = value.split()
+                elif key == "share":
+                    self.share.append(value)
                 else:
                     sys.exit(f"{path}: unknown header {key}")
+        if self.share and "9p" not in self.peer:
+            sys.exit(f"{path}: share: with no peer: 9p to serve it")
         if self.sound and not self.audio:
             sys.exit(f"{path}: sound: with no audio: to play it")
         if self.then and not self.disk:
@@ -902,6 +909,8 @@ def run(case, fw, arch, update, vm="qemu"):
         if os.path.isdir(share):
             with open(os.path.join(share, "hello"), "w", newline="\n") as f:
                 f.write("from the host\n")
+            for d in case.share:
+                shutil.copytree(os.path.join(ROOT, d), share, dirs_exist_ok=True)
     except (OSError, ValueError) as e:
         return label, f"no peer: {e}", ""
     try:
