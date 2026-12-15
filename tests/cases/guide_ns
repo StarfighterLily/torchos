@@ -1,0 +1,38 @@
+# guide_ns: the user's guide's namespaces and file servers (docs/userguide/users guide.md, sections 9 and 10): ns,
+# devices by their # names, bind and unions, @{}, a personal bin, ramfs and /srv, mount, rofs, sandbox. The guide
+# quotes this transcript; tools/guidecheck.py checks that it still does.
+cmdline: root=rom nonet
+---
+ns
+ls '#c'
+cat '#c/sysname'; echo
+cat /dev/drivers | awk 'NR <= 4'
+bind '#c' /n
+ls /n | awk 'NR <= 3'
+unmount /n
+ls /n
+mkdir /tmp/bin
+echo '#!/bin/rc' >/tmp/bin/hi; echo 'echo hi, $*' >>/tmp/bin/hi; chmod +x /tmp/bin/hi
+hi there
+bind -a /tmp/bin /bin
+hi there
+@{ bind /lib/ndb /n; ls /n }; ls /n
+ramfs -s scratch
+ls /srv
+mount -c /srv/scratch /n
+echo kept in memory >/n/note
+cat /n/note
+ns | awk '/scratch/'
+unmount /n
+mount -c /srv/scratch /n
+cat /n/note
+unmount /n
+rm /srv/scratch
+rofs -m /n /tmp
+ls /n
+echo x >/n/x
+unmount /n
+sandbox -nonet -ro / rc -c 'ls /net /proc; echo hi >/tmp/x'
+sandbox -ro / -bind /tmp/bin /tmp rc -c 'echo made >/tmp/new; ls /tmp'
+cat /tmp/bin/new
+exit

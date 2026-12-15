@@ -3554,3 +3554,53 @@ an arena in the laptop's `/tmp`, read back by `ash serve -s` there, and both ref
 is the same on the laptop's disk (`disk.img`, so the arena and the pairing outlast a boot) with the VM's snapshot
 nightly from `/adm/cron`, the owner's to try. Then N14:
 cproc and QBE through `ape` (which will want `scanf`'s absence looked at, and `WNOHANG`).
+
+## 2026-12-15: the user's guide
+
+### Done
+
+- **[docs/userguide/users guide.md](userguide/users%20guide.md)**, "Using Torch": Torch on Flare's `torch-guide.md`
+  for the native system, section by section (19 of them), for someone new to a typed-at computer and, in **From
+  Linux** boxes and section 17's table, for a Linux user. It describes what's built, says *not yet* where the design
+  promises more, and its pictures are the harness's.
+- **Twelve cases, `tests/cases/guide_*`**, one for each subject the guide shows a session of: `guide_look`,
+  `guide_files` and `guide_storage` (on a booted `disk.img`, the clock set so `ls -l`'s times hold), `guide_rc`,
+  `guide_text`, `guide_ed`, `guide_proc`, `guide_ns`, `guide_machine`, `guide_net` (a card, and a page served by
+  `listen` to itself), `guide_pair` (two machines on a wire), `guide_lantern` (with `guide_lantern.desk.png`). AArch64
+  has its own transcript of three (`guide_machine`, `guide_proc`, `guide_storage`: `sdV0`, `virt`'s PCI and screen,
+  no divide trap).
+- **`tools/guidecheck.py`** (`make guide`; `make test` and `make test-all` end with it): each session in the guide
+  is preceded by `<!-- transcript: CASE -->`, and its lines must be found together in `tests/expected/CASE.out` (`...`
+  for lines left out), or by `<!-- unchecked: why -->`; a session with neither, a missing picture or link, an anchor
+  no heading makes, or a `guide_*` case quoted nowhere fails it. Tried on a copy broken five ways: all five found.
+- The rule in CLAUDE.md, the `torch-milestone` skill's "Done means" (the guide brought up to date, its sessions from
+  cases) and the `torch-build` skill's re-recording (a re-recorded transcript the guide quotes leads to its block);
+  `docs/README.md`'s reading table; build.md's "Other tests".
+
+### Found
+
+Writing it meant trying everything a user would, and these documents say otherwise than the system does (left for
+the owner; the guide says what the system does):
+
+- userland.md's rc table has `<{cmd}`, `>{cmd}` and functions given to children through `/env` as built; rc says
+  `<{...} is not here yet`, and rc(1)'s BUGS has it right. There's no `true` or `false`, and no start-up file.
+- userland.md's program table, and design.md's "`man 1 ls`", read as if built: of them, `grep sed sort uniq tail head
+  tee seq tr fmt cut join xd mtime cal time slay srv newns man lisp sysinfo cpuinfo login disk/part disk/sd` aren't.
+  So there's no second shell on a serial line (`/adm/serial`, `login`).
+- files.md: `#p`'s `N/` has `ctl note noteid notepg ns segment status`, not `mem text fd args wait`; `#c` has no
+  `kbmap`, so the keyboard is the US one.
+- pitch.md's first lines say nothing of native Torch is built. inst(8)'s BUGS says Ash isn't there yet, and
+  `/lib/export/backup`'s comment waits for it. The table at the top of this log has the ISO owed on a real stick,
+  where [hw/laptop.md](hw/laptop.md)'s run 1 booted it from one.
+- `hget` takes only HTTP's `\r\n`: a server's header in bare newlines is "the header stops short". In one run, from a
+  server that wrote its answer and closed with the request unread, `hget` printed nothing at all, not even that; not
+  looked into.
+- `chmod -w` doesn't stop `rm` (the directory's `w` does), as on Unix and unlike Torch on Flare: the guide says so.
+- `disk.img` is made again whenever the kernel or `root.tar` changes, so what's written to it lasts only until then.
+
+### Results
+
+- `guide_*`: 24 passed (BIOS and UEFI), and 12 on AArch64. `make guide`: 58 blocks, 0 problems.
+- `test-all`: 295 passed, 1 failed (`net_http`, BIOS: `connection refused` in `/round`'s ten calls, as in the TLS
+  entry's runs; it passed alone), 14 skipped.
+- The kernel and the programs unchanged.

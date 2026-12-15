@@ -1,0 +1,28 @@
+# guide_lantern: the user's guide's windows (docs/userguide/users guide.md, section 12): Lantern started from the
+# serial line's shell, windows made, read, labelled and deleted through /n/lantern, and the screen as the guide shows
+# it (tests/expected/guide_lantern.desk.png; the clock is told a time, 10:10, so it doesn't go). The guide quotes this
+# transcript and picture; tools/guidecheck.py checks that it still does.
+qemu@arm64: -device virtio-gpu-pci
+cmdline: root=rom nonet
+timeout: 180
+---
+echo mode 1024 768 32 >/dev/fbctl
+fn upto { while(! ~ $2 `{cat /n/lantern/$1/text}) sleep 0.1 }
+lantern &
+while(! test -e /n/lantern/1/text) sleep 0.1; upto 1 '%'
+ls /n/lantern
+echo new -r 708 16 290 290 clock -t 1797329400 >/n/lantern/new
+echo new -r 16 476 640 250 'echo hello from window 3; cat /dev/win/ctl; cat' >/n/lantern/new
+while(! test -e /n/lantern/3/text) sleep 0.1; upto 3 current
+cat /n/lantern/3/text
+echo label notes >/n/lantern/3/ctl
+cat /n/lantern/3/label; echo
+cat /n/lantern/3/ctl
+\p
+\w1000;
+\shot desk
+echo delete >/n/lantern/2/ctl
+ls /n/lantern
+echo delete >/n/lantern/3/ctl; echo delete >/n/lantern/1/ctl
+while(test -e /srv/lantern) sleep 0.1
+exit

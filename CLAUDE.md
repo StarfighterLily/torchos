@@ -18,6 +18,7 @@ mingw32-make test-smp           the same cases on 4 CPUs (SMP=n): after any chan
 mingw32-make ARCH=arm64         the same for AArch64 (build/arm64/: torch.img for UEFI, Image for Linux's boot protocol)
 mingw32-make test ARCH=arm64    the cases on QEMU's virt by UEFI; tests/expected/arm64/NAME.out where AArch64 differs
 mingw32-make budget             line counts against docs/design.md §6
+mingw32-make guide              the user's guide's sessions against their transcripts (test and test-all end with it)
 mingw32-make test-vbox          the same cases in VirtualBox, BIOS and EFI (ONLY= too): before a milestone is done
 mingw32-make vbox               boot in VirtualBox (BIOS, EFI): serial logs and screens in build/vbox
 mingw32-make hosttest           TCP's engine, Hearth's shared code, libfat, libregexp, libflate, libgfx, libip, libsec, USB's descriptors, ed and diff on the host, ASan+UBSan (minutes)
@@ -69,6 +70,7 @@ agent to review kernel changes against the design.
 
 ```
 docs/            the specification. design.md first (decisions D1–D16), then kernel.md, files.md, abi.md...
+                 userguide/users guide.md: the user's guide to Torch as built, its sessions quoted from tests/cases/guide_*
 kernel/port/     portable kernel. Never includes an architecture's headers. ip/ is the network (#I): tcb.c, TCP's engine, knows no
                  kernel and is built for the host's test too. usb/ is USB (#u); desc.c, its descriptors, is shared with libusb
 kernel/x86_64/   one architecture: boot path, traps, MMU; uacpi.c (what uACPI asks for) and aml.c (what's asked of it)
@@ -78,7 +80,7 @@ kernel/include/  u.h (types) lib.h (print, mem*, str*) port.h (portable data and
                  architecture must provide)
 lib/libc/        the C library for programs; cmd/ a program per file, built into root.tar's /bin
 lib/ape/         POSIX for ports (include/ its headers; sys9.h how its code reaches libc's own calls); lib/libm/ musl's math's glue
-tools/           host tools in Python: mkimage (torch.img) mkdisk (disk.img) mkpart (GPT, MBR) mkiso mkxorriso mkroot mklimine (Limine's files for /lib/limine) mkawk (awk's parser, by byacc) mkar mkfont mksyms qemu torchrun budget
+tools/           host tools in Python: mkimage (torch.img) mkdisk (disk.img) mkpart (GPT, MBR) mkiso mkxorriso mkroot mklimine (Limine's files for /lib/limine) mkawk (awk's parser, by byacc) mkar mkfont mksyms qemu torchrun budget guidecheck (the user's guide against its transcripts)
                  hosttest (fatck regexpgen flatecheck gfxcheck progcheck) mksubfont netpeer u9srv netlog; in C tools/hearth/ (mkhearth, hearthck, the host's hearthsys.h: Hearth's code is shared) and
                  tools/hostlib/ (u.h, libc.h: Torch's libraries built for the host's tests; prog.h: its programs)
 tests/cases/     transcript tests; tests/expected/ their recorded output; tests/host/ tests built for the host
@@ -97,6 +99,9 @@ build/           everything generated
 - **Transcripts compare behaviour, not addresses.** Lines beginning `torch: ` are boot diagnostics (they vary by
   machine, firmware and build) and the harness drops them; everything else printed is compared exactly. Put anything
   with an address, size or time on a `torch: ` line, and check it in a case with `expect:` (a regex) instead.
+- **The user's guide says what is true today.** A change a user can see (a program, a file, an output, a limit, a
+  *not yet* that's now built) updates `docs/userguide/users guide.md` in the same change, its sessions quoted from
+  recorded transcripts; the `torch-milestone` skill ("Done means") has how.
 - **Never re-record a transcript without reading the diff.** A case that fails after an unrelated change usually means
   a real bug (docs/build.md, "Rules from Flare's tests").
 - **A kernel fault is a panic with a backtrace**; if QEMU just resets or hangs with no output, see `torch-debug`.

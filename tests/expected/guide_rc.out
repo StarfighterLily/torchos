@@ -1,0 +1,97 @@
+Torch x86_64
+Torch: light it and see.
+% cd /tmp
+% ls /lib/ndb; echo done
+common
+local
+done
+% ls /lib/ndb | wc -l
+      2
+% echo hello >greeting
+% wc -c <greeting
+      6
+% echo again >>greeting; cat greeting
+hello
+again
+% echo 'Hello, it''s me'
+Hello, it's me
+% echo #this is a comment
+
+% echo it costs $5
+it costs
+% x=hello
+% echo $x
+hello
+% echo $x' world'
+hello world
+% fruit=(apples pears plums)
+% echo $#fruit $fruit(2)
+3 pears
+% echo $fruit(2-)
+pears plums
+% echo big^$fruit
+bigapples bigpears bigplums
+% echo $fruit.txt
+apples.txt pears.txt plums.txt
+% ls /nothing; echo $status
+ls: /nothing: file does not exist
+errors
+% echo $status
+
+% ls /nothing >[2]/dev/null; echo status is $status
+status is errors
+% ls /nothing >[2=1] | wc -l
+      1
+% echo /lib/m* /lib/s*
+/lib/motd /lib/sound /lib/startup
+% echo /lib/x*
+/lib/x*
+% echo '/lib/m*'
+/lib/m*
+% files=`{ls /lib/ndb}; echo $#files files: $files
+2 files: common local
+% if(test -d /tmp) echo /tmp is a directory
+/tmp is a directory
+% if(ls /nothing >[2]/dev/null) echo found it
+% if not echo no such file
+no such file
+% ls /nothing >[2]/dev/null || echo it failed
+it failed
+% test -e /lib/motd && echo there is a motd
+there is a motd
+% ! test -e /nothing && echo nothing is not there
+nothing is not there
+% for(f in a b c) echo file $f
+file a
+file b
+file c
+% n=(); while(! ~ $#n 3){ n=($n x); echo $n }
+x
+x x
+x x x
+% switch(fruit.txt){ case *.c; echo C; case *.txt; echo text; case *; echo something else }
+text
+% ~ fruit.txt *.txt && echo it matches
+it matches
+% fn greet { echo hello, $1, and $#* in all }
+% greet world and others
+hello, world, and 3 in all
+% whatis greet
+fn greet
+% fn greet
+% greet
+greet: file does not exist
+% echo 'echo my arguments: $*' >hi.rc
+% rc hi.rc one two
+my arguments: one two
+% echo '#!/bin/rc' >hi; echo 'echo hi from $0' >>hi; chmod +x hi
+% ./hi
+hi from ./hi
+% @{ cd /lib/ndb; pwd }; pwd
+/lib/ndb
+/tmp
+% name=Torch rc -c 'echo hello, $name'
+hello, Torch
+% echo $#name
+0
+% exit

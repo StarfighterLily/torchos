@@ -1,0 +1,74 @@
+Torch x86_64
+Torch: light it and see.
+% echo hello world
+hello world
+% ls /
+adm/
+bin/
+dev/
+env/
+home/
+lib/
+mnt/
+n/
+net/
+proc/
+srv/
+sys/
+tmp/
+% cat /lib/motd
+Torch: light it and see.
+% pwd
+/
+% cd /lib
+% ls
+cron
+export/
+font/
+limine/
+motd
+namespace
+ndb/
+sound/
+startup
+tls/
+usbdb
+usbdb.root
+usbether
+% cd ..
+% pwd
+/
+% whatis ls cd
+/bin/ls
+builtin cd
+% ls /sys/man
+1/
+2/
+3/
+4/
+6/
+8/
+% cat /sys/man/1/sleep
+.TH SLEEP 1
+.SH NAME
+sleep \- wait a while
+.SH SYNOPSIS
+.B sleep
+.I seconds
+.SH DESCRIPTION
+.I Sleep
+waits that many seconds, which may have a fraction
+.RB ( "sleep 0.25" ),
+to the millisecond. A note ends it early.
+% echo hi >/lib/hello
+rc: /lib/hello: file system read-only
+% echo hi >/tmp/hello; cat /tmp/hello
+hi
+% whatis grep
+grep: not found
+% hello one two
+hello, world
+argv[0] hello
+argv[1] one
+argv[2] two
+% exit

@@ -1,0 +1,27 @@
+Torch x86_64
+Torch: light it and see.
+% ipconfig -w
+% cat /net/ndb
+ip=10.0.2.15 ipmask=255.255.255.0 ipgw=10.0.2.2
+	dns=10.0.2.3
+% cat /net/ipifc/1/ctl
+bind ether /net/ether0
+add 10.0.2.15 255.255.255.0
+mtu 1500
+% ping -n 2 -q 10.0.2.2
+sent 2 received 2
+% ndbq tcp!10.0.2.2!http
+/net/tcp/clone 10.0.2.2!80
+% listen -b tcp!*!8080 awk 'BEGIN { printf "HTTP/1.0 200 OK\r\n\r\nhello from Torch\n" }'
+% hget http://127.0.0.1:8080/
+hello from Torch
+% listen -b tcp!*!7000 rc -c 'l=`{read}; echo you said: $l'
+% echo hello there | dial 127.0.0.1!7000
+you said: hello there
+% netstat | awk '/Listen/'
+tcp  0    Listen        0.0.0.0!8080           0.0.0.0!0
+tcp  1    Listen        0.0.0.0!7000           0.0.0.0!0
+% kill listen
+% hget http://127.0.0.1:8080/
+hget: 127.0.0.1: connection refused
+% exit

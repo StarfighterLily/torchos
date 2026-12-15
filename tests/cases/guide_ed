@@ -1,0 +1,31 @@
+# guide_ed: the user's guide's session with ed (docs/userguide/users guide.md, section 7). The guide quotes this
+# transcript; tools/guidecheck.py checks that it still does. Typed ahead of ed, each line is echoed when ed reads it.
+cmdline: root=rom nonet
+---
+cd /tmp
+ed notes
+\eH
+\ea
+\efirst line
+\esecond line
+\e.
+\e,n
+\e2s/second/2nd/p
+\ew
+\e$a
+\ethird line
+\e.
+\e/first/
+\e,p
+\eu
+\e,n
+\ezzz
+\ew
+\eq
+cat notes
+ed -p '* ' notes
+\e1d
+\e,p
+\eq
+\eQ
+exit

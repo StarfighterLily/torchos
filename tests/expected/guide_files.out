@@ -1,0 +1,57 @@
+Torch x86_64
+Torch: light it and see.
+% echo 1797325200 >/dev/time
+% cd /home
+% mkdir notes
+% cd notes
+% echo milk >list
+% echo bread >>list
+% cat list
+milk
+bread
+% cp list old
+% echo eggs >>list
+% ls
+list
+old
+% ls -l
+-rw- H       16 2026-12-15 09:00 list
+-rw- H       11 2026-12-15 09:00 old
+% cmp list old
+cmp: EOF on old
+% diff old list
+2a3
+> eggs
+% mv old previous
+% ls
+list
+previous
+% chmod -w previous
+% echo tea >>previous
+rc: previous: permission denied
+% ls -l previous
+-r-- H       11 2026-12-15 09:00 previous
+% rm previous
+% ls
+list
+% ls -l /home
+drwx H        0 2026-12-15 09:00 notes
+% mkdir -p a/b/c
+% rm a
+rm: a: directory not empty
+% rm -r a
+% ls -p /home/notes/list
+list
+% test -e list && echo there is a list
+there is a list
+% walk /home
+/home
+/home/notes
+/home/notes/list
+% du -a /home
+1	/home/notes/list
+1	/home/notes
+1	/home
+% touch -t 0 list; ls -l list
+-rw- H       16 1970-01-01 00:00 list
+% exit

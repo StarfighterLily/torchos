@@ -1,0 +1,56 @@
+Torch arm64
+Torch: light it and see.
+% echo 1797325200 >/dev/time
+% ls /n/boot
+EFI/
+boot/
+% cat '#H/ctl'
+attach main #S/sdV0/hearth
+% cd /home
+% mkdir work
+% echo first draft >work/essay
+% tar czf /tmp/work.tgz work
+% tar tzvf /tmp/work.tgz
+drwx        0 2026-12-15 09:00 work/
+-rw-       12 2026-12-15 09:00 work/essay
+% mkdir /tmp/back; @{ cd /tmp/back; tar xzf /tmp/work.tgz }; cat /tmp/back/work/essay
+first draft
+% echo arena /adm/arena >/adm/ash; echo tree /home >>/adm/ash; echo keep daily 30, monthly all >>/adm/ash
+% ash format
+% ash snap
+2026/1215: 2 files, 1 read, 4 new blocks
+% ash serve
+% ls /n/ash/2026
+1215/
+% echo 1797411600 >/dev/time
+% echo second draft >work/essay
+% ash snap
+2026/1216: 2 files, 1 read, 4 new blocks
+% ls /n/ash/2026
+1215/
+1216/
+% echo oops >work/essay
+% yesterday work/essay
+/n/ash/2026/1216/home/work/essay
+% yesterday -d work/essay
+diff /n/ash/2026/1216/home/work/essay /home/work/essay
+1c1
+< second draft
+---
+> oops
+% yesterday -c work/essay
+% cat work/essay
+second draft
+% cat `{yesterday -n 1 work/essay}
+first draft
+% ash roots
+2026/1215 torch /home: 2 files, 1 read
+2026/1216 torch /home: 2 files, 1 read
+% cat /lib/cron
+# /lib/cron: the system's times (cron(8)); the owner's own go in /adm/cron.
+# minute hour day-of-month month day-of-week command, in UTC
+# the day's snapshot, where an arena is configured (ash(8))
+0 3 * * * if(test -e /adm/ash) ash snap
+% unmount /n/ash
+% rm /srv/ash
+% exit

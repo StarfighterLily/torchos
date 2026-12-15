@@ -1,0 +1,104 @@
+Torch x86_64
+Torch: light it and see.
+% ns
+bind '#c' /dev
+bind -a '#m' /dev
+bind -a '#v' /dev
+bind -a '#A' /dev
+bind -a '#P' /dev
+bind -a '#S' /dev
+bind -a '#u' /dev
+bind '#p' /proc
+bind -c '#e' /env
+bind -c '#s' /srv
+bind -c '#g' /n/seg
+bind '#I' /net
+bind -a '#l' /net
+mount -c '#s/tmp' /tmp
+% ls '#c'
+bootargs
+cons
+consctl
+drivers
+kbd
+kbdin
+kmesg
+kmesg.last
+nsec
+null
+owner
+pid
+ppid
+random
+sysname
+sysstat
+time
+zero
+% cat '#c/sysname'; echo
+torch
+% cat /dev/drivers | awk 'NR <= 4'
+#R root
+#c cons
+#| pipe
+#p proc
+% bind '#c' /n
+% ls /n | awk 'NR <= 3'
+bootargs
+cons
+consctl
+% unmount /n
+% ls /n
+ash/
+boot/
+host/
+keys/
+lantern/
+seg/
+% mkdir /tmp/bin
+% echo '#!/bin/rc' >/tmp/bin/hi; echo 'echo hi, $*' >>/tmp/bin/hi; chmod +x /tmp/bin/hi
+% hi there
+hi: file does not exist
+% bind -a /tmp/bin /bin
+% hi there
+hi, there
+% @{ bind /lib/ndb /n; ls /n }; ls /n
+common
+local
+ash/
+boot/
+host/
+keys/
+lantern/
+seg/
+% ramfs -s scratch
+% ls /srv
+scratch
+tmp
+% mount -c /srv/scratch /n
+% echo kept in memory >/n/note
+% cat /n/note
+kept in memory
+% ns | awk '/scratch/'
+mount -c '#s/scratch' /n
+% unmount /n
+% mount -c /srv/scratch /n
+% cat /n/note
+kept in memory
+% unmount /n
+% rm /srv/scratch
+% rofs -m /n /tmp
+% ls /n
+bin/
+% echo x >/n/x
+rc: /n/x: file system read-only
+% unmount /n
+% sandbox -nonet -ro / rc -c 'ls /net /proc; echo hi >/tmp/x'
+/net:
+/proc:
+rc: /tmp/x: file system read-only
+% sandbox -ro / -bind /tmp/bin /tmp rc -c 'echo made >/tmp/new; ls /tmp'
+hi
+new
+% cat /tmp/bin/new
+made
+% exit

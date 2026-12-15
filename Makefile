@@ -10,6 +10,7 @@
 #	                    debug to wait for a debugger
 #	make vbox           boot in VirtualBox, BIOS and EFI: serial log and screen in build/vbox
 #	make budget         line counts against docs/design.md §6
+#	make guide          the user's guide's sessions against their transcripts (test and test-all run it too)
 #	make hosttest       TCP's engine, Hearth's shared code, libfat, libregexp, libflate, libip's parsers, libsec, ed and diff on the host,
 #	                    with ASan and UBSan    SEEDS=n
 #
@@ -145,7 +146,7 @@ GFXSRC	:= lib/libgfx/image.c lib/libgfx/shape.c lib/libgfx/png.c $(FLATESRC)
 # The output directories are made here, once, so no recipe needs mkdir.
 $(shell $(PYTHON) -c "import os,sys;[os.makedirs(d,exist_ok=True) for d in sys.argv[1:]]" $(sort $(dir $(KOBJ) $(UOBJ) $(CMDBIN))) $(B)/test $(HB) $(AWKGEN))
 
-.PHONY: all kernel iso run run-uefi run-iso run-disk debug test test-all test-smp test-vbox vbox budget clean
+.PHONY: all kernel iso run run-uefi run-iso run-disk debug test test-all test-smp test-vbox vbox budget guide hosttest clean
 
 all: $(B)/torch.img $(B)/disk.img $(ARCHALL)
 
@@ -371,9 +372,11 @@ debug: all
 
 test: all $(HB)/mkhearth$(EXE) $(HB)/hearthck$(EXE) $(HB)/hearthls$(EXE)
 	$(PYTHON) tools/torchrun.py --arch $(ARCH) $(if $(ONLY),--only $(ONLY)) $(if $(UPDATE),--update)
+	$(PYTHON) tools/guidecheck.py
 
 test-all: all $(HB)/mkhearth$(EXE) $(HB)/hearthck$(EXE) $(HB)/hearthls$(EXE)
 	$(PYTHON) tools/torchrun.py --arch $(ARCH) --fw all $(if $(ONLY),--only $(ONLY))
+	$(PYTHON) tools/guidecheck.py
 
 SMP	?= 4
 test-smp: all $(HB)/mkhearth$(EXE) $(HB)/hearthck$(EXE) $(HB)/hearthls$(EXE)
@@ -387,6 +390,10 @@ vbox: all
 
 budget:
 	$(PYTHON) tools/budget.py
+
+# the user's guide's sessions against their transcripts (docs/userguide, section 19)
+guide:
+	$(PYTHON) tools/guidecheck.py
 
 $(HB)/mkhearth$(EXE): tools/hearth/mkhearth.c $(HEARTHDEP)
 	$(HOSTCC) $(HOSTCFLAGS) -o $@ tools/hearth/mkhearth.c $(HEARTHSRC)

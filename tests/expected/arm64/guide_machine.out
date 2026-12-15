@@ -1,0 +1,32 @@
+Torch arm64
+Torch: light it and see.
+% cat /dev/bootargs; echo
+root=rom nonet
+% cat /dev/sysname; echo
+torch
+% echo laptop >/dev/sysname
+% cat /dev/sysname; echo
+laptop
+% cat /dev/consctl
+rawoff
+echo on
+history on
+% cat /dev/fbctl
+mode 800 600 32 x8r8g8b8
+stride 3200
+# driver boot
+% inst
+sdV0	virtio-blk, 64 MB, an MBR
+% pci
+0.0.0 06.00.00 1b36/0008  host bridge
+0.31.0 01.00.00 1af4/1001  scsi  irq msix  sdV0
+% echo frob >/dev/power
+echo: write error: unknown control message: frob
+% echo help >/dev/power; cat /dev/power
+off
+reboot
+% cat /net/ipifc/0/ctl
+bind loopback
+add 127.0.0.1 255.0.0.0
+mtu 16384
+% exit

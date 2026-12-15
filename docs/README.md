@@ -15,6 +15,7 @@ corrected as the work proves it wrong.
 | If you want | Read |
 |-|-|
 | What Torch is and why you'd want it | [pitch.md](pitch.md) |
+| How to use Torch as it is today, for newcomers and Linux users alike | [userguide/users guide.md](userguide/users%20guide.md) |
 | The ideas, the heritage, and the decisions behind them | [design.md](design.md) |
 | How the kernel works | [kernel.md](kernel.md) |
 | Devices, namespaces, 9P, `ctl` files | [files.md](files.md) |

@@ -49,6 +49,14 @@ it. Don't leave the code quietly different. Decisions that are the owner's to ma
 - The milestone's "Done when" is met, or `docs/log.md` says exactly which part isn't and why.
 - `mingw32-make budget` is within budget.
 - Manual pages for anything a user can now type or open (`root/sys/man/`, from N3 on).
+- The user's guide (`docs/userguide/users guide.md`) tells the truth about what's built now: every program, device,
+  file or behaviour a user meets that this work added or changed is in the section it belongs to, and everything the
+  guide called *not yet* (its section 6 list, section 17's "What it doesn't have yet", the rc table) that's now
+  built is rewritten as built. A session shown there is quoted from a transcript: add the commands to a
+  `tests/cases/guide_*` case (one per section's subject; a new one if none fits), record it, copy the lines with
+  `<!-- transcript: CASE -->` before the block. Output that varies run to run stays out of the case; such a block is
+  marked `<!-- unchecked: why -->`. Write for both readers: plain words first, then a **From Linux** box where a
+  Linux habit misleads. `mingw32-make guide` passes (section 19 of the guide says what it checks).
 - An entry in `docs/log.md`: what was done, what was found, what moved. Short, factual, dated. Things that cost time
   to discover go in the "found" part so the next session doesn't pay again.
 - New commands or workflow changes are reflected in `CLAUDE.md` and the skills in `.claude/skills/`.

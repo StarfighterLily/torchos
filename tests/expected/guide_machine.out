@@ -1,0 +1,37 @@
+Torch x86_64
+Torch: light it and see.
+% cat /dev/bootargs; echo
+root=rom nonet
+% cat /dev/sysname; echo
+torch
+% echo laptop >/dev/sysname
+% cat /dev/sysname; echo
+laptop
+% cat /dev/consctl
+rawoff
+echo on
+history on
+% cat /dev/fbctl
+mode 1280 800 32 x8r8g8b8
+stride 5120
+unblank
+# driver bochs, which can change the mode
+% inst
+sdC0	QEMU HARDDISK, 64 MB, an MBR
+% pci
+0.0.0 06.00.00 8086/29c0  host bridge
+0.1.0 03.00.00 1234/1111  vga  bochs
+0.2.0 02.00.00 8086/10d3  ethernet
+0.31.0 06.01.00 8086/2918  isa bridge
+0.31.2 01.06.01 8086/2922  sata  irq msi  ahci
+0.31.3 0c.05.00 8086/2930  smbus
+% echo frob >/dev/power
+echo: write error: unknown control message: frob
+% echo help >/dev/power; cat /dev/power
+off
+reboot
+% cat /net/ipifc/0/ctl
+bind loopback
+add 127.0.0.1 255.0.0.0
+mtu 16384
+% exit

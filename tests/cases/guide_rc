@@ -1,0 +1,53 @@
+# guide_rc: the user's guide's shell, rc (docs/userguide/users guide.md, section 5): running things, quoting,
+# variables and lists, status, redirection, patterns, `{}, conditions and loops, functions, scripts, @{}. The guide
+# quotes this transcript; tools/guidecheck.py checks that it still does.
+cmdline: root=rom nonet
+---
+cd /tmp
+ls /lib/ndb; echo done
+ls /lib/ndb | wc -l
+echo hello >greeting
+wc -c <greeting
+echo again >>greeting; cat greeting
+echo 'Hello, it''s me'
+echo #this is a comment
+echo it costs $5
+x=hello
+echo $x
+echo $x' world'
+fruit=(apples pears plums)
+echo $#fruit $fruit(2)
+echo $fruit(2-)
+echo big^$fruit
+echo $fruit.txt
+ls /nothing; echo $status
+echo $status
+ls /nothing >[2]/dev/null; echo status is $status
+ls /nothing >[2=1] | wc -l
+echo /lib/m* /lib/s*
+echo /lib/x*
+echo '/lib/m*'
+files=`{ls /lib/ndb}; echo $#files files: $files
+if(test -d /tmp) echo /tmp is a directory
+if(ls /nothing >[2]/dev/null) echo found it
+if not echo no such file
+ls /nothing >[2]/dev/null || echo it failed
+test -e /lib/motd && echo there is a motd
+! test -e /nothing && echo nothing is not there
+for(f in a b c) echo file $f
+n=(); while(! ~ $#n 3){ n=($n x); echo $n }
+switch(fruit.txt){ case *.c; echo C; case *.txt; echo text; case *; echo something else }
+~ fruit.txt *.txt && echo it matches
+fn greet { echo hello, $1, and $#* in all }
+greet world and others
+whatis greet
+fn greet
+greet
+echo 'echo my arguments: $*' >hi.rc
+rc hi.rc one two
+echo '#!/bin/rc' >hi; echo 'echo hi from $0' >>hi; chmod +x hi
+./hi
+@{ cd /lib/ndb; pwd }; pwd
+name=Torch rc -c 'echo hello, $name'
+echo $#name
+exit

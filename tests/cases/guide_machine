@@ -1,0 +1,18 @@
+# guide_machine: the user's guide's machine through files (docs/userguide/users guide.md, section 13): the
+# console's files, the name, the disks, PCI, power, the screen's mode, and a control file read back as commands. The
+# guide quotes this transcript; tools/guidecheck.py checks that it still does.
+cmdline: root=rom nonet
+vm: qemu
+---
+cat /dev/bootargs; echo
+cat /dev/sysname; echo
+echo laptop >/dev/sysname
+cat /dev/sysname; echo
+cat /dev/consctl
+cat /dev/fbctl
+inst
+pci
+echo frob >/dev/power
+echo help >/dev/power; cat /dev/power
+cat /net/ipifc/0/ctl
+exit

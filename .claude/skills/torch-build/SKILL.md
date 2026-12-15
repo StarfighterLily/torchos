@@ -62,6 +62,11 @@ git diff tests/expected/
 
 Only after reading the diff and being able to say why each line changed. Say it in `docs/log.md` or the commit.
 
+The user's guide quotes transcripts (every `guide_*` case, and a few others such as `audio_hda`). `make test` ends
+with `tools/guidecheck.py`, which names each block of `docs/userguide/users guide.md` that no longer matches its
+`.out`: copy the re-recorded lines into that block, and fix the prose around it if what Torch does has changed.
+`mingw32-make guide` runs the check alone.
+
 ## Writing a case
 
 A case is `tests/cases/NAME` (no extension); its expected transcript is `tests/expected/NAME.out`.
@@ -178,6 +183,15 @@ system call needs its stub in `syscall.S` and its prototype in `libc.h`. Files i
 are (`root/bin/script` is a `#!` test). User code is built with the kernel's warnings, plus `%r` allowed in print
 formats; it may use SSE (the kernel saves the registers). After changing compiler flags, delete `build/x86_64/cmd`
 and `build/x86_64/lib`: make doesn't notice flags.
+
+A port (`lua`, `awk`) is third-party C built unchanged with `-w` against `lib/ape/include` (`APECFLAGS`), never libc's
+headers, into `build/ARCH/ports/NAME/`, and linked `$(ULINK) --wrap=main ... $(APELIBS)` (libape, libm, libc, in that
+order) into `PORTBIN`. A POSIX name that means something else in libc gets an asm label in ape's header
+(`read` is `_ape_read`) and its body in `lib/ape/`, which reaches libc's own through `lib/ape/sys9.h` (`_READ`); a
+failure there returns `_syserr()`, which sets `errno` from the error string. ape's own code is built with our warnings.
+To check a port's answers against the host's: Git Bash has gawk, Python has C's formats and `math`. `/n/host`
+(`qemu.py --devhost`) is read-only to Torch, so a script run there prints its answers on the serial line, between
+markers, for a host script to compare.
 
 ## Kernel self-tests
 

@@ -1,0 +1,48 @@
+Torch x86_64
+Torch: light it and see.
+% cd /tmp
+% ed notes
+?notes
+H
+a
+first line
+second line
+.
+,n
+1	first line
+2	second line
+2s/second/2nd/p
+2nd line
+w
+20
+$a
+third line
+.
+/first/
+first line
+,p
+first line
+2nd line
+third line
+u
+,n
+1	first line
+2	2nd line
+zzz
+?
+unknown command
+w
+20
+q
+% cat notes
+first line
+2nd line
+% ed -p '* ' notes
+20
+* 1d
+* ,p
+2nd line
+* q
+?
+* Q
+% exit

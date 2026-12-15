@@ -1,0 +1,22 @@
+# guide_net: the user's guide's network (docs/userguide/users guide.md, section 14): what /lib/startup sets up with
+# a card (notime keeps the clock), the address read back, ping, cs, a web page served with listen and awk (hget wants
+# HTTP's \r\n, which echo can't write) and fetched with hget, a service called with dial, netstat. The guide quotes
+# this transcript; tools/guidecheck.py checks that it still does.
+cmdline: root=rom notime
+vm: qemu
+net: virtio
+timeout: 90
+---
+ipconfig -w
+cat /net/ndb
+cat /net/ipifc/1/ctl
+ping -n 2 -q 10.0.2.2
+ndbq tcp!10.0.2.2!http
+listen -b tcp!*!8080 awk 'BEGIN { printf "HTTP/1.0 200 OK\r\n\r\nhello from Torch\n" }'
+hget http://127.0.0.1:8080/
+listen -b tcp!*!7000 rc -c 'l=`{read}; echo you said: $l'
+echo hello there | dial 127.0.0.1!7000
+netstat | awk '/Listen/'
+kill listen
+hget http://127.0.0.1:8080/
+exit

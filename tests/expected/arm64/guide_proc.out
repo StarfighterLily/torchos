@@ -1,0 +1,46 @@
+Torch arm64
+Torch: light it and see.
+% sleep 100 &
+% kill sleep
+% wait; echo $status
+kill
+% sleep 100 &
+% echo alarm >/proc/$apid/note
+% wait; echo $status
+alarm
+% kill 9999
+kill: 9999: file does not exist
+% kill nonesuch
+kill: nonesuch: no such process
+% sleep 100
+% 
+% echo $status
+interrupt
+% fault divide; echo $status
+0
+fault: divide: still here
+no fault
+% fault read; echo $status | awk '{ print $1, $2, $3, $4, $5 }'
+sys: trap: fault read addr=0x0
+% ls /proc/1
+ctl
+note
+noteid
+notepg
+ns
+segment
+status
+% cat /proc/1/status | awk '{ print $1, $2 }'
+init Await
+% cat /proc/$pid/ctl
+pri 8
+wired none
+limit procs 1024
+limit fds 1024
+limit mem none
+devmask -
+% rc -c 'echo limit procs 2 >/proc/$pid/ctl; sleep 1 & sleep 1 & sleep 1 & wait'
+rc: fork: limit procs 2 reached
+% rc -c 'echo limit mem 4m >/proc/$pid/ctl; lua -e ''x = string.rep("x", 8000000)'''
+lua: not enough memory
+% exit

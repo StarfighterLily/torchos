@@ -1,0 +1,38 @@
+# guide_files: the user's guide's files, on a system installed on a disk (disk.img's kind: root on Hearth), as an
+# owner would have it (docs/userguide/users guide.md, section 4). The clock is set first, so the times ls -l shows
+# are the same each run. The guide quotes this transcript; tools/guidecheck.py checks that it still does.
+boot: disk
+cmdline: root=hearth:746f7263-6864-6973-6b00-000000000001 nonet
+timeout: 120
+expect: torch: hearth: main: clean
+---
+echo 1797325200 >/dev/time
+cd /home
+mkdir notes
+cd notes
+echo milk >list
+echo bread >>list
+cat list
+cp list old
+echo eggs >>list
+ls
+ls -l
+cmp list old
+diff old list
+mv old previous
+ls
+chmod -w previous
+echo tea >>previous
+ls -l previous
+rm previous
+ls
+ls -l /home
+mkdir -p a/b/c
+rm a
+rm -r a
+ls -p /home/notes/list
+test -e list && echo there is a list
+walk /home
+du -a /home
+touch -t 0 list; ls -l list
+exit

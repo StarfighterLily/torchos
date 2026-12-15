@@ -1,0 +1,25 @@
+# guide_proc: the user's guide's processes (docs/userguide/users guide.md, section 8): & and $apid, kill by name
+# and by pid, notes through /proc, ^C, a fault, /proc's files. ps itself isn't here: its pids and sizes vary, and
+# the guide says so. The guide quotes this transcript; tools/guidecheck.py checks that it still does.
+cmdline: root=rom nonet
+---
+sleep 100 &
+kill sleep
+wait; echo $status
+sleep 100 &
+echo alarm >/proc/$apid/note
+wait; echo $status
+kill 9999
+kill nonesuch
+sleep 100
+\w500;
+^C
+echo $status
+fault divide; echo $status
+fault read; echo $status | awk '{ print $1, $2, $3, $4, $5 }'
+ls /proc/1
+cat /proc/1/status | awk '{ print $1, $2 }'
+cat /proc/$pid/ctl
+rc -c 'echo limit procs 2 >/proc/$pid/ctl; sleep 1 & sleep 1 & sleep 1 & wait'
+rc -c 'echo limit mem 4m >/proc/$pid/ctl; lua -e ''x = string.rep("x", 8000000)'''
+exit

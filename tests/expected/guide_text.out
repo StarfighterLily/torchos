@@ -1,0 +1,65 @@
+Torch x86_64
+Torch: light it and see.
+% cd /tmp
+% for(f in apples pears apples plums apples pears) echo $f >>fruit
+% wc fruit
+      6       6      39 fruit
+% wc -l fruit
+      6 fruit
+% awk '/pear/' fruit
+pears
+pears
+% awk '!/apple/' fruit
+pears
+plums
+pears
+% awk 'NR <= 2' fruit
+apples
+pears
+% awk '{ print NR ": " $0 }' fruit
+1: apples
+2: pears
+3: apples
+4: plums
+5: apples
+6: pears
+% awk '{ sub(/s$/, ""); print }' fruit
+apple
+pear
+apple
+plum
+apple
+pear
+% awk '{ n[$1]++ } END { for(f in n) print n[f], f }' fruit
+2 pears
+1 plums
+3 apples
+% awk 'BEGIN { print 2^10, 22/7 }'
+1024 3.14286
+% lua -e 'print(2^10, 22/7, math.pi)'
+1024.0	3.1428571428571	3.1415926535898
+% lua -e 'local t = {} for l in io.lines() do t[#t+1] = l end table.sort(t) for _, l in ipairs(t) do print(l) end' <fruit
+apples
+apples
+apples
+pears
+pears
+plums
+% fn grep { awk '/'^$1^'/' $*(2-) }
+% fn head { awk 'NR <= 10' $* }
+% fn sort { lua -e 'local t = {} for l in io.lines() do t[#t+1] = l end table.sort(t) for _, l in ipairs(t) do print(l) end' }
+% grep pl fruit
+apples
+apples
+plums
+apples
+% sort <fruit | awk '!seen[$0]++'
+apples
+pears
+plums
+% { echo one; echo two; echo three } | { read; echo and then; cat }
+one
+and then
+two
+three
+% exit

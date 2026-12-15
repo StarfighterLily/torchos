@@ -1,0 +1,20 @@
+# guide_look: the user's guide's first look around, on the live system (docs/userguide/users guide.md, sections 2
+# and 4). The guide quotes this transcript; tools/guidecheck.py checks that it still does. Change the guide with it.
+cmdline: root=rom nonet
+---
+echo hello world
+ls /
+cat /lib/motd
+pwd
+cd /lib
+ls
+cd ..
+pwd
+whatis ls cd
+ls /sys/man
+cat /sys/man/1/sleep
+echo hi >/lib/hello
+echo hi >/tmp/hello; cat /tmp/hello
+whatis grep
+hello one two
+exit
