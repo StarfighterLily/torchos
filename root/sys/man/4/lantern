@@ -7,112 +7,73 @@ lantern \- windows as files
 .B "mount /srv/lantern /n/lantern"
 .fi
 .SH DESCRIPTION
-.IR Lantern (1)
-serves two kinds of tree. Attached with the number of a window, what that window's programs have bound before
+.IR Lantern (1) serves two kinds of tree. Attached with the number of a window, what that window's programs have bound before
 .BR /dev :
 .TP
-.B cons
-the window's text: written, it appears at the end (or before what has been typed and not read); read, a line typed.
+.B cons the window's text: written, it appears at the end (or before what has been typed and not read); read, a line typed.
 .TP
-.B consctl
-as the console's
+.B consctl as the console's
 .RI ( cons (3)):
 .BR rawon ,
 .BR rawoff ,
 .B echo
 .BR on | off ,
 .B history
-.BR on | off .
-Raw and unechoed end when the last file open on it is closed.
+.BR on | off . Raw and unechoed end when the last file open on it is closed.
 .TP
-.BR kbd ,\  mouse
-as the console's, while the window is current: the mouse's
-.I x
-and
-.I y
-are the window's, and once a button has gone down in it the mouse is its until none is down. Each is open once at a time. While a program has
-.B kbd
-open, keys go there and not to
+.BR kbd ,\  mouse as the console's, while the window is current: the mouse's
+.I x and
+.I y are the window's, and once a button has gone down in it the mouse is its until none is down. Each is open once at a time. While a program has
+.B kbd open, keys go there and not to
 .BR cons .
 .TP
-.B snarf
-the snarf buffer, in UTF-8; what's written replaces it when the file is closed.
+.B snarf the snarf buffer, in UTF-8; what's written replaces it when the file is closed.
 .TP
-.B win
-a directory, the window's own:
+.B win a directory, the window's own:
 .RS
 .TP
-.B ctl
-reads as
-.BI size\  "w h"
-(inside, in pixels),
-.BI move\  "x y"
-(where its top left corner is on the screen, frame and all),
+.B ctl reads as
+.BI size\  "w h" (inside, in pixels),
+.BI move\  "x y" (where its top left corner is on the screen, frame and all),
 .BI label\  text\fR,
-.B hidden
-or
-.BR shown ,
-and, if they're so,
+.B hidden or
+.BR shown , and, if they're so,
 .BR current ,
-.B max
-(maximized),
-.B dock top
-or
-.BR "dock bottom" ,
-and
-.B attention
-(asked for, and not current since).
-It takes these, and
+.B max (maximized),
+.B dock top or
+.BR "dock bottom" , and
+.B attention (asked for, and not current since). It takes these, and
 .BR top ,
 .BR bottom ,
-.B left
-and
-.B right
-(that half of the screen),
-.B restore
-(where it was before
+.B left and
+.B right (that half of the screen),
+.B restore (where it was before
 .BR max ,
-.BR left
-or
+.BR left or
 .BR right ),
 .BR delete ,
-.BR help ,
-and
-.BI flush\  "x y w h"\fR,
-for a program that has drawn there. A window is at least 100 by 40.
+.BR help , and
+.BI flush\  "x y w h"\fR, for a program that has drawn there. A window is at least 100 by 40.
 .B dock
-.BR top | bottom
-[
-.I h
-] keeps the window across the screen at that edge,
-.I h
-high, with no frame, above the others; it's never current, its program has every click on it, and other windows are kept out of its strip.
-.B dock none
-gives it a frame again.
+.BR top | bottom [
+.I h ] keeps the window across the screen at that edge,
+.I h high, with no frame, above the others; it's never current, its program has every click on it, and other windows are kept out of its strip.
+.B dock none gives it a frame again.
 .TP
-.B label
-the title alone.
+.B label the title alone.
 .TP
-.B text
-all the text there is, what has scrolled away too (the last 300,000 characters at least).
+.B text all the text there is, what has scrolled away too (the last 300,000 characters at least).
 .TP
-.B image
-reading it gives the window's pixels to the program: the name of a segment in
+.B image reading it gives the window's pixels to the program: the name of a segment in
 .IR seg (3)'s
-.BR #g ,
-and the width and height.
-.I Segattach
-of the name gives
-.I w
-times
-.I h
-pixels, each four bytes, blue, green, red and one unused, black to begin with. Another size has another segment, and the name is to be read again. The
+.BR #g , and the width and height.
+.I Segattach of the name gives
+.I w times
+.I h pixels, each four bytes, blue, green, red and one unused, black to begin with. Another size has another segment, and the name is to be read again. The
 window is for text again when the last file open on
-.B image
-is closed.
+.B image is closed.
 .TP
-.B wait
-a read waits for something to happen to the window, and says what:
+.B wait a read waits for something to happen to the window, and says what:
 .BI resize\  "w h"\fR,
 .BI move\  "x y"\fR,
 .BI label\  text\fR,
@@ -123,82 +84,54 @@ a read waits for something to happen to the window, and says what:
 .BR restore ,
 .BI dock\  edge\fR,
 .BR attention ,
-.BR deleted .
-After the last, reads give the end of the file.
+.BR deleted . After the last, reads give the end of the file.
 .RE
 .PP
 Attached with no name, what is at
 .BR /n/lantern :
 .TP
-.IB n /
-for each window, what its
-.B win
-is.
+.IB n / for each window, what its
+.B win is.
 .TP
-.B ctl
-reads as
+.B ctl reads as
 .BI screen\  "w h"\fR,
-.BI free\  "x y w h"
-(the screen less what's docked: where maximized windows go),
-.BI frame\  "border title"
-(a frame's width and its title's height, in pixels) and
+.BI free\  "x y w h" (the screen less what's docked: where maximized windows go),
+.BI frame\  "border title" (a frame's width and its title's height, in pixels) and
 .BI scale\  n\fR.
 .TP
-.B wait
-what every window's
-.B wait
-says, each line led by the window's number, and
-.IB n " new"
-when one is made:
+.B wait what every window's
+.B wait says, each line led by the window's number, and
+.IB n " new" when one is made:
 .BR "3 new" ,
 .BR "3 label notes" ,
-.BR "3 deleted" .
-Each open has its own lines, from when it was opened. One that has let 4096 bytes wait is told
-.B overflow
-and nothing more until it has read that; it should read the windows'
-.B ctl
-files again.
+.BR "3 deleted" . Each open has its own lines, from when it was opened. One that has let 4096 bytes wait is told
+.B overflow and nothing more until it has read that; it should read the windows'
+.B ctl files again.
 .TP
-.B new
-writing
-.B new
-[
-.B -hide
-] [
+.B new writing
+.B new [
+.B -hide ] [
 .B -dock
-.BR top | bottom
-] [
-.BI -r\  "x y w h"
-] [
-.I command
-] makes a window, at
+.BR top | bottom ] [
+.BI -r\  "x y w h" ] [
+.I command ] makes a window, at
 .IR x ,
 .IR y ,
-.I w
-by
-.I h
-inside, running
-.BR rc -c
-with the rest of the line, or
-.BR "rc -i" .
-Read by whoever wrote it, it gives the number of the window made.
+.I w by
+.I h inside, running
+.BR rc -c with the rest of the line, or
+.BR "rc -i" . Read by whoever wrote it, it gives the number of the window made.
 .TP
-.B snarf
-the snarf buffer.
+.B snarf the snarf buffer.
 .TP
-.BR kbd ,\  mouse
-written, lines as
-.BR /dev/kbd 's
-and
-.BR /dev/mouse 's
-are taken as if they came from there: a script can type, and click.
+.BR kbd ,\  mouse written, lines as
+.BR /dev/kbd 's and
+.BR /dev/mouse 's are taken as if they came from there: a script can type, and click.
 .TP
-.B stat
-how many times the screen has been painted, and how many milliseconds that took.
+.B stat how many times the screen has been painted, and how many milliseconds that took.
 .PP
 Files of a window that has been deleted fail with
-.BR "window deleted" ;
-what was waiting to be read comes to its end.
+.BR "window deleted" ; what was waiting to be read comes to its end.
 .SH EXAMPLE
 .EX
 % echo new -r 0 0 800 300 cat /dev/kmesg >/n/lantern/new

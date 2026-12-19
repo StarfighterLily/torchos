@@ -2,26 +2,16 @@
 .SH NAME
 ns \- the namespace, as commands
 .SH SYNOPSIS
-.B ns
-[
-.I pid
-]
+.B ns [
+.I pid ]
 .SH DESCRIPTION
-.I Ns
-prints the namespace of process
-.I pid
-(its own, which is its shell's, without one) as the
-.IR bind (1)
-and
-.IR mount (1)
-commands that would make it again from a clean one, in the order they must be typed. A mount names the post it
-was made from, as
-.BI #s/ name ,
-while one holds the connection; otherwise the connection's own name, which a new namespace can't open again. It is what
-.BI /proc/ pid /ns
-reads, and what
-.B /lib/namespace
-holds.
+.I Ns prints the namespace of process
+.I pid (its own, which is its shell's, without one) as the
+.IR bind (1) and
+.IR mount (1) commands that would make it again from a clean one, in the order they must be typed. A mount names the post it was made from, as
+.BI #s/ name , while one holds the connection; otherwise the connection's own name, which a new namespace can't open again. It is what
+.BI /proc/ pid /ns reads, and what
+.B /lib/namespace holds.
 .SH EXAMPLES
 .EX
 % ns

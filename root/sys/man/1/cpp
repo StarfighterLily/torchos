@@ -2,157 +2,94 @@
 .SH NAME
 cpp \- the C preprocessor
 .SH SYNOPSIS
-.B cpp
-[
+.B cpp [
 .B -D
-.IR name [ =def ]
-] [
+.IR name [ =def ] ] [
 .B -U
-.I name
-] [
+.I name ] [
 .B -I
-.I dir
-] [
-.B -N
-] [
-.B -P
-] [
-.B -M
-] [
-.B -.
-] [
+.I dir ] [
+.B -N ] [
+.B -P ] [
+.B -M ] [
+.B -. ] [
 .B -o
-.I ofile
-] [
-.I file
-[
-.I ofile
-]
-]
+.I ofile ] [
+.I file [
+.I ofile ] ]
 .SH DESCRIPTION
-.I Cpp
-is Plan 9's C preprocessor, Dennis Ritchie's: C99's, with its variadic
-macros. It reads the
-.I file
-(the standard input if there's none, or it's
-.BR - ),
-follows its
-.BR #include s,
-expands its macros and keeps what its
-.BR #if s
-choose, and writes the result to
-.I ofile
-or the standard output, with
-.B #line
-lines saying where each part came from, for the compiler
-.RI ( cproc-qbe (1))
-to read.
+.I Cpp is Plan 9's C preprocessor, Dennis Ritchie's: C99's, with its variadic macros. It reads the
+.I file (the standard input if there's none, or it's
+.BR - ), follows its
+.BR #include s, expands its macros and keeps what its
+.BR #if s choose, and writes the result to
+.I ofile or the standard output, with
+.B #line lines saying where each part came from, for the compiler
+.RI ( cproc-qbe (1)) to read.
 .PP
-.B #include "file"
-is looked for in the directory of the
-.I file
-named on the command line first;
-.B <file>
-and then the quoted kind in the directories of the environment
-variable
-.BR $include ,
-separated by blanks, then in each
-.B -I
-directory, in the order given, then in
-.B /$objtype/include
-and
-.BR /sys/include .
-A quoted name found in none of them is looked for last in the directory
-of the file that includes it.
+.B #include "file" is looked for in the directory of the
+.I file named on the command line first;
+.B <file> and then the quoted kind in the directories of the environment variable
+.BR $include , separated by blanks, then in each
+.B -I directory, in the order given, then in
+.B /$objtype/include and
+.BR /sys/include . A quoted name found in none of them is looked for last in the directory of the file that includes it.
 .TP
-.BI -D " name=def"
-Defines
-.I name
-as if by
-.BR "#define name def" ;
-without
-.BI = def
-it's 1.
+.BI -D " name=def" Defines
+.I name as if by
+.BR "#define name def" ; without
+.BI = def it's 1.
 .TP
-.BI -U " name"
-Takes a definition away.
+.BI -U " name" Takes a definition away.
 .TP
-.BI -o " ofile"
-Writes to
-.IR ofile ,
-as
-.IR cproc (1)
-asks.
+.BI -o " ofile" Writes to
+.IR ofile , as
+.IR cproc (1) asks.
 .TP
-.B -nostdinc
-Is
+.B -nostdinc Is
 .BR -N .
 .TP
-.B -N
-Doesn't look in
-.B /$objtype/include
-and
-.B /sys/include
-(nor
+.B -N Doesn't look in
+.B /$objtype/include and
+.B /sys/include (nor
 .BR $include 's).
 .TP
-.B -.
-Doesn't look in the file's own directory.
+.B -. Doesn't look in the file's own directory.
 .TP
-.B -P
-Writes no
-.B #line
-lines.
+.B -P Writes no
+.B #line lines.
 .TP
-.B -M
-Writes the dependencies a
-.I mkfile
-wants instead.
+.B -M Writes the dependencies a
+.I mkfile wants instead.
 .PP
 .BR __FILE__ ,
 .BR __LINE__ ,
-.B __DATE__
-and
-.B __TIME__
-are defined (the date and time are UTC);
-.B __STDC__
-isn't, unless a
-.B -D
-defines it, as
-.IR cproc (1)
-does, though no
-.B #define
-can;
-.B #error
-stops it, and
-.B #warning
-and
-.B #pragma
-are passed on.
+.B __DATE__ and
+.B __TIME__ are defined (the date and time are UTC);
+.B __STDC__ isn't, unless a
+.B -D defines it, as
+.IR cproc (1) does, though no
+.B #define can;
+.B #error stops it, and
+.B #warning and
+.B #pragma are passed on.
 .SH EXAMPLES
 .EX
 % cpp -I/sys/include/ape prog.c >prog.i
 % cpp -DNDEBUG -P macros.h
 .EE
 .SH SOURCE
-.B third_party/cpp
-(Plan 9's
-.BR sys/src/cmd/cpp ),
-built on
-.I libc
-with
-.BR ports/cpp 's
-glue and no change of its own; the glue takes
+.B third_party/cpp (Plan 9's
+.BR sys/src/cmd/cpp ), built on
+.I libc with
+.BR ports/cpp 's glue and no change of its own; the glue takes
 .BR -o ,
-.B -
-and
-.B -nostdinc
-for
+.B - and
+.B -nostdinc for
 .IR cproc (1)
 .SH DIAGNOSTICS
 Each message says the file and line. The exit status is
-.B errors
-if there were any.
+.B errors if there were any.
 .SH SEE ALSO
 .IR cproc (1),
 .IR cproc-qbe (1),

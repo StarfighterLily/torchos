@@ -9,63 +9,39 @@ platform \- what the machine is made of
 .B /dev/boot/
 .fi
 .SH DESCRIPTION
-.B #P
-serves what the kernel found when it started.
+.B #P serves what the kernel found when it started.
 .PP
-.B boot
-has the files the boot loader loaded, read-only and as they were on the boot medium: the kernel
-.RB ( torch )
-and each module
-.RB ( root.tar ,
-the boot image),
-by the last element of their path there.
-.IR Inst (8)
-copies them to the disk it installs to.
+.B boot has the files the boot loader loaded, read-only and as they were on the boot medium: the kernel
+.RB ( torch ) and each module
+.RB ( root.tar , the boot image), by the last element of their path there.
+.IR Inst (8) copies them to the disk it installs to.
 .PP
-.B pci
-has a line for each PCI function, in order of address:
+.B pci has a line for each PCI function, in order of address:
 .IP
 .EX
 0.1.0 03.00.00 1234/1111  bar0 fd000000 16M  bar2 febd0000 4K
 0.31.2 01.06.01 8086/2922  irq msi  bar4 io c040 32  bar5 febd1000 4K
 .EE
 .PP
-The fields are the bus, device and function; the class, subclass and
-programming interface, in hexadecimal; the vendor and device numbers;
-.B irq
-and how the function's interrupt comes,
+The fields are the bus, device and function; the class, subclass and programming interface, in hexadecimal; the vendor and device numbers;
+.B irq and how the function's interrupt comes,
 .BR msi ,
-.B msix
-or
-.B intx
-(a line that may be shared), once a driver has turned it on;
-then each window a base address register asks for, as
+.B msix or
+.B intx (a line that may be shared), once a driver has turned it on; then each window a base address register asks for, as
 .BI bar n,
-.B io
-if it is in I/O space, its address in hexadecimal, and its size (with
+.B io if it is in I/O space, its address in hexadecimal, and its size (with
 .BR K ,
-.B M
-or
-.B G
-when it is a whole number of them); and last the name of the driver
-that has the function, if one does.
+.B M or
+.B G when it is a whole number of them); and last the name of the driver that has the function, if one does.
 .PP
-The functions are found by walking from bus 0 through the bridges, in
-PCI Express's memory-mapped configuration space where the firmware says
-where it is, else through the PC's ports
-.B 0xCF8
-and
+The functions are found by walking from bus 0 through the bridges, in PCI Express's memory-mapped configuration space where the firmware says where it is, else through the PC's ports
+.B 0xCF8 and
 .BR 0xCFC .
-.B pci=legacy
-on the kernel's command line uses the ports anyway. The kernel says
-which, and how many functions it found, on the line
-.B torch: pci
-as it starts.
+.B pci=legacy on the kernel's command line uses the ports anyway. The kernel says which, and how many functions it found, on the line
+.B torch: pci as it starts.
 .PP
-.B power
-reads as what the firmware says of the machine's power, each line a fact beginning with
-.BR # ,
-of those there are:
+.B power reads as what the firmware says of the machine's power, each line a fact beginning with
+.BR # , of those there are:
 .IP
 .EX
 # ac on
@@ -76,35 +52,21 @@ of those there are:
 .PP
 A battery's line has its charge as a percentage of what it can hold now; whether it's
 .BR charging ,
-.B discharging
-or
-.BR full ;
-how long that will take, if the firmware says how fast; and what it can hold now as a percentage of what it could when new, if that's less.
-The
-.B capacity
-line after it has the numbers that came from, as the firmware gave them: its unit
-.RB ( mWh
-or
-.BR mAh ,
-the rate in mW or mA), what it held when new, what it holds now when full, what it has, and how fast it's charging or discharging;
-.B ?
-where the firmware doesn't know.
-Written, it takes
+.B discharging or
+.BR full ; how long that will take, if the firmware says how fast; and what it can hold now as a percentage of what it could when new, if that's less. The
+.B capacity line after it has the numbers that came from, as the firmware gave them: its unit
+.RB ( mWh or
+.BR mAh , the rate in mW or mA), what it held when new, what it holds now when full, what it has, and how fast it's charging or discharging;
+.B ? where the firmware doesn't know. Written, it takes
 .TP
-.B off
-The machine is turned off: file systems put on their disks, the disks told to write what they've kept, then the power. If it can't be,
-the kernel says that it's safe to switch off.
+.B off The machine is turned off: file systems put on their disks, the disks told to write what they've kept, then the power. If it can't be, the kernel says that it's safe to switch off.
 .TP
-.B reboot
-The same, but that it starts again.
+.B reboot The same, but that it starts again.
 .PP
 The power button does
-.BR off .
-None of it but
-.B reboot
-works with
-.B acpi=off
-on the kernel's command line.
+.BR off . None of it but
+.B reboot works with
+.B acpi=off on the kernel's command line.
 .SH SEE ALSO
 .IR power (1),
 .IR pci (1),

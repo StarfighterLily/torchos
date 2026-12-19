@@ -6,19 +6,13 @@ ndbq \- ask the connection server, or the resolver
 .I address ...
 .PP
 .B ndbq -d
-.I name
-[
-.BR ip | ptr | cname
-]
+.I name [
+.BR ip | ptr | cname ]
 .SH DESCRIPTION
-.I Ndbq
-prints what
-.IR cs (4)
-makes of each address, a line for each way to dial it; or, with
-.BR -d ,
-what
-.IR dns (4)
-says of a name.
+.I Ndbq prints what
+.IR cs (4) makes of each address, a line for each way to dial it; or, with
+.BR -d , what
+.IR dns (4) says of a name.
 .SH EXAMPLES
 .EX
 % ndbq tcp!example.com!http

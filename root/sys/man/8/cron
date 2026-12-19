@@ -4,70 +4,43 @@ cron \- run commands at their times
 .SH SYNOPSIS
 .B cron
 .SH DESCRIPTION
-.I Cron
-runs the commands in two tables at the times they give:
-.BR /lib/cron ,
-the system's, and
-.BR /adm/cron ,
-the owner's.
-Each line is
+.I Cron runs the commands in two tables at the times they give:
+.BR /lib/cron , the system's, and
+.BR /adm/cron , the owner's. Each line is
 .IP
 .EX
 minute hour day-of-month month day-of-week command
 .EE
 .PP
-in UTC (there are no time zones yet).
-Each of the five is
-.BR * ,
-a number, or a range such as
-.BR 1-5 ,
-any of them with
-.BI / n
-after it for every
+in UTC (there are no time zones yet). Each of the five is
+.BR * , a number, or a range such as
+.BR 1-5 , any of them with
+.BI / n after it for every
 .IR n th
 .RB ( */15 ,
-.BR 5/15 :
-from 5), or a list of those with commas.
-Days of the week count from 0, Sunday; months from 1.
-The command is the rest of the line, run by
-.B rc -c
-in a note group of its own, with
-.B /dev/null
-its input and
-.IR cron 's
-output its output.
-Lines that begin with
-.B #
-are comments.
+.BR 5/15 : from 5), or a list of those with commas. Days of the week count from 0, Sunday; months from 1. The command is the rest of the line, run by
+.B rc -c in a note group of its own, with
+.B /dev/null its input and
+.IR cron 's output its output. Lines that begin with
+.B # are comments.
 .PP
 The tables are read again each time
-.I cron
-looks at the clock, which is as each minute begins and at least every ten seconds,
-so a clock set forward (by
-.IR timesync (8),
-or by writing
-.BR /dev/time )
-is seen soon.
-A command is run once at a look if any minute since the last look, up to a day back, is one of its:
-a daily command that a clock set forward a day jumped over still runs, once.
-A clock set back runs nothing until it passes where it was.
-A command doesn't run for minutes the machine was off.
+.I cron looks at the clock, which is as each minute begins and at least every ten seconds, so a clock set forward (by
+.IR timesync (8), or by writing
+.BR /dev/time ) is seen soon. A command is run once at a look if any minute since the last look, up to a day back, is one of its:
+a daily command that a clock set forward a day jumped over still runs, once. A clock set back runs nothing until it passes where it was. A command doesn't run for minutes the machine was off.
 .PP
-.I Startup
-runs
+.I Startup runs
 .IR cron .
-.B /lib/cron
-takes the day's snapshot at 03:00 where there's an
+.B /lib/cron takes the day's snapshot at 03:00 where there's an
 .B /adm/ash
 .RI ( ash (8)).
 .SH FILES
 .TF /lib/cron
 .TP
-.B /lib/cron
-the system's table
+.B /lib/cron the system's table
 .TP
-.B /adm/cron
-the owner's
+.B /adm/cron the owner's
 .SH EXAMPLES
 A snapshot sent to the laptop each night, and old ones removed on Sundays:
 .IP
@@ -83,8 +56,6 @@ A snapshot sent to the laptop each night, and old ones removed on Sundays:
 .SH DIAGNOSTICS
 A line that's wrong is said on standard error, once for each version of its table, and left out.
 .SH BUGS
-UTC only.
-Two commands appending to one file at the same minute can write at the same place:
+UTC only. Two commands appending to one file at the same minute can write at the same place:
 .I rc 's
-.B >>
-seeks to the end, then writes.
+.B >> seeks to the end, then writes.

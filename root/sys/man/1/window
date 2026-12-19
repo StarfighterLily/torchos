@@ -2,77 +2,50 @@
 .SH NAME
 window, bar, tile \- making and arranging windows
 .SH SYNOPSIS
-.B window
-[
+.B window [
 .B -r
-.I x y w h
-] [
-.B -hide
-] [
+.I x y w h ] [
+.B -hide ] [
 .B -dock
-.BR top | bottom
-] [
-.I command ...
-]
+.BR top | bottom ] [
+.I command ... ]
 .br
 .B bar
 .br
-.B tile
-[
-.B -c
-]
+.B tile [
+.B -c ]
 .SH DESCRIPTION
 These are programs, not parts of
-.IR lantern (1):
-each does what it does through
+.IR lantern (1): each does what it does through
 .BR /n/lantern
-.RI ( lantern (4)),
-and any of them can be replaced by one a user writes.
+.RI ( lantern (4)), and any of them can be replaced by one a user writes.
 .PP
-.I Window
-makes a window running the
-.I command
-(with
-.BR "rc -c" ),
-or
+.I Window makes a window running the
+.I command (with
+.BR "rc -c" ), or
 .BR "rc -i" .
-.B -r
-puts it at
+.B -r puts it at
 .IR x ,
 .IR y ,
-.I w
-by
-.I h
-inside;
-.B -hide
-makes it hidden;
-.B -dock
-keeps it across the screen at that edge. It's an
-.IR rc (1)
-script that writes a line to
+.I w by
+.I h inside;
+.B -hide makes it hidden;
+.B -dock keeps it across the screen at that edge. It's an
+.IR rc (1) script that writes a line to
 .BR /n/lantern/new .
 .PP
-.I Bar
-shows Lantern's windows as a row of buttons, docked across the top of the screen:
-.B New
-at the left (a window running
+.I Bar shows Lantern's windows as a row of buttons, docked across the top of the screen:
+.B New at the left (a window running
 .BR "rc -i" ),
 a button for each window by its label, and the time (UTC) at the right. The current window's button is in ember, a hidden one's dimmed, and one that wants attention has a mark. A click makes that window current and shows it; on the current one's, it hides it. It's started with
-.B window -dock top bar
-(as
-.B /lib/lantern/start
-does); killing it gives the strip back.
+.B window -dock top bar (as
+.B /lib/lantern/start does); killing it gives the strip back.
 .PP
-.I Tile
-keeps the windows that are shown and aren't docked side by side, in the order they were made: the first on the left half of the screen and the rest stacked on the right, or with
-.B -c
-in columns of the same width. It arranges them again as windows come, go, hide and show. A window moved or resized by hand is left where it's put, until Super+Up (or
-.B max
-in its
-.BR ctl )
-puts it back in the arrangement. Killing
-.I tile
-leaves the windows where they are.
+.I Tile keeps the windows that are shown and aren't docked side by side, in the order they were made: the first on the left half of the screen and the rest stacked on the right, or with
+.B -c in columns of the same width. It arranges them again as windows come, go, hide and show. A window moved or resized by hand is left where it's put, until Super+Up (or
+.B max in its
+.BR ctl ) puts it back in the arrangement. Killing
+.I tile leaves the windows where they are.
 .SH EXAMPLES
 A start-up of one's own, in
 .BR /adm/lantern :
@@ -83,17 +56,13 @@ window -r 683 24 683 700 'cat /dev/kmesg'
 tile &
 .EE
 .SH FILES
-.B /n/lantern/wait
-(what
-.I bar
-and
-.I tile
-read)
+.B /n/lantern/wait (what
+.I bar and
+.I tile read)
 .SH SEE ALSO
 .IR lantern (1),
 .IR lantern (4)
 .SH BUGS
 There are no workspaces: a script can make them from
-.B hidden
-and
+.B hidden and
 .BR shown .

@@ -2,35 +2,21 @@
 .SH NAME
 yesterday \- a file as it was
 .SH SYNOPSIS
-.B yesterday
-[
-.B -c
-|
-.B -d
-] [
+.B yesterday [
+.B -c |
+.B -d ] [
 .B -n
-.I days
-]
+.I days ]
 .I file ...
 .SH DESCRIPTION
-.I Yesterday
-prints the name of each
-.I file
-in the newest snapshot that
-.IR ash (8)
-has kept,
-.BI /n/ash/ YYYY / MMDD
-followed by the file's whole name.
-With
-.BR -n ,
-the snapshot is the newest taken on or before that many days ago
-(days end at midnight UTC, as snapshots are named).
-.B -d
-runs
-.IR diff (1)
-between the file as it was and as it is;
-.B -c
-copies it back over the file.
+.I Yesterday prints the name of each
+.I file in the newest snapshot that
+.IR ash (8) has kept,
+.BI /n/ash/ YYYY / MMDD followed by the file's whole name. With
+.BR -n , the snapshot is the newest taken on or before that many days ago (days end at midnight UTC, as snapshots are named).
+.B -d runs
+.IR diff (1) between the file as it was and as it is;
+.B -c copies it back over the file.
 .SH EXAMPLES
 .EX
 % yesterday /home/notes
@@ -46,15 +32,9 @@ diff /n/ash/2026/1115/home/notes /home/notes
 .SH SEE ALSO
 .IR ash (8)
 .SH DIAGNOSTICS
-.B no snapshots
-or
+.B no snapshots or
 .BR "no snapshot that old" ;
-.IB file ": not in" " 2026/1115"
-when the snapshot hasn't it.
-The status is
-.B not found
-then, and
-.IR diff 's
-or
-.IR cp 's
-if it failed.
+.IB file ": not in" " 2026/1115" when the snapshot hasn't it. The status is
+.B not found then, and
+.IR diff 's or
+.IR cp 's if it failed.

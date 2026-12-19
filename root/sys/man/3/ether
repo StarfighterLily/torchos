@@ -15,39 +15,25 @@ ether \- the Ethernet interfaces
 .BI /net/ether n / i /type
 .fi
 .SH DESCRIPTION
-.B #l
-has a directory for each Ethernet card the kernel found.
-.B addr
-is its address, twelve hexadecimal digits;
-.B stats
-counts frames and bytes in and out, frames there was no room for, and those that came damaged;
-.B ifstats
-is what else the card's driver has to say.
+.B #l has a directory for each Ethernet card the kernel found.
+.B addr is its address, twelve hexadecimal digits;
+.B stats counts frames and bytes in and out, frames there was no room for, and those that came damaged;
+.B ifstats is what else the card's driver has to say.
 .PP
 Opening
-.B clone
-makes a conversation: the open file is its
-.BR ctl ,
-which reads as its number. Written to it,
-.BI connect " type"
-asks for frames of that Ethernet type, or of every type, those sent included, if it's -1; and
-.B promiscuous
-for those meant for other machines as well. Each read of its
-.B data
-is a frame, header and all, and each write sends one, whose source is made the card's own address.
+.B clone makes a conversation: the open file is its
+.BR ctl , which reads as its number. Written to it,
+.BI connect " type" asks for frames of that Ethernet type, or of every type, those sent included, if it's -1; and
+.B promiscuous for those meant for other machines as well. Each read of its
+.B data is a frame, header and all, and each write sends one, whose source is made the card's own address.
 At most 16 conversations are open at once, and 128 frames wait for each to be read. (The kernel's own,
-.IR ip (3)'s,
-aren't among them.)
+.IR ip (3)'s, aren't among them.)
 .PP
 The interface's
-.B ctl
-says what the card is and whether it's connected, and takes three commands, for tests, which make the network worse than it is:
-.BI drop " n" %
-loses that many frames, each way,
-.BI dup " n" %
-sends that many twice, and
-.BI reorder " n" %
-lets the next overtake that many. They may have two digits after a point.
+.B ctl says what the card is and whether it's connected, and takes three commands, for tests, which make the network worse than it is:
+.BI drop " n" % loses that many frames, each way,
+.BI dup " n" % sends that many twice, and
+.BI reorder " n" % lets the next overtake that many. They may have two digits after a point.
 .IP
 .EX
 # virtio-net
@@ -58,27 +44,17 @@ dup 0%
 .EE
 .PP
 A driver can be a program, as USB's is
-.RI ( usb (4)).
-Whoever opens
-.B nic
-and writes to it a name, beginning with
-.BR ether ,
-and an address, as
-.BR addr 's,
-is that interface's driver (the speed in megabits, and what it is, may follow). Each write after that is a frame the card has received, and each read waits for
+.RI ( usb (4)). Whoever opens
+.B nic and writes to it a name, beginning with
+.BR ether , and an address, as
+.BR addr 's, is that interface's driver (the speed in megabits, and what it is, may follow). Each write after that is a frame the card has received, and each read waits for
 one to send. The driver writes
-.B "link up"
-or
-.B "link down"
-to the interface's
-.BR ctl .
-When
-.B nic
-is closed the interface stays, with no link, for a driver to take again; meanwhile its conversations fail with
-.BR "i/o on hungup channel" .
-A process whose device mask has
-.B u
-(a sandbox's) can't open
+.B "link up" or
+.B "link down" to the interface's
+.BR ctl . When
+.B nic is closed the interface stays, with no link, for a driver to take again; meanwhile its conversations fail with
+.BR "i/o on hungup channel" . A process whose device mask has
+.B u (a sandbox's) can't open
 .BR nic .
 .PP
 The kernel's drivers are for virtio-net (QEMU's), Intel's 8254x (VirtualBox's, and QEMU's e1000), and Realtek's RTL8168 of some revisions, with the RTL8139C+ (QEMU's rtl8139).

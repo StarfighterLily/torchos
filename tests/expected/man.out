@@ -11,10 +11,8 @@ sleep
 seconds
 
 DESCRIPTION
-Sleep
-waits that many seconds, which may have a fraction
-(sleep 0.25),
-to the millisecond. A note ends it early.
+Sleep waits that many seconds, which may have a fraction
+(sleep 0.25), to the millisecond. A note ends it early.
 % man sleep
 SLEEP(1)
 
@@ -26,10 +24,8 @@ sleep
 seconds
 
 DESCRIPTION
-Sleep
-waits that many seconds, which may have a fraction
-(sleep 0.25),
-to the millisecond. A note ends it early.
+Sleep waits that many seconds, which may have a fraction
+(sleep 0.25), to the millisecond. A note ends it early.
 % man -w ls
 /sys/man/1/ls
 % man 1 no-such
@@ -41,48 +37,32 @@ NAME
 ls - list files and directories
 
 SYNOPSIS
-ls
-[
--dlp
-] [
-name ...
-]
+ls [
+-dlp ] [
+name ... ]
 
 DESCRIPTION
-Ls
-prints the names given, and lists the directories among them (under each one's name when there are several), in
+Ls prints the names given, and lists the directories among them (under each one's name when there are several), in
 order. With no names it lists the current directory. A directory's entries that are directories end in
 /.
 
-  -d
-Directories are named, not listed.
+  -d Directories are named, not listed.
 
-  -l
-The long form: the mode
-(d
-a directory,
-a
-append only,
-l
-exclusive use, or
--,
-then
+  -l The long form: the mode
+(d a directory,
+a append only,
+l exclusive use, or
+-, then
 r,
 w,
-x
-for the one owner), the device letter
-(R
-the boot image,
-c
-the console,
-H
-a Hearth disk,
+x for the one owner), the device letter
+(R the boot image,
+c the console,
+H a Hearth disk,
 p
-/proc ...),
-the length in bytes, the date and time written (UTC), and the name.
+/proc ...), the length in bytes, the date and time written (UTC), and the name.
 
-  -p
-Only the last element of each name.
+  -p Only the last element of each name.
 
 DIAGNOSTICS
 A name that can't be found is reported; the status is then

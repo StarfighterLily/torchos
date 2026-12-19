@@ -2,159 +2,103 @@
 .SH NAME
 cproc \- the C compiler
 .SH SYNOPSIS
-.B cproc
-[
-.B -E
-|
-.B -emit-qbe
-|
-.B -S
-|
-.B -c
-] [
+.B cproc [
+.B -E |
+.B -emit-qbe |
+.B -S |
+.B -c ] [
 .B -D
-.IR name [ =def ]
-] [
+.IR name [ =def ] ] [
 .B -U
-.I name
-] [
+.I name ] [
 .B -I
-.I dir
-] [
+.I dir ] [
 .B -o
-.I ofile
-] [
-.B -v
-] [
+.I ofile ] [
+.B -v ] [
 .B -x
-.I language
-]
+.I language ]
 .I file ...
 .SH DESCRIPTION
-.I Cproc
-is the C compiler's driver: it runs its passes for each
-.IR file ,
-each pass's output piped to the next.
-.IR Cpp (1)
-preprocesses,
-.IR cproc-qbe (1)
-compiles C to QBE's intermediate language,
-.IR qbe (1)
-makes assembly of that, and then
-.I as
-would assemble it and
-.I ld
-link the program.
+.I Cproc is the C compiler's driver: it runs its passes for each
+.IR file , each pass's output piped to the next.
+.IR Cpp (1) preprocesses,
+.IR cproc-qbe (1) compiles C to QBE's intermediate language,
+.IR qbe (1) makes assembly of that, and then
+.I as would assemble it and
+.I ld link the program.
 .PP
 What a file is, and so where it starts, is said by its name:
-.B .c
-is C,
-.B .h
-a header (only preprocessed),
-.B .i
-C already preprocessed,
-.B .qbe
-QBE's language,
-.B .s
-assembly and
-.B .S
-assembly to preprocess first. The last pass is chosen by an option:
+.B .c is C,
+.B .h a header (only preprocessed),
+.B .i C already preprocessed,
+.B .qbe QBE's language,
+.B .s assembly and
+.B .S assembly to preprocess first. The last pass is chosen by an option:
 .TP
-.B -E
-Only preprocesses, to the standard output.
+.B -E Only preprocesses, to the standard output.
 .TP
-.B -emit-qbe
-Stops at QBE's language, in
+.B -emit-qbe Stops at QBE's language, in
 .IB name .qbe\fR.
 .TP
-.B -S
-Stops at assembly, in
+.B -S Stops at assembly, in
 .IB name .s\fR.
 .TP
-.B -c
-Stops at an object file,
+.B -c Stops at an object file,
 .IB name .o\fR.
 .PP
 The other options:
 .TP
-.BI -D " name=def\fR, " -U " name\fR, " -I " dir"
-Are given to
+.BI -D " name=def\fR, " -U " name\fR, " -I " dir" Are given to
 .IR cpp (1).
 .TP
-.BI -o " ofile"
-Names the output (of one file, unless it's linking);
-.B -
-is the standard output.
+.BI -o " ofile" Names the output (of one file, unless it's linking);
+.B - is the standard output.
 .TP
-.B -v
-Prints each pass's command before running it.
+.B -v Prints each pass's command before running it.
 .TP
-.BI -x " language"
-Says what the files after it are, whatever their names:
+.BI -x " language" Says what the files after it are, whatever their names:
 .BR c ,
 .BR c-header ,
 .BR cpp-output ,
 .BR qbe ,
 .BR assembler ,
-.BR assembler-with-cpp ,
-or
-.B none
-to go by the names again. It's how a program on the standard input
-.RB ( - )
-is compiled.
+.BR assembler-with-cpp , or
+.B none to go by the names again. It's how a program on the standard input
+.RB ( - ) is compiled.
 .TP
-.B -dumpmachine
-Prints the machine it compiles for,
-.B x86_64-unknown-torch
-or
-.BR aarch64-unknown-torch ,
-and does nothing else.
+.B -dumpmachine Prints the machine it compiles for,
+.B x86_64-unknown-torch or
+.BR aarch64-unknown-torch , and does nothing else.
 .PP
 .BR -g ,
 .BR -O ,
-.B -W
-and
-.B -pedantic
-are accepted and change nothing.
+.B -W and
+.B -pedantic are accepted and change nothing.
 .PP
 Headers are looked for first in
-.BR /sys/include/ape ,
-which has C's and POSIX's
-.RI ( ape (2)),
-then in each
-.B -I
-directory, then in
-.B /$objtype/include
-and
-.BR /sys/include ,
-which has Torch's own:
+.BR /sys/include/ape , which has C's and POSIX's
+.RI ( ape (2)), then in each
+.B -I directory, then in
+.B /$objtype/include and
+.BR /sys/include , which has Torch's own:
 .BR u.h ,
-.B libc.h
-and
-.BR fcall.h ,
-and the libraries'
+.B libc.h and
+.BR fcall.h , and the libraries'
 .RB ( bio.h ,
 .BR thread.h ,
 .BR 9p.h ...).
-.I Cproc
-defines
-.B __STDC__
-as 1,
-.BR __STDC_VERSION__ ,
-which is
-.BR 201710L ,
-and
+.I Cproc defines
+.B __STDC__ as 1,
+.BR __STDC_VERSION__ , which is
+.BR 201710L , and
 .BR __torch__ ,
-.B __x86_64__
-or
+.B __x86_64__ or
 .BR __aarch64__ ,
-.B __LP64__
-and the rest of what its own
-.I configure
-would; and
+.B __LP64__ and the rest of what its own
+.I configure would; and
 .BR __STDC_NO_ATOMICS__ ,
-.B __STDC_NO_COMPLEX__
-and
+.B __STDC_NO_COMPLEX__ and
 .BR __STDC_NO_THREADS__ .
 .SH EXAMPLES
 .EX
@@ -163,23 +107,16 @@ and
 .EE
 .SH FILES
 .TP
-.B /sys/include/ape
-C's and POSIX's headers
+.B /sys/include/ape C's and POSIX's headers
 .TP
-.B /sys/include
-Torch's
+.B /sys/include Torch's
 .SH SOURCE
-.B third_party/cproc/driver.c
-(the repository's d1c53dd), built unchanged on
-.IR ape (2),
-and
-.BR ports/cproc/config.h ,
-what cproc's
-.I configure
-would have written for Torch
+.B third_party/cproc/driver.c (the repository's d1c53dd), built unchanged on
+.IR ape (2), and
+.BR ports/cproc/config.h , what cproc's
+.I configure would have written for Torch
 .SH DIAGNOSTICS
-A pass that fails is named, with its process's number and exit status,
-after its own message; the status is then 1, and the output is removed.
+A pass that fails is named, with its process's number and exit status, after its own message; the status is then 1, and the output is removed.
 .SH SEE ALSO
 .IR cpp (1),
 .IR cproc-qbe (1),
@@ -187,22 +124,14 @@ after its own message; the status is then 1, and the output is removed.
 .IR ape (2)
 .SH BUGS
 Torch has no
-.I as
-or
-.I ld
-yet: a C file goes no further than
+.I as or
+.I ld yet: a C file goes no further than
 .BR -S .
 .br
 The
-.B -I
-directories are searched after
-.BR /sys/include/ape ,
-not before it as other compilers do, so a program can't have a header
-of its own with the name of one of C's.
+.B -I directories are searched after
+.BR /sys/include/ape , not before it as other compilers do, so a program can't have a header of its own with the name of one of C's.
 .br
-.B sec.h
-and
-.BR usb.h ,
-which include another library's header, aren't in
-.B /sys/include
-yet.
+.B sec.h and
+.BR usb.h , which include another library's header, aren't in
+.B /sys/include yet.

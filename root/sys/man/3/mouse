@@ -7,52 +7,30 @@ mouse \- the pointer
 .fi
 .SH DESCRIPTION
 .TP
-.B mouse
-Each read waits until the pointer moves or a button changes, then gives where it is, as Plan 9's does: the letter
-.B m
-and four numbers, the
-.I x
-and
-.I y
-of the pointer on the screen (0, 0 at the top left), the buttons down
-(1 left, 2 middle, 4 right, added; 8 and 16 the wheel, a notch up or down, for a moment), and the milliseconds since the
-machine started, each field 12 characters wide. A read gives one whole
-message, cut to what was asked for. Changes between reads wait, but for movement, of which only the last is kept; what happened
-before the file was opened isn't seen. It is open for reading once at a time:
-a second open fails with
-.BR "file in use" .
-Writing
-.BI m\  "x y"
-puts the pointer there.
+.B mouse Each read waits until the pointer moves or a button changes, then gives where it is, as Plan 9's does: the letter
+.B m and four numbers, the
+.I x and
+.I y of the pointer on the screen (0, 0 at the top left), the buttons down (1 left, 2 middle, 4 right, added; 8 and 16 the wheel, a notch up or down, for a moment), and the milliseconds since the
+machine started, each field 12 characters wide. A read gives one whole message, cut to what was asked for. Changes between reads wait, but for movement, of which only the last is kept; what happened
+before the file was opened isn't seen. It is open for reading once at a time: a second open fails with
+.BR "file in use" . Writing
+.BI m\  "x y" puts the pointer there.
 .TP
-.B cursor
-the console's mouse cursor: where the image's corner is from the pointer (two numbers of 4 bytes, least significant first),
-then the bits that are light and those that are dark, 16 rows of 2 bytes each; or 32 of 4. A shorter write takes it away, and
-there's none to begin with. Lantern draws one of its own.
+.B cursor the console's mouse cursor: where the image's corner is from the pointer (two numbers of 4 bytes, least significant first),
+then the bits that are light and those that are dark, 16 rows of 2 bytes each; or 32 of 4. A shorter write takes it away, and there's none to begin with. Lantern draws one of its own.
 .TP
-.B pointerctl
-reads as
-.B "accel 1"
-and
-.BR "swap off" ,
-and takes them:
-.B accel
-1 to 8, how many times as far a quick movement goes, and
-.B swap on
-the left and right buttons exchanged.
+.B pointerctl reads as
+.B "accel 1" and
+.BR "swap off" , and takes them:
+.B accel 1 to 8, how many times as far a quick movement goes, and
+.B swap on the left and right buttons exchanged.
 .TP
-.B mousein
-For the drivers of mice that are programs
-.RI ( usb (4)).
-Written to it,
-.BI m\  "dx dy buttons"
-is a movement, down the screen if
-.I dy
-is positive, and
-.BI a\  "x y max buttons"
-a place, each number from 0 to
-.IR max ,
-across the whole screen. A number more is how many notches the wheel has turned, up if it's positive. Buttons left down are let go of when the file is closed.
+.B mousein For the drivers of mice that are programs
+.RI ( usb (4)). Written to it,
+.BI m\  "dx dy buttons" is a movement, down the screen if
+.I dy is positive, and
+.BI a\  "x y max buttons" a place, each number from 0 to
+.IR max , across the whole screen. A number more is how many notches the wheel has turned, up if it's positive. Buttons left down are let go of when the file is closed.
 .PP
 A mouse that reports movement (PS/2, with its wheel if it has one; virtio) moves the pointer by that much,
 and the pointer stays on the screen. One that says where it is (virtio's tablet, USB's) puts it there.

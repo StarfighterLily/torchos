@@ -9,17 +9,12 @@ kernel \- the kernel's own workings
 .SH DESCRIPTION
 The profiler: while it's on, the clock's tick on each CPU, a hundred times a second, counts where that CPU was.
 .TP
-.B profctl
-takes
-.BR "prof start" ,
-which clears the counts and starts counting, and
-.BR "prof stop" .
-It reads as whichever of them is so.
+.B profctl takes
+.BR "prof start" , which clears the counts and starts counting, and
+.BR "prof stop" . It reads as whichever of them is so.
 .TP
-.B prof
-reads the counts as they were when it was opened, a line each, most first: by function in the kernel, and
-.B user
-and the program's name outside it.
+.B prof reads the counts as they were when it was opened, a line each, most first: by function in the kernel, and
+.B user and the program's name outside it.
 .IP
 .EX
      138 bigacquire
@@ -28,12 +23,9 @@ and the program's name outside it.
 .EE
 .PP
 A CPU with nothing to do is in
-.BR archidle ,
-and one waiting for the big lock in
-.B bigacquire
-or
-.BR archpause .
-What's done with interrupts off is counted where they are next turned on.
+.BR archidle , and one waiting for the big lock in
+.B bigacquire or
+.BR archpause . What's done with interrupts off is counted where they are next turned on.
 .SH EXAMPLE
 .EX
 echo prof start >'#k/profctl'; spin -f 4; cat '#k/prof'

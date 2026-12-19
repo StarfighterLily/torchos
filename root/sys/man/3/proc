@@ -14,21 +14,16 @@ proc \- processes
 .fi
 .SH DESCRIPTION
 The
-.B #p
-device has a directory for each process alive, named by its pid.
+.B #p device has a directory for each process alive, named by its pid.
 .TP
-.B status
-reads the process's name, its state (why it waits, when it does:
+.B status reads the process's name, its state (why it waits, when it does:
 .BR Sleep ,
 .BR Pipe ,
 .BR Await ,
-.BR Read ),
-its parent's pid and its memory in kilobytes.
+.BR Read ), its parent's pid and its memory in kilobytes.
 .TP
-.B ctl
-reads its priority, the CPU it's wired to, its limits, its device mask, and
-.B nomount
-if it is set, a line each:
+.B ctl reads its priority, the CPU it's wired to, its limits, its device mask, and
+.B nomount if it is set, a line each:
 .IP
 .EX
 pri 8
@@ -38,133 +33,87 @@ limit fds 1024
 limit mem none
 devmask -
 .EE
-.IP
-Written back, those lines change nothing. It takes:
+.IP Written back, those lines change nothing. It takes:
 .RS
 .TP
-.B kill
-end the process; it can't be caught, and its status is
+.B kill end the process; it can't be caught, and its status is
 .BR kill .
 .TP
-.B killgrp
-kill every process in its note group.
+.B killgrp kill every process in its note group.
 .TP
-.B killtree
-kill it and every process descended from it, orphans included.
+.B killtree kill it and every process descended from it, orphans included.
 .TP
-.BI pri " n
-its priority, 0 to 11; its children start with it. While it runs, one that uses its whole turns sinks a little
-below it, until it waits for something.
+.BI pri " n its priority, 0 to 11; its children start with it. While it runs, one that uses its whole turns sinks a little below it, until it waits for something.
 .TP
-.BI wired " n
-it and the children it makes from now on run only on CPU
+.BI wired " n it and the children it makes from now on run only on CPU
 .IR n ;
-.B wired none
-on any.
+.B wired none on any.
 .TP
-.BI "limit procs" " n
-at most
-.I n
-of its descendants alive at once, counting those alive already. A child made past it fails with
+.BI "limit procs" " n at most
+.I n of its descendants alive at once, counting those alive already. A child made past it fails with
 .BI "limit procs " n " reached" .
 .TP
-.BI "limit fds" " n
-at most
-.I n
-files open; an
+.BI "limit fds" " n at most
+.I n files open; an
 .IR open ,
-.I dup
-or
-.I pipe
-past it fails with
+.I dup or
+.I pipe past it fails with
 .BI "limit fds " n " reached" .
 .TP
-.BI "limit mem" " n
-at most
-.I n
-bytes committed by it and its descendants
-.RI ( n
-may end in
+.BI "limit mem" " n at most
+.I n bytes committed by it and its descendants
+.RI ( n may end in
 .BR k ,
-.B m
-or
+.B m or
 .BR g ;
-.B none
-for no limit but the machine's), counting what they hold already, but not the text of programs, which is shared.
-A
+.B none for no limit but the machine's), counting what they hold already, but not the text of programs, which is shared. A
 .IR brk ,
 .IR rfork ,
-.I exec
-or
-.I segattach
-past it fails with
-.BI "limit mem " n " reached" ;
-a stack that can't grow for it gets the note
+.I exec or
+.I segattach past it fails with
+.BI "limit mem " n " reached" ; a stack that can't grow for it gets the note
 .BR "sys: limit mem reached: stack" .
 .TP
-.BI devmask " -xyz
-take the devices
+.BI devmask " -xyz take the devices
 .BR #x ,
-.B #y
-and
-.B #z
-away: a name starting with one of them fails with
-.BR "mount/attach disallowed" .
-What is already bound from them stays.
-.B devmask -
-takes none away.
+.B #y and
+.B #z away: a name starting with one of them fails with
+.BR "mount/attach disallowed" . What is already bound from them stays.
+.B devmask - takes none away.
 .TP
-.B nomount
-no
-.B #
-name at all, as
+.B nomount no
+.B # name at all, as
 .I rfork
-.RB ( RFNOMNT )
-gives; binds of other names still work, but
-.I unmount
-and
+.RB ( RFNOMNT ) gives; binds of other names still work, but
+.I unmount and
 .I rfork
-.RB ( RFCNAMEG )
-don't, since they would show again what was covered.
+.RB ( RFCNAMEG ) don't, since they would show again what was covered.
 .TP
-.B help
-the next read gives these commands, a line each, instead of the state; the read after, the state again.
+.B help the next read gives these commands, a line each, instead of the state; the read after, the state again.
 .RE
-.IP
-Words may be quoted as
-.IR rc (1)
-quotes them; a line starting
-.B #
-is ignored, and several lines may be written at once, applied in order until one fails.
-.IP
-A limit is inherited, and can be lowered but not raised; the device mask and
-.B nomount
-are inherited, and never undone.
+.IP Words may be quoted as
+.IR rc (1) quotes them; a line starting
+.B # is ignored, and several lines may be written at once, applied in order until one fails.
+.IP A limit is inherited, and can be lowered but not raised; the device mask and
+.B nomount are inherited, and never undone.
 .TP
-.B note
-a note written to it is posted to the process. A process has at most 32 waiting; a write past that fails with
+.B note a note written to it is posted to the process. A process has at most 32 waiting; a write past that fails with
 .BR "note not posted" .
 .TP
-.B notepg
-posts to every process in its note group.
+.B notepg posts to every process in its note group.
 .TP
-.B noteid
-reads its note group.
+.B noteid reads its note group.
 .TP
-.B ns
-reads its namespace, as
-.IR ns (1)
-prints it.
+.B ns reads its namespace, as
+.IR ns (1) prints it.
 .TP
-.B segment
-reads its address space, a line a segment: its kind
+.B segment reads its address space, a line a segment: its kind
 .RB ( Text ,
 .BR Data ,
 .BR Bss ,
 .BR Stack ,
 .BR Shared ),
-.B R
-if it is read-only, where it starts and where it ends, and how many hold it:
+.B R if it is read-only, where it starts and where it ends, and how many hold it:
 .IP
 .EX
 Text   R 0000000000400000 0000000000409000    4
@@ -172,15 +121,10 @@ Data     0000000000409000 000000000040a000    1
 Bss      000000000040a000 000000000040c000    1
 Stack    00007ffffefff000 00007ffffffff000    1
 .EE
-.IP
-Processes running the same program share its text, which the image cache
-holds too: the text above is three processes' and the cache's. Data, BSS and
-stack are each process's own; a
-.B Shared
-segment, or with
+.IP Processes running the same program share its text, which the image cache holds too: the text above is three processes' and the cache's. Data, BSS and stack are each process's own; a
+.B Shared segment, or with
 .I rfork
-.RB ( RFMEM )
-data and BSS, count every process that holds them.
+.RB ( RFMEM ) data and BSS, count every process that holds them.
 .PP
 Process 1 can't be killed, and ignores notes other than its own faults.
 .SH SEE ALSO

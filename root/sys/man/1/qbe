@@ -2,48 +2,30 @@
 .SH NAME
 qbe \- the compiler's back end
 .SH SYNOPSIS
-.B qbe
-[
+.B qbe [
 .B -t
-.I target
-] [
+.I target ] [
 .B -o
-.I ofile
-] [
-.I file ...
-]
+.I ofile ] [
+.I file ... ]
 .SH DESCRIPTION
-.I Qbe
-reads programs in QBE's intermediate language (from each
-.IR file ,
-or the standard input), a small typed language in static single
-assignment form, and writes assembly for the
-.I target
-in GNU's syntax: the instructions chosen, registers allocated and
-spills placed, as the System V ABI for x86-64 and AAPCS64 for AArch64
-have them, which are Torch's.
-.IR cproc-qbe (1)
-writes the language; its description is at
+.I Qbe reads programs in QBE's intermediate language (from each
+.IR file , or the standard input), a small typed language in static single assignment form, and writes assembly for the
+.I target in GNU's syntax: the instructions chosen, registers allocated and spills placed, as the System V ABI for x86-64 and AAPCS64 for AArch64 have them, which are Torch's.
+.IR cproc-qbe (1) writes the language; its description is at
 .IR https://c9x.me/compile/doc/il.html .
 .TP
 .BI -t " target"
-.B amd64_sysv
-(the default on x86-64),
-.B arm64
-(on AArch64),
+.B amd64_sysv (the default on x86-64),
+.B arm64 (on AArch64),
 .BR amd64_apple ,
 .BR amd64_win ,
-.B arm64_apple
-or
-.BR rv64 .
-The answer is the same on every machine:
-.B qbe -t arm64
-on an x86-64 writes what it writes on an AArch64.
-.B -t ?
-prints the default.
+.B arm64_apple or
+.BR rv64 . The answer is the same on every machine:
+.B qbe -t arm64 on an x86-64 writes what it writes on an AArch64.
+.B -t ? prints the default.
 .TP
-.BI -o " ofile"
-Writes there and not to the standard output.
+.BI -o " ofile" Writes there and not to the standard output.
 .SH EXAMPLES
 .EX
 % cproc-qbe prog.i >prog.qbe
@@ -51,8 +33,7 @@ Writes there and not to the standard output.
 % qbe -t arm64 -o prog-arm64.s prog.qbe
 .EE
 .SH SOURCE
-.B third_party/qbe
-(QBE 1.3), built unchanged on
+.B third_party/qbe (QBE 1.3), built unchanged on
 .IR ape (2)
 .SH DIAGNOSTICS
 A message with the file and line, and the exit status 1.

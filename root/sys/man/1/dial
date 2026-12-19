@@ -3,19 +3,13 @@
 dial \- call an address, for a command or by hand
 .SH SYNOPSIS
 .B dial
-.I address
-[
-.I command
-[
-.I arg ...
-] ]
+.I address [
+.I command [
+.I arg ... ] ]
 .SH DESCRIPTION
-.I Dial
-calls
-.I address
-(tcp, if it doesn't say; see
-.IR dial (2))
-and runs the command with the connection as its standard input and output. With no command it copies its own standard input to the
+.I Dial calls
+.I address (tcp, if it doesn't say; see
+.IR dial (2)) and runs the command with the connection as its standard input and output. With no command it copies its own standard input to the
 connection and what comes from it to its standard output, until the other end hangs up.
 .SH EXAMPLES
 .EX

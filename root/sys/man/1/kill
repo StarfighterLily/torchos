@@ -5,29 +5,21 @@ kill \- end processes
 .B kill
 .I pid|name ...
 .SH DESCRIPTION
-.I Kill
-ends each process named, by writing
-.B kill
-to its
-.BR /proc/ n /ctl .
-A number is a pid; anything else is a name, and every process of that name but
-.I kill
-itself is ended. A process killed can't catch it: its status is
+.I Kill ends each process named, by writing
+.B kill to its
+.BR /proc/ n /ctl . A number is a pid; anything else is a name, and every process of that name but
+.I kill itself is ended. A process killed can't catch it: its status is
 .BR kill .
 .PP
 To send a note instead, write it to
-.BR /proc/ n /note
-(or
-.B notepg
-for the process's note group):
+.BR /proc/ n /note (or
+.B notepg for the process's note group):
 .B echo alarm > /proc/$apid/note
 .PP
 To end a process and everything it made, orphans included, write
-.B killtree
-to its
+.B killtree to its
 .BR ctl ;
-.B killgrp
-ends its note group.
+.B killgrp ends its note group.
 .SH SEE ALSO
 .IR ps (1),
 .IR proc (3)

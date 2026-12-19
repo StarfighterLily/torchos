@@ -2,89 +2,53 @@
 .SH NAME
 awk \- pattern scanning and processing language
 .SH SYNOPSIS
-.B awk
-[
+.B awk [
 .B -F
-.I fs
-|
-.B --csv
-] [
+.I fs |
+.B --csv ] [
 .B -v
-.IB var = value
-] [
-.I 'prog'
-|
+.IB var = value ] [
+.I 'prog' |
 .B -f
-.I progfile
-] [
-.I file ...
-]
+.I progfile ] [
+.I file ... ]
 .SH DESCRIPTION
-.I Awk
-is the one true awk, Aho, Weinberger and Kernighan's, the language POSIX
-describes and their book
-.I The AWK Programming Language
-(second edition) teaches. It reads each
-.I file
-(the standard input if there is none, or for
-.BR - )
-a record at a time, splits the record into fields
+.I Awk is the one true awk, Aho, Weinberger and Kernighan's, the language POSIX describes and their book
+.I The AWK Programming Language (second edition) teaches. It reads each
+.I file (the standard input if there is none, or for
+.BR - ) a record at a time, splits the record into fields
 .BR $1 ,
-.BR $2 ...,
-and runs each
-.IB pattern " { " action " }"
-of the program whose pattern matches it.
-.B BEGIN
-runs before the first record and
-.B END
-after the last. An argument
-.IB var = value
-among the files is an assignment made when it's reached.
+.BR $2 ..., and runs each
+.IB pattern " { " action " }" of the program whose pattern matches it.
+.B BEGIN runs before the first record and
+.B END after the last. An argument
+.IB var = value among the files is an assignment made when it's reached.
 .TP
-.BI -F " fs"
-Fields are separated by
-.IR fs ,
-a regular expression unless it's one character (a blank and a tab by
-default, leading ones ignored).
+.BI -F " fs" Fields are separated by
+.IR fs , a regular expression unless it's one character (a blank and a tab by default, leading ones ignored).
 .TP
-.B --csv
-Records and fields are comma-separated values: quoted fields may hold
-commas, quotes doubled and newlines.
+.B --csv Records and fields are comma-separated values: quoted fields may hold commas, quotes doubled and newlines.
 .TP
-.BI -v " var=value"
-An assignment made before
+.BI -v " var=value" An assignment made before
 .BR BEGIN .
 .TP
-.BI -f " progfile"
-The program is read from the file; more than one
-.B -f
-are joined.
+.BI -f " progfile" The program is read from the file; more than one
+.B -f are joined.
 .PP
 Strings are UTF-8, and
 .IR length ,
 .IR substr ,
-.I index
-and
-.I match
-count characters, not bytes.
-.I system
-and a pipe to or from a command run it with
+.I index and
+.I match count characters, not bytes.
+.I system and a pipe to or from a command run it with
 .IR rc (1)
-.RB ( "rc -c" ),
-and
-.I system
-returns the command's exit status as
-.IR ape (2)
-reads its exit string: 0 for none, the number for a number, 1 for
-anything else, and 256 more than the signal's number for a note it died
-of.
-.B ENVIRON
-is
-.BR /env .
-Numbers are doubles, printed as
+.RB ( "rc -c" ), and
+.I system returns the command's exit status as
+.IR ape (2) reads its exit string: 0 for none, the number for a number, 1 for anything else, and 256 more than the signal's number for a note it died of.
+.B ENVIRON is
+.BR /env . Numbers are doubles, printed as
 .B %.6g
-.RB ( OFMT )
-unless they're integers.
+.RB ( OFMT ) unless they're integers.
 .SH EXAMPLES
 .EX
 % awk '{ print $2, $1 }' people
@@ -93,14 +57,11 @@ unless they're integers.
 % awk 'BEGIN { printf "%.10f\en", atan2(0, -1) }'
 .EE
 .SH SOURCE
-.B third_party/awk
-(the onetrueawk repository's 20261106), built unchanged on
+.B third_party/awk (the onetrueawk repository's 20261106), built unchanged on
 .IR ape (2).
 .SH DIAGNOSTICS
 The exit status is the program's
-.BI exit " n"
-as a number, or 2 after a syntax error or a fatal one, whose message
-says where.
+.BI exit " n" as a number, or 2 after a syntax error or a fatal one, whose message says where.
 .SH SEE ALSO
 .IR lua (1),
 .IR rc (1),
@@ -108,7 +69,5 @@ says where.
 .SH BUGS
 There is no
 .IR grep ,
-.I sort
-or
-.I seq
-yet: awk can stand in for the first and the last.
+.I sort or
+.I seq yet: awk can stand in for the first and the last.

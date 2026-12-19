@@ -6,8 +6,7 @@ Plan 9's. A font file is text: the height and the ascent (how much of the height
 of its characters, as C numbers, the place in the subfont of the first (left out if it's 0), and the subfont's file, beside the font's.
 .PP
 A subfont is an image one bit deep (the header of five fields of 12 bytes, the first
-.BR k1 ,
-then rows, each from a whole byte, the top bit leftmost) of its characters side by side; then three fields of 12 bytes, how many
+.BR k1 , then rows, each from a whole byte, the top bit leftmost) of its characters side by side; then three fields of 12 bytes, how many
 characters there are, the height and the ascent; then six bytes for each character, and for one more: where it begins in the image (two bytes, the low one first),
 its first and last rows that aren't blank, its left bearing, and its width. One with no width isn't in the font. Where its ink begins is the bearing (a signed byte) from the pen.
 .PP
@@ -18,19 +17,15 @@ and any other so that the base lines agree. They are read as they're wanted, 256
 .TP
 .B /lib/font/spleen/8x16.font
 .TP
-.B /lib/font/spleen/16x32.font
-Spleen, every character as wide: text.
+.B /lib/font/spleen/16x32.font Spleen, every character as wide: text.
 .TP
 .B /lib/font/sans/14.font
 .TP
-.B /lib/font/sans/14b.font
-a proportional font and its bold: menus and titles.
+.B /lib/font/sans/14b.font a proportional font and its bold: menus and titles.
 .TP
-.B /lib/font/unifont/16.font
-GNU Unifont, half and whole width; the others fall back on it.
+.B /lib/font/unifont/16.font GNU Unifont, half and whole width; the others fall back on it.
 .TP
-.B /lib/font/*/LICENCE
-the licences.
+.B /lib/font/*/LICENCE the licences.
 .PP
 All are made from their sources by
 .BR tools/mksubfont.py .

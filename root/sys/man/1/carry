@@ -2,56 +2,31 @@
 .SH NAME
 carry \- run a command on another of your machines
 .SH SYNOPSIS
-.B carry
-[
+.B carry [
 .B -k
-.I keys
-] [
+.I keys ] [
 .B -h
-.I address
-]
-.I machine
-[
-.I cmd
-[
-.I arg ...
-]
-]
+.I address ]
+.I machine [
+.I cmd [
+.I arg ... ] ]
 .SH DESCRIPTION
-.I Carry
-runs
-.I cmd
-(or an interactive rc) on
-.IR machine ,
-one this machine is paired with
-.RI ( pair (1)),
-with this terminal: the program runs over there and talks to you here.
-It makes a sealed call
-.RI ( seal (8))
-for the carry service and serves this namespace on it, as
-.IR export (8)
-does; over there it's mounted at
-.BR /mnt/term ,
-and this terminal's
+.I Carry runs
+.I cmd (or an interactive rc) on
+.IR machine , one this machine is paired with
+.RI ( pair (1)), with this terminal: the program runs over there and talks to you here. It makes a sealed call
+.RI ( seal (8)) for the carry service and serves this namespace on it, as
+.IR export (8) does; over there it's mounted at
+.BR /mnt/term , and this terminal's
 .BR /dev/cons ,
 .BR consctl ,
-.B kbd
-and
-.B mouse
-are bound over that machine's.
-The command is run by rc there, its words quoted, with
-.B $peer
-the name this machine is known by there.
-When it ends, so does
-.IR carry ,
-with the command's exit status.
-An interrupt typed here is the command's there: it is posted to the command's note group, as one typed at that
-machine would be.
+.B kbd and
+.B mouse are bound over that machine's. The command is run by rc there, its words quoted, with
+.B $peer the name this machine is known by there. When it ends, so does
+.IR carry , with the command's exit status. An interrupt typed here is the command's there: it is posted to the command's note group, as one typed at that machine would be.
 .PP
-.B -h
-and
-.B -k
-are as
+.B -h and
+.B -k are as
 .IR import (1)'s.
 .SH EXAMPLE
 .EX
@@ -62,8 +37,7 @@ phone
 .EE
 .SH FILES
 .TP
-.B /mnt/carry
-a pipe, bound there in what's served: the interrupts go one way on it and the status comes back the other
+.B /mnt/carry a pipe, bound there in what's served: the interrupts go one way on it and the status comes back the other
 .SH SOURCE
 .B cmd/carry.c
 .SH SEE ALSO
@@ -71,7 +45,6 @@ a pipe, bound there in what's served: the interrupts go one way on it and the st
 .IR pair (1),
 .IR seal (8)
 .SH DIAGNOSTICS
-.B link ended
-is the status when the call ended with no status sent back.
+.B link ended is the status when the call ended with no status sent back.
 .SH BUGS
 Under Lantern, the window isn't carried yet.

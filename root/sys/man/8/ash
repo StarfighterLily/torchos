@@ -2,131 +2,81 @@
 .SH NAME
 ash \- the archive of daily snapshots
 .SH SYNOPSIS
-.B ash
-[
+.B ash [
 .B -a
-.I arena
-] [
+.I arena ] [
 .B -i
-.I index
-]
-.B format
-[
+.I index ]
+.B format [
 .B -s
-.I size
-]
+.I size ]
 .br
-.B ash
-[
+.B ash [
 .B -a
-.I arena
-] [
+.I arena ] [
 .B -i
-.I index
-]
-.B snap
-[
-.B -v
-] [
+.I index ]
+.B snap [
+.B -v ] [
 .B -t
-.I tree
-] [
+.I tree ] [
 .B -n
-.I name
-]
+.I name ]
 .br
 .B ash
 .B snap
 .B -r
-.I machine
-[
+.I machine [
 .B -h
-.I address
-] [
+.I address ] [
 .B -k
-.I keys
-] [
-.B -v
-] [
+.I keys ] [
+.B -v ] [
 .B -t
-.I tree
-] [
+.I tree ] [
 .B -n
-.I name
-]
+.I name ]
 .br
-.B ash
-[
+.B ash [
 .B -a
-.I arena
-] [
+.I arena ] [
 .B -i
-.I index
-]
-.B serve
-[
+.I index ]
+.B serve [
 .B -s
-.I source
-] [
+.I source ] [
 .B -m
-.I mtpt
-]
+.I mtpt ]
 .br
-.B ash
-[
+.B ash [
 .B -a
-.I arena
-] [
+.I arena ] [
 .B -i
-.I index
-]
-.B prune
-[
-.B -nv
-] [
+.I index ]
+.B prune [
+.B -nv ] [
 .B -k
-.I policy
-]
+.I policy ]
 .br
-.B ash
-[
+.B ash [
 .B -a
-.I arena
-] [
+.I arena ] [
 .B -i
-.I index
-]
-.B roots
-|
-.B check
-|
-.B index
-|
+.I index ]
+.B roots |
+.B check |
+.B index |
 .B store
 .SH DESCRIPTION
-.I Ash
-keeps snapshots of a file tree, sharing every block that didn't change between them.
-Blocks are kept in an
-.IR arena ,
-a file or a partition written only at its end, and found by their hash
-(BLAKE2b-256) through an
-.IR index ,
-a file of its own;
-a block already stored isn't stored again.
-The arena is named by
-.BR -a ,
-or by the
-.B arena
-line of
-.BR /adm/ash ;
-the index by
-.BR -i ,
-the
-.B index
-line, or else it's the arena's name with
-.B .index
-after it.
-An arena on a partition, which has no room beside it for a file, names its index:
+.I Ash keeps snapshots of a file tree, sharing every block that didn't change between them. Blocks are kept in an
+.IR arena , a file or a partition written only at its end, and found by their hash (BLAKE2b-256) through an
+.IR index , a file of its own; a block already stored isn't stored again. The arena is named by
+.BR -a , or by the
+.B arena line of
+.BR /adm/ash ; the index by
+.BR -i , the
+.B index line, or else it's the arena's name with
+.B .index after it. An arena on a partition, which has no room beside it for a file, names its index:
 .IP
 .EX
 arena /dev/sdC0/ash
@@ -135,170 +85,94 @@ tree /home
 keep daily 30, weekly 52, monthly all
 .EE
 .PP
-.B Format
-makes an arena: a file (with
-.BR -s ,
-of no more than
-.I size
-bytes;
+.B Format makes an arena: a file (with
+.BR -s , of no more than
+.I size bytes;
 .BR K ,
-.B M
-or
-.B G
-after the number multiplies), or a partition, which it fills as far as it goes.
-It refuses one that's already an arena, and a file that isn't empty.
+.B M or
+.B G after the number multiplies), or a partition, which it fills as far as it goes. It refuses one that's already an arena, and a file that isn't empty.
 .PP
-.B Snap
-stores the tree at
-.I tree
-(by default, for the arena of
-.BR /adm/ash ,
-its
-.B tree
-line; otherwise
-.BR / ,
-less
-.B /tmp
-and
-.BR /n )
-and names the snapshot by today's date,
-.BR 2026/1116 ,
-then
-.B 2026/1116.1
-for a second that day; or
-.IR name ,
-which must be two names with a slash between.
-A file whose qid and modification time are what they were in the last snapshot of the same tree isn't read
+.B Snap stores the tree at
+.I tree (by default, for the arena of
+.BR /adm/ash , its
+.B tree line; otherwise
+.BR / , less
+.B /tmp and
+.BR /n ) and names the snapshot by today's date,
+.BR 2026/1116 , then
+.B 2026/1116.1 for a second that day; or
+.IR name , which must be two names with a slash between. A file whose qid and modification time are what they were in the last snapshot of the same tree isn't read
 again; the rest are read, cut into 64 KB blocks, and stored, then each directory, then the snapshot's root.
 It prints the snapshot's name, the files in it, how many were read and how many blocks were new;
-.B -v
-first lists the files read.
-What's bound into the tree from another device (a directory or file whose device isn't the tree's)
-and the arena's own files are left out; so is a file that can't be read, and it says so.
-A file that changes while it's read is read again, up to five times.
+.B -v first lists the files read. What's bound into the tree from another device (a directory or file whose device isn't the tree's)
+and the arena's own files are left out; so is a file that can't be read, and it says so. A file that changes while it's read is read again, up to five times.
 .PP
-.B Snap -r
-keeps the snapshot in the arena of
-.IR machine ,
-a paired machine, over a sealed link
+.B Snap -r keeps the snapshot in the arena of
+.IR machine , a paired machine, over a sealed link
 .RI ( seal (8);
-.B -h
-and
-.B -k
-as
-.IR import (1)'s),
-and needs no arena here.
-There,
-.I seal
-runs
-.BR "ash store" ,
-which serves the call from the arena
-.B /adm/ash
-names.
-The snapshot's source is the name this machine was paired as there, which
-.B ash serve -s
-shows; a machine adds only its own snapshots, and sees only those.
+.B -h and
+.B -k as
+.IR import (1)'s), and needs no arena here. There,
+.I seal runs
+.BR "ash store" , which serves the call from the arena
+.B /adm/ash names. The snapshot's source is the name this machine was paired as there, which
+.B ash serve -s shows; a machine adds only its own snapshots, and sees only those.
 .PP
-.B Serve
-shows the snapshots as a read-only file tree, posted as
-.B /srv/ash
-and mounted at
+.B Serve shows the snapshots as a read-only file tree, posted as
+.B /srv/ash and mounted at
 .I mtpt
 .RB ( /n/ash ):
-.BI /n/ash/ YYYY / MMDD
-and then the snapshot's tree at its own path, so that the file
-.B /home/notes
-in a snapshot of
-.B /home
-is
-.BR /n/ash/2026/1116/home/notes .
-It shows the snapshots this machine took, or those of
-.IR source ,
-and each new one as soon as it's taken.
-.IR Cron (8)
-runs
-.B ash snap
-each day at 03:00 UTC where there's an
+.BI /n/ash/ YYYY / MMDD and then the snapshot's tree at its own path, so that the file
+.B /home/notes in a snapshot of
+.B /home is
+.BR /n/ash/2026/1116/home/notes . It shows the snapshots this machine took, or those of
+.IR source , and each new one as soon as it's taken.
+.IR Cron (8) runs
+.B ash snap each day at 03:00 UTC where there's an
 .BR /adm/ash .
-.I Startup
-runs it when there's an
+.I Startup runs it when there's an
 .BR /adm/ash .
 .PP
-.B Prune
-removes the snapshots
-.I policy
-doesn't keep, and the blocks only they used.
-A policy is rules with commas between:
+.B Prune removes the snapshots
+.I policy doesn't keep, and the blocks only they used. A policy is rules with commas between:
 .BI daily " n" ,
 .BI weekly " n" ,
 .BI monthly " n" ,
-.BI yearly " n"
-each keep the newest snapshot of each of the last
-.I n
-days, weeks (from Monday), months or years that have one, in UTC;
-.BI last " n"
-keeps the newest
+.BI yearly " n" each keep the newest snapshot of each of the last
+.I n days, weeks (from Monday), months or years that have one, in UTC;
+.BI last " n" keeps the newest
 .IR n ;
-.I n
-may be
-.BR all ,
-and
-.B all
-alone keeps every snapshot.
-What any rule keeps is kept, and the rules are applied to each tree of each machine apart.
-The policy is
-.IR policy ,
-or, for the arena of
-.BR /adm/ash ,
-its
-.B keep
-line; with neither, it's
-.BR all ,
-which leaves out only blocks no snapshot reaches (those of a snapshot that failed).
-.B -n
-lists the snapshots that would go and stops;
-.B -v
-lists them as it removes them.
-It prints how many snapshots and blocks it kept.
+.I n may be
+.BR all , and
+.B all alone keeps every snapshot. What any rule keeps is kept, and the rules are applied to each tree of each machine apart. The policy is
+.IR policy , or, for the arena of
+.BR /adm/ash , its
+.B keep line; with neither, it's
+.BR all , which leaves out only blocks no snapshot reaches (those of a snapshot that failed).
+.B -n lists the snapshots that would go and stops;
+.B -v lists them as it removes them. It prints how many snapshots and blocks it kept.
 .PP
-The arena is never changed in place: the snapshots kept are copied to a new arena,
-which is then put in the old one's place.
-For a file, that's
-.IB arena .prune
-and
-.IB index .prune
-beside them, renamed over them.
-For a partition, it's a file,
-.IB index .arena ,
-copied onto the partition once it's whole, then removed:
-the file system holding the index needs room for what's kept.
-If the machine stops part way, the next
-.I ash
-to write the arena finishes the swap or, if the new arena wasn't yet whole, leaves the old one as it was.
+The arena is never changed in place: the snapshots kept are copied to a new arena, which is then put in the old one's place. For a file, that's
+.IB arena .prune and
+.IB index .prune beside them, renamed over them. For a partition, it's a file,
+.IB index .arena , copied onto the partition once it's whole, then removed: the file system holding the index needs room for what's kept. If the machine stops part way, the next
+.I ash to write the arena finishes the swap or, if the new arena wasn't yet whole, leaves the old one as it was.
 .B -x
-.I n
-stops as a crash would, for tests: 1 when the new arena is whole, 2 when it has just been put in place.
+.I n stops as a crash would, for tests: 1 when the new arena is whole, 2 when it has just been put in place.
 .PP
-.B Roots
-lists the snapshots: name, source, tree, files and how many were read.
-.B Check
-reads every block in the arena and every file of every snapshot, checking each hash.
-.B Index
-makes the index again from the arena.
+.B Roots lists the snapshots: name, source, tree, files and how many were read.
+.B Check reads every block in the arena and every file of every snapshot, checking each hash.
+.B Index makes the index again from the arena.
 .PP
 One
-.I ash
-at a time writes an arena: each holds
-.IB index .lock
-open, an exclusive-use file, while it does.
+.I ash at a time writes an arena: each holds
+.IB index .lock open, an exclusive-use file, while it does.
 .SH FILES
 .TF /adm/ash
 .TP
-.B /adm/ash
-the arena and its index
+.B /adm/ash the arena and its index
 .TP
-.B /n/ash
-the snapshots
+.B /n/ash the snapshots
 .SH EXAMPLES
 .EX
 % ash -a /n/seg/arena format
@@ -315,31 +189,18 @@ the snapshots
 .IR yesterday (1),
 .IR cron (8),
 .IR hearth (3),
-.I docs/storage.md
-("Ash")
+.I docs/storage.md ("Ash")
 .SH DIAGNOSTICS
-.B arena full
-when a snapshot doesn't fit: none of it is listed, and the arena goes on as it was.
-.IB arena ": in use"
-while another
-.I ash
-writes it.
-A reader
+.B arena full when a snapshot doesn't fit: none of it is listed, and the arena goes on as it was.
+.IB arena ": in use" while another
+.I ash writes it. A reader
 .RB ( serve ,
 .BR roots ,
-.BR check )
-refuses an index that's missing, damaged or another arena's, and
-.B ash index
-makes it again; a writer makes it again itself.
-After a crash the index may end before the arena does: a writer finds the blocks after it by reading the arena
+.BR check ) refuses an index that's missing, damaged or another arena's, and
+.B ash index makes it again; a writer makes it again itself. After a crash the index may end before the arena does: a writer finds the blocks after it by reading the arena
 on from there, and a block cut short by the crash, and anything after it, are written over.
-.I Serve
-opens the arena again when the index names a new one, as it does after a prune;
-the snapshots a prune removed go from its tree, and files of theirs already open may fail.
+.I Serve opens the arena again when the index names a new one, as it does after a prune; the snapshots a prune removed go from its tree, and files of theirs already open may fail.
 A block of a snapshot to be kept that's missing or damaged stops
-.BR prune ,
-naming the snapshot, and the arena is left as it was.
+.BR prune , naming the snapshot, and the arena is left as it was.
 .SH BUGS
-.B "Snap -r"
-waits for each block's reply before it sends the next.
-A snapshot's files are each as they were when read, not the tree at one instant.
+.B "Snap -r" waits for each block's reply before it sends the next. A snapshot's files are each as they were when read, not the tree at one instant.

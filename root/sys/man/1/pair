@@ -2,65 +2,42 @@
 .SH NAME
 pair \- introduce two of your machines
 .SH SYNOPSIS
-.B pair
-[
+.B pair [
 .B -k
-.I keys
-] [
+.I keys ] [
 .B -n
-.I name
-] [
+.I name ] [
 .B -p
-.I profile
-] [
-.I address
-]
+.I profile ] [
+.I address ]
 .br
-.B pair
-[
+.B pair [
 .B -k
-.I keys
-]
+.I keys ]
 .B -l
 .br
-.B pair
-[
+.B pair [
 .B -k
-.I keys
-]
+.I keys ]
 .B -d
 .I name
 .SH DESCRIPTION
-Two machines must be paired, once, before they can make sealed calls to each other.
-Run
-.I pair
-on both: on one with no
-.IR address ,
-and it waits for a call to its
-.B pair
-port (17020); on the other with the first one's address.
-They make a Noise XX handshake, each through its
+Two machines must be paired, once, before they can make sealed calls to each other. Run
+.I pair on both: on one with no
+.IR address , and it waits for a call to its
+.B pair port (17020); on the other with the first one's address. They make a Noise XX handshake, each through its
 .IR tinderbox (4)
-.RB ( -k
-says where it is, if not
-.BR /n/keys ),
-and learn each other's key and name.
+.RB ( -k says where it is, if not
+.BR /n/keys ), and learn each other's key and name.
 .PP
-Each then shows six digits from the handshake.
-A machine in the middle would have made two handshakes, and the digits would differ.
-If they're the same on both, answer
-.B yes
-on each (a line of the standard input): each tells the other its answer, sealed, and each keeps the other only if both said yes.
-It's kept under the name it gave, or
-.IR name ,
-and is given the export profile
+Each then shows six digits from the handshake. A machine in the middle would have made two handshakes, and the digits would differ. If they're the same on both, answer
+.B yes on each (a line of the standard input): each tells the other its answer, sealed, and each keeps the other only if both said yes. It's kept under the name it gave, or
+.IR name , and is given the export profile
 .I profile
 .RB ( default ).
 .PP
-.B -l
-lists the machines paired;
-.B -d
-forgets one, whose next call is then refused.
+.B -l lists the machines paired;
+.B -d forgets one, whose next call is then refused.
 .SH EXAMPLE
 On the laptop, then on the phone:
 .EX

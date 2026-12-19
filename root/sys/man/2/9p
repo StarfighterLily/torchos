@@ -27,24 +27,15 @@ srv, postmountsrv, respond, srvwork, srvlock, srvunlock, readstr, readbuf, dirre
 .B void dirread9p(Req *r, Dirgen *gen, void *aux)
 .fi
 .SH DESCRIPTION
-.I Lib9p
-does the protocol for a file server: the server fills in a
-.B Srv
-with the operations it has, and the library reads the requests, keeps the fids and tags, checks what 9P requires
-(a fid open before it is read, a directory read from where the last read ended, no walk of an open fid), and
-calls the operation with a
-.BR Req :
-the request in
-.BR ifcall ,
-the answer to fill in
-.BR ofcall ,
-the fid in
-.BR fid .
-The operation answers with
-.B respond(r, nil)
-or
-.BR "respond(r, \(dqerror\(dq)" ,
-then or later: a request can wait for something else to happen while the server goes on reading.
+.I Lib9p does the protocol for a file server: the server fills in a
+.B Srv with the operations it has, and the library reads the requests, keeps the fids and tags, checks what 9P requires
+(a fid open before it is read, a directory read from where the last read ended, no walk of an open fid), and calls the operation with a
+.BR Req : the request in
+.BR ifcall , the answer to fill in
+.BR ofcall , the fid in
+.BR fid . The operation answers with
+.B respond(r, nil) or
+.BR "respond(r, \(dqerror\(dq)" , then or later: a request can wait for something else to happen while the server goes on reading.
 .PP
 The operations are
 .BR attach ,
@@ -53,113 +44,66 @@ The operations are
 .BR read ,
 .BR write ,
 .BR remove ,
-.BR stat
-(fill in
+.BR stat (fill in
 .BR r->d ),
-.BR wstat
-(the new values in
+.BR wstat (the new values in
 .BR r->d ,
-.B ~0
-and
-.B \(dq\(dq
-for those to leave as they are),
-.BR flush ,
-and
-.B walk1
-and
-.BR clone ,
-which move a fid one name along and copy one, and answer at once with an error string or nil.
-.B destroyfid
-is told of each fid that goes;
-.BR start ,
-if there is one, runs first thing in the process
-.I postmountsrv
-makes, and
-.B end
-when the connection ends. A missing operation gives
-.B permission denied
-(or for
-.BR open ,
-success). Each
-.B Fid
-has an
-.B aux
-for the server, as does the
+.B ~0 and
+.B \(dq\(dq for those to leave as they are),
+.BR flush , and
+.B walk1 and
+.BR clone , which move a fid one name along and copy one, and answer at once with an error string or nil.
+.B destroyfid is told of each fid that goes;
+.BR start , if there is one, runs first thing in the process
+.I postmountsrv makes, and
+.B end when the connection ends. A missing operation gives
+.B permission denied (or for
+.BR open , success). Each
+.B Fid has an
+.B aux for the server, as does the
 .BR Req .
 .PP
-.I Srv
-serves the connection on
-.B s->infd
-and
-.B s->outfd
-until it ends.
-.B s->notes
-names, in a nil-ended list, the notes its processes live through, those
-.I srvwork
-makes included; any other note ends them.
-.IR Export (8)
-lives through
-.BR interrupt ,
-since under
-.IR carry (1)
-it is sent the far program's ^C.
-.I Postmountsrv
-makes a pipe, posts its end as
-.BI /srv/ name
-if
-.I name
-isn't nil, starts
-.I srv
-on the other end in a new process (its own note group, a copy of the namespace), and mounts it at
-.I mtpt
-with
-.I flag
-if
-.I mtpt
-isn't nil.
+.I Srv serves the connection on
+.B s->infd and
+.B s->outfd until it ends.
+.B s->notes names, in a nil-ended list, the notes its processes live through, those
+.I srvwork makes included; any other note ends them.
+.IR Export (8) lives through
+.BR interrupt , since under
+.IR carry (1) it is sent the far program's ^C.
+.I Postmountsrv makes a pipe, posts its end as
+.BI /srv/ name if
+.I name isn't nil, starts
+.I srv on the other end in a new process (its own note group, a copy of the namespace), and mounts it at
+.I mtpt with
+.I flag if
+.I mtpt isn't nil.
 .PP
 For a read,
-.B r->ofcall.data
-has room for
-.B r->ifcall.count
-bytes;
-.I readstr
-and
-.I readbuf
-answer a read of a file that holds a string or a buffer, and
-.I dirread9p
-one of a directory, whose entries
-.I gen
-fills in one at a time, by number, returning -1 past the last. They set
-.B r->ofcall.count
-and the server still calls
+.B r->ofcall.data has room for
+.B r->ifcall.count bytes;
+.I readstr and
+.I readbuf answer a read of a file that holds a string or a buffer, and
+.I dirread9p one of a directory, whose entries
+.I gen fills in one at a time, by number, returning -1 past the last. They set
+.B r->ofcall.count and the server still calls
 .IR respond .
 .PP
-.I Srvwork
-has another process, sharing this one's memory, call
-.I f
-and answer the request with what it returns: nil, or an error, which it may make in
-.I err
-(ERRMAX bytes). The server goes on meanwhile, so it's for what may take a while. Operations are called holding the server's lock and
-.I f
-isn't:
-.I srvlock
-and
-.I srvunlock
-are for what it shares with them. A fid stays while a request of its is unanswered. A flush of a request being worked on posts its process the note
-.BR flush ,
-which interrupts what it waits for. At most 64 processes are made, and then kept; past that the server does the work itself.
+.I Srvwork has another process, sharing this one's memory, call
+.I f and answer the request with what it returns: nil, or an error, which it may make in
+.I err (ERRMAX bytes). The server goes on meanwhile, so it's for what may take a while. Operations are called holding the server's lock and
+.I f isn't:
+.I srvlock and
+.I srvunlock are for what it shares with them. A fid stays while a request of its is unanswered. A flush of a request being worked on posts its process the note
+.BR flush , which interrupts what it waits for. At most 64 processes are made, and then kept; past that the server does the work itself.
 .PP
 A flushed request is answered as usual, or by the server's
-.B flush
-operation, which gets the flush with
-.B r->oldreq
-the request; Rflush is sent after that request's answer.
+.B flush operation, which gets the flush with
+.B r->oldreq the request; Rflush is sent after that request's answer.
 .SH SEE ALSO
 .IR ramfs (4),
 .IR mnt (3),
 .IR mount (1)
 .SH BUGS
 An operation that waits should be
-.IR srvwork 's:
-one that does so itself holds up the server.
+.IR srvwork 's: one that does so itself holds up the server.

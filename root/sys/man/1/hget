@@ -2,32 +2,20 @@
 .SH NAME
 hget \- get a page by HTTP
 .SH SYNOPSIS
-.B hget
-[
-.B -v
-] [
+.B hget [
+.B -v ] [
 .B -o
-.I file
-]
+.I file ]
 .I url
 .SH DESCRIPTION
-.I Hget
-copies the page at
-.I url
-to its standard output, or to
-.IR file .
-The
-.B http://
-may be left out;
-.B https://
-is HTTP over TLS
-.RI ( sec (2)),
-the server's certificate checked against the roots in
-.BR /lib/tls/roots .
-Redirections are followed, at most ten of them;
-.B -v
-shows each answer's header on the standard error. A page that stops before the length its server gave, or before its last chunk,
-is an error, though what came has been written.
+.I Hget copies the page at
+.I url to its standard output, or to
+.IR file . The
+.B http:// may be left out;
+.B https:// is HTTP over TLS
+.RI ( sec (2)), the server's certificate checked against the roots in
+.BR /lib/tls/roots . Redirections are followed, at most ten of them;
+.B -v shows each answer's header on the standard error. A page that stops before the length its server gave, or before its last chunk, is an error, though what came has been written.
 .SH EXAMPLES
 .EX
 % hget example.com | wc

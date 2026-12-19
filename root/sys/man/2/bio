@@ -29,58 +29,33 @@ int     Bfildes(Biobuf *bp)
 .EE
 .SH DESCRIPTION
 A
-.B Biobuf
-reads
-.RB ( OREAD )
-or writes
-.RB ( OWRITE )
-one file through a buffer of its own, as Plan 9's library does.
-.I Bopen
-opens a file (or creates one, to write) and
-.I Bfdopen
-takes a descriptor already open; both allocate the
-.BR Biobuf ,
-which
-.I Bterm
-frees, closing the file, after flushing what's written.
-.I Binit
-sets up a
-.B Biobuf
-the caller has, for a descriptor it keeps.
+.B Biobuf reads
+.RB ( OREAD ) or writes
+.RB ( OWRITE ) one file through a buffer of its own, as Plan 9's library does.
+.I Bopen opens a file (or creates one, to write) and
+.I Bfdopen takes a descriptor already open; both allocate the
+.BR Biobuf , which
+.I Bterm frees, closing the file, after flushing what's written.
+.I Binit sets up a
+.B Biobuf the caller has, for a descriptor it keeps.
 .PP
-.I Bgetc
-returns the next byte, or
-.B Beof
-at the end;
-.I Bgetrune
-the next UTF-8 character.
-.I Bungetc
-and
-.I Bungetrune
-push back the last one read.
-.I Brdline
-returns the next line, ending with
-.IR delim ,
-in the buffer itself (it lasts until the next read), or nil at the end of the file or for a line longer than the
-buffer;
-.I Blinelen
-is its length.
-.I Brdstr
-returns a line of any length, which the caller frees, with the delimiter replaced by 0 if
-.I nulldelim
-is set; a last line with no delimiter is returned too.
+.I Bgetc returns the next byte, or
+.B Beof at the end;
+.I Bgetrune the next UTF-8 character.
+.I Bungetc and
+.I Bungetrune push back the last one read.
+.I Brdline returns the next line, ending with
+.IR delim , in the buffer itself (it lasts until the next read), or nil at the end of the file or for a line longer than the buffer;
+.I Blinelen is its length.
+.I Brdstr returns a line of any length, which the caller frees, with the delimiter replaced by 0 if
+.I nulldelim is set; a last line with no delimiter is returned too.
 .PP
 .IR Bputc ,
 .IR Bputrune ,
-.I Bwrite
-and
-.I Bprint
-(with
-.IR print 's
-verbs) add to the buffer, which
-.I Bflush
-writes out.
-.I Boffset
-is the file offset as the caller sees it.
+.I Bwrite and
+.I Bprint (with
+.IR print 's verbs) add to the buffer, which
+.I Bflush writes out.
+.I Boffset is the file offset as the caller sees it.
 .SH SEE ALSO
 .IR print (2)

@@ -4,5 +4,4 @@ pwd \- the current directory
 .SH SYNOPSIS
 .B pwd
 .SH DESCRIPTION
-.I Pwd
-prints the name the current directory was reached by.
+.I Pwd prints the name the current directory was reached by.

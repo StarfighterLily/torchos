@@ -7,67 +7,43 @@ audio \- the sound card
 .fi
 .SH DESCRIPTION
 .TP
-.B audio
-takes signed 16-bit little-endian stereo samples, left then right, and plays them. A write waits while the card has
+.B audio takes signed 16-bit little-endian stereo samples, left then right, and plays them. A write waits while the card has
 as much as it holds (186 ms) and returns when what it wrote has been taken; closing the file waits until
 the last of it has been played. Playing starts when the card is full or the file is closed. If a writer falls behind,
-what's heard is silence until it catches up, counted as an underrun. One program writes it at a time: another is refused
-with
-.BR "file in use" .
-Nothing is read from it.
+what's heard is silence until it catches up, counted as an underrun. One program writes it at a time: another is refused with
+.BR "file in use" . Nothing is read from it.
 .TP
-.B audioctl
-reads as
+.B audioctl reads as
 .BR "rate 44100" ,
-.B "volume 70"
-and
-.BR "out speaker" ,
-then
-.B #
-lines with the rates and outputs the card has, and takes the same.
-.B Rate
-is samples a second, one of those the card has (44,100 and 48,000 nearly everywhere; an AC'97 codec without variable
+.B "volume 70" and
+.BR "out speaker" , then
+.B # lines with the rates and outputs the card has, and takes the same.
+.B Rate is samples a second, one of those the card has (44,100 and 48,000 nearly everywhere; an AC'97 codec without variable
 rates has only 48,000, and there it's 48,000 at boot), and can't be changed while something plays.
-.B Volume
-goes from 0, silent, to 100, as loud as the card goes without amplifying: 0 dB at the amplifier nearest the converter.
-.B Out
-is
+.B Volume goes from 0, silent, to 100, as loud as the card goes without amplifying: 0 dB at the amplifier nearest the converter.
+.B Out is
 .BR speaker ,
-.B headphone
-or
-.BR line ,
-whichever the card has: only that one plays. At boot it's the headphones if they're plugged in, otherwise the speaker,
-otherwise a line out; plugging them in later changes nothing yet.
+.B headphone or
+.BR line , whichever the card has: only that one plays. At boot it's the headphones if they're plugged in, otherwise the speaker, otherwise a line out; plugging them in later changes nothing yet.
 .TP
-.B audiostat
-reads as
-.BR buffered ,
-the bytes written and not yet played,
-.BR played ,
-the bytes played since the machine started, and
+.B audiostat reads as
+.BR buffered , the bytes written and not yet played,
+.BR played , the bytes played since the machine started, and
 .BR underruns .
 .PP
 Without a sound card the directory is empty. The drivers are:
 .TP
-HD Audio
-Intel's, in laptops since 2005, QEMU's
-.B intel-hda
-and VirtualBox's. A machine's first controller with an analog output is the one used, so a graphics card's HDMI audio
-is passed over.
+HD Audio Intel's, in laptops since 2005, QEMU's
+.B intel-hda and VirtualBox's. A machine's first controller with an analog output is the one used, so a graphics card's HDMI audio is passed over.
 .TP
-virtio-sound
-QEMU's
-.BR virtio-sound-pci .
-It has no volume of its own, so the samples are made quieter as they're played, 0.75 dB a step; its one output is
+virtio-sound QEMU's
+.BR virtio-sound-pci . It has no volume of its own, so the samples are made quieter as they're played, 0.75 dB a step; its one output is
 .BR line .
 .TP
-AC'97
-in older PCs and laptops, QEMU's and VirtualBox's
+AC'97 in older PCs and laptops, QEMU's and VirtualBox's
 .BR AC97 .
-.B Line
-is the master volume, whatever the machine wired to it (a laptop's speaker, often), and
-.B headphone
-is there if the codec has one; 1.5 dB a step.
+.B Line is the master volume, whatever the machine wired to it (a laptop's speaker, often), and
+.B headphone is there if the codec has one; 1.5 dB a step.
 .PP
 The first card on the PCI bus is the only one used.
 .SH EXAMPLES

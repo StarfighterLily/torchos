@@ -4,69 +4,47 @@ seal \- answer sealed calls from paired machines
 .SH SYNOPSIS
 .B listen
 .B tcp!*!torch
-.B seal
-[
+.B seal [
 .B -k
-.I keys
-]
+.I keys ]
 .B -s
 .SH DESCRIPTION
 Calls between paired machines go to TCP port 17019
-.RB ( torch )
-and are sealed: a Noise KK handshake, through each machine's
+.RB ( torch ) and are sealed: a Noise KK handshake, through each machine's
 .IR tinderbox (4)
-.RB ( -k
-says where, if not
-.BR /n/keys ),
-proves to each that the other is the machine it paired with and makes keys for the call;
-then everything is sent in records, each two bytes of length and then ChaCha20-Poly1305's ciphertext and tag.
-A record that's been changed ends the call.
+.RB ( -k says where, if not
+.BR /n/keys ), proves to each that the other is the machine it paired with and makes keys for the call;
+then everything is sent in records, each two bytes of length and then ChaCha20-Poly1305's ciphertext and tag. A record that's been changed ends the call.
 .PP
-.I Listen
-runs
-.I seal -s
-for each call, with the connection as its standard input and output.
-A machine Tinderbox doesn't know is hung up on before anything else is read.
-The first record names the service:
+.I Listen runs
+.I seal -s for each call, with the connection as its standard input and output. A machine Tinderbox doesn't know is hung up on before anything else is read. The first record names the service:
 .TP
 .B export
 .IR export (8)
 .B -s -n
-.BI /lib/export/ profile\fR,
-the profile the caller was paired with.
+.BI /lib/export/ profile\fR, the profile the caller was paired with.
 .TP
 .BI carry " " \fR[\fIcmd\fR]
 .IR carry (1)
-.BR -s :
-the command, with the caller's terminal.
+.BR -s : the command, with the caller's terminal.
 .TP
 .B ash
 .IR ash (8)
-.BR store :
-the caller's snapshots, into the arena
-.B /adm/ash
-names.
+.BR store : the caller's snapshots, into the arena
+.B /adm/ash names.
 .PP
-.I Seal
-answers
-.BR ok ,
-or why not, and runs the service with the call's plaintext as its standard input and output, and
-.B $peer
-and
-.B $profile
-the caller's name and its profile.
-Two processes carry the records; when either side ends, both go.
+.I Seal answers
+.BR ok , or why not, and runs the service with the call's plaintext as its standard input and output, and
+.B $peer and
+.B $profile the caller's name and its profile. Two processes carry the records; when either side ends, both go.
 .PP
 .IR Import ,
-.I carry
-and
-.I ash snap -r
-make the calls, with
+.I carry and
+.I ash snap -r make the calls, with
 .I sealdial
 .RI ( sec (2)).
 .SH SOURCE
-.B cmd/seal.c
-and
+.B cmd/seal.c and
 .B lib/libsec/seal.c
 .SH SEE ALSO
 .IR carry (1),

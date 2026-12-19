@@ -27,122 +27,69 @@ int   dec16(uchar *out, int max, char *in, int n)
 char* seccheck(void)
 .EE
 .SH DESCRIPTION
-.I Libsec
-is Monocypher (X25519, ChaCha20-Poly1305, BLAKE2b, Argon2), whose functions,
-.BR crypto_ ...,
-are as its own manual has them, BearSSL for TLS, and what Torch puts together from them.
+.I Libsec is Monocypher (X25519, ChaCha20-Poly1305, BLAKE2b, Argon2), whose functions,
+.BR crypto_ ..., are as its own manual has them, BearSSL for TLS, and what Torch puts together from them.
 .PP
-.I Genrandom
-fills
-.I p
-from
+.I Genrandom fills
+.I p from
 .BR /dev/random .
 .PP
 A
-.B Cipher
-is Noise's: ChaCha20-Poly1305 under its key
-.BR k ,
-the message's number
-.B n
-its nonce.
-.I Aeadseal
-seals
-.I n
-bytes, with
-.I ad
-authenticated beside them, into
-.I n
-plus
-.B Taglen
-(16) bytes of
+.B Cipher is Noise's: ChaCha20-Poly1305 under its key
+.BR k , the message's number
+.B n its nonce.
+.I Aeadseal seals
+.I n bytes, with
+.I ad authenticated beside them, into
+.I n plus
+.B Taglen (16) bytes of
 .IR out ;
-.I aeadopen
-opens them, or returns -1 if anything was changed.
-Messages must be opened in the order they were sealed; one changed isn't counted.
+.I aeadopen opens them, or returns -1 if anything was changed. Messages must be opened in the order they were sealed; one changed isn't counted.
 .PP
-.I Noiseinit
-starts a Noise handshake,
-.B Noisexx
-or
-.BR Noisekk ,
-over 25519, ChaChaPoly and BLAKE2b, with this end's private key
-.I s
-and, for KK, the other's public key
-.IR rs .
-The initiator writes the first message with
-.IR noisewrite ,
-the other reads it with
-.IR noiseread ,
-and so on in turn, until
-.I noisedone
-says it's over;
-.I noisesplit
-then gives the ciphers to send and receive with, and forgets the private keys.
-The handshake's hash is
-.BR ns->h ,
-the other end's key
-.BR ns->rs .
-Any failure ends the handshake.
+.I Noiseinit starts a Noise handshake,
+.B Noisexx or
+.BR Noisekk , over 25519, ChaChaPoly and BLAKE2b, with this end's private key
+.I s and, for KK, the other's public key
+.IR rs . The initiator writes the first message with
+.IR noisewrite , the other reads it with
+.IR noiseread , and so on in turn, until
+.I noisedone says it's over;
+.I noisesplit then gives the ciphers to send and receive with, and forgets the private keys. The handshake's hash is
+.BR ns->h , the other end's key
+.BR ns->rs . Any failure ends the handshake.
 .PP
-.I Handshake
-does one through
-.IR tinderbox (4)
-at
+.I Handshake does one through
+.IR tinderbox (4) at
 .I keys
-.RB ( /n/keys ),
-writing
-.I start
-to its
-.BR rpc ,
-with the messages going over
-.I fd
-as records.
-What it made is in
-.IR h :
-the other end's name and key, the hash, the two ciphers.
-.I Putrec
-and
-.I getrec
-write and read a record: two bytes of length, the high first, then that many bytes;
-.I sealrec
-and
-.I openrec
-the same, sealed.
-.I Getrec
-fails with
-.B hungup
-at the connection's end.
+.RB ( /n/keys ), writing
+.I start to its
+.BR rpc , with the messages going over
+.I fd as records. What it made is in
+.IR h : the other end's name and key, the hash, the two ciphers.
+.I Putrec and
+.I getrec write and read a record: two bytes of length, the high first, then that many bytes;
+.I sealrec and
+.I openrec the same, sealed.
+.I Getrec fails with
+.B hungup at the connection's end.
 .PP
-.I Tlsclient
-speaks TLS 1.2 as a client over
-.IR fd ,
-a connection already made: the handshake, then what's written to and read from the file descriptor it returns
-goes over
-.IR fd ,
-encrypted, until either end hangs up. The caller may close
-.IR fd ;
-two processes of its own carry it. The server's certificate must be for
-.IR host ,
-the name it was called by, valid now
-.RI ( time (2)),
-and signed by way of a root in
-.IR roots ,
-a file of certificates in PEM
+.I Tlsclient speaks TLS 1.2 as a client over
+.IR fd , a connection already made: the handshake, then what's written to and read from the file descriptor it returns goes over
+.IR fd , encrypted, until either end hangs up. The caller may close
+.IR fd ; two processes of its own carry it. The server's certificate must be for
+.IR host , the name it was called by, valid now
+.RI ( time (2)), and signed by way of a root in
+.IR roots , a file of certificates in PEM
 .RB ( Tlsroots ,
-.BR /lib/tls/roots ,
-if nil). Only the suites with forward secrecy and an AEAD are offered: ECDHE, with ECDSA or RSA, and ChaCha20-Poly1305 or AES-GCM.
+.BR /lib/tls/roots , if nil). Only the suites with forward secrecy and an AEAD are offered: ECDHE, with ECDSA or RSA, and ChaCha20-Poly1305 or AES-GCM.
 It returns -1, the error string saying why, if the handshake fails or the certificate isn't right.
 .PP
-.I Enc16
-and
-.I dec16
-turn bytes into hex digits and back.
-.I Seccheck
-returns nil if the library gives the published answers (the RFCs' examples, and Noise's test vectors for XX and KK), or the name of one it doesn't.
+.I Enc16 and
+.I dec16 turn bytes into hex digits and back.
+.I Seccheck returns nil if the library gives the published answers (the RFCs' examples, and Noise's test vectors for XX and KK), or the name of one it doesn't.
 .SH SOURCE
 .BR lib/libsec ,
-.B third_party/monocypher
-and
+.B third_party/monocypher and
 .B third_party/bearssl
 .SH SEE ALSO
 .IR pair (1),

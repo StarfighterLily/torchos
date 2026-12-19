@@ -19,133 +19,77 @@ bind, mount, unmount, fversion, newns, addns \- change the namespace
 .B int addns(char *user, char *file)
 .fi
 .SH DESCRIPTION
-.I Bind
-makes
-.I new
-appear at
-.I old
-in the calling process's namespace, which it shares with every process that didn't
-.I rfork
-a copy
-.RB ( RFNAMEG )
-or a clean one
+.I Bind makes
+.I new appear at
+.I old in the calling process's namespace, which it shares with every process that didn't
+.I rfork a copy
+.RB ( RFNAMEG ) or a clean one
 .RB ( RFCNAMEG ).
-.I Flag
-is one of
-.B MREPL
-(replace what is at
+.I Flag is one of
+.B MREPL (replace what is at
 .IR old ),
-.B MBEFORE
-or
-.B MAFTER
-(make
-.I old
-a union with
-.I new
-first or last), with
-.B MCREATE
-if files may be created in
-.I new
-through it, and
-.B MCACHE
-(accepted; there is no cache yet).
-.IR bind (1)
-says what unions do.
+.B MBEFORE or
+.B MAFTER (make
+.I old a union with
+.I new first or last), with
+.B MCREATE if files may be created in
+.I new through it, and
+.B MCACHE (accepted; there is no cache yet).
+.IR bind (1) says what unions do.
 .PP
-.I Mount
-is
-.I bind
-for the root of the tree a 9P2000 file server serves on
-.IR fd ,
-which must be open to read and write (a pipe, a post in
+.I Mount is
+.I bind for the root of the tree a 9P2000 file server serves on
+.IR fd , which must be open to read and write (a pipe, a post in
 .BR /srv ).
-.I Spec
-chooses which of the server's trees, and is usually empty.
-.I Afd
-must be -1: there is no authentication yet. Mounting an
-.I fd
-that is already a connection uses that connection again; see
+.I Spec chooses which of the server's trees, and is usually empty.
+.I Afd must be -1: there is no authentication yet. Mounting an
+.I fd that is already a connection uses that connection again; see
 .IR mnt (3).
-.I Fversion
-agrees the protocol with the server on
-.I fd
-now, before anything is mounted:
-.I version
-holds
-.B 9P2000
-and gets the version agreed, whose length is returned, and
-.I bufsize
-(0 for the kernel's choice, at most 8 KB of data) the largest message. The connection keeps it only while
-something is mounted from it, so
-.I mount
-agrees it again otherwise.
+.I Fversion agrees the protocol with the server on
+.I fd now, before anything is mounted:
+.I version holds
+.B 9P2000 and gets the version agreed, whose length is returned, and
+.I bufsize (0 for the kernel's choice, at most 8 KB of data) the largest message. The connection keeps it only while something is mounted from it, so
+.I mount agrees it again otherwise.
 .PP
-.I Unmount
-takes
-.I new
-out of the union at
-.IR old ,
-or everything at
-.I old
-if
-.I new
-is nil.
+.I Unmount takes
+.I new out of the union at
+.IR old , or everything at
+.I old if
+.I new is nil.
 .PP
-.I Newns
-gives the process a clean namespace, whose
-.B /
-is still its root, and runs the commands in
-.I file
-in it;
-.I addns
-runs them in the namespace there is. A line is a
+.I Newns gives the process a clean namespace, whose
+.B / is still its root, and runs the commands in
+.I file in it;
+.I addns runs them in the namespace there is. A line is a
 .B bind
-.RB [ -abcC ] " new old" ,
-a
+.RB [ -abcC ] " new old" , a
 .B mount
 .RB [ -abcC ] " server old"
-.RI [ spec ]
-(which opens
-.I server
-to read and write), or an
-.B unmount
-as
-.IR rc (1)
-would have them typed, quotes and all;
-.B #
-outside quotes starts a comment. A line that fails is reported on fd 2 as
-.IB file : line : " command" : " error"
-and the rest still run.
-.I User
-means nothing with one owner.
+.RI [ spec ] (which opens
+.I server to read and write), or an
+.B unmount as
+.IR rc (1) would have them typed, quotes and all;
+.B # outside quotes starts a comment. A line that fails is reported on fd 2 as
+.IB file : line : " command" : " error" and the rest still run.
+.I User means nothing with one owner.
 .SH DIAGNOSTICS
 They return 0, or -1 with the error string set:
-.B inconsistent mount
-(a file and a directory, or a union of files),
+.B inconsistent mount (a file and a directory, or a union of files),
 .B not mounted
-.RI ( unmount
-of something not there),
-.B mount table full
-(4,096 members),
-.B mount/attach disallowed
-(a
-.B #
-name, or for
+.RI ( unmount of something not there),
+.B mount table full (4,096 members),
+.B mount/attach disallowed (a
+.B # name, or for
 .I mount
-.BR #M ,
-that the process's device mask or
-.B nomount
-refuses; see
+.BR #M , that the process's device mask or
+.B nomount refuses; see
 .IR proc (3)),
 .B inappropriate use of fd
-.RI ( mount
-of an
-.I fd
-not open both ways),
-.B server does not speak 9P2000
-and
-.B i/o on hungup channel
-(not a 9P server on the other end), the server's own errors,
+.RI ( mount of an
+.I fd not open both ways),
+.B server does not speak 9P2000 and
+.B i/o on hungup channel (not a 9P server on the other end), the server's own errors,
 .BR "bad arg in system call" .
 .SH SEE ALSO
 .IR bind (1),

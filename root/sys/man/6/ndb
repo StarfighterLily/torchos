@@ -9,24 +9,16 @@ ndb \- the network database
 .fi
 .SH DESCRIPTION
 An ndb file is entries, each a line of pairs
-.IB attr = value
-with blanks between them, and the indented lines that follow it. A value with blanks in it is in double quotes.
-.B #
-begins a comment.
+.IB attr = value with blanks between them, and the indented lines that follow it. A value with blanks in it is in double quotes.
+.B # begins a comment.
 .PP
-.B /lib/ndb/common
-has the services by name, an entry for each:
+.B /lib/ndb/common has the services by name, an entry for each:
 .BI tcp= name " port=" number\fR.
-.B /lib/ndb/local
-is the owner's, for machines:
-.BI sys= name
-or
-.BI dom= name
-and an
-.B ip=
-or several.
-.B /net/ndb
-is what the network said of itself
+.B /lib/ndb/local is the owner's, for machines:
+.BI sys= name or
+.BI dom= name and an
+.B ip= or several.
+.B /net/ndb is what the network said of itself
 .RI ( ipconfig (8)):
 .BR ip ,
 .BR ipmask ,

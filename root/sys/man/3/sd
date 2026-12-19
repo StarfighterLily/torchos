@@ -10,41 +10,24 @@ sd \- the disks
 .BI /dev/sd Cn / partition
 .fi
 .SH DESCRIPTION
-.B #S
-has a directory for each disk the kernel found, named
-.B sd
-and a letter for the kind of controller and the disk's number on it:
-.B sdV0
-is the first virtio disk, and
-.B sdC2
-the SATA disk on port 2 of the AHCI controller
-.RB ( sdC0
-is often the disk the machine started from), and
-.B sdU0
-a USB disk
-.RI ( usb (4)).
-Only disks are there: an AHCI port with a CD drive is left out.
+.B #S has a directory for each disk the kernel found, named
+.B sd and a letter for the kind of controller and the disk's number on it:
+.B sdV0 is the first virtio disk, and
+.B sdC2 the SATA disk on port 2 of the AHCI controller
+.RB ( sdC0 is often the disk the machine started from), and
+.B sdU0 a USB disk
+.RI ( usb (4)). Only disks are there: an AHCI port with a CD drive is left out.
 .PP
-.B data
-is the whole disk as one file, read and written at any offset and in
-any length; a read or write past the end stops there.
+.B data is the whole disk as one file, read and written at any offset and in any length; a read or write past the end stops there.
 .PP
-Each partition is a file the same way, its own sectors and no others.
-They come from the disk's GPT (its backup, if the first copy is
-damaged) when sector 0 is the protective MBR a GPT disk has, and
-otherwise from an MBR's four primary partitions. A
-partition is named by its GPT name if that is a plain file name of at
-most 27 bytes that no other partition has; otherwise the EFI system
+Each partition is a file the same way, its own sectors and no others. They come from the disk's GPT (its backup, if the first copy is damaged) when sector 0 is the protective MBR a GPT disk has, and
+otherwise from an MBR's four primary partitions. A partition is named by its GPT name if that is a plain file name of at most 27 bytes that no other partition has; otherwise the EFI system
 partition is
-.BR esp ,
-and others are
-.B p
-and the number of their entry in the table, counting from 1:
-.BR p3 .
-A disk shows at most 16.
+.BR esp , and others are
+.B p and the number of their entry in the table, counting from 1:
+.BR p3 . A disk shows at most 16.
 .PP
-.B ctl
-says what the disk is, its partitions, and whether it may be written:
+.B ctl says what the disk is, its partitions, and whether it may be written:
 .IP
 .EX
 # model virtio-blk
@@ -54,53 +37,34 @@ says what the disk is, its partitions, and whether it may be written:
 readonly
 .EE
 .PP
-.B "# write cache"
-is there if the disk may say something is written before it is: then what's been written is sure to be on the disk once
-.IR fsync (2)
-of any of its files has returned, the last file of it opened for writing has been closed, or
-.B readonly
-has been written to its
+.B "# write cache" is there if the disk may say something is written before it is: then what's been written is sure to be on the disk once
+.IR fsync (2) of any of its files has returned, the last file of it opened for writing has been closed, or
+.B readonly has been written to its
 .BR ctl .
 .PP
 Every disk starts read-only, and a write to its
-.B data
-or a partition fails with
-.B "disk is read-only"
-until
-.B writable
-is written to its
+.B data or a partition fails with
+.B "disk is read-only" until
+.B writable is written to its
 .BR ctl ;
-.B readonly
-stops writes again. A disk the device itself won't let be written
-refuses
+.B readonly stops writes again. A disk the device itself won't let be written refuses
 .BR writable .
 .PP
-The partition table is read when the disk is first looked at, and
-again when
-.B partitions
-is written to
-.BR ctl ,
-after a new table has been written through
-.BR data .
-If it has changed, a partition's file opened before fails with
+The partition table is read when the disk is first looked at, and again when
+.B partitions is written to
+.BR ctl , after a new table has been written through
+.BR data . If it has changed, a partition's file opened before fails with
 .BR "partition table changed" .
 .PP
 Any file can be a disk.
-.BI attach\  "name file"
-written to
-.B sdctl
-makes it one: the name begins with
-.BR sd ,
-and a sector size (512 if it isn't given) and what its model is to be may follow. It's opened for writing if it can be, and like any disk read-only until
-.B writable
-is written to its own
+.BI attach\  "name file" written to
+.B sdctl makes it one: the name begins with
+.BR sd , and a sector size (512 if it isn't given) and what its model is to be may follow. It's opened for writing if it can be, and like any disk read-only until
+.B writable is written to its own
 .BR ctl .
-.BI detach\  name
-takes it away; whoever has a file of it open then gets
-.BR "i/o on hungup channel" .
-Read, it gives the commands that attached what's attached.
-.IR Usb/disk
-does this with the file it serves.
+.BI detach\  name takes it away; whoever has a file of it open then gets
+.BR "i/o on hungup channel" . Read, it gives the commands that attached what's attached.
+.IR Usb/disk does this with the file it serves.
 .IP
 .EX
 echo attach sdL0 /tmp/image >/dev/sdctl
@@ -109,17 +73,12 @@ echo attach sdL0 /tmp/image >/dev/sdctl
 There are at most 16 disks.
 .PP
 A request the disk fails is
-.BR "i/o error" ;
-one it doesn't answer within 30 seconds (90 for a write cache to be written out),
-.BR "disk not answering" .
-After either, an AHCI disk is reset; one that doesn't come back from
-that fails every later request with
+.BR "i/o error" ; one it doesn't answer within 30 seconds (90 for a write cache to be written out),
+.BR "disk not answering" . After either, an AHCI disk is reset; one that doesn't come back from that fails every later request with
 .BR "disk failed" .
 .PP
 The boot option
-.B ahci=poll
-has the AHCI driver poll for its disks' answers instead of taking their
-interrupt.
+.B ahci=poll has the AHCI driver poll for its disks' answers instead of taking their interrupt.
 .SH SEE ALSO
 .IR usb (4),
 .IR platform (3)

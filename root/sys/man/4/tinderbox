@@ -2,111 +2,66 @@
 .SH NAME
 tinderbox \- the key agent
 .SH SYNOPSIS
-.B tinderbox
-[
+.B tinderbox [
 .B -k
-.I dir
-] [
+.I dir ] [
 .B -s
-.I name
-] [
+.I name ] [
 .B -m
-.I mtpt
-]
+.I mtpt ]
 .br
-.B tinderbox
-[
+.B tinderbox [
 .B -k
-.I dir
-]
+.I dir ]
 .B -p
 .SH DESCRIPTION
-.I Tinderbox
-holds this machine's X25519 key pair and the public keys of the machines it's paired with,
-and does the handshakes that need the private key, which never leaves it.
-It's posted as
-.B /srv/tinderbox
-and mounted at
+.I Tinderbox holds this machine's X25519 key pair and the public keys of the machines it's paired with, and does the handshakes that need the private key, which never leaves it. It's posted as
+.B /srv/tinderbox and mounted at
 .BR /n/keys ;
-.B -s
-and
-.B -m
-say otherwise.
-Its files:
+.B -s and
+.B -m say otherwise. Its files:
 .TP
-.B key
-This machine's name (from
-.BR /dev/sysname )
-and its public key, in hex.
+.B key This machine's name (from
+.BR /dev/sysname ) and its public key, in hex.
 .TP
-.B peers
-A line for each paired machine: its name, its key and the export profile it's given.
+.B peers A line for each paired machine: its name, its key and the export profile it's given.
 .TP
 .B ctl
-.BI add " name key " [ profile ]
-pairs a machine (profile
-.B default
-if none is given);
-.BI del " name
-forgets one.
+.BI add " name key " [ profile ] pairs a machine (profile
+.B default if none is given);
+.BI del " name forgets one.
 .TP
-.B rpc
-A handshake, one for each open.
-.B call xx
-or
-.BI "call kk " name
-written to it starts one as the caller,
-.B answer xx
-or
-.B answer kk
-as the one called: XX to pair, KK for a sealed call between paired machines.
-Each read then says what's next:
-.BI send " hex"
-is a message for the other end;
-.B recv
-wants the other end's next message written back as
-.BI recv " hex" \fR;
-and at the end
-.BI done " name key hash sendkey recvkey
-gives the other machine's name and key, the handshake's hash, and the keys of the session.
+.B rpc A handshake, one for each open.
+.B call xx or
+.BI "call kk " name written to it starts one as the caller,
+.B answer xx or
+.B answer kk as the one called: XX to pair, KK for a sealed call between paired machines. Each read then says what's next:
+.BI send " hex" is a message for the other end;
+.B recv wants the other end's next message written back as
+.BI recv " hex" \fR; and at the end
+.BI done " name key hash sendkey recvkey gives the other machine's name and key, the handshake's hash, and the keys of the session.
 Answering KK, the key that opens the first message says who called; with none,
-.BR "not a paired machine" .
-An error ends the handshake.
+.BR "not a paired machine" . An error ends the handshake.
 .PP
 The store is the directory
 .I dir
 .RB ( /adm/keys ):
-.B machine
-holds the key pair,
-.B peers
-the peers.
-With no key there,
-.I tinderbox
-makes one from
-.B /dev/random
-and keeps it there; if it can't, the key and the pairings made last only as long as it does, and it says so.
+.B machine holds the key pair,
+.B peers the peers. With no key there,
+.I tinderbox makes one from
+.B /dev/random and keeps it there; if it can't, the key and the pairings made last only as long as it does, and it says so.
 .PP
 The key in
-.B machine
-is kept in the clear, or sealed under the owner's passphrase: with Argon2id (64 MB, three passes) the passphrase
-makes a key, which seals the private key with XChaCha20-Poly1305.
+.B machine is kept in the clear, or sealed under the owner's passphrase: with Argon2id (64 MB, three passes) the passphrase makes a key, which seals the private key with XChaCha20-Poly1305.
 When it's sealed,
-.I tinderbox
-asks for the passphrase on the console as it starts, unseen and not kept in the history, three times at most.
+.I tinderbox asks for the passphrase on the console as it starts, unseen and not kept in the history, three times at most.
 Given none (an empty line, the input's end, an interrupt), it ends, and the machine runs without sealed links.
 .PP
-.B -p
-asks for a new passphrase twice, seals the store's key under it, and ends; given none, the key is kept in the clear
-again.
-It asks first for the passphrase the key has now, if it has one, and makes a key if the store has none.
-The running
-.IR tinderbox ,
-if there is one, has the key already and goes on.
-The new
-.B machine
-is written beside the old as
-.B machine.new
-and then put in its place; one found alone is read as
+.B -p asks for a new passphrase twice, seals the store's key under it, and ends; given none, the key is kept in the clear again.
+It asks first for the passphrase the key has now, if it has one, and makes a key if the store has none. The running
+.IR tinderbox , if there is one, has the key already and goes on. The new
+.B machine is written beside the old as
+.B machine.new and then put in its place; one found alone is read as
 .BR machine .
 .SH EXAMPLE
 .EX
@@ -122,5 +77,4 @@ the key is sealed under the passphrase
 .IR sec (2),
 .B docs/network.md
 .SH DIAGNOSTICS
-.B no passphrase
-is the exit status when none was given.
+.B no passphrase is the exit status when none was given.

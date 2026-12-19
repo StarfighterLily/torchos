@@ -13,37 +13,23 @@ clang ... -Ilib/ape/include -c prog.c
 ld.lld ... --wrap=main start.o prog.o libape.a libm.a libc.a
 .EE
 .SH DESCRIPTION
-.I Ape
-is a C library in POSIX's words, for programs written elsewhere
+.I Ape is a C library in POSIX's words, for programs written elsewhere
 .RI ( lua (1),
 .IR awk (1),
 .IR qbe (1),
-.IR cproc-qbe (1)),
-over Torch's own
-.IR libc .
-A port is compiled against
-.B lib/ape/include
-in place of
-.BR u.h
-and
-.BR libc.h ,
-which it never sees, and linked with
-.BR --wrap=main :
-ape's
-.I main
-makes
-.B environ
-from
-.B /env
-and calls the program's.
-.I Exit
-runs what
-.I atexit
-was given, flushes every stream and ends the process with
-.IR exits ,
-the number its string
-.RB ( nil
-for 0).
+.IR cproc-qbe (1)), over Torch's own
+.IR libc . A port is compiled against
+.B lib/ape/include in place of
+.BR u.h and
+.BR libc.h , which it never sees, and linked with
+.BR --wrap=main : ape's
+.I main makes
+.B environ from
+.B /env and calls the program's.
+.I Exit runs what
+.I atexit was given, flushes every stream and ends the process with
+.IR exits , the number its string
+.RB ( nil for 0).
 .PP
 The headers are
 .BR assert.h ,
@@ -77,52 +63,34 @@ The headers are
 .BR wchar.h ,
 .BR wctype.h ,
 .BR sys/stat.h ,
-.B sys/types.h
-and
-.BR sys/wait.h ,
-in
-.BR /sys/include/ape ,
-where
-.IR cproc (1)
-looks first. Those C has for a program with no library
+.B sys/types.h and
+.BR sys/wait.h , in
+.BR /sys/include/ape , where
+.IR cproc (1) looks first. Those C has for a program with no library
 .RB ( stddef.h ,
 .BR stdint.h ,
 .BR limits.h ,
-.BR float.h ...)
-are ape's own too, since Torch has no compiler's headers: their types
-are the ones clang gives, so a program is the same built by either.
-.I Readlink
-always fails
-.RB ( EINVAL ),
-since Torch has no links, and
-.I strsignal
-names a signal by the note that brings it.
+.BR float.h ...) are ape's own too, since Torch has no compiler's headers: their types are the ones clang gives, so a program is the same built by either.
+.I Readlink always fails
+.RB ( EINVAL ), since Torch has no links, and
+.I strsignal names a signal by the note that brings it.
 .PP
 A call that fails returns \-1 (or
-.BR NULL ,
-or
-.BR EOF )
-with
-.I errno
-set from Torch's error string:
-.B file does not exist
-is
+.BR NULL , or
+.BR EOF ) with
+.I errno set from Torch's error string:
+.B file does not exist is
 .BR ENOENT ,
 .B permission denied
 .BR EACCES ,
 .B already exists
 .BR EEXIST ,
 .B interrupted
-.BR EINTR ,
-one that has no number
+.BR EINTR , one that has no number
 .BR EIO .
-.I Strerror
-and
-.I perror
-of the last system error give its own words, so a port's messages read
-as Torch's. The names whose meaning in
-.I libc
-is another
+.I Strerror and
+.I perror of the last system error give its own words, so a port's messages read as Torch's. The names whose meaning in
+.I libc is another
 .RI ( open ,
 .IR read ,
 .IR write ,
@@ -134,85 +102,48 @@ is another
 .IR fork ,
 .IR remove ,
 .IR getenv ,
-.IR strtol ...)
-are ape's under symbols of their own
-.RB ( _ape_open ,
-by an asm label in the header), so both are in a port and neither hides
-the other.
+.IR strtol ...) are ape's under symbols of their own
+.RB ( _ape_open , by an asm label in the header), so both are in a port and neither hides the other.
 .PP
 Files:
-.I open
-with
-.B O_CREAT
-creates a file that isn't there and leaves one that is,
-.B O_EXCL
-refuses one that is, and
-.B O_APPEND
-is remembered for the descriptor, each
-.I write
-seeking to the end first.
-.I Stat
-is the file's
-.B Dir
-in POSIX's words: the qid's path is
-.BR st_ino ,
-everything belongs to uid 0, and a directory is one by its mode.
-.B FD_CLOEXEC
-set by
-.I fcntl
-is remembered for the descriptor in the same way, and
-.I exec
-closes those descriptors before it's tried, so one that fails has closed them too.
-.I Rename
-in one directory is a
-.IR dirwstat
-of the name; to another it's a copy and a
-.IR remove ,
-as
-.IR mv (1)
-does.
-.I Isatty
-is true of
-.B /dev/cons
-alone.
+.I open with
+.B O_CREAT creates a file that isn't there and leaves one that is,
+.B O_EXCL refuses one that is, and
+.B O_APPEND is remembered for the descriptor, each
+.I write seeking to the end first.
+.I Stat is the file's
+.B Dir in POSIX's words: the qid's path is
+.BR st_ino , everything belongs to uid 0, and a directory is one by its mode.
+.B FD_CLOEXEC set by
+.I fcntl is remembered for the descriptor in the same way, and
+.I exec closes those descriptors before it's tried, so one that fails has closed them too.
+.I Rename in one directory is a
+.IR dirwstat of the name; to another it's a copy and a
+.IR remove , as
+.IR mv (1) does.
+.I Isatty is true of
+.B /dev/cons alone.
 .PP
 Processes:
-.I fork
-is
+.I fork is
 .IR rfork (RFFDG|RFPROC).
-.I Exec
-of a name with no slash runs it from
-.BR /bin ,
-and the environment is
-.BR /env ,
-which a child shares or copies:
-.IR execve 's
-is ignored.
-.I Posix_spawn
-is
-.IR fork ,
-the file actions in the order they were added, and
-.IR exec ;
-the attributes are ignored, and a child whose action or
-.I exec
-fails ends with status 127.
-.I System
-and
-.I popen
-run
-.BR "rc -c" .
-A child's exit string is its
-.I wait
-status:
-.B ""
-is 0, a number of up to three digits that number, a note it died of the
-signal it names, anything else 1.
+.I Exec of a name with no slash runs it from
+.BR /bin , and the environment is
+.BR /env , which a child shares or copies:
+.IR execve 's is ignored.
+.I Posix_spawn is
+.IR fork , the file actions in the order they were added, and
+.IR exec ; the attributes are ignored, and a child whose action or
+.I exec fails ends with status 127.
+.I System and
+.I popen run
+.BR "rc -c" . A child's exit string is its
+.I wait status:
+.B "" is 0, a number of up to three digits that number, a note it died of the signal it names, anything else 1.
 .PP
 Signals are notes.
-.I Signal
-and
-.I sigaction
-catch
+.I Signal and
+.I sigaction catch
 .B interrupt
 .RB ( SIGINT ),
 .B hangup
@@ -222,70 +153,42 @@ catch
 .B kill
 .RB ( SIGTERM ),
 .B "sys: write on closed pipe"
-.RB ( SIGPIPE )
-and the
-.B "sys: trap"
-ones
+.RB ( SIGPIPE ) and the
+.B "sys: trap" ones
 .RB ( SIGSEGV ,
 .BR SIGFPE ,
 .BR SIGILL );
-.I kill
-posts the note.
-.I Alarm
-and
-.I sleep
-are in seconds.
+.I kill posts the note.
+.I Alarm and
+.I sleep are in seconds.
 .PP
 Numbers:
-.I printf
-has every verb of C17 but the wide ones, and
-.IR printf 's
-floating point and
-.I strtod
-are David Gay's, correctly rounded both ways.
-.I Scanf
-and its family have C17's conversions but the wide ones: a number is the
-longest run of characters that begins one, given to
-.I strtoull
-or
-.IR strtod ;
-one that doesn't end as a whole number
-.RB ( 1e+ )
-is a matching failure with the run read, since a stream gives back only one
-character.
-.B libm
-is musl's mathematics, the double and float functions of
-.B math.h
-(within an ulp of the true answer) and
+.I printf has every verb of C17 but the wide ones, and
+.IR printf 's floating point and
+.I strtod are David Gay's, correctly rounded both ways.
+.I Scanf and its family have C17's conversions but the wide ones: a number is the longest run of characters that begins one, given to
+.I strtoull or
+.IR strtod ; one that doesn't end as a whole number
+.RB ( 1e+ ) is a matching failure with the run read, since a stream gives back only one character.
+.B libm is musl's mathematics, the double and float functions of
+.B math.h (within an ulp of the true answer) and
 .BR fenv.h .
-.B long double
-is
-.B double
-on x86-64 and binary128 on AArch64, where only the conversions are
-there.
+.B long double is
+.B double on x86-64 and binary128 on AArch64, where only the conversions are there.
 .PP
 Time is UTC:
-.I localtime
-is
+.I localtime is
 .IR gmtime ,
-.B tm_zone
-is
+.B tm_zone is
 .BR UTC .
-.I Clock
-is the process's own time, from its cycles.
-The locale is
-.B C
-or
-.BR C.UTF-8 ,
-and the multibyte functions are UTF-8 whatever it is;
-.I ctype
-is ASCII's,
-.I wctype
-Latin, Greek and Cyrillic's.
+.I Clock is the process's own time, from its cycles. The locale is
+.B C or
+.BR C.UTF-8 , and the multibyte functions are UTF-8 whatever it is;
+.I ctype is ASCII's,
+.I wctype Latin, Greek and Cyrillic's.
 .SH SOURCE
 .BR lib/ape ,
-.B lib/libm
-(and
+.B lib/libm (and
 .BR third_party/musl ,
 .BR third_party/dtoa )
 .SH SEE ALSO
@@ -294,11 +197,8 @@ Latin, Greek and Cyrillic's.
 .IR rc (1)
 .SH BUGS
 There's no
-.IR mmap ,
-no
-.IR select ,
-no sockets (a port dials with
+.IR mmap , no
+.IR select , no sockets (a port dials with
 .IR libc 's
-.IR dial ),
-and no
+.IR dial ), and no
 .BR WNOHANG .

@@ -51,130 +51,76 @@ int     kbdline(char *line, int *mods, Event*)
 .EE
 .SH DESCRIPTION
 An
-.B Image
-is pixels in memory, each
-.BR 0xAARRGGBB ,
-and colours are written the same way; the alpha (ff opaque) matters only to
-.I imgblend
-and
-.IR imgover .
-A
-.B Rect
-goes from x0, y0 up to but not x1, y1. Everything is clipped to the image and to its
+.B Image is pixels in memory, each
+.BR 0xAARRGGBB , and colours are written the same way; the alpha (ff opaque) matters only to
+.I imgblend and
+.IR imgover . A
+.B Rect goes from x0, y0 up to but not x1, y1. Everything is clipped to the image and to its
 .BR clip .
 .PP
-.I Imgalloc
-makes one, of zeros;
-.I imgof
-one of pixels already somewhere,
-.I stride
-of them to a row.
-.I Imgline
-draws from one point to the other, with round ends if it's wider than a pixel;
-.I imgellipse
-the ellipse that fits the rectangle, its line
-.I wide
-pixels, or filled if that's 0;
-.I imgpoly
-fills a polygon (even-odd).
-.I Imgcopy
-puts part of
-.I src
-in
-.I dst
-with its corner at
+.I Imgalloc makes one, of zeros;
+.I imgof one of pixels already somewhere,
+.I stride of them to a row.
+.I Imgline draws from one point to the other, with round ends if it's wider than a pixel;
+.I imgellipse the ellipse that fits the rectangle, its line
+.I wide pixels, or filled if that's 0;
+.I imgpoly fills a polygon (even-odd).
+.I Imgcopy puts part of
+.I src in
+.I dst with its corner at
 .IR x ,
-.IR y ,
-and the two may be one image;
-.I imgover
-blends it by its alpha;
-.I imgscale
-fits it to a rectangle, averaging as it shrinks and repeating pixels as it grows.
+.IR y , and the two may be one image;
+.I imgover blends it by its alpha;
+.I imgscale fits it to a rectangle, averaging as it shrinks and repeating pixels as it grows.
 .PP
-.I Fontopen
-reads a font
-.RI ( font (6);
-nil for the usual one);
-the widths of its glyphs are
-.IR fontwidth 's
-to say.
-.I Imgtext
-draws
-.I n
-bytes of text (all of it if
-.I n
-is -1) with its top at
-.IR y ,
-and returns the
-.I x
-it got to;
-.I imgcell
-one glyph and what's behind it.
+.I Fontopen reads a font
+.RI ( font (6); nil for the usual one); the widths of its glyphs are
+.IR fontwidth 's to say.
+.I Imgtext draws
+.I n bytes of text (all of it if
+.I n is -1) with its top at
+.IR y , and returns the
+.I x it got to;
+.I imgcell one glyph and what's behind it.
 .PP
-.I Pngread
-reads any PNG there is, and
-.I pngwrite
-writes one, with alpha if the image's
-.B alpha
-is set.
-.I Imgread
-reads a PNG or Plan 9's uncompressed image;
-.I imgwrite
-writes the latter.
+.I Pngread reads any PNG there is, and
+.I pngwrite writes one, with alpha if the image's
+.B alpha is set.
+.I Imgread reads a PNG or Plan 9's uncompressed image;
+.I imgwrite writes the latter.
 .PP
-.I Winopen
-makes this process's window of
-.IR lantern (1)'s
-a graphical one, with a label and a size (0 to leave it): its pixels are
-.IB w ->img\fR.
-What's drawn there is shown by
+.I Winopen makes this process's window of
+.IR lantern (1)'s a graphical one, with a label and a size (0 to leave it): its pixels are
+.IB w ->img\fR. What's drawn there is shown by
 .IR winflush .
-.I Winevent
-waits for something to happen, for
-.I ms
-milliseconds at most (-1 for ever), and returns 1 with it in the
-.BR Event ,
-or 0:
+.I Winevent waits for something to happen, for
+.I ms milliseconds at most (-1 for ever), and returns 1 with it in the
+.BR Event , or 0:
 .TP
-.B Ekey
-a key has gone
-.BR down ,
-or up:
-.B key
-is the character (or a
-.B K...
-for one that isn't; 0 for none),
-.B name
-the key's.
+.B Ekey a key has gone
+.BR down , or up:
+.B key is the character (or a
+.B K... for one that isn't; 0 for none),
+.B name the key's.
 .TP
-.B Emouse
-the pointer is at
+.B Emouse the pointer is at
 .BR x ,
-.B y
-in the window, with these
+.B y in the window, with these
 .BR buttons .
 .TP
-.B Eresize
-the window has another size:
-.B img
-is another image, to be drawn from the start.
+.B Eresize the window has another size:
+.B img is another image, to be drawn from the start.
 .TP
-.B Egone
-the window has been deleted; the program should end.
+.B Egone the window has been deleted; the program should end.
 .TP
 .B Ewake
-.I winwake
-was called, by a process sharing the program's memory that reads some other file (as
-.IR bar (1)
-reads
-.BR /n/lantern/wait ):
-one is queued however many times it's called before it's taken.
+.I winwake was called, by a process sharing the program's memory that reads some other file (as
+.IR bar (1) reads
+.BR /n/lantern/wait ): one is queued however many times it's called before it's taken.
 .PP
 A program calls
-.I winclose
-before it ends: it has processes of its own reading the window's files, which hold the window open.
-.I Kbdline
-makes an event of a line of
+.I winclose before it ends: it has processes of its own reading the window's files, which hold the window open.
+.I Kbdline makes an event of a line of
 .BR /dev/kbd 's.
 .SH SEE ALSO
 .IR lantern (1),

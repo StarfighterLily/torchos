@@ -2,71 +2,46 @@
 .SH NAME
 import \- another machine's files
 .SH SYNOPSIS
-.B import
-[
-.B -abc
-] [
+.B import [
+.B -abc ] [
 .B -k
-.I keys
-] [
+.I keys ] [
 .B -h
-.I address
-]
+.I address ]
 .I machine remote local
 .PP
-.B import
-[
-.B -abc
-]
+.B import [
+.B -abc ]
 .B -u
 .I address remote local
 .PP
 .B import -d
 .SH DESCRIPTION
-.I Import
-makes a sealed call to
-.IR machine ,
-one this machine is paired with
-.RI ( pair (1)),
-and mounts the tree
-.I remote
-of what it exports at
-.IR local .
-What that is, the other machine's profile for this one says
-.RB ( /lib/export/default ,
-unless it was paired otherwise; see
-.IR export (8)).
-The machine is called at its name, or at the
+.I Import makes a sealed call to
+.IR machine , one this machine is paired with
+.RI ( pair (1)), and mounts the tree
+.I remote of what it exports at
+.IR local . What that is, the other machine's profile for this one says
+.RB ( /lib/export/default , unless it was paired otherwise; see
+.IR export (8)). The machine is called at its name, or at the
 .I address
-.B -h
-gives;
-.B -k
-says where this machine's
-.IR tinderbox (4)
-is, if not at
+.B -h gives;
+.B -k says where this machine's
+.IR tinderbox (4) is, if not at
 .BR /n/keys .
 .BR -a ,
-.B -b
-and
-.B -c
-are
+.B -b and
+.B -c are
 .IR mount (1)'s.
 .PP
-.B -u
-calls the 9P server at
-.I address
-with no seal: anybody on the way can read it, and change it.
+.B -u calls the 9P server at
+.I address with no seal: anybody on the way can read it, and change it.
 .PP
-.B -d
-is for developing Torch. If the kernel's command line has
-.BI devhost= address ! port
-(a
-.I tools/u9srv.py
-on the machine Torch is built on), what it serves is mounted at
-.BR /n/host ,
-once the network is up; if not, nothing is done.
-.I /lib/startup
-runs it.
+.B -d is for developing Torch. If the kernel's command line has
+.BI devhost= address ! port (a
+.I tools/u9srv.py on the machine Torch is built on), what it serves is mounted at
+.BR /n/host , once the network is up; if not, nothing is done.
+.I /lib/startup runs it.
 .SH EXAMPLE
 The phone's battery, from the laptop:
 .EX

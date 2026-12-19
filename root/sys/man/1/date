@@ -2,18 +2,12 @@
 .SH NAME
 date \- the date and time
 .SH SYNOPSIS
-.B date
-[
-.B -n
-] [
-.I seconds
-]
+.B date [
+.B -n ] [
+.I seconds ]
 .SH DESCRIPTION
-.I Date
-prints the time now, or the one given in seconds since 1970, in UTC.
-.B -n
-prints it as seconds since 1970.
+.I Date prints the time now, or the one given in seconds since 1970, in UTC.
+.B -n prints it as seconds since 1970.
 .SH BUGS
 There are no time zones until
-.B /adm/timezone
-has a disk to live on.
+.B /adm/timezone has a disk to live on.
