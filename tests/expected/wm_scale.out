@@ -1,0 +1,33 @@
+Torch x86_64
+Torch: light it and see.
+% echo mode 1024 768 32 >/dev/fbctl
+% fn upto { while(! ~ $2 `{cat /n/lantern/$1/text}) sleep 0.1 }
+% lantern -s 2 &
+% while(! test -e /n/lantern/2/text) sleep 0.1; upto 2 '%'
+% cat /n/lantern/ctl /n/lantern/1/ctl /n/lantern/2/ctl
+screen 1024 768
+free 0 48 1024 720
+frame 8 44
+scale 2
+size 1024 48
+move 0 0
+label bar
+shown
+dock top
+size 1008 660
+move 0 48
+label rc
+shown
+current
+% echo new -r 400 300 500 300 'echo twice the size; cat' >/n/lantern/new; upto 3 size
+% cat /n/lantern/3/ctl
+size 500 300
+move 400 300
+label 'echo twice the size; cat'
+shown
+current
+% echo m 600 500 4 >/n/lantern/mouse; echo m 610 560 4 >/n/lantern/mouse
+% echo m 610 560 0 >/n/lantern/mouse
+% echo delete >/n/lantern/3/ctl; echo delete >/n/lantern/2/ctl
+% while(test -e /srv/lantern) sleep 0.1; sleep 0.5; ls /n/lantern
+% exit

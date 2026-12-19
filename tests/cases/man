@@ -1,0 +1,9 @@
+# man: manual-page lookup and formatting (N14)
+cmdline: root=rom
+---
+man 1 sleep
+man sleep
+man -w ls
+man 1 no-such
+man 'ls(1)'
+exit

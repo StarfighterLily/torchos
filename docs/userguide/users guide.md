@@ -21,7 +21,7 @@ it section by section, so someone who knew that one will find their way here.
 **Torch is being built.** This guide describes it as it is today (milestones N0 to N13 of
 [the roadmap](../roadmap.md), December 2026), not as the design documents say it will be. Where the design promises
 something that isn't there yet, the guide says *not yet*. Several programs a Unix user reaches for first (`grep`,
-`sed`, `sort`, `man`) don't exist yet; section 6 shows what to use instead. [The log](../log.md) says what has been
+`sed`, `sort`) don't exist yet; section 6 shows what to use instead. [The log](../log.md) says what has been
 built and what was learned.
 
 **The examples are real.** A line starting with `% ` is what you type (`% ` is the prompt, so don't type that); the
@@ -193,6 +193,7 @@ it, `pwd` says where you are, and `..` is the directory above:
 cron
 export/
 font/
+lantern/
 limine/
 motd
 namespace
@@ -274,8 +275,8 @@ fills every table and reaches every limit the system has, to see that nothing br
 ### The manual
 
 Every program, library, device and file server has a manual page, in `/sys/man`, in sections as Unix's were: 1
-commands, 2 the library, 3 kernel devices, 4 file servers, 6 file formats, 8 administration. **There's no `man`
-program yet**, so read a page with `cat`; it's plain text with a few formatting lines starting with `.`:
+commands, 2 the library, 3 kernel devices, 4 file servers, 6 file formats, 8 administration. `man` formats a page
+for the terminal:
 
 <!-- transcript: guide_look -->
 ```
@@ -286,22 +287,28 @@ program yet**, so read a page with `cat`; it's plain text with a few formatting 
 4/
 6/
 8/
-% cat /sys/man/1/sleep
-.TH SLEEP 1
-.SH NAME
-sleep \- wait a while
-.SH SYNOPSIS
-.B sleep
-.I seconds
-.SH DESCRIPTION
-.I Sleep
+% man 1 sleep
+SLEEP(1)
+
+NAME
+sleep - wait a while
+
+SYNOPSIS
+sleep
+seconds
+
+DESCRIPTION
+Sleep
 waits that many seconds, which may have a fraction
-.RB ( "sleep 0.25" ),
+(sleep 0.25),
 to the millisecond. A note ends it early.
 ```
 
 The guide refers to pages as *name(section)*: rc(1) is `/sys/man/1/rc`. They're also in the source tree, under
 [root/sys/man](../../root/sys/man).
+
+**From Linux:** `man ls` searches the standard sections and opens the command page; `man 1 ls` asks for section 1
+explicitly. `man -w ls` prints the page's path instead of formatting it.
 
 ## 3. The keyboard and the screen
 
@@ -1874,7 +1881,8 @@ shape (files, processes, a shell, pipes, small programs that do one thing); what
 | `find` | `walk` |
 | `grep`, `sed`, `sort`, `head`, `uniq` | `awk` and `lua` for now (section 6) |
 | `vi`, `nano` | `ed`; text in Lantern's windows can be edited in place |
-| `man ls` | `cat /sys/man/1/ls` for now |
+| `man ls` | `man ls` |
+| `man 1 ls` | `man 1 ls` |
 | `python`, `perl` | `lua`, `awk` |
 | `gcc` | Programs are built on the host; on Torch, `cproc -S` makes assembly, and there's no assembler or linker yet |
 | `shutdown -h now`, `reboot` | `exit` at the console, `power off`, `power reboot` |
@@ -1889,7 +1897,7 @@ shape (files, processes, a shell, pipes, small programs that do one thing); what
 
 ### What it doesn't have yet
 
-`grep`, `sed`, `sort` and the other text tools (section 6); `man`; a whole C compiler on Torch (an assembler
+`grep`, `sed`, `sort` and the other text tools (section 6); a whole C compiler on Torch (an assembler
 and a linker); rc's here documents, `<{}` and functions given to children; a start-up file for rc; time zones (everything is UTC); keyboard layouts other than
 the US one; a shell on a second serial line; machines finding each other on the network; IPv6; TLS 1.3; NVMe disks;
 Wi-Fi. [roadmap.md](../roadmap.md) and [the log](../log.md) say what's next.

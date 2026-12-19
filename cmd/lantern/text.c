@@ -934,7 +934,7 @@ scrollbar(Window *w)
 	t->thumb1 = b;
 	r = rect(0, 0, Scroll, w->h);
 	imgfill(w->img, r, Cbar);
-	imgfill(w->img, rect(2, a, Scroll - 2, b), Cthumb);
+	imgfill(w->img, rect(2*scale, a, Scroll - 2*scale, b), Cthumb);
 	if(!w->hidden)
 		damage(rectat(inside(w).x0, inside(w).y0, Scroll, w->h));
 }

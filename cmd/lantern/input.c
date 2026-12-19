@@ -8,7 +8,9 @@
 /*
  * The keyboard and the mouse. Keys go to the current window; with Super
  * held they're Lantern's. The mouse is a machine with a state: what the
- * button that's down is for, or what the next press will be.
+ * button that's down is for, or what the next press will be. The right
+ * button asks about what's under it: in a text window's text, the editing
+ * menu (the middle button's too); anywhere else, the windows' menu.
  */
 
 enum {
@@ -22,6 +24,7 @@ enum {
 	Sselecting,
 	Sbar,			/* in a scroll bar */
 	Sgrab,			/* the window's own: it had the press */
+	Sclose,			/* a press in a close box: if it's let go there, the window goes */
 	Swait,			/* till every button's up */
 
 	Doubleclick = 400,	/* ms */
@@ -40,14 +43,15 @@ enum {
 };
 static char *mainmenu[] = {"New", "Resize", "Move", "Delete", "Hide"};
 
+/* rio's, in its places; Copy is what rio called Snarf, and /dev/snarf keeps the name */
 enum {
 	Mcut,
 	Mpaste,
-	Msnarf,
+	Mcopy,
 	Msend,
 	Nedit,
 };
-static char *editmenu[] = {"Cut", "Paste", "Snarf", "Send"};
+static char *editmenu[] = {"Cut", "Paste", "Copy", "Send"};
 
 int mousex, mousey;
 
@@ -66,6 +70,8 @@ static int anchor;
 static u32 clickms;
 static int clickq;
 static Window *clickwin;
+static u32 titlems;		/* a click on a title: another soon is a double click */
+static Window *titlewin;
 
 static int kmods;
 
@@ -97,6 +103,8 @@ inputgone(Window *w)
 {
 	if(clickwin == w)
 		clickwin = nil;
+	if(titlewin == w)
+		titlewin = nil;
 	for(int i = 0; i < Maxwin; i++)
 		if(hid[i] == w)
 			hid[i] = nil;
@@ -132,10 +140,10 @@ menuup(int x, int y, int b, int main)
 	menuitems = items;
 	wide = 0;
 	for(int i = 0; i < nmenu; i++)
-		if((w = fontwidth(uifont, items[i], -1)) > wide)
+		if((w = uiwidth(uifont, items[i])) > wide)
 			wide = w;
 	menusel = -1;
-	menurect = rectat(x - wide/2 - 10, y - 8, wide + 20, nmenu * (uifont->height + 4) + 8);
+	menurect = rectat(x - wide/2 - 10*scale, y - 8*scale, wide + 20*scale, (nmenu * (uifont->height + 4) + 8) * scale);
 	if(menurect.x1 > scr->w)
 		menurect = rectat(scr->w - (menurect.x1 - menurect.x0), menurect.y0, menurect.x1 - menurect.x0, menurect.y1 - menurect.y0);
 	if(menurect.y1 > scr->h)
@@ -154,8 +162,8 @@ menumove(int x, int y)
 	int s;
 
 	s = -1;
-	if(recthas(rectinset(menurect, 2), x, y) && y >= menurect.y0 + 4)
-		s = (y - menurect.y0 - 4) / (uifont->height + 4);
+	if(recthas(rectinset(menurect, 2*scale), x, y) && y >= menurect.y0 + 4*scale)
+		s = (y - menurect.y0 - 4*scale) / ((uifont->height + 4) * scale);
 	if(s >= nmenu)
 		s = -1;
 	if(s != menusel){
@@ -203,7 +211,7 @@ menudown(void)
 		case Mpaste:
 			textpaste(current);
 			break;
-		case Msnarf:
+		case Mcopy:
 			textsnarf(current);
 			break;
 		case Msend:
@@ -267,6 +275,7 @@ sweepdone(int x, int y)
 	w = target;
 	idle();
 	if(w != nil){
+		w->placed = Pnone;
 		if(rectempty(r) || winresize(w, r.x1 - r.x0, r.y1 - r.y0) < 0)
 			return;
 		winmove(w, r.x0, r.y0);
@@ -350,7 +359,7 @@ picked(Window *w, int x, int y)
 	what = pickfor;
 	idle();
 	state = Swait;
-	if(w == nil)
+	if(w == nil || (w->dock && (what == Mresize || what == Mmove)))
 		return;
 	switch(what){
 	case Mresize:
@@ -397,11 +406,19 @@ press(int x, int y, int b)
 
 	w = winat(x, y);
 	in = w != nil ? inside(w) : rect(0, 0, 0, 0);
-	/* a program's own, when it's current and has opened the mouse */
-	if(w != nil && w == current && w->nmouse > 0 && recthas(in, x, y)){
+	/* a program's own, when it's current and has opened the mouse; a docked one's, always */
+	if(w != nil && (w == current || w->dock) && w->nmouse > 0 && recthas(in, x, y)){
 		target = w;
 		state = Sgrab;
 		winmouse(w, x, y, b);
+		return;
+	}
+	if(w != nil && w->dock){
+		/* a bar that isn't listening is the desktop */
+		if(b & 4)
+			menuup(x, y, 4, 1);
+		else if(b & 7)
+			state = Swait;
 		return;
 	}
 	if(b & 24){
@@ -413,6 +430,12 @@ press(int x, int y, int b)
 		if(w != nil && !w->graphic && recthas(rectat(in.x0, in.y0, Scroll, in.y1 - in.y0), x, y)){
 			bar(w, y, b);
 			state = Swait;
+			return;
+		}
+		if(w != nil && !w->graphic && recthas(in, x, y)){
+			wintop(w);
+			wincurrent(w);
+			menuup(x, y, 4, 0);
 			return;
 		}
 		menuup(x, y, 4, 1);
@@ -435,14 +458,27 @@ press(int x, int y, int b)
 		state = Swait;
 		return;
 	}
+	if(recthas(closebox(w), x, y)){
+		target = w;
+		state = Sclose;
+		return;
+	}
 	if(w != current || stack[nstack-1] != w){
 		wintop(w);
 		wincurrent(w);
 	}
 	if(!recthas(in, x, y)){
-		if(y >= w->r.y0 + Border && y < in.y0 && x >= in.x0 && x < in.x1)
+		if(y >= w->r.y0 + Border && y < in.y0 && x >= in.x0 && x < in.x1){
+			if(w == titlewin && msec() - titlems < Doubleclick){
+				titlewin = nil;
+				winplace(w, w->placed == Pmax ? Pnone : Pmax);
+				state = Swait;
+				return;
+			}
+			titlewin = w;
+			titlems = msec();
 			startmove(w, x, y);
-		else
+		}else
 			startresize(w, x, y);
 		return;
 	}
@@ -525,6 +561,10 @@ mouseevent(int x, int y, int b)
 			showoutline(between(ox, oy, x, y));
 		break;
 	case Smoving:
+		if(x - ox != target->r.x0 || y - oy != target->r.y0){
+			target->placed = Pnone;
+			titlewin = nil;
+		}
 		winmove(target, x - ox, y - oy);
 		if(!(b & 7))
 			idle();
@@ -537,6 +577,7 @@ mouseevent(int x, int y, int b)
 		}
 		w = target;
 		idle();
+		w->placed = Pnone;
 		if(winresize(w, r.x1 - r.x0 - 2*Border, r.y1 - r.y0 - 2*Border - Title) == 0)
 			winmove(w, r.x0, r.y0);
 		break;
@@ -559,6 +600,14 @@ mouseevent(int x, int y, int b)
 		if(b == 0)
 			idle();
 		break;
+	case Sclose:
+		if(!(b & 7)){
+			w = target;
+			idle();
+			if(recthas(closebox(w), x, y))
+				windelete(w);
+		}
+		break;
 	case Swait:
 		if(!(b & 7)){
 			if(target != nil && pickfor == -1){
@@ -571,16 +620,101 @@ mouseevent(int x, int y, int b)
 	}
 }
 
-/* the next window, from the bottom of the stack, is on top and current */
+static void
+showtop(Window *w)
+{
+	winhide(w, 0);
+	wintop(w);
+	wincurrent(w);
+}
+
+/* the next window, from the bottom of the stack (a hidden one too), is shown, on top and current */
 static void
 nextwindow(void)
 {
 	for(int i = 0; i < nstack; i++)
-		if(!stack[i]->hidden && stack[i] != current){
-			wincurrent(stack[i]);
-			wintop(stack[i]);
+		if(!stack[i]->dock && stack[i] != current){
+			showtop(stack[i]);
 			return;
 		}
+}
+
+/* and back: the current one to the bottom, and the one on top is current */
+static void
+prevwindow(void)
+{
+	Window *w;
+
+	for(int i = nstack-1; i >= 0; i--)
+		if(!stack[i]->dock && stack[i] != current){
+			w = stack[i];
+			if(current != nil)
+				winbottom(current);
+			showtop(w);
+			return;
+		}
+}
+
+/* Super and a key: Lantern's */
+static void
+superkey(Rune k)
+{
+	Window *w;
+
+	w = current;
+	if(k == '\n'){
+		winnew(rect(0, 0, 0, 0), nil, 0);
+		return;
+	}
+	if(k == '\t'){
+		if(kmods & Mshift)
+			prevwindow();
+		else
+			nextwindow();
+		return;
+	}
+	if(w == nil)
+		return;
+	switch(k){
+	case 'q':
+	case 'Q':
+		windelete(w);
+		break;
+	case 'h':
+	case 'H':
+		winhide(w, 1);
+		break;
+	case 'c':
+	case 'C':
+		if(!w->graphic)
+			textsnarf(w);
+		break;
+	case 'x':
+	case 'X':
+		if(!w->graphic)
+			textcut(w);
+		break;
+	case 'v':
+	case 'V':
+		if(!w->graphic)
+			textpaste(w);
+		break;
+	case Kup:
+		winplace(w, w->placed == Pmax ? Pnone : Pmax);
+		break;
+	case Kleft:
+		winplace(w, Pleft);
+		break;
+	case Kright:
+		winplace(w, Pright);
+		break;
+	case Kdown:
+		if(w->placed != Pnone)
+			winplace(w, Pnone);
+		else
+			winhide(w, 1);
+		break;
+	}
 }
 
 void
@@ -591,16 +725,8 @@ kbdevent(char *line)
 
 	iskey = kbdline(line, &kmods, &ev);
 	if(iskey && (kmods & Msuper)){
-		if(!ev.down)
-			return;
-		if(ev.key == '\n')
-			winnew(rect(0, 0, 0, 0), nil, 0);
-		else if(ev.key == '\t')
-			nextwindow();
-		else if(ev.key == 'q' || ev.key == 'Q'){
-			if(current != nil)
-				windelete(current);
-		}
+		if(ev.down)
+			superkey(ev.key);
 		return;
 	}
 	if(iskey && ev.down && ev.key == Kesc && (state == Ssweep || state == Ssweeping || state == Spick || state == Sresizing)){

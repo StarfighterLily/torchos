@@ -9,11 +9,13 @@ Torch: light it and see.
 % while(! test -e /n/lantern/1/text) sleep 0.1; upto 1 first
 % ls /n/lantern; ls /n/lantern/1; cat /n/lantern/1/ctl
 1/
+ctl
 kbd
 mouse
 new
 snarf
 stat
+wait
 ctl
 image
 label
@@ -65,6 +67,7 @@ current
 % key h i; echo d enter >/n/lantern/kbd; upto 2 hi; text 2 | cat >/tmp/t; tail=`{wc -l /tmp/t}; echo $tail(1)
 13
 % replay /n/lantern
+BAD /n/lantern/ctl: open to write: permission denied
 /n/lantern/N/ctl
 % echo help >/n/lantern/2/ctl; cat /n/lantern/2/ctl
 size w h
@@ -75,6 +78,12 @@ shown
 current
 top
 bottom
+max
+left
+right
+restore
+dock top|bottom|none [h]
+attention
 flush x y w h
 delete
 % # what's refused
@@ -110,11 +119,13 @@ shown
 current
 1/
 2/
+ctl
 kbd
 mouse
 new
 snarf
 stat
+wait
 % # programs that draw: their pixels, and what happens to them
 % n=4 new -r 600 60 300 300 clock -t 36610
 % echo size 200 250 >/n/lantern/4/ctl; echo move 700 10 >/n/lantern/4/ctl
@@ -208,11 +219,13 @@ done
 % fn mouse { echo m $* >/n/lantern/mouse }
 % mouse 900 100 4; mouse 900 166 4; mouse 900 166 0; mouse 400 250 1; mouse 400 250 0; sleep 0.3; ls /n/lantern
 1/
+ctl
 kbd
 mouse
 new
 snarf
 stat
+wait
 % # another Lantern can't have the screen
 % lantern
 lantern: the screen: file in use

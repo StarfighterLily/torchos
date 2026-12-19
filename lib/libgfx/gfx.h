@@ -97,6 +97,7 @@ enum {
 	Emouse,
 	Eresize,		/* w->img is another image: draw it all */
 	Egone,			/* deleted: there will be nothing more */
+	Ewake,			/* winwake was called */
 };
 
 /* keys that aren't characters: the console's (cons(3)) */
@@ -136,6 +137,7 @@ Win*	winopen(char *label, int w, int h);	/* w and h 0: the size it is */
 void	winflush(Win*, Rect);			/* show what's been drawn there */
 int	winevent(Win*, Event*, long ms);	/* 1, or 0 if ms went by first; -1 waits for ever */
 void	winsize(Win*, int w, int h);		/* ask to be; an Eresize follows */
+void	winwake(Win*);				/* an Ewake for winevent: from a process sharing the memory, reading something else */
 void	winclose(Win*);
 
 /* kbd's lines (cons(3)) as keys: the modifiers are kept in *mods, as bits */

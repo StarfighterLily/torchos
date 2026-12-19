@@ -1,0 +1,4 @@
+# What Lantern runs when it is started with no command and /adm/lantern is empty (lantern(1)):
+# the bar across the top, and a shell. Copy it to /adm/lantern to change it.
+window -dock top bar
+window

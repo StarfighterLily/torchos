@@ -1,0 +1,95 @@
+# wm_modern: Lantern for anyone who has used a desktop (docs/lantern-modernization.md, stages 1 to 3): the bar and a
+# shell from /lib/lantern/start; /n/lantern/ctl; copy and paste by Super and by the right button; a window maximized,
+# halved, put back and hidden by Super, by ctl and by a double click on its title; the previous window; the close box;
+# attention; the bar's buttons; docking; /n/lantern/wait, two readers and one that overflows; tile; and Lantern
+# ending with its last window that isn't docked. Everything by /n/lantern, so it runs wherever Torch does.
+qemu@arm64: -device virtio-gpu-pci
+cmdline: root=rom nonet
+timeout: 240
+---
+echo mode 1024 768 32 >/dev/fbctl
+fn upto { while(! ~ $2 `{cat /n/lantern/$1/text}) sleep 0.1 }
+fn super { { echo d lsuper; for(k) { if(~ $k ?) echo d $k $k; if not echo d $k; echo u $k }; echo u lsuper } >/n/lantern/kbd }
+fn mouse { echo m $* >/n/lantern/mouse }
+fn state { for(w in /n/lantern/[0-9]*) echo $w `{awk '/^(size|move|shown|hidden|current|max|dock|attention)/' $w/ctl} }
+lantern &
+while(! test -e /n/lantern/2/text) sleep 0.1; upto 2 '%'
+ls /n/lantern
+cat /n/lantern/ctl
+state
+# what happens from here on, for the end
+cat /n/lantern/wait >/tmp/wait &
+watcher=$apid; sleep 1
+echo new -r 300 300 400 200 'echo three; cat' >/n/lantern/new; upto 3 three
+\p
+\shot start
+# copy by Super, and the right button in the text: its menu's Send, then Super+V
+mouse 320 331 1; mouse 360 331 1; mouse 360 331 0; super c; cat /n/lantern/snarf; echo
+mouse 330 340 4; mouse 330 406 4; mouse 330 406 0; sleep 1
+super v; echo d enter >/n/lantern/kbd; sleep 0.5; cat /n/lantern/3/text
+mouse 320 331 1; mouse 352 331 1; mouse 352 331 0; mouse 330 340 4; mouse 330 386 4; mouse 330 386 0; cat /n/lantern/snarf; echo
+# maximized, back, halves, back, hidden
+super up; state
+super up; state
+super left; echo current >/n/lantern/2/ctl; super right; state
+\p
+\shot halves
+super down; state
+super down; state
+super tab; state
+{ echo d lsuper; echo d lshift; echo d tab; echo u tab; echo u lshift; echo u lsuper } >/n/lantern/kbd; state
+super h; state
+echo shown >/n/lantern/3/ctl; echo current >/n/lantern/3/ctl; echo top >/n/lantern/3/ctl
+# by the files, and a double click on a title
+echo max >/n/lantern/3/ctl; echo right >/n/lantern/3/ctl; echo restore >/n/lantern/3/ctl; state
+mouse 400 312 1; mouse 400 312 0; mouse 400 312 1; mouse 400 312 0; state
+mouse 400 36 1; mouse 400 36 0; mouse 400 36 1; mouse 400 36 0; state
+# attention, till it's current; the bar's New, and a window's button
+echo attention >/n/lantern/2/ctl; state
+\p
+\shot attention
+echo current >/n/lantern/2/ctl; state
+mouse 10 12 1; mouse 10 12 0; while(! test -e /n/lantern/4/text) sleep 0.1; upto 4 '%'; state
+mouse 70 12 1; mouse 70 12 0; sleep 0.5; state
+mouse 70 12 1; mouse 70 12 0; sleep 0.5; state
+# docked at the bottom, and back; what's refused
+echo dock bottom 40 >/n/lantern/4/ctl; cat /n/lantern/ctl; state
+echo max >/n/lantern/3/ctl; cat /n/lantern/3/ctl
+\p
+\shot docked
+echo dock none >/n/lantern/4/ctl; cat /n/lantern/ctl; state
+echo dock left >/n/lantern/4/ctl
+echo dock top 0 >/n/lantern/4/ctl
+echo move 5 5 >/n/lantern/1/ctl
+echo help >/n/lantern/3/ctl; cat /n/lantern/3/ctl
+echo restore >/n/lantern/3/ctl
+# the close box: let go elsewhere and nothing happens
+echo top >/n/lantern/3/ctl
+mouse 695 313 1; mouse 600 600 1; mouse 600 600 0; ls /n/lantern
+mouse 695 313 1; mouse 695 313 0; ls /n/lantern
+kill $watcher; cat /tmp/wait
+# two readers, each with its own lines; one let fall behind is told overflow
+{ while(! test -e /tmp/go) sleep 0.2; read; echo label three >/n/lantern/2/ctl; read } </n/lantern/wait >/tmp/o &
+reader=$apid; sleep 1
+cat /n/lantern/wait >/tmp/two &
+two=$apid; sleep 1
+echo label one >/n/lantern/2/ctl
+awk 'BEGIN { for(i = 0; i < 300; i++) { print "move", i, 100; fflush() } }' >/n/lantern/2/ctl
+echo label two >/n/lantern/2/ctl
+touch /tmp/go; wait $reader; sleep 1; cat /tmp/o; kill $two; awk 'NR == 1 || NR >= 300' /tmp/two; wc -l </tmp/two
+# tile: one large on the left, the rest on the right; one moved by hand is left; Super+Up puts it back
+echo shown >/n/lantern/2/ctl; echo new -r 10 300 200 100 cat >/n/lantern/new; echo new -r 50 300 200 100 cat >/n/lantern/new
+while(! test -e /n/lantern/6/text) sleep 0.1
+tile &
+tiler=$apid; sleep 2; state
+echo move 300 300 >/n/lantern/5/ctl; sleep 1; state
+echo current >/n/lantern/5/ctl; super up; sleep 1; state
+echo hidden >/n/lantern/2/ctl; sleep 1; state
+\p
+\shot tiled
+kill $tiler
+# the last that isn't docked: Lantern ends, and the bar with it
+for(w in 6 5 4) echo delete >/n/lantern/$w/ctl
+ls /n/lantern; echo delete >/n/lantern/2/ctl
+while(test -e /srv/lantern) sleep 0.1; sleep 0.5; ls /n/lantern; ps | awk '/bar|lantern|tile/' | wc -l
+exit

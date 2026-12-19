@@ -15,7 +15,7 @@ for(i in 1 2 3 4 5 6 7) { echo; echo; echo; echo; echo; echo; echo $i }
 echo mode 1024 768 32 >/dev/fbctl; echo blank >/dev/fbctl; echo unblank >/dev/fbctl; echo flush 1 2 3 >/dev/fbctl
 \p
 \shot console
-prompt=('; ' ' ') lantern &
+echo window >/tmp/start; prompt=('; ' ' ') lantern -i /tmp/start &
 while(! test -e /n/lantern/1/text) sleep 0.1; while(! ~ ';' `{cat /n/lantern/1/text}) sleep 0.1
 \p
 \K e c h o spc v i r t i o spc up up h o m e kp_1 f1 end ret

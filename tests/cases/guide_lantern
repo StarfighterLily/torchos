@@ -9,20 +9,15 @@ timeout: 180
 echo mode 1024 768 32 >/dev/fbctl
 fn upto { while(! ~ $2 `{cat /n/lantern/$1/text}) sleep 0.1 }
 lantern &
-while(! test -e /n/lantern/1/text) sleep 0.1; upto 1 '%'
+while(! test -e /n/lantern/2/text) sleep 0.1; upto 2 '%'
 ls /n/lantern
 echo new -r 708 16 290 290 clock -t 1797329400 >/n/lantern/new
 echo new -r 16 476 640 250 'echo hello from window 3; cat /dev/win/ctl; cat' >/n/lantern/new
-while(! test -e /n/lantern/3/text) sleep 0.1; upto 3 current
-cat /n/lantern/3/text
-echo label notes >/n/lantern/3/ctl
-cat /n/lantern/3/label; echo
-cat /n/lantern/3/ctl
+while(! test -e /n/lantern/4/text) sleep 0.1; upto 4 current
+cat /n/lantern/4/text
+echo label notes >/n/lantern/4/ctl
+cat /n/lantern/4/label; echo
+cat /n/lantern/4/ctl
 \p
 \w1000;
 \shot desk
-echo delete >/n/lantern/2/ctl
-ls /n/lantern
-echo delete >/n/lantern/3/ctl; echo delete >/n/lantern/1/ctl
-while(test -e /srv/lantern) sleep 0.1
-exit

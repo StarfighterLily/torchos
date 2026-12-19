@@ -7,7 +7,7 @@
 
 /*
  * Lantern's files (lantern(4)). Attached with no name the tree is
- * /n/lantern's: new, snarf, kbd, mouse and stat, and a directory for each window.
+ * /n/lantern's: ctl, new, snarf, kbd, mouse, stat and wait, and a directory for each window.
  * Attached with a window's number it's what that window's programs have
  * bound over /dev: cons, consctl, kbd, mouse, snarf, and win, the window's
  * own directory.
@@ -20,11 +20,13 @@
 enum {
 	/* the root's */
 	Qroot,
+	Qrctl,
 	Qnew,
 	Qrsnarf,
 	Qrkbd,
 	Qrmouse,
 	Qstat,
+	Qrwait,
 
 	/* a window's root, and what's in it */
 	Qwroot,
@@ -51,11 +53,13 @@ struct Ent {
 };
 
 static Ent rootents[] = {
+	{"ctl",		Qrctl,		0400},
 	{"kbd",		Qrkbd,		0200},
 	{"mouse",	Qrmouse,	0200},
 	{"new",		Qnew,		0600},
 	{"snarf",	Qrsnarf,	0600},
 	{"stat",	Qstat,		0400},
+	{"wait",	Qrwait,		0400},
 };
 
 static Ent wrootents[] = {
@@ -75,6 +79,27 @@ static Ent winents[] = {
 	{"wait",	Qwait,		0400},
 };
 
+enum {
+	Maxwatch	= 16,		/* opens of /n/lantern/wait at once */
+	Nwatchq		= 4096,
+	Defdock		= 24,		/* a window made docked, when it isn't told how high */
+};
+
+/*
+ * An open of /n/lantern/wait: every window's changes since, each line led
+ * by the window's number, till they're read. One that's let too many wait
+ * is told overflow, and nothing more till it has read that.
+ */
+typedef struct Watch Watch;
+struct Watch {
+	char	q[Nwatchq];
+	int	n;
+	int	over;
+	Rq	r;
+};
+
+static Watch *watches[Maxwatch];
+
 /* a fid's: where it is, and what it's been told */
 typedef struct Aux Aux;
 struct Aux {
@@ -85,6 +110,7 @@ struct Aux {
 	char	*in;		/* what's been written, until it's closed: snarf */
 	long	nin;
 	int	made;		/* new: the number of the window made */
+	Watch	*watch;		/* /n/lantern/wait, open */
 };
 
 static char owner[] = "torch";
@@ -149,6 +175,52 @@ unqueue(Rq *q, Req *r)
 			return 1;
 		}
 	return 0;
+}
+
+/* the whole lines that fit in the oldest read */
+static void
+watchread(Watch *wa)
+{
+	Req *r;
+	int n;
+
+	while(wa->r.first != nil && wa->n > 0){
+		r = wa->r.first;
+		n = wa->n;
+		if(n > (int)r->ifcall.count){
+			for(n = r->ifcall.count; n > 0 && wa->q[n-1] != '\n'; n--)
+				;
+			if(n == 0)
+				n = r->ifcall.count;
+		}
+		reply(&wa->r, wa->q, n);
+		memmove(wa->q, wa->q + n, wa->n - n);
+		wa->n -= n;
+		if(wa->n == 0)
+			wa->over = 0;
+	}
+}
+
+void
+watchsay(int id, char *change)
+{
+	char line[160];
+	Watch *wa;
+	int n;
+
+	n = snprint(line, sizeof line, "%d %s", id, change);
+	for(int i = 0; i < Maxwatch; i++){
+		if((wa = watches[i]) == nil || wa->over)
+			continue;
+		if(wa->n + n > Nwatchq - 16){
+			wa->n = snprint(wa->q, sizeof wa->q, "overflow\n");
+			wa->over = 1;
+		}else{
+			memmove(wa->q + wa->n, line, n);
+			wa->n += n;
+		}
+		watchread(wa);
+	}
 }
 
 void
@@ -301,6 +373,8 @@ closed(Window *w, int q)
 	case Qwait:
 		w->nwait--;
 		break;
+	case Qrwait:
+		break;
 	case Qimage:
 		if(--w->nimage == 0 && !w->gone)
 			wintext(w);
@@ -334,6 +408,12 @@ fsdestroyfid(Fid *fid)
 	if((a = fid->aux) == nil)
 		return;
 	q = QTYPE(fid->qid.path);
+	if(a->watch != nil){
+		for(int i = 0; i < Maxwatch; i++)
+			if(watches[i] == a->watch)
+				watches[i] = nil;
+		free(a->watch);
+	}
 	if(fid->omode != -1){
 		if(a->w != nil)
 			closed(a->w, q);
@@ -411,6 +491,17 @@ fsopen(Req *r)
 	case Qwait:
 		w->nwait++;
 		w->changes[0] = 0;	/* from now on */
+		break;
+	case Qrwait:
+		for(int i = 0; i < Maxwatch; i++)
+			if(watches[i] == nil){
+				a->watch = watches[i] = emalloc9p(sizeof *a->watch);
+				break;
+			}
+		if(a->watch == nil){
+			respond(r, "too many reading wait");
+			return;
+		}
 		break;
 	case Qsnarf:
 	case Qrsnarf:
@@ -526,10 +617,23 @@ ctltext(Window *w)
 
 	if(w->help){
 		w->help = 0;
-		return smprint("size w h\nmove x y\nlabel text\nhidden\nshown\ncurrent\ntop\nbottom\nflush x y w h\ndelete\n");
+		return smprint("size w h\nmove x y\nlabel text\nhidden\nshown\ncurrent\ntop\nbottom\n"
+			"max\nleft\nright\nrestore\ndock top|bottom|none [h]\nattention\nflush x y w h\ndelete\n");
 	}
-	return smprint("size %d %d\nmove %d %d\nlabel %s\n%s\n%s", w->w, w->h, w->r.x0, w->r.y0,
-		quoted(w->label, q, q + sizeof q), w->hidden ? "hidden" : "shown", w == current ? "current\n" : "");
+	return smprint("size %d %d\nmove %d %d\nlabel %s\n%s\n%s%s%s%s", w->w, w->h, w->r.x0, w->r.y0,
+		quoted(w->label, q, q + sizeof q), w->hidden ? "hidden" : "shown", w == current ? "current\n" : "",
+		w->placed == Pmax ? "max\n" : "", w->dock == Dtop ? "dock top\n" : w->dock == Dbottom ? "dock bottom\n" : "",
+		w->attention ? "attention\n" : "");
+}
+
+static char*
+rootctltext(void)
+{
+	Rect f;
+
+	f = freerect();
+	return smprint("screen %d %d\nfree %d %d %d %d\nframe %d %d\nscale %d\n", scr->w, scr->h,
+		f.x0, f.y0, f.x1 - f.x0, f.y1 - f.y0, Border, Title, scale);
 }
 
 static char*
@@ -561,6 +665,9 @@ maketext(Aux *a, int q)
 	switch(q){
 	case Qctl:
 		a->text = ctltext(w);
+		break;
+	case Qrctl:
+		a->text = rootctltext();
 		break;
 	case Qlabel:
 		a->text = smprint("%s", w->label);
@@ -641,6 +748,10 @@ fsread(Req *r)
 		queuereq(&w->waitr, r);
 		waitread(w);
 		return;
+	case Qrwait:
+		queuereq(&a->watch->r, r);
+		watchread(a->watch);
+		return;
 	}
 	if((r->ifcall.offset == 0 || a->text == nil) && (e = maketext(a, q)) != nil){
 		respond(r, e);
@@ -664,6 +775,18 @@ num(char *s, int *v)
 	return 1;
 }
 
+static int
+dockedge(char *s)
+{
+	if(strcmp(s, "top") == 0)
+		return Dtop;
+	if(strcmp(s, "bottom") == 0)
+		return Dbottom;
+	if(strcmp(s, "none") == 0)
+		return Dnone;
+	return -1;
+}
+
 static char*
 ctlcmd(Window *w, int nf, char **f)
 {
@@ -677,6 +800,18 @@ ctlcmd(Window *w, int nf, char **f)
 		setlabel(w, f[1]);
 		return nil;
 	}
+	if(strcmp(f[0], "dock") == 0 && (nf == 2 || nf == 3)){
+		if((v[0] = dockedge(f[1])) < 0)
+			return "bad edge";
+		v[1] = 0;
+		if(nf == 3 && (!num(f[2], &v[1]) || v[1] <= 0))
+			return "bad height";
+		if(windock(w, v[0], v[1]) < 0){
+			snprint(err, sizeof err, "%r");
+			return err;
+		}
+		return nil;
+	}
 	for(int i = 1; i < nf && i <= 4; i++)
 		if(!num(f[i], &v[i-1])){
 			snprint(err, sizeof err, "not a number: %s", f[i]);
@@ -685,12 +820,26 @@ ctlcmd(Window *w, int nf, char **f)
 	if(strcmp(f[0], "size") == 0 && nf == 3){
 		if(v[0] <= 0 || v[1] <= 0)
 			return "bad size";
+		w->placed = Pnone;
 		if(winresize(w, v[0], v[1]) < 0){
 			snprint(err, sizeof err, "%r");
 			return err;
 		}
-	}else if(strcmp(f[0], "move") == 0 && nf == 3)
+	}else if(strcmp(f[0], "move") == 0 && nf == 3){
+		if(w->dock)
+			return "window is docked";
+		w->placed = Pnone;
 		winmove(w, v[0], v[1]);
+	}else if(strcmp(f[0], "max") == 0 && nf == 1)
+		winplace(w, Pmax);
+	else if(strcmp(f[0], "left") == 0 && nf == 1)
+		winplace(w, Pleft);
+	else if(strcmp(f[0], "right") == 0 && nf == 1)
+		winplace(w, Pright);
+	else if(strcmp(f[0], "restore") == 0 && nf == 1)
+		winplace(w, Pnone);
+	else if(strcmp(f[0], "attention") == 0 && nf == 1)
+		winattention(w);
 	else if(strcmp(f[0], "hidden") == 0 && nf == 1)
 		winhide(w, 1);
 	else if(strcmp(f[0], "shown") == 0 && nf == 1)
@@ -742,8 +891,8 @@ consctlcmd(Window *w, int nf, char **f)
 }
 
 /*
- * new [-hide] [-r x y w h] [command]: the command is the rest of the line,
- * for rc -c.
+ * new [-hide] [-dock top|bottom] [-r x y w h] [command]: the command is
+ * the rest of the line, for rc -c.
  */
 static char*
 newcmd(Aux *a, char *line)
@@ -752,7 +901,7 @@ newcmd(Aux *a, char *line)
 	char *p;
 	Window *w;
 	Rect r;
-	int v[4], hide, i;
+	int v[4], hide, dock, i;
 
 	p = line;
 	while(*p == ' ' || *p == '\t')
@@ -764,12 +913,25 @@ newcmd(Aux *a, char *line)
 	p += 3;
 	r = rect(0, 0, 0, 0);
 	hide = 0;
+	dock = Dnone;
 	for(;;){
 		while(*p == ' ' || *p == '\t')
 			p++;
 		if(strncmp(p, "-hide", 5) == 0 && (p[5] == 0 || p[5] == ' ')){
 			hide = 1;
 			p += 5;
+			continue;
+		}
+		if(strncmp(p, "-dock ", 6) == 0){
+			p += 6;
+			if(strncmp(p, "top", 3) == 0 && (p[3] == 0 || p[3] == ' ')){
+				dock = Dtop;
+				p += 3;
+			}else if(strncmp(p, "bottom", 6) == 0 && (p[6] == 0 || p[6] == ' ')){
+				dock = Dbottom;
+				p += 6;
+			}else
+				return "bad edge";
 			continue;
 		}
 		if(strncmp(p, "-r ", 3) != 0)
@@ -789,6 +951,8 @@ newcmd(Aux *a, char *line)
 		return err;
 	}
 	a->made = w->id;
+	if(dock != Dnone)
+		windock(w, dock, rectempty(r) ? Defdock*scale : r.y1 - r.y0);
 	return nil;
 }
 
@@ -927,6 +1091,10 @@ fsflush(Req *r)
 
 	o = r->oldreq;
 	a = o->fid != nil ? o->fid->aux : nil;
+	if(a != nil && a->watch != nil && unqueue(&a->watch->r, o)){
+		respond(o, "interrupted");
+		return;
+	}
 	if(a == nil || (w = a->w) == nil)
 		return;
 	if(unqueue(&w->consr, o) || unqueue(&w->kbdr, o) || unqueue(&w->mouser, o) || unqueue(&w->waitr, o))

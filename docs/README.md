@@ -28,6 +28,7 @@ corrected as the work proves it wrong.
 | Getting it onto the old laptop and the phone | [bringup.md](bringup.md) |
 | Building, running in QEMU and VirtualBox, testing | [build.md](build.md) |
 | What gets built in what order | [roadmap.md](roadmap.md) |
+| Lantern's modernization plan and rationale | [lantern-modernization.md](lantern-modernization.md) |
 
 `../original docs/` holds Flare's documents: `os.md` (Torch on Flare's plan and history, M0–M12 and hardening),
 `kernel.md` (its reference), `torch-guide.md` (its user guide), `hardware.md`, `ember.md`, `storage.md`, `todo.md`.

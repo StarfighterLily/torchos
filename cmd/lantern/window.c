@@ -7,8 +7,14 @@
 
 /*
  * The windows: where they are, which is on top and which is current, and
- * what programs read from them.
+ * what programs read from them. A docked window (a bar) has no frame: it's
+ * across the screen at an edge, above the others, and never current; the
+ * rest of the screen, freerect, is where the others are put.
  */
+
+enum {
+	Mindock	= 8,		/* a docked window's least height */
+};
 
 Window *stack[Maxwin];
 int nstack;
@@ -27,7 +33,58 @@ frame(int x, int y, int w, int h)
 Rect
 inside(Window *w)
 {
+	if(w->dock)
+		return w->r;
 	return rectat(w->r.x0 + Border, w->r.y0 + Border + Title, w->w, w->h);
+}
+
+/* the window, frame and all, with its corner there */
+static Rect
+outer(Window *w, int x, int y)
+{
+	if(w->dock)
+		return rectat(x, y, w->w, w->h);
+	return frame(x, y, w->w, w->h);
+}
+
+Rect
+closebox(Window *w)
+{
+	int n;
+
+	if(w->dock)
+		return rect(0, 0, 0, 0);
+	n = Title - 8*scale;
+	return rectat(w->r.x1 - (Border + Title + n)/2, w->r.y0 + (Border + Title - n)/2, n, n);
+}
+
+int
+undocked(void)
+{
+	int n;
+
+	n = 0;
+	for(int i = 0; i < nstack; i++)
+		n += !stack[i]->dock;
+	return n;
+}
+
+Rect
+freerect(void)
+{
+	Rect r;
+
+	r = imgrect(scr);
+	for(int i = 0; i < nstack; i++)
+		if(stack[i]->dock && !stack[i]->hidden){
+			if(stack[i]->dock == Dtop)
+				r.y0 += stack[i]->h;
+			else
+				r.y1 -= stack[i]->h;
+		}
+	if(r.y1 - r.y0 < Minh + 2*Border + Title)
+		r = imgrect(scr);	/* docked windows can't have it all */
+	return r;
 }
 
 Window*
@@ -60,7 +117,7 @@ place(Window *w)
 void
 winchanged(Window *w, const char *fmt, ...)
 {
-	char buf[64];
+	char buf[128];
 	va_list a;
 	int n, k;
 
@@ -74,6 +131,8 @@ winchanged(Window *w, const char *fmt, ...)
 		w->changes[0] = 0;
 	strecpy(w->changes + strlen(w->changes), w->changes + sizeof w->changes, buf);
 	waitread(w);
+	if(w->told)
+		watchsay(w->id, buf);
 }
 
 void
@@ -81,7 +140,7 @@ wincurrent(Window *w)
 {
 	Window *old;
 
-	if(w == current)
+	if(w == current || (w != nil && w->dock))
 		return;
 	old = current;
 	current = w;
@@ -90,22 +149,40 @@ wincurrent(Window *w)
 		textdamage(&old->t);
 	}
 	if(w != nil){
+		w->attention = 0;
 		damage(w->r);
 		textdamage(&w->t);
+		winchanged(w, "current\n");
 	}
 	wakepaint();
 }
 
+/* a program in it would be looked at: said in its title till it's current */
+void
+winattention(Window *w)
+{
+	if(w == current || w->dock || w->attention)
+		return;
+	w->attention = 1;
+	damage(w->r);
+	winchanged(w, "attention\n");
+}
+
+/* on top, but under the docked windows, which keep the order they were docked in */
 void
 wintop(Window *w)
 {
-	int i;
+	int i, top;
 
 	i = place(w);
-	if(i < 0 || i == nstack-1)
+	if(i < 0 || w->dock)
 		return;
-	memmove(&stack[i], &stack[i+1], (nstack - 1 - i) * sizeof stack[0]);
-	stack[nstack-1] = w;
+	for(top = nstack-1; top > i && stack[top]->dock; top--)
+		;
+	if(i == top)
+		return;
+	memmove(&stack[i], &stack[i+1], (top - i) * sizeof stack[0]);
+	stack[top] = w;
 	damage(w->r);
 }
 
@@ -127,11 +204,45 @@ static void
 another(void)
 {
 	for(int i = nstack-1; i >= 0; i--)
-		if(!stack[i]->hidden){
+		if(!stack[i]->hidden && !stack[i]->dock){
 			wincurrent(stack[i]);
 			return;
 		}
 	wincurrent(nil);
+}
+
+/* where the docked windows are, and what's placed in what's left, again */
+static void
+relayout(void)
+{
+	Window *w;
+	Rect r;
+	int top, bottom, y;
+
+	top = 0;
+	bottom = scr->h;
+	for(int i = 0; i < nstack; i++){
+		w = stack[i];
+		if(!w->dock || w->hidden)
+			continue;
+		if(w->dock == Dtop){
+			y = top;
+			top += w->h;
+		}else{
+			bottom -= w->h;
+			y = bottom;
+		}
+		r = outer(w, 0, y);
+		if(memcmp(&r, &w->r, sizeof r) == 0)
+			continue;
+		damage(w->r);
+		w->r = r;
+		damage(w->r);
+		winchanged(w, "move %d %d\n", r.x0, r.y0);
+	}
+	for(int i = 0; i < nstack; i++)
+		if(stack[i]->placed != Pnone)
+			winplace(stack[i], stack[i]->placed);
 }
 
 void
@@ -142,6 +253,8 @@ winhide(Window *w, int hide)
 	w->hidden = hide;
 	damage(w->r);
 	winchanged(w, hide ? "hidden\n" : "shown\n");
+	if(w->dock)
+		relayout();
 	if(hide && current == w){
 		inputgone(w);
 		another();
@@ -152,7 +265,7 @@ winhide(Window *w, int hide)
 void
 winmove(Window *w, int x, int y)
 {
-	if(x == w->r.x0 && y == w->r.y0)
+	if(w->dock || (x == w->r.x0 && y == w->r.y0))
 		return;
 	if(!w->hidden)
 		damage(w->r);
@@ -243,9 +356,17 @@ winresize(Window *w, int width, int height)
 {
 	Image *m;
 
+	if(w->dock){
+		/* across the screen, and no more than half of it high */
+		width = scr->w;
+		if(height < Mindock)
+			height = Mindock;
+		if(height > scr->h / 2)
+			height = scr->h / 2;
+	}
 	if(width < Minw)
 		width = Minw;
-	if(height < Minh)
+	if(height < Minh && !w->dock)
 		height = Minh;
 	if(width > Maxside || height > Maxside){
 		werrstr("window too big");
@@ -267,10 +388,100 @@ winresize(Window *w, int width, int height)
 	damage(w->r);
 	w->w = width;
 	w->h = height;
-	w->r = frame(w->r.x0, w->r.y0, width, height);
+	w->r = outer(w, w->r.x0, w->r.y0);
 	damage(w->r);
 	textsize(w);
 	winchanged(w, "resize %d %d\n", width, height);
+	if(w->dock)
+		relayout();
+	return 0;
+}
+
+/* the whole of freerect, or its left or right half; or where it was before */
+void
+winplace(Window *w, int how)
+{
+	Rect f, r;
+	int was;
+
+	if(w->dock || (how == Pnone && w->placed == Pnone))
+		return;
+	if(how == Pnone){
+		r = w->before;
+		w->placed = Pnone;
+		winresize(w, r.x1 - r.x0 - 2*Border, r.y1 - r.y0 - 2*Border - Title);
+		winmove(w, r.x0, r.y0);
+		winchanged(w, "restore\n");
+		return;
+	}
+	if(w->placed == Pnone)
+		w->before = w->r;
+	f = freerect();
+	if(how == Pleft)
+		f.x1 = f.x0 + (f.x1 - f.x0) / 2;
+	else if(how == Pright)
+		f.x0 += (f.x1 - f.x0) / 2;
+	was = w->placed;
+	w->placed = how;
+	winresize(w, f.x1 - f.x0 - 2*Border, f.y1 - f.y0 - 2*Border - Title);
+	winmove(w, f.x0, f.y0);
+	if(how == Pmax && was != Pmax)
+		winchanged(w, "max\n");
+}
+
+/*
+ * Kept across the screen at an edge, h high (0: as high as it is), above
+ * the other windows; or not.
+ */
+int
+windock(Window *w, int edge, int h)
+{
+	Rect f;
+	int old, i, width;
+
+	old = w->dock;
+	if(edge == old && (edge == Dnone || h <= 0 || h == w->h))
+		return 0;
+	inputgone(w);
+	winplace(w, Pnone);
+	if(edge == Dnone){
+		/* a frame again, in what's left */
+		damage(w->r);
+		w->dock = Dnone;
+		f = freerect();
+		w->r = frame(f.x0, f.y0, w->w, w->h);
+		width = f.x1 - f.x0 - 2*Border;
+		if(winresize(w, width < w->w ? width : w->w, w->h) < 0)
+			w->r = frame(f.x0, f.y0, w->w, w->h);
+		damage(w->r);
+		textdamage(&w->t);
+		winchanged(w, "dock none\n");
+		relayout();
+		return 0;
+	}
+	if(current == w){
+		current = nil;
+		damage(w->r);
+		another();
+	}
+	damage(w->r);
+	w->dock = edge;
+	if(winresize(w, scr->w, h > 0 ? h : w->h) < 0){
+		w->dock = old;
+		return -1;
+	}
+	w->r = outer(w, 0, 0);
+	if(old == Dnone){
+		/* on top of everything */
+		i = place(w);
+		memmove(&stack[i], &stack[i+1], (nstack - 1 - i) * sizeof stack[0]);
+		stack[nstack-1] = w;
+	}
+	if(w->hidden)
+		winhide(w, 0);
+	textdamage(&w->t);
+	winchanged(w, edge == Dtop ? "dock top\n" : "dock bottom\n");
+	relayout();
 	return 0;
 }
 
@@ -279,44 +490,52 @@ static void
 findplace(int w, int h, int *x, int *y)
 {
 	static int n;
-	int dx, dy;
+	Rect f;
+	int dx, dy, step;
 
-	dx = scr->w - (w + 2*Border);
-	dy = scr->h - (h + 2*Border + Title);
-	*x = dx > 0 ? (16 + 28*n) % (dx + 1) : 0;
-	*y = dy > 0 ? (16 + 28*n) % (dy + 1) : 0;
+	f = freerect();
+	dx = f.x1 - f.x0 - (w + 2*Border);
+	dy = f.y1 - f.y0 - (h + 2*Border + Title);
+	step = (16 + 28*n) * scale;
+	*x = f.x0 + (dx > 0 ? step % (dx + 1) : 0);
+	*y = f.y0 + (dy > 0 ? step % (dy + 1) : 0);
 	n++;
 }
 
 void
 setlabel(Window *w, char *s)
 {
-	char *p;
+	char *p, old[Nlabel];
 
+	strecpy(old, old + sizeof old, w->label);
 	strecpy(w->label, w->label + sizeof w->label, s);
 	for(p = w->label; *p != 0; p++)
 		if((uchar)*p < ' ')
 			*p = ' ';
 	if(!w->hidden)
 		damage(rect(w->r.x0, w->r.y0, w->r.x1, w->r.y0 + Border + Title));
+	if(strcmp(old, w->label) != 0)
+		winchanged(w, "label %s\n", w->label);
 }
 
 Window*
 winnew(Rect r, char *cmd, int hide)
 {
 	Window *w;
-	int x, y;
+	Rect f;
+	int x, y, i;
 
 	if(nstack >= Maxwin || nall >= (int)nelem(all)){
 		werrstr("too many windows");
 		return nil;
 	}
 	if(rectempty(r)){
+		f = freerect();
 		r = rectat(0, 0, Defcols * font->width + Scroll + 2*Pad, Defrows * font->height + 2*Pad);
-		if(r.x1 > scr->w - 2*Border)
-			r.x1 = scr->w - 2*Border;
-		if(r.y1 > scr->h - 2*Border - Title)
-			r.y1 = scr->h - 2*Border - Title;
+		if(r.x1 > f.x1 - f.x0 - 2*Border)
+			r.x1 = f.x1 - f.x0 - 2*Border;
+		if(r.y1 > f.y1 - f.y0 - 2*Border - Title)
+			r.y1 = f.y1 - f.y0 - 2*Border - Title;
 		findplace(r.x1, r.y1, &x, &y);
 		r = rectat(x, y, r.x1, r.y1);
 	}
@@ -342,7 +561,10 @@ winnew(Rect r, char *cmd, int hide)
 		return nil;
 	}
 	setlabel(w, cmd != nil && cmd[0] != 0 ? cmd : "rc");
-	stack[nstack++] = w;
+	/* on top, under the docked windows */
+	for(i = nstack++; i > 0 && stack[i-1]->dock; i--)
+		stack[i] = stack[i-1];
+	stack[i] = w;
 	all[nall++] = w;
 	textsize(w);
 	if(!hide)
@@ -352,6 +574,8 @@ winnew(Rect r, char *cmd, int hide)
 		werrstr("can't start a process");
 		return nil;
 	}
+	w->told = 1;
+	watchsay(w->id, "new\n");
 	if(!hide)
 		wincurrent(w);
 	return w;
@@ -395,6 +619,8 @@ windelete(Window *w)
 		current = nil;
 		another();
 	}
+	if(w->dock)
+		relayout();
 	winchanged(w, "deleted\n");
 	if(w->pid > 0)
 		postnote(PNGROUP, w->pid, "hangup");
@@ -408,8 +634,12 @@ windelete(Window *w)
 		w->seg[0] = 0;
 	}
 	winput(w);
-	if(nstack == 0)
+	if(!quitting && undocked() == 0){
+		/* the last that isn't a bar: Lantern's done, and the bars go too */
 		quitting = 1;
+		while(nstack > 0)
+			windelete(stack[nstack-1]);
+	}
 	wakepaint();
 }
 

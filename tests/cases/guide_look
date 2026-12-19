@@ -12,7 +12,7 @@ cd ..
 pwd
 whatis ls cd
 ls /sys/man
-cat /sys/man/1/sleep
+man 1 sleep
 echo hi >/lib/hello
 echo hi >/tmp/hello; cat /tmp/hello
 whatis grep

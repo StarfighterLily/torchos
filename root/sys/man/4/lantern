@@ -52,16 +52,43 @@ reads as
 .B hidden
 or
 .BR shown ,
-and, if it is,
-.BR current .
+and, if they're so,
+.BR current ,
+.B max
+(maximized),
+.B dock top
+or
+.BR "dock bottom" ,
+and
+.B attention
+(asked for, and not current since).
 It takes these, and
 .BR top ,
 .BR bottom ,
+.B left
+and
+.B right
+(that half of the screen),
+.B restore
+(where it was before
+.BR max ,
+.BR left
+or
+.BR right ),
 .BR delete ,
 .BR help ,
 and
 .BI flush\  "x y w h"\fR,
 for a program that has drawn there. A window is at least 100 by 40.
+.B dock
+.BR top | bottom
+[
+.I h
+] keeps the window across the screen at that edge,
+.I h
+high, with no frame, above the others; it's never current, its program has every click on it, and other windows are kept out of its strip.
+.B dock none
+gives it a frame again.
 .TP
 .B label
 the title alone.
@@ -88,8 +115,14 @@ is closed.
 a read waits for something to happen to the window, and says what:
 .BI resize\  "w h"\fR,
 .BI move\  "x y"\fR,
+.BI label\  text\fR,
+.BR current ,
 .BR hidden ,
 .BR shown ,
+.BR max ,
+.BR restore ,
+.BI dock\  edge\fR,
+.BR attention ,
 .BR deleted .
 After the last, reads give the end of the file.
 .RE
@@ -102,11 +135,38 @@ for each window, what its
 .B win
 is.
 .TP
+.B ctl
+reads as
+.BI screen\  "w h"\fR,
+.BI free\  "x y w h"
+(the screen less what's docked: where maximized windows go),
+.BI frame\  "border title"
+(a frame's width and its title's height, in pixels) and
+.BI scale\  n\fR.
+.TP
+.B wait
+what every window's
+.B wait
+says, each line led by the window's number, and
+.IB n " new"
+when one is made:
+.BR "3 new" ,
+.BR "3 label notes" ,
+.BR "3 deleted" .
+Each open has its own lines, from when it was opened. One that has let 4096 bytes wait is told
+.B overflow
+and nothing more until it has read that; it should read the windows'
+.B ctl
+files again.
+.TP
 .B new
 writing
 .B new
 [
 .B -hide
+] [
+.B -dock
+.BR top | bottom
 ] [
 .BI -r\  "x y w h"
 ] [
@@ -143,6 +203,7 @@ what was waiting to be read comes to its end.
 .EX
 % echo new -r 0 0 800 300 cat /dev/kmesg >/n/lantern/new
 % for(w in /n/lantern/[0-9]*) { echo -n $w^' '; cat $w/label; echo }
+% cat /n/lantern/wait
 .EE
 .SH SEE ALSO
 .IR lantern (1),

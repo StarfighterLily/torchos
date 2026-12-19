@@ -25,6 +25,7 @@ struct Queue {
 	uint	r, w;
 	int	pid[Nreader];
 	int	resize;		/* an Eresize is queued: one is enough */
+	int	wake;		/* and an Ewake */
 	char	*seg;		/* attached */
 	char	name[64];	/* its name */
 };
@@ -39,9 +40,11 @@ put(Queue *q, Event *e)
 	if(e->type == Emouse && q->w != q->r && last->type == Emouse && last->buttons == e->buttons
 	&& q->w - q->r >= 2 && q->ev[(q->w - 2) % Nev].type == Emouse && q->ev[(q->w - 2) % Nev].buttons == e->buttons)
 		*last = *e;		/* it only moved, again */
-	else if(q->w - q->r < Nev && !(e->type == Eresize && q->resize)){
+	else if(q->w - q->r < Nev && !(e->type == Eresize && q->resize) && !(e->type == Ewake && q->wake)){
 		if(e->type == Eresize)
 			q->resize = 1;
+		if(e->type == Ewake)
+			q->wake = 1;
 		q->ev[q->w++ % Nev] = *e;
 		semrelease(&q->sem, 1);
 	}
@@ -174,6 +177,16 @@ winsize(Win *w, int width, int height)
 }
 
 void
+winwake(Win *w)
+{
+	Event ev;
+
+	memset(&ev, 0, sizeof ev);
+	ev.type = Ewake;
+	put(w->aux, &ev);
+}
+
+void
 winclose(Win *w)
 {
 	Queue *q;
@@ -254,6 +267,8 @@ winevent(Win *w, Event *e, long ms)
 	*e = q->ev[q->r++ % Nev];
 	if(e->type == Eresize)
 		q->resize = 0;
+	if(e->type == Ewake)
+		q->wake = 0;
 	unlock(&q->l);
 	if(e->type == Eresize && attach(w) < 0)
 		e->type = Egone;

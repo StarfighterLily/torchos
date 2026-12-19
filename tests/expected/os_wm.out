@@ -3,7 +3,7 @@ Torch: light it and see.
 % echo mode 1024 768 32 >/dev/fbctl
 % fn text { cat /n/lantern/$1/text }
 % fn upto { while(! ~ $2 `{cat /n/lantern/$1/text}) sleep 0.1 }
-% prompt=('; ' ' ') lantern &
+% echo window >/tmp/start; prompt=('; ' ' ') lantern -i /tmp/start &
 % while(! test -e /n/lantern/1/text) sleep 0.1; upto 1 ';'
 % upto 1 Hello; text 1; echo
 ; echo Hello
@@ -78,18 +78,22 @@ sent
 % ls /n/lantern
 1/
 2/
+ctl
 kbd
 mouse
 new
 snarf
 stat
+wait
 % ls /n/lantern
 2/
+ctl
 kbd
 mouse
 new
 snarf
 stat
+wait
 % while(test -e /srv/lantern) sleep 0.1; sleep 0.3; ls /n/lantern /srv; ps | wc -l
 /n/lantern:
 /srv:

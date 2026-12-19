@@ -27,6 +27,7 @@ Torch: light it and see.
 cron
 export/
 font/
+lantern/
 limine/
 motd
 namespace
@@ -50,17 +51,20 @@ builtin cd
 4/
 6/
 8/
-% cat /sys/man/1/sleep
-.TH SLEEP 1
-.SH NAME
-sleep \- wait a while
-.SH SYNOPSIS
-.B sleep
-.I seconds
-.SH DESCRIPTION
-.I Sleep
+% man 1 sleep
+SLEEP(1)
+
+NAME
+sleep - wait a while
+
+SYNOPSIS
+sleep
+seconds
+
+DESCRIPTION
+Sleep
 waits that many seconds, which may have a fraction
-.RB ( "sleep 0.25" ),
+(sleep 0.25),
 to the millisecond. A note ends it early.
 % echo hi >/lib/hello
 rc: /lib/hello: file system read-only

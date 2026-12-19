@@ -9,7 +9,7 @@ expect: torch: virtio-input: vinput0: a tablet
 echo mode 1024 768 32 >/dev/fbctl
 fn text { cat /n/lantern/$1/text }
 fn upto { while(! ~ $2 `{cat /n/lantern/$1/text}) sleep 0.1 }
-prompt=('; ' ' ') lantern &
+echo window >/tmp/start; prompt=('; ' ' ') lantern -i /tmp/start &
 while(! test -e /n/lantern/1/text) sleep 0.1; upto 1 ';'
 \p
 \shot start

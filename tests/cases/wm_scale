@@ -1,0 +1,20 @@
+# wm_scale: Lantern at twice the size (docs/graphics.md, "Density"): lantern -s 2's frames, titles, text, menus,
+# cursor and bar, and /n/lantern/ctl saying so. Everything by /n/lantern, so it runs wherever Torch does.
+qemu@arm64: -device virtio-gpu-pci
+cmdline: root=rom nonet
+timeout: 180
+---
+echo mode 1024 768 32 >/dev/fbctl
+fn upto { while(! ~ $2 `{cat /n/lantern/$1/text}) sleep 0.1 }
+lantern -s 2 &
+while(! test -e /n/lantern/2/text) sleep 0.1; upto 2 '%'
+cat /n/lantern/ctl /n/lantern/1/ctl /n/lantern/2/ctl
+echo new -r 400 300 500 300 'echo twice the size; cat' >/n/lantern/new; upto 3 size
+cat /n/lantern/3/ctl
+echo m 600 500 4 >/n/lantern/mouse; echo m 610 560 4 >/n/lantern/mouse
+\p
+\shot twice
+echo m 610 560 0 >/n/lantern/mouse
+echo delete >/n/lantern/3/ctl; echo delete >/n/lantern/2/ctl
+while(test -e /srv/lantern) sleep 0.1; sleep 0.5; ls /n/lantern
+exit

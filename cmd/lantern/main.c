@@ -6,18 +6,22 @@
 #include "dat.h"
 
 /*
- * lantern [-f font] [command...]: the window system (lantern(1)). The
- * first window runs rc, or rc -c with the command. It ends when its last
- * window does, and the console has the screen, the keyboard and the mouse
- * back.
+ * lantern [-f font] [-s scale] [-i script] [command...]: the window
+ * system (lantern(1)). With a command, the first window runs rc -c with
+ * it; without, the script is run, or /adm/lantern if there's anything in
+ * it, or else /lib/lantern/start (the bar and a shell). It ends when its last window
+ * that isn't docked does, and the console has the screen, the keyboard
+ * and the mouse back.
  */
 
 enum {
 	Framems	= 16,		/* no more often than this is the screen painted */
+	Densew	= 2400,		/* a screen wider is drawn at twice the size */
 	Cmdmax	= 4096,
 };
 
 Font *font, *uifont, *titlefont;
+int Border = 4, Title = 22, Corner = 18, Scroll = 12, Pad = 4, scale = 1;
 Image *scr;
 int quitting;
 uvlong npaint, nspaint;
@@ -38,7 +42,7 @@ wakepaint(void)
 static void
 usage(void)
 {
-	fprint(2, "usage: lantern [-f font] [command...]\n");
+	fprint(2, "usage: lantern [-f font] [-s 1|2] [-i script] [command...]\n");
 	exits("usage");
 }
 
@@ -48,9 +52,18 @@ usage(void)
 static void
 startcmd(int id, char *cmd)
 {
-	char spec[16], *shell[] = {"/bin/rc", "-i", nil}, *run[] = {"/bin/rc", "-c", cmd, nil};
+	char spec[16], *shell[] = {"/bin/rc", "-i", nil}, *run[] = {"/bin/rc", "-c", cmd, nil}, *script[] = {"/bin/rc", cmd, nil};
 	int fd;
 
+	if(id == 0){
+		/* the start-up script: on the console, with /n/lantern as Lantern has it */
+		for(fd = 3; fd < 64; fd++)
+			close(fd);
+		notify(nil);
+		exec(script[0], script);
+		fprint(2, "lantern: /bin/rc: %r\n");
+		exits("exec");
+	}
 	snprint(spec, sizeof spec, "%d", id);
 	if((fd = open("/srv/lantern", ORDWR)) < 0){
 		fprint(2, "lantern: /srv/lantern: %r\n");
@@ -278,16 +291,51 @@ post(void)
 	close(p[0]);
 }
 
+/* what's run when there's no command: nil if there's nothing, and a shell's window is made */
+static char*
+startup(void)
+{
+	static char *scripts[] = {"/adm/lantern", "/lib/lantern/start"};
+	Dir d;
+
+	for(int i = 0; i < (int)nelem(scripts); i++)
+		if(dirstat(scripts[i], &d) == 0 && d.length > 0)
+			return scripts[i];
+	return nil;
+}
+
+/* everything drawn n times as large: the screen's pixels are smaller (graphics.md, "Density") */
+static void
+setscale(int n)
+{
+	scale = n;
+	Border *= n;
+	Title *= n;
+	Corner *= n;
+	Scroll *= n;
+	Pad *= n;
+}
+
 void
 main(int argc, char **argv)
 {
-	char cmd[Cmdmax], *p, *fontname;
-	int i;
+	char cmd[Cmdmax], *p, *fontname, *script;
+	int i, s;
 
 	fontname = nil;
+	script = nil;
+	s = 0;
 	ARGBEGIN{
+	case 'i':
+		script = EARGF(usage());
+		break;
 	case 'f':
 		fontname = EARGF(usage());
+		break;
+	case 's':
+		s = atoi(EARGF(usage()));
+		if(s != 1 && s != 2)
+			usage();
 		break;
 	default:
 		usage();
@@ -296,23 +344,33 @@ main(int argc, char **argv)
 	cmd[0] = 0;
 	for(i = 0; i < argc; i++)
 		p = strecpy(strecpy(p, cmd + sizeof cmd, i > 0 ? " " : ""), cmd + sizeof cmd, argv[i]);
+	fsinit();
+	startspawner();
+	drawinit();
+	setscale(s != 0 ? s : scr->w > Densew ? 2 : 1);
+	if(fontname == nil && scale > 1)
+		fontname = "/lib/font/spleen/16x32.font";
 	if((font = fontopen(fontname)) == nil)
 		sysfatal("the font: %r");
 	if((uifont = fontopen("/lib/font/sans/14.font")) == nil)
 		uifont = font;
 	if((titlefont = fontopen("/lib/font/sans/14b.font")) == nil)
 		titlefont = uifont;
-	fsinit();
-	startspawner();
-	drawinit();
 	mousex = scr->w / 2;
 	mousey = scr->h / 2;
 	movecursor(mousex, mousey);
 	notify(ignore);
 	post();
+	if(cmd[0] != 0)
+		script = nil;
+	else if(script == nil)
+		script = startup();
 	if(deadend == nil){
 		srvlock(&fs);
-		if(winnew(rect(0, 0, 0, 0), cmd, 0) == nil)
+		if(script != nil){
+			if(spawn(0, script) <= 0)
+				deadend = "can't start a process";
+		}else if(winnew(rect(0, 0, 0, 0), cmd, 0) == nil)
 			deadend = "can't make a window";
 		srvunlock(&fs);
 	}

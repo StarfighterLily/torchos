@@ -14,7 +14,7 @@ fn enter { echo d enter >/n/lantern/kbd }
 fn word { for(c in `{echo $1}) key $c; echo d space >/n/lantern/kbd }
 fn left { for(i) echo d left >/n/lantern/kbd }
 fn ctl { { echo d lctl; echo d $1; echo u $1; echo u lctl } >/n/lantern/kbd }
-prompt=('; ' ' ') lantern &
+echo window >/tmp/start; prompt=('; ' ' ') lantern -i /tmp/start &
 while(! test -e /n/lantern/1/text) sleep 0.1; upto 1 ';'
 n=2 new -r 350 100 400 300
 upto 2 ';'; key w h i l e

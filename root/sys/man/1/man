@@ -1,0 +1,33 @@
+.TH MAN 1
+.SH NAME
+man - format manual pages
+.SH SYNOPSIS
+.B man
+.RB [ -a ]
+.RB [ -w ]
+.RB [ section ]
+.I name ...
+.SH DESCRIPTION
+.I Man
+formats manual pages from
+.BR /sys/man
+for the terminal. With a section, for example
+.BR "man 1 ls" ,
+it opens only that section. With no section it searches sections 1, 2, 3, 4, 6 and 8, in that order.
+.TP
+.B -a
+Show every matching page, instead of the first page found.
+.TP
+.B -w
+Print the path of each matching page without formatting it.
+.SH FILES
+.TF /sys/man/N/name
+.TP
+.B /sys/man/N/name
+The manual page for
+.I name
+in section
+.IR N .
+.SH SEE ALSO
+.IR cat (1),
+.IR ls (1)

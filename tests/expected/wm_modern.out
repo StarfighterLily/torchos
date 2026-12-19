@@ -1,0 +1,308 @@
+Torch x86_64
+Torch: light it and see.
+% echo mode 1024 768 32 >/dev/fbctl
+% fn upto { while(! ~ $2 `{cat /n/lantern/$1/text}) sleep 0.1 }
+% fn super { { echo d lsuper; for(k) { if(~ $k ?) echo d $k $k; if not echo d $k; echo u $k }; echo u lsuper } >/n/lantern/kbd }
+% fn mouse { echo m $* >/n/lantern/mouse }
+% fn state { for(w in /n/lantern/[0-9]*) echo $w `{awk '/^(size|move|shown|hidden|current|max|dock|attention)/' $w/ctl} }
+% lantern &
+% while(! test -e /n/lantern/2/text) sleep 0.1; upto 2 '%'
+% ls /n/lantern
+1/
+2/
+ctl
+kbd
+mouse
+new
+snarf
+stat
+wait
+% cat /n/lantern/ctl
+screen 1024 768
+free 0 24 1024 744
+frame 4 22
+scale 1
+% state
+/n/lantern/1 size 1024 24 move 0 0 shown dock top
+/n/lantern/2 size 660 408 move 44 68 shown current
+% # what happens from here on, for the end
+% cat /n/lantern/wait >/tmp/wait &
+% watcher=$apid; sleep 1
+% echo new -r 300 300 400 200 'echo three; cat' >/n/lantern/new; upto 3 three
+% # copy by Super, and the right button in the text: its menu's Send, then Super+V
+% mouse 320 331 1; mouse 360 331 1; mouse 360 331 0; super c; cat /n/lantern/snarf; echo
+three
+% mouse 330 340 4; mouse 330 406 4; mouse 330 406 0; sleep 1
+% super v; echo d enter >/n/lantern/kbd; sleep 0.5; cat /n/lantern/3/text
+three
+three
+three
+three
+three
+% mouse 320 331 1; mouse 352 331 1; mouse 352 331 0; mouse 330 340 4; mouse 330 386 4; mouse 330 386 0; cat /n/lantern/snarf; echo
+thre
+% # maximized, back, halves, back, hidden
+% super up; state
+/n/lantern/1 size 1024 24 move 0 0 shown dock top
+/n/lantern/2 size 660 408 move 44 68 shown
+/n/lantern/3 size 1016 714 move 0 24 shown current max
+% super up; state
+/n/lantern/1 size 1024 24 move 0 0 shown dock top
+/n/lantern/2 size 660 408 move 44 68 shown
+/n/lantern/3 size 400 200 move 300 300 shown current
+% super left; echo current >/n/lantern/2/ctl; super right; state
+/n/lantern/1 size 1024 24 move 0 0 shown dock top
+/n/lantern/2 size 504 714 move 512 24 shown current
+/n/lantern/3 size 504 714 move 0 24 shown
+% super down; state
+/n/lantern/1 size 1024 24 move 0 0 shown dock top
+/n/lantern/2 size 660 408 move 44 68 shown current
+/n/lantern/3 size 504 714 move 0 24 shown
+% super down; state
+/n/lantern/1 size 1024 24 move 0 0 shown dock top
+/n/lantern/2 size 660 408 move 44 68 hidden
+/n/lantern/3 size 504 714 move 0 24 shown current
+% super tab; state
+/n/lantern/1 size 1024 24 move 0 0 shown dock top
+/n/lantern/2 size 660 408 move 44 68 shown current
+/n/lantern/3 size 504 714 move 0 24 shown
+% { echo d lsuper; echo d lshift; echo d tab; echo u tab; echo u lshift; echo u lsuper } >/n/lantern/kbd; state
+/n/lantern/1 size 1024 24 move 0 0 shown dock top
+/n/lantern/2 size 660 408 move 44 68 shown
+/n/lantern/3 size 504 714 move 0 24 shown current
+% super h; state
+/n/lantern/1 size 1024 24 move 0 0 shown dock top
+/n/lantern/2 size 660 408 move 44 68 shown current
+/n/lantern/3 size 504 714 move 0 24 hidden
+% echo shown >/n/lantern/3/ctl; echo current >/n/lantern/3/ctl; echo top >/n/lantern/3/ctl
+% # by the files, and a double click on a title
+% echo max >/n/lantern/3/ctl; echo right >/n/lantern/3/ctl; echo restore >/n/lantern/3/ctl; state
+/n/lantern/1 size 1024 24 move 0 0 shown dock top
+/n/lantern/2 size 660 408 move 44 68 shown
+/n/lantern/3 size 400 200 move 300 300 shown current
+% mouse 400 312 1; mouse 400 312 0; mouse 400 312 1; mouse 400 312 0; state
+/n/lantern/1 size 1024 24 move 0 0 shown dock top
+/n/lantern/2 size 660 408 move 44 68 shown
+/n/lantern/3 size 1016 714 move 0 24 shown current max
+% mouse 400 36 1; mouse 400 36 0; mouse 400 36 1; mouse 400 36 0; state
+/n/lantern/1 size 1024 24 move 0 0 shown dock top
+/n/lantern/2 size 660 408 move 44 68 shown
+/n/lantern/3 size 400 200 move 300 300 shown current
+% # attention, till it's current; the bar's New, and a window's button
+% echo attention >/n/lantern/2/ctl; state
+/n/lantern/1 size 1024 24 move 0 0 shown dock top
+/n/lantern/2 size 660 408 move 44 68 shown attention
+/n/lantern/3 size 400 200 move 300 300 shown current
+% echo current >/n/lantern/2/ctl; state
+/n/lantern/1 size 1024 24 move 0 0 shown dock top
+/n/lantern/2 size 660 408 move 44 68 shown current
+/n/lantern/3 size 400 200 move 300 300 shown
+% mouse 10 12 1; mouse 10 12 0; while(! test -e /n/lantern/4/text) sleep 0.1; upto 4 '%'; state
+/n/lantern/1 size 1024 24 move 0 0 shown dock top
+/n/lantern/2 size 660 408 move 44 68 shown
+/n/lantern/3 size 400 200 move 300 300 shown
+/n/lantern/4 size 660 408 move 72 96 shown current
+% mouse 70 12 1; mouse 70 12 0; sleep 0.5; state
+/n/lantern/1 size 1024 24 move 0 0 shown dock top
+/n/lantern/2 size 660 408 move 44 68 hidden
+/n/lantern/3 size 400 200 move 300 300 shown
+/n/lantern/4 size 660 408 move 72 96 shown current
+% mouse 70 12 1; mouse 70 12 0; sleep 0.5; state
+/n/lantern/1 size 1024 24 move 0 0 shown dock top
+/n/lantern/2 size 660 408 move 44 68 hidden
+/n/lantern/3 size 400 200 move 300 300 shown
+/n/lantern/4 size 660 408 move 72 96 shown current
+% # docked at the bottom, and back; what's refused
+% echo dock bottom 40 >/n/lantern/4/ctl; cat /n/lantern/ctl; state
+screen 1024 768
+free 0 24 1024 704
+frame 4 22
+scale 1
+/n/lantern/1 size 1024 24 move 0 0 shown dock top
+/n/lantern/2 size 660 408 move 44 68 hidden
+/n/lantern/3 size 400 200 move 300 300 shown
+/n/lantern/4 size 1024 40 move 0 728 shown current dock bottom
+% echo max >/n/lantern/3/ctl; cat /n/lantern/3/ctl
+size 1016 674
+move 0 24
+label 'echo three; cat'
+shown
+max
+% echo dock none >/n/lantern/4/ctl; cat /n/lantern/ctl; state
+screen 1024 768
+free 0 24 1024 744
+frame 4 22
+scale 1
+/n/lantern/1 size 1024 24 move 0 0 shown dock top
+/n/lantern/2 size 660 408 move 44 68 hidden
+/n/lantern/3 size 1016 714 move 0 24 shown max
+/n/lantern/4 size 1016 40 move 0 24 shown current
+% echo dock left >/n/lantern/4/ctl
+echo: write error: bad edge
+% echo dock top 0 >/n/lantern/4/ctl
+echo: write error: bad height
+% echo move 5 5 >/n/lantern/1/ctl
+echo: write error: window is docked
+% echo help >/n/lantern/3/ctl; cat /n/lantern/3/ctl
+size w h
+move x y
+label text
+hidden
+shown
+current
+top
+bottom
+max
+left
+right
+restore
+dock top|bottom|none [h]
+attention
+flush x y w h
+delete
+% echo restore >/n/lantern/3/ctl
+% # the close box: let go elsewhere and nothing happens
+% echo top >/n/lantern/3/ctl
+% mouse 695 313 1; mouse 600 600 1; mouse 600 600 0; ls /n/lantern
+1/
+2/
+3/
+4/
+ctl
+kbd
+mouse
+new
+snarf
+stat
+wait
+% mouse 695 313 1; mouse 695 313 0; ls /n/lantern
+1/
+2/
+4/
+ctl
+kbd
+mouse
+new
+snarf
+stat
+wait
+% kill $watcher; cat /tmp/wait
+3 new
+3 current
+3 resize 1016 714
+3 move 0 24
+3 max
+3 resize 400 200
+3 move 300 300
+3 restore
+3 resize 504 714
+3 move 0 24
+2 current
+2 resize 504 714
+2 move 512 24
+2 resize 660 408
+2 move 44 68
+2 restore
+2 hidden
+3 current
+2 shown
+2 current
+3 current
+3 hidden
+2 current
+3 shown
+3 current
+3 resize 1016 714
+3 max
+3 resize 504 714
+3 move 512 24
+3 resize 400 200
+3 move 300 300
+3 restore
+3 resize 1016 714
+3 move 0 24
+3 max
+3 resize 400 200
+3 move 300 300
+3 restore
+2 attention
+2 current
+4 new
+4 current
+2 hidden
+4 current
+4 resize 1024 40
+4 move 0 728
+4 dock bottom
+4 move 0 728
+3 resize 1016 674
+3 move 0 24
+3 max
+4 resize 1016 40
+4 dock none
+3 resize 1016 714
+3 resize 400 200
+3 move 300 300
+3 restore
+3 deleted
+% # two readers, each with its own lines; one let fall behind is told overflow
+% { while(! test -e /tmp/go) sleep 0.2; read; echo label three >/n/lantern/2/ctl; read } </n/lantern/wait >/tmp/o &
+% reader=$apid; sleep 1
+% cat /n/lantern/wait >/tmp/two &
+% two=$apid; sleep 1
+% echo label one >/n/lantern/2/ctl
+% awk 'BEGIN { for(i = 0; i < 300; i++) { print "move", i, 100; fflush() } }' >/n/lantern/2/ctl
+% echo label two >/n/lantern/2/ctl
+% touch /tmp/go; wait $reader; sleep 1; cat /tmp/o; kill $two; awk 'NR == 1 || NR >= 300' /tmp/two; wc -l </tmp/two
+overflow
+2 label three
+2 label one
+2 move 298 100
+2 move 299 100
+2 label two
+2 label three
+    303
+% # tile: one large on the left, the rest on the right; one moved by hand is left; Super+Up puts it back
+% echo shown >/n/lantern/2/ctl; echo new -r 10 300 200 100 cat >/n/lantern/new; echo new -r 50 300 200 100 cat >/n/lantern/new
+% while(! test -e /n/lantern/6/text) sleep 0.1
+% tile &
+% tiler=$apid; sleep 2; state
+/n/lantern/1 size 1024 24 move 0 0 shown dock top
+/n/lantern/2 size 504 714 move 0 24 shown
+/n/lantern/4 size 504 218 move 512 24 shown
+/n/lantern/5 size 504 218 move 512 272 shown
+/n/lantern/6 size 504 218 move 512 520 shown current
+% echo move 300 300 >/n/lantern/5/ctl; sleep 1; state
+/n/lantern/1 size 1024 24 move 0 0 shown dock top
+/n/lantern/2 size 504 714 move 0 24 shown
+/n/lantern/4 size 504 342 move 512 24 shown
+/n/lantern/5 size 504 218 move 300 300 shown
+/n/lantern/6 size 504 342 move 512 396 shown current
+% echo current >/n/lantern/5/ctl; super up; sleep 1; state
+/n/lantern/1 size 1024 24 move 0 0 shown dock top
+/n/lantern/2 size 504 714 move 0 24 shown
+/n/lantern/4 size 504 218 move 512 24 shown
+/n/lantern/5 size 504 218 move 512 272 shown current
+/n/lantern/6 size 504 218 move 512 520 shown
+% echo hidden >/n/lantern/2/ctl; sleep 1; state
+/n/lantern/1 size 1024 24 move 0 0 shown dock top
+/n/lantern/2 size 504 714 move 0 24 hidden
+/n/lantern/4 size 504 714 move 0 24 shown
+/n/lantern/5 size 504 342 move 512 24 shown current
+/n/lantern/6 size 504 342 move 512 396 shown
+% kill $tiler
+% # the last that isn't docked: Lantern ends, and the bar with it
+% for(w in 6 5 4) echo delete >/n/lantern/$w/ctl
+% ls /n/lantern; echo delete >/n/lantern/2/ctl
+1/
+2/
+ctl
+kbd
+mouse
+new
+snarf
+stat
+wait
+% while(test -e /srv/lantern) sleep 0.1; sleep 0.5; ls /n/lantern; ps | awk '/bar|lantern|tile/' | wc -l
+      0
+% exit

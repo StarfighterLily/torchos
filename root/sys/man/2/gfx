@@ -1,7 +1,7 @@
 .TH GFX 2
 .SH NAME
 imgalloc, imgof, imgfree, imgfill, imgblend, imgborder, imgline, imgellipse, imgpoly, imgcopy, imgover, imgscale, imgtext, imgcell,
-fontopen, fontfree, fontwidth, pngread, pngwrite, imgread, imgwrite, winopen, winflush, winevent, winsize, winclose, kbdline \- drawing, and windows
+fontopen, fontfree, fontwidth, pngread, pngwrite, imgread, imgwrite, winopen, winflush, winevent, winsize, winwake, winclose, kbdline \- drawing, and windows
 .SH SYNOPSIS
 .EX
 #include <u.h>
@@ -45,6 +45,7 @@ Win*    winopen(char *label, int w, int h)
 void    winflush(Win*, Rect)
 int     winevent(Win*, Event*, long ms)
 void    winsize(Win*, int w, int h)
+void    winwake(Win*)
 void    winclose(Win*)
 int     kbdline(char *line, int *mods, Event*)
 .EE
@@ -160,6 +161,14 @@ is another image, to be drawn from the start.
 .TP
 .B Egone
 the window has been deleted; the program should end.
+.TP
+.B Ewake
+.I winwake
+was called, by a process sharing the program's memory that reads some other file (as
+.IR bar (1)
+reads
+.BR /n/lantern/wait ):
+one is queued however many times it's called before it's taken.
 .PP
 A program calls
 .I winclose

@@ -1,0 +1,27 @@
+#!/bin/rc
+# window [-r x y w h] [-hide] [-dock top|bottom] [command ...]: a window of Lantern's, running the command
+# or a shell (window(1)). It's a line written to /n/lantern/new (lantern(4)).
+fn usage { echo 'usage: window [-r x y w h] [-hide] [-dock top|bottom] [command ...]' >[1=2]; exit usage }
+flags=()
+while(~ $1 -*){
+	switch($1){
+	case -r
+		if(~ $#* 1 2 3 4) usage
+		flags=($flags -r $2 $3 $4 $5)
+		shift 5
+	case -hide
+		flags=($flags -hide)
+		shift
+	case -dock
+		if(! ~ $2 top bottom) usage
+		flags=($flags -dock $2)
+		shift 2
+	case *
+		usage
+	}
+}
+if(! test -e /n/lantern/new){
+	echo 'window: no Lantern here' >[1=2]
+	exit 'no lantern'
+}
+echo new $flags $* >/n/lantern/new

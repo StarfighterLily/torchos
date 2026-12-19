@@ -137,19 +137,23 @@ the usual ones (a mount of `/srv/lantern` with the window's number, before `/dev
 | `/dev/consctl` | As the console's: `rawon`, `echo off`... |
 | `/dev/kbd`, `/dev/mouse` | Events for this window only, in its coordinates, while it's current (and `/dev/touch`, when there is one). Each is open once at a time; while `kbd` is open keys don't go to `cons` |
 | `/dev/snarf` | The snarf buffer, shared by every window |
-| `/dev/win/ctl` | Reads as `size W H` (inside, in pixels), `move X Y` (the corner of its frame), `label TEXT`, `hidden`/`shown`, `current` (if it is); writes the same, plus `delete`, `top`, `bottom`, `flush X Y W H` |
+| `/dev/win/ctl` | Reads as `size W H` (inside, in pixels), `move X Y` (the corner of its frame), `label TEXT`, `hidden`/`shown`, and if they're so, `current`, `max`, `dock top` or `dock bottom`, `attention`; writes the same, plus `delete`, `top`, `bottom`, `left`, `right`, `restore`, `dock top\|bottom\|none [H]`, `flush X Y W H` |
 | `/dev/win/label` | The title |
 | `/dev/win/text` | Everything the window shows as text (its scrollback included) |
 | `/dev/win/image` | The name of the window's pixel segment in `#g`, and its width and height, for graphical programs. Reading it makes the window one; when the last file open on it is closed, the window is for text again |
-| `/dev/win/wait` | Read blocks until the window changes (`resize W H`, `move X Y`, `hidden`, `shown`, `deleted`) and says how |
+| `/dev/win/wait` | Read blocks until the window changes and says how: `resize W H`, `move X Y`, `label TEXT`, `current`, `hidden`, `shown`, `max`, `restore`, `dock EDGE`, `attention`, `deleted` |
 
 So every text program works in a window unchanged, as on Flare: `ls`, `ed`, `rc` know nothing about windows.
 
-`/n/lantern/` (posted as `/srv/lantern`) holds `new` (write `new [-hide] [-r X Y W H] [cmd args]` for a window running
+`/n/lantern/` (posted as `/srv/lantern`) holds `new` (write `new [-hide] [-dock top|bottom] [-r X Y W H] [cmd args]` for a window running
 `rc -c 'cmd args'`, or `rc -i`; read, it gives the number of the one made), `snarf`, and a
 directory per window by number, the same files as `/dev/win`. `kbd` and `mouse` there take lines as the devices give them
 and act on them as if they had come from there, so a script can type and click too, which is how the tests drive Lantern
-where the host can't move a mouse; `stat` counts what's been painted. A script can make, arrange and read windows:
+where the host can't move a mouse; `stat` counts what's been painted. `ctl` reads as `screen W H`, `free X Y W H` (what
+the docked windows leave), `frame B T` (a frame's border and its title's height) and `scale S`. **`wait`** is every
+window's `wait` at once, each line led by the window's number (`3 new`, `3 label notes`, `3 current`, `3 deleted`); each open
+has a queue of its own (4 KB), so two readers don't take each other's lines, and one that falls behind is told `overflow`
+and reads the windows' `ctl` files again. A bar, a tiler, or a script that reacts to windows coming and going waits there. A script can make, arrange and read windows:
 
 ```
 % echo new -r 0 0 800 300 tail -f /adm/log/kmesg > /n/lantern/new     # 800 by 300 inside
@@ -168,6 +172,11 @@ A text window is drawn by Lantern from its text. A **graphical** program draws i
    visible.
 4. On resize, `/dev/win/wait` says `resize W H`, and the program attaches the new segment Lantern made.
 
+A **docked** window (`dock top` or `dock bottom` in its `ctl`) is across the whole screen at that edge with no frame,
+above every other, never current and out of Super+Tab; its clicks go to its program whichever window is current.
+Maximizing, halves and new windows' places stay out of its strip, which comes back when it's gone, so no state outlives
+the program that asked. That's how `bar` keeps its place, and how a keyboard drawn by Lantern on the phone would.
+
 Lantern composes the screen in a back buffer (each window's visible parts, its border and title, the menu, the
 cursor), keeps damage rectangles, and copies only what changed to the framebuffer, with SSE2 or NEON copies. The
 target: dragging a full-screen window at 60 frames a second on a 2010 laptop at 1366×768; a text window scrolling at
@@ -184,17 +193,30 @@ copying it costs nothing, and no window's program inherits the screen.
 
 ### Using it
 
-Lantern keeps Flare `wm`'s manners, extended:
+Lantern keeps Flare `wm`'s manners, and what a desktop of the last fifteen years has taught people
+([lantern-modernization.md](lantern-modernization.md)): everything can be done with two buttons, or from the keyboard.
+The right button asks about what's under it.
 
 | | |
 |-|-|
-| Right button (on a title or the desktop, when the window's program has the mouse) | The menu: **New**, **Resize**, **Move**, **Delete**, **Hide**, then the hidden windows by label |
-| Left button | Makes a window current and raises it; dragging the title moves it, dragging an edge or corner resizes it |
-| Middle button, in a text window | Plan 9's editing menu: **Cut**, **Paste**, **Snarf** (copy), **Send** (paste and run) |
-| Selection | Left drag selects text in any text window; the selection is the **snarf buffer** at `/dev/snarf`, shared by every window |
+| Right button, in a text window's text | The editing menu: **Cut**, **Paste**, **Copy**, **Send** (paste and run). The window is made current first |
+| Right button, anywhere else (a title, a border, the desktop, a graphical window that hasn't the mouse) | The window menu: **New**, **Resize**, **Move**, **Delete**, **Hide**, then the hidden windows by label |
+| Middle button, in a text window | The editing menu too, as rio's |
+| Left button | Makes a window current and raises it; dragging the title moves it, dragging an edge or corner resizes it; a double click on the title maximizes it, or puts it back |
+| The **×** at the right of a title | Deletes the window, when the button is let go over it |
+| Selection | Left drag selects text in any text window; **Copy** puts it in the **snarf buffer** at `/dev/snarf`, shared by every window (the file keeps rio's name) |
 | Super+Enter | A new window |
-| Super+Tab | The next window |
+| Super+Tab, Super+Shift+Tab | The next window, and the one before; hidden ones are shown as they're reached |
+| Super+C, Super+X, Super+V | Copy, Cut and Paste in the current text window |
+| Super+Up | Maximize, or put back as it was |
+| Super+Left, Super+Right | The left or the right half of the screen |
+| Super+Down | Put back as it was; if it's where it was, hide it |
+| Super+H | Hide the current window |
 | Super+Q | Delete the current window (its processes get `hangup`) |
+
+Super is Lantern's and Ctrl the program's: Ctrl+C stays an interrupt and Ctrl+W a word erased, in every window. Each of
+these is a file before it's a key (`max`, `left`, `right`, `restore`, `hidden`, `delete` in the window's `ctl`), so a script does
+what a key does.
 
 Text in a window is editable anywhere, as rio's is: select an earlier command, Send, and it
 runs again. What's after the last line read is what's typed and not yet read (shown after the output, unlike the
@@ -203,7 +225,34 @@ again (the old one stays until something else is written on it). Page Up and Pag
 look back, and the window stays there as more is written until something is typed or it's brought to the end.
 Ctrl+C while something waits for a line ends that read and keeps what was typed on the screen; otherwise what's typed ahead goes.
 
-Lantern ends with its last window. `init` runs it in the shell's place where `/adm/lantern` exists (`nolantern` on the command line stops that).
+Lantern ends with its last window that isn't docked (a bar's go with it). `init` runs it in the shell's place where `/adm/lantern` exists
+(`nolantern` on the command line stops that).
+
+**Start-up**: `lantern` with a command makes one window running it. Without one it runs `-i`'s script with `rc`, or
+`/adm/lantern` if there's anything in it, or else `/lib/lantern/start`: a script with `/n/lantern` mounted and no window of its own, as
+rio's `riostart`, whose output goes to the console. The one installed is
+
+```
+window -dock top bar
+window
+```
+
+`window [-r X Y W H] [-hide] [-dock top|bottom] [cmd ...]` writes a line to `/n/lantern/new`. **`bar`** is a graphical
+program docked at the top, 24 pixels high: **New** at the left, a button for each window by label (the current one in
+ember, the hidden ones dimmed, a mark on those that want attention: `attention` in a `ctl`, which Lantern shows in
+the title till the window is current), and the time (UTC) at the right. A click on a window's button makes it current
+and shows it, and on the current one's hides it. **`tile`** reads `/n/lantern/wait` and keeps the shown windows that
+aren't docked one large on the left and the rest stacked on the right (`-c`: equal columns); a window moved or resized
+by hand is left where it's put till Super+Up puts it back, and `kill`ing `tile` leaves everything where it is. Tiling,
+bars and workspaces are programs any user can replace; Lantern places rectangles and reports what happens.
+
+### Density
+
+On a screen wider than 2,400 pixels, or with `lantern -s 2`, everything Lantern draws is twice the size: `spleen/16x32`
+for text, the frame, title, scroll bar and cursor doubled, and the menus' and titles' `sans/14` drawn twice as large by
+libgfx's scaled blit (blocky, but readable; a `sans/24` would look better, and would bring its licence with it). The scale is
+chosen at start and fixed; `/n/lantern/ctl` says it (`scale 2`), and a graphical program decides for itself (`bar` does).
+Fractional scales and anti-aliasing aren't proposed (D12).
 
 **On a touchscreen** (the phone): one window is full-screen at a time; a swipe from the left edge shows the window list,
 from the bottom a keyboard drawn by Lantern (its keys become `kbd` events for the window). That's after the phone can take

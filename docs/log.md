@@ -3752,3 +3752,20 @@ machine's (`__x86_64__`, `__LP64__`...), as cproc's `configure` does, but not `-
 writing ELF objects the same byte for byte as `llvm-mc`'s for the same input (or as close as can be shown to be
 equivalent: section order, symbol order). Then `ld`, and libc, ape and the libraries with their start files in
 `/$objtype/lib`, so that `cproc hello.c` makes a program.
+
+## 2026-12-17: the manual browser
+
+### Done
+
+- **`/bin/man`** (`cmd/man.c`): `man 1 ls`, `man ls`, quoted `name(section)` forms, `-a` for every match and `-w`
+  for a page's path. It formats the roff subset used by `/sys/man`: `.TH`, `.SH`, `.SS`, `.TP`, `.TF`, `.IP`, `.RS`,
+  `.RE`, `.EX`, `.EE`, `.nf`, `.fi`, and the bold/italic argument macros. A missing page reports `man: name: no manual page`.
+- **`root/sys/man/1/man`** is the manual page for the new command.
+- **A transcript**, `tests/cases/man`, for lookup, formatting and missing pages; the guide's `guide_look` session
+  now shows `man 1 sleep` instead of reading the raw page.
+
+### Found
+
+- The pages use Plan 9-style escaped dashes and quote forms (`\. -`, `\e`, and quoted macro arguments); the formatter
+  removes those escapes rather than printing source markup. Its mixed-font macros add text without ANSI codes, so the
+  output remains plain bytes suitable for a serial line or a window.

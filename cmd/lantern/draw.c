@@ -139,27 +139,70 @@ covers(Rect a, Rect b)
 	return a.x0 <= b.x0 && a.y0 <= b.y0 && a.x1 >= b.x1 && a.y1 >= b.y1;
 }
 
+/* the menus' and the titles' text, drawn at the scale: blocky, but the size the rest is */
+void
+uitext(Image *m, int x, int y, Font *f, u32 fg, u32 bg, char *s, int max)
+{
+	Image *t;
+	Rect clip;
+	int w;
+
+	clip = m->clip;
+	m->clip = rectisect(clip, rect(x, y, x + max, y + f->height * scale));
+	if(rectempty(m->clip)){
+		m->clip = clip;
+		return;
+	}
+	if(scale == 1)
+		imgtext(m, x, y, f, fg, s, -1);
+	else if((w = fontwidth(f, s, -1)) > 0 && (t = imgalloc(w, f->height)) != nil){
+		imgfill(t, imgrect(t), bg);
+		imgtext(t, 0, 0, f, fg, s, -1);
+		imgscale(m, rectat(x, y, w * scale, f->height * scale), t, imgrect(t));
+		imgfree(t);
+	}
+	m->clip = clip;
+}
+
+int
+uiwidth(Font *f, char *s)
+{
+	return fontwidth(f, s, -1) * scale;
+}
+
+static void
+drawclose(Window *w, u32 c)
+{
+	Rect b;
+	int k;
+
+	b = closebox(w);
+	k = 3 * scale;
+	imgline(scr, (Point){b.x0 + k, b.y0 + k}, (Point){b.x1 - 1 - k, b.y1 - 1 - k}, 2*scale, c);
+	imgline(scr, (Point){b.x1 - 1 - k, b.y0 + k}, (Point){b.x0 + k, b.y1 - 1 - k}, 2*scale, c);
+}
+
 static void
 drawwin(Window *w)
 {
-	Rect r, in, t, clip;
+	Rect r, in, t;
 	u32 c, ct;
 	int x, n;
 
 	r = w->r;
 	in = inside(w);
-	c = w == current ? Ccur : Cother;
-	ct = w == current ? Ccurtext : Cothertext;
-	t = rect(r.x0, r.y0, r.x1, in.y0);
-	imgfill(scr, t, c);
-	imgfill(scr, rect(r.x0, in.y0, in.x0, r.y1), c);
-	imgfill(scr, rect(in.x1, in.y0, r.x1, r.y1), c);
-	imgfill(scr, rect(in.x0, in.y1, in.x1, r.y1), c);
-	clip = scr->clip;
-	scr->clip = rectisect(clip, rect(r.x0 + Border, r.y0, r.x1 - Border, in.y0));
-	if(!rectempty(scr->clip))
-		imgtext(scr, r.x0 + Border + 4, r.y0 + (Border + Title - titlefont->height)/2, titlefont, ct, w->label, -1);
-	scr->clip = clip;
+	if(!w->dock){
+		c = w == current ? Ccur : Cother;
+		ct = w == current ? Ccurtext : w->attention ? Cattn : Cothertext;
+		t = rect(r.x0, r.y0, r.x1, in.y0);
+		imgfill(scr, t, c);
+		imgfill(scr, rect(r.x0, in.y0, in.x0, r.y1), c);
+		imgfill(scr, rect(in.x1, in.y0, r.x1, r.y1), c);
+		imgfill(scr, rect(in.x0, in.y1, in.x1, r.y1), c);
+		x = r.x0 + Border + 4*scale;
+		uitext(scr, x, r.y0 + (Border + Title - titlefont->height * scale)/2, titlefont, ct, c, w->label, closebox(w).x0 - 4*scale - x);
+		drawclose(w, ct);
+	}
 	x = in.x1 - in.x0;
 	n = in.y1 - in.y0;
 	if(w->img == nil || w->img->w < x || w->img->h < n)
@@ -171,22 +214,24 @@ drawwin(Window *w)
 static void
 drawmenu(void)
 {
-	int y;
+	int y, h;
 
 	imgfill(scr, menurect, Cmenu);
-	imgborder(scr, menurect, 2, Ccur);
+	imgborder(scr, menurect, 2*scale, Ccur);
+	h = (uifont->height + 4) * scale;
 	for(int i = 0; i < nmenu; i++){
-		y = menurect.y0 + 4 + i * (uifont->height + 4);
+		y = menurect.y0 + 4*scale + i * h;
 		if(i == menusel)
-			imgfill(scr, rect(menurect.x0 + 2, y, menurect.x1 - 2, y + uifont->height + 4), Cmenusel);
-		imgtext(scr, menurect.x0 + 10, y + 2, uifont, i == menusel ? Ccurtext : Cfg, menuitems[i], -1);
+			imgfill(scr, rect(menurect.x0 + 2*scale, y, menurect.x1 - 2*scale, y + h), Cmenusel);
+		uitext(scr, menurect.x0 + 10*scale, y + 2*scale, uifont, i == menusel ? Ccurtext : Cfg, i == menusel ? Cmenusel : Cmenu,
+			menuitems[i], menurect.x1 - menurect.x0);
 	}
 }
 
 static Rect
 currect(void)
 {
-	return rectat(curx - cursors[cur].hx, cury - cursors[cur].hy, 16, 16);
+	return rectat(curx - cursors[cur].hx * scale, cury - cursors[cur].hy * scale, 16 * scale, 16 * scale);
 }
 
 static void
@@ -200,7 +245,7 @@ drawcursor(void)
 		s = cursors[cur].rows[y];
 		for(int x = 0; x < 16; x++)
 			if(s[x] != ' ')
-				imgfill(scr, rectat(r.x0 + x, r.y0 + y, 1, 1), s[x] == '#' ? Cbg : Cfg);
+				imgfill(scr, rectat(r.x0 + x*scale, r.y0 + y*scale, scale, scale), s[x] == '#' ? Cbg : Cfg);
 	}
 	curdrawn = r;
 }

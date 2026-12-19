@@ -16,12 +16,14 @@ typedef struct Text Text;
 typedef struct Window Window;
 typedef struct Rq Rq;
 
+/* sizes on the screen, times the scale (main.c): a window's frame, and the title within it */
+extern int Border, Title;
+extern int Corner;		/* this near the end of an edge is the corner */
+extern int Scroll;		/* a text window's scroll bar */
+extern int Pad;			/* between it, the edges and the text */
+extern int scale;
+
 enum {
-	Border	= 4,		/* a window's frame, and the title within it */
-	Title	= 22,
-	Corner	= 18,		/* this near the end of an edge is the corner */
-	Scroll	= 12,		/* a text window's scroll bar */
-	Pad	= 4,		/* between it, the edges and the text */
 	Minw	= 100,		/* a window's least, inside */
 	Minh	= 40,
 	Maxside	= 8192,
@@ -62,6 +64,7 @@ enum {
 	Ccurtext = 0xff14110f,
 	Cother	= 0xff463d36,
 	Cothertext = 0xffb8aa98,
+	Cattn	= 0xffe8a04a,	/* a title's text, when its window wants attention */
 	Cbar	= 0xff221d1a,
 	Cthumb	= 0xff6e5f50,
 	Cmenu	= 0xff221d1a,
@@ -97,6 +100,17 @@ struct Text {
 	uint	shist;
 };
 
+enum {
+	Dnone,
+	Dtop,
+	Dbottom,
+
+	Pnone = 0,
+	Pmax,
+	Pleft,
+	Pright,
+};
+
 /* requests waiting, oldest first */
 struct Rq {
 	Req	*first, *last;
@@ -109,6 +123,11 @@ struct Window {
 	int	w, h;		/* inside */
 	char	label[Nlabel];
 	int	hidden;
+	int	dock;		/* Dtop, Dbottom: across the screen at that edge, above the rest, never current */
+	int	placed;		/* Pmax, Pleft, Pright: where Lantern put it, from before */
+	Rect	before;
+	int	attention;	/* asked for, till it's current */
+	int	told;		/* /n/lantern/wait has been told it's new */
 	int	gone;		/* deleted: what's left is what fids hold */
 	int	pid;		/* its first process, in a note group of its own */
 	Text	t;
@@ -151,7 +170,7 @@ extern int quitting;
 extern uvlong npaint, nspaint;	/* times the screen's been painted, and the nanoseconds it took */
 extern Window *dead;		/* for the painter to free */
 void	wakepaint(void);
-int	spawn(int id, char *cmd);	/* a program in window id: its pid, or -1 */
+int	spawn(int id, char *cmd);	/* a program in window id: its pid, or -1; id 0: the start-up script, in no window */
 u32	msec(void);
 
 /* fs.c */
@@ -159,6 +178,7 @@ void	fsinit(void);
 void	reply(Rq*, char *data, long n);	/* answer the oldest request with this */
 void	replyerr(Rq*, char *err);	/* and all of them with an error; nil: the end of the file */
 void	queuereq(Rq*, Req*);
+void	watchsay(int id, char *change);	/* to everyone reading /n/lantern/wait */
 
 /* window.c */
 extern Window *stack[Maxwin];	/* bottom to top */
@@ -175,11 +195,17 @@ void	wincurrent(Window*);
 void	winhide(Window*, int);
 void	winmove(Window*, int x, int y);
 int	winresize(Window*, int w, int h);	/* inside; -1 with the error string */
+void	winplace(Window*, int how);	/* Pmax, Pleft, Pright, or Pnone: back where it was */
+int	windock(Window*, int edge, int h);	/* Dnone, Dtop, Dbottom; -1 with the error string */
+void	winattention(Window*);
 Rect	frame(int x, int y, int w, int h);	/* the window with its corner there, w by h inside */
 Rect	inside(Window*);
+Rect	freerect(void);		/* the screen less the docked windows' strips */
+Rect	closebox(Window*);	/* in its title: empty if it hasn't one */
+int	undocked(void);		/* how many windows aren't */
 void	winimage(Window*, char *buf, int n);	/* what image reads: the pixels are the program's from now on; or "", with the error string */
 void	wintext(Window*);			/* and they aren't any more */
-void	winchanged(Window*, const char*, ...);	/* for wait */
+void	winchanged(Window*, const char*, ...);	/* for wait, and /n/lantern/wait */
 void	winmouse(Window*, int x, int y, int b);
 void	winkbd(Window*, char *line);
 void	consread(Window*);	/* answer what can be answered */
@@ -217,6 +243,8 @@ extern Rect outline;
 void	damage(Rect);
 void	drawinit(void);
 int	compose(void);		/* what's damaged, onto the screen: 1 if anything was */
+void	uitext(Image*, int x, int y, Font*, u32 fg, u32 bg, char*, int max);	/* the menus' and titles' text, scaled: to x+max */
+int	uiwidth(Font*, char*);
 void	setcursor(int);
 void	movecursor(int x, int y);
 extern char **menuitems;
