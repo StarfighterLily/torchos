@@ -53,7 +53,7 @@ struct Ent {
 };
 
 static Ent rootents[] = {
-	{"ctl",		Qrctl,		0400},
+	{"ctl",		Qrctl,		0600},
 	{"kbd",		Qrkbd,		0200},
 	{"mouse",	Qrmouse,	0200},
 	{"new",		Qnew,		0600},
@@ -626,13 +626,14 @@ ctltext(Window *w)
 		w->attention ? "attention\n" : "");
 }
 
+/* facts, not commands: so each line starts # and it can still be written back (files.md, "The ctl grammar") */
 static char*
 rootctltext(void)
 {
 	Rect f;
 
 	f = freerect();
-	return smprint("screen %d %d\nfree %d %d %d %d\nframe %d %d\nscale %d\n", scr->w, scr->h,
+	return smprint("# screen %d %d\n# free %d %d %d %d\n# frame %d %d\n# scale %d\n", scr->w, scr->h,
 		f.x0, f.y0, f.x1 - f.x0, f.y1 - f.y0, Border, Title, scale);
 }
 
@@ -826,7 +827,8 @@ ctlcmd(Window *w, int nf, char **f)
 			return err;
 		}
 	}else if(strcmp(f[0], "move") == 0 && nf == 3){
-		if(w->dock)
+		/* where it is is allowed, so that what ctl reads can be written back */
+		if(w->dock && (v[0] != w->r.x0 || v[1] != w->r.y0))
 			return "window is docked";
 		w->placed = Pnone;
 		winmove(w, v[0], v[1]);
@@ -1001,7 +1003,13 @@ lines(Aux *a, int q, char *s)
 			err = newcmd(a, s);
 		else if(q == Qrkbd || q == Qrmouse)
 			err = inject(q, s);
-		else{
+		else if(q == Qrctl){
+			/* nothing to set yet: what it reads are # lines */
+			static char u[ERRMAX];
+
+			snprint(u, sizeof u, "unknown control message: %s", s);
+			err = u;
+		}else{
 			snprint(whole, sizeof whole, "%s", s);
 			nf = tokenize(s, f, nelem(f));
 			if(nf > 16)

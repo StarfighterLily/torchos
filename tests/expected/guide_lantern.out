@@ -2,9 +2,9 @@ Torch x86_64
 Torch: light it and see.
 % echo mode 1024 768 32 >/dev/fbctl
 % fn upto { while(! ~ $2 `{cat /n/lantern/$1/text}) sleep 0.1 }
-% BARTIME=1797329400
-% lantern &
-% while(! test -e /n/lantern/1/text) sleep 0.1; upto 1 '%'
+% { echo 'window -dock top bar -t 1797329400'; echo window } >/tmp/start
+% lantern -i /tmp/start &
+% while(! test -e /n/lantern/2/text) sleep 0.1; upto 2 '%'
 % ls /n/lantern
 1/
 2/
@@ -15,25 +15,25 @@ new
 snarf
 stat
 wait
-% echo new -r 708 16 290 290 clock -t 1797329400 >/n/lantern/new
-% echo new -r 16 476 640 250 'echo hello from window 3; cat /dev/win/ctl; cat' >/n/lantern/new
+% cat /n/lantern/1/ctl
+size 1024 24
+move 0 0
+label bar
+shown
+dock top
+% echo new -r 708 40 290 290 clock -t 1797329400 >/n/lantern/new
+% echo new -r 16 476 640 250 'echo hello from window 4; cat /dev/win/ctl; cat' >/n/lantern/new
 % while(! test -e /n/lantern/4/text) sleep 0.1; upto 4 current
 % cat /n/lantern/4/text
-hello from window 3
+hello from window 4
 size 640 250
 move 16 476
-label 'echo hello from window 3; cat /dev/win/ctl; cat'
+label 'echo hello from window 4; cat /dev/win/ctl; cat'
 shown
 current
 % echo label notes >/n/lantern/4/ctl
 % cat /n/lantern/4/label; echo
 notes
-% cat /n/lantern/4/ctl
-size 640 250
-move 16 476
-label notes
-shown
-current
 % echo delete >/n/lantern/3/ctl
 % ls /n/lantern
 1/
@@ -46,6 +46,6 @@ new
 snarf
 stat
 wait
-% echo delete >/n/lantern/4/ctl; echo delete >/n/lantern/1/ctl
+% echo delete >/n/lantern/4/ctl; echo delete >/n/lantern/2/ctl
 % while(test -e /srv/lantern) sleep 0.1
 % exit

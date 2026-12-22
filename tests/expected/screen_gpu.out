@@ -68,7 +68,7 @@ echo: write error: out of memory
 7
 % echo mode 1024 768 32 >/dev/fbctl; echo blank >/dev/fbctl; echo unblank >/dev/fbctl; echo flush 1 2 3 >/dev/fbctl
 echo: write error: unknown control message: flush 1 2 3
-% prompt=('; ' ' ') lantern &
+% echo window >/tmp/start; prompt=('; ' ' ') lantern -i /tmp/start &
 % while(! test -e /n/lantern/1/text) sleep 0.1; while(! ~ ';' `{cat /n/lantern/1/text}) sleep 0.1
 % echo delete >/n/lantern/1/ctl; while(test -e /srv/lantern) sleep 0.1; sleep 0.3
 % exit

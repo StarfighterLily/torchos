@@ -165,7 +165,9 @@ the window has been deleted; the program should end.
 .B Ewake
 .I winwake
 was called, by a process sharing the program's memory that reads some other file (as
-.IR bar (1)
+.I bar
+in
+.IR window (1)
 reads
 .BR /n/lantern/wait ):
 one is queued however many times it's called before it's taken.

@@ -21,6 +21,7 @@ x86_64/
 % ls /bin
 ash
 awk
+bar
 bind
 call
 calls
@@ -66,6 +67,7 @@ lantern
 listen
 ls
 lua
+man
 mcalls
 mkdir
 mkfat
@@ -103,6 +105,7 @@ tar
 tcptest
 test
 threads
+tile
 timesync
 tinderbox
 tlsclient
@@ -112,6 +115,7 @@ unmount
 usb/
 walk
 wc
+window
 wintest
 yesterday
 % pwd
@@ -121,6 +125,7 @@ yesterday
 cron
 export/
 font/
+lantern/
 limine/
 motd
 namespace

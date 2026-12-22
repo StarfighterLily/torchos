@@ -16,6 +16,10 @@ window, bar, tile \- making and arranging windows
 ]
 .br
 .B bar
+[
+.B -t
+.I seconds
+]
 .br
 .B tile
 [
@@ -57,7 +61,11 @@ shows Lantern's windows as a row of buttons, docked across the top of the screen
 .B New
 at the left (a window running
 .BR "rc -i" ),
-a button for each window by its label, and the time (UTC) at the right. The current window's button is in ember, a hidden one's dimmed, and one that wants attention has a mark. A click makes that window current and shows it; on the current one's, it hides it. It's started with
+a button for each window by its label, and the time (UTC) at the right, which
+.B -t
+stops at that many seconds since 1970, as
+.IR clock (1)'s
+does. The current window's button is in ember, a hidden one's dimmed, and one that wants attention has a mark. A click makes that window current and shows it; on the current one's, it hides it. It's started with
 .B window -dock top bar
 (as
 .B /lib/lantern/start

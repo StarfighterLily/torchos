@@ -1,5 +1,6 @@
 # wm_modern: Lantern for anyone who has used a desktop (docs/lantern-modernization.md, stages 1 to 3): the bar and a
-# shell from /lib/lantern/start; /n/lantern/ctl; copy and paste by Super and by the right button; a window maximized,
+# shell from /adm/lantern (the bar told a time, so the pictures stay the same), and at the end from /lib/lantern/start;
+# /n/lantern/ctl; copy and paste by Super and by the right button; a window maximized,
 # halved, put back and hidden by Super, by ctl and by a double click on its title; the previous window; the close box;
 # attention; the bar's buttons; docking; /n/lantern/wait, two readers and one that overflows; tile; and Lantern
 # ending with its last window that isn't docked. Everything by /n/lantern, so it runs wherever Torch does.
@@ -12,6 +13,8 @@ fn upto { while(! ~ $2 `{cat /n/lantern/$1/text}) sleep 0.1 }
 fn super { { echo d lsuper; for(k) { if(~ $k ?) echo d $k $k; if not echo d $k; echo u $k }; echo u lsuper } >/n/lantern/kbd }
 fn mouse { echo m $* >/n/lantern/mouse }
 fn state { for(w in /n/lantern/[0-9]*) echo $w `{awk '/^(size|move|shown|hidden|current|max|dock|attention)/' $w/ctl} }
+mkdir /tmp/adm; bind -c /tmp/adm /adm
+{ echo 'window -dock top bar -t 1797329400'; echo window } >/adm/lantern
 lantern &
 while(! test -e /n/lantern/2/text) sleep 0.1; upto 2 '%'
 ls /n/lantern
@@ -52,8 +55,9 @@ echo current >/n/lantern/2/ctl; state
 mouse 10 12 1; mouse 10 12 0; while(! test -e /n/lantern/4/text) sleep 0.1; upto 4 '%'; state
 mouse 70 12 1; mouse 70 12 0; sleep 0.5; state
 mouse 70 12 1; mouse 70 12 0; sleep 0.5; state
-# docked at the bottom, and back; what's refused
+# docked at the bottom, and back; what's refused; what ctl reads can be written back
 echo dock bottom 40 >/n/lantern/4/ctl; cat /n/lantern/ctl; state
+cat /n/lantern/ctl >/n/lantern/ctl; cat /n/lantern/4/ctl >/n/lantern/4/ctl; echo frame 1 2 >/n/lantern/ctl
 echo max >/n/lantern/3/ctl; cat /n/lantern/3/ctl
 \p
 \shot docked
@@ -92,4 +96,9 @@ kill $tiler
 for(w in 6 5 4) echo delete >/n/lantern/$w/ctl
 ls /n/lantern; echo delete >/n/lantern/2/ctl
 while(test -e /srv/lantern) sleep 0.1; sleep 0.5; ls /n/lantern; ps | awk '/bar|lantern|tile/' | wc -l
+# with nothing in /adm/lantern, what's installed: the bar, and a shell
+rm /adm/lantern; cat /lib/lantern/start
+lantern &
+while(! test -e /n/lantern/2/text) sleep 0.1; upto 2 '%'; state
+echo delete >/n/lantern/2/ctl; while(test -e /srv/lantern) sleep 0.1; sleep 0.5; ps | awk '/bar|lantern/' | wc -l
 exit

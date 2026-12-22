@@ -6,7 +6,8 @@ timeout: 180
 ---
 echo mode 1024 768 32 >/dev/fbctl
 fn upto { while(! ~ $2 `{cat /n/lantern/$1/text}) sleep 0.1 }
-lantern -s 2 &
+{ echo 'window -dock top bar -t 1797329400'; echo window } >/tmp/start
+lantern -s 2 -i /tmp/start &
 while(! test -e /n/lantern/2/text) sleep 0.1; upto 2 '%'
 cat /n/lantern/ctl /n/lantern/1/ctl /n/lantern/2/ctl
 echo new -r 400 300 500 300 'echo twice the size; cat' >/n/lantern/new; upto 3 size

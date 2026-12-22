@@ -2,7 +2,7 @@
 #include <libc.h>
 
 /*
- * tile [-c]: Lantern's windows kept side by side (tile(1)): the first
+ * tile [-c]: Lantern's windows kept side by side (window(1)): the first
  * large on the left and the rest stacked on the right, or with -c in
  * columns of the same width. Only shown windows that aren't docked are
  * arranged, in the order they were made. One moved or resized by anyone
@@ -151,16 +151,19 @@ arrange(void)
 	readfile("/n/lantern/ctl", buf, sizeof buf);
 	fx = fy = fw = fh = border = title = 0;
 	k = getfields(buf, l, nelem(l), 1, "\n");
+	/* its facts are lines starting # (lantern(4)) */
 	for(int i = 0; i < k; i++){
 		n = tokenize(l[i], f, nelem(f));
-		if(n == 5 && strcmp(f[0], "free") == 0){
-			fx = atoi(f[1]);
-			fy = atoi(f[2]);
-			fw = atoi(f[3]);
-			fh = atoi(f[4]);
-		}else if(n == 3 && strcmp(f[0], "frame") == 0){
-			border = atoi(f[1]);
-			title = atoi(f[2]);
+		if(n < 1 || strcmp(f[0], "#") != 0)
+			continue;
+		if(n == 6 && strcmp(f[1], "free") == 0){
+			fx = atoi(f[2]);
+			fy = atoi(f[3]);
+			fw = atoi(f[4]);
+			fh = atoi(f[5]);
+		}else if(n == 4 && strcmp(f[1], "frame") == 0){
+			border = atoi(f[2]);
+			title = atoi(f[3]);
 		}
 	}
 	n = 0;

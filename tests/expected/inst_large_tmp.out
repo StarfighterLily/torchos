@@ -1,0 +1,39 @@
+Torch x86_64
+Torch: light it and see.
+% inst
+sdC0	QEMU HARDDISK, 64 MB, an MBR
+sdC1	QEMU HARDDISK, 3072 MB, empty
+% echo no | inst sdC1
+inst: everything on sdC1 (QEMU HARDDISK, 3072 MB) will be lost.
+Type its name to go on: inst: not installed
+% echo sdC1 | inst -u 746f7263-6869-6e73-7400-000000000001 sdC1
+inst: everything on sdC1 (QEMU HARDDISK, 3072 MB) will be lost.
+Type its name to go on: inst: /dev/sdC1/esp: FAT
+inst: /dev/sdC1/hearth: Hearth, from the boot image
+inst: /dev/sdC1/esp: the kernel and Limine
+inst: Torch is on sdC1, root=hearth:746f7263-6869-6e73-7400-000000000001
+% inst
+sdC0	QEMU HARDDISK, 64 MB, an MBR
+sdC1	QEMU HARDDISK, 3072 MB
+	esp	256 MB
+	hearth	2814 MB
+% exit
+Torch x86_64
+Torch: light it and see.
+% ls /dev/boot
+root.tar
+torch
+% cat /dev/$rootdisk/ctl
+# model QEMU HARDDISK
+# sectors 6291456 512
+# partitions esp hearth
+# write cache
+writable
+% inst
+sdC0	QEMU HARDDISK, 3072 MB
+	esp	256 MB
+	hearth	2814 MB
+% echo written >/lib/installed
+% cat /lib/installed
+written
+% exit

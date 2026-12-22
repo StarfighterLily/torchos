@@ -136,13 +136,16 @@ for each window, what its
 is.
 .TP
 .B ctl
-reads as
-.BI screen\  "w h"\fR,
-.BI free\  "x y w h"
+reads as facts, each line starting
+.B #
+so that it can be written back:
+.BI "# screen" " w h"\fR,
+.BI "# free" " x y w h"
 (the screen less what's docked: where maximized windows go),
-.BI frame\  "border title"
+.BI "# frame" " border title"
 (a frame's width and its title's height, in pixels) and
-.BI scale\  n\fR.
+.BI "# scale" " n"\fR.
+It takes no commands yet.
 .TP
 .B wait
 what every window's
@@ -178,7 +181,7 @@ writing
 by
 .I h
 inside, running
-.BR rc -c
+.B "rc -c"
 with the rest of the line, or
 .BR "rc -i" .
 Read by whoever wrote it, it gives the number of the window made.

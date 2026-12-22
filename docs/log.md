@@ -3769,3 +3769,57 @@ equivalent: section order, symbol order). Then `ld`, and libc, ape and the libra
 - The pages use Plan 9-style escaped dashes and quote forms (`\. -`, `\e`, and quoted macro arguments); the formatter
   removes those escapes rather than printing source markup. Its mixed-font macros add text without ANSI codes, so the
   output remains plain bytes suitable for a serial line or a window.
+
+## 2026-12-22: Lantern, modernized; man's pages filled
+
+What was built on 2026-12-15 to 12-18 ([lantern-modernization.md](lantern-modernization.md), stages 1 to 4), then
+checked again, and what that found.
+
+### Done
+
+- **Two buttons and the keyboard** (stage 1): the right button in a text window's text has the editing menu, whose
+  **Snarf** is now **Copy** (`/dev/snarf` keeps its name); anywhere else the window menu. Super+C, X, V; Super+Up,
+  Left, Right, Down; Super+Shift+Tab; Super+H. A close box in each title and a double click on it to maximize. `ctl`
+  takes `max`, `left`, `right`, `restore`. graphics.md, "Using it"; lantern(1).
+- **One place to wait** (stage 2): `/n/lantern/wait`, every window's changes led by its number, a 4 KB queue for each
+  open and `overflow` for one that falls behind; `/n/lantern/ctl`; `dock top|bottom|none [h]` and `attention` in a
+  window's `ctl`. lantern(4).
+- **Programs, not Lantern** (stage 3): `bar` (`cmd/bar.c`), `window` (`root/bin/window`, rc), `tile` (`cmd/tile.c`):
+  window(1). Lantern without a command runs `-i`'s script, or `/adm/lantern` if it has anything in it, or
+  `/lib/lantern/start` (the bar and a shell). It ends with its last window that isn't docked.
+- **Density** (stage 4): `lantern -s 2`, or a screen wider than 2,400 pixels: spleen/16x32, the frame doubled, the
+  menus' and titles' sans/14 scaled by `imgscale`. libgfx's `winwake` (an `Ewake`) lets `bar`'s second process wake
+  its first. Lantern is 4,814 lines, under the 5,000 the plan allowed.
+- **`man` fills** (`cmd/man.c`): text is filled to 78 columns, indented 4 under its heading, with a `.TP`'s tag beside
+  its text where it fits (7 columns, or `.TF`'s), `.RS`, `.PD`, `.EX`, the alternating font macros joined as troff
+  joins them, and `\(dq`, `\ `, `\(mu`. `ls(1)` went from 50 lines to 25.
+
+### Found
+
+- **The bar never changed.** `bar` forked its `/n/lantern/wait` reader with `rfork(RFPROC|RFMEM)`, which shares the
+  fd table, then closed that fd in the parent: the reader's first read failed and it exited quietly. The bar drew
+  what its first scan saw and nothing after; `wm_modern`'s and `wm_scale`'s pictures had been recorded so, with no
+  buttons for the windows made later, and its button clicks in `wm_modern` had hidden the wrong window twice. A
+  picture recorded is a claim about the screen: look at it before keeping it.
+- **The bar's clock was in the pictures**: every picture with the bar matched only in the minute it was recorded
+  (02:52). `bar -t seconds` stops it, as `clock -t` does, in place of a `BARTIME` variable read on every draw;
+  the cases give it in a start-up script (`wm_modern` through `/adm/lantern`, bound from `/tmp/adm`, which also
+  checks that it comes before `/lib/lantern/start`, run at the case's end).
+- **A docked window could be current**: `windock` chose another current window before marking the window docked,
+  so `another()` chose it again. And it set the window's place to 0,0 before `relayout`, so `wait` said `move` twice;
+  undocking moved it without saying so.
+- **`/n/lantern/ctl` broke the ctl grammar** (files.md): read-only, its facts not marked, so `replay /n/lantern`
+  printed `BAD /n/lantern/ctl: open to write`, and that line had been recorded into `os_wm2.out`. It's written as
+  any control file now and reads `# screen W H`, `# free ...`, `# frame B T`, `# scale S`; `bar` and `tile` read
+  those. A docked window's `ctl` can be written back too: `move` to where it is is allowed.
+- **The pages' sources had been rewritten to save lines** (2026-12-18): lines joined after `.B`, `.I` and `.IR` so
+  that `man`'s output had fewer breaks, which changed what the macros mean (`.B cp [` set `[` in bold, `.IR to , or
+  each` alternated fonts across the sentence) and left `man`'s output still a word or two a line in places. The pages
+  are back as they were, word for word (checked), and the formatter does the filling, as nroff would.
+- **Ten cases hadn't been re-recorded**: `os_boot`, `os_calls`, `os_mount`, `os_ns`, `os_rc`, `os_rc2` and `os_smp`
+  for the new files (`/bin/bar`, `man`, `tile`, `window`, `/lib/lantern/`; AArch64's own transcripts of four of them
+  too), `guide_look` for `man`'s output, `screen_gpu` for the close box, and `guide_lantern`, whose case had lost its
+  `exit` (it ran to its timeout). The guide's section 12 described the Lantern before stage 1;
+  it's rewritten from `guide_lantern`.
+- Pages named in SEE ALSO that don't exist: `bar(1)` and `tile(1)` (window(1) has them, now said so), and from
+  before, `img(1)`, `screenshot(1)`, `print(2)`, `rfork(2)`.

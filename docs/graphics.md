@@ -149,8 +149,9 @@ So every text program works in a window unchanged, as on Flare: `ls`, `ed`, `rc`
 `rc -c 'cmd args'`, or `rc -i`; read, it gives the number of the one made), `snarf`, and a
 directory per window by number, the same files as `/dev/win`. `kbd` and `mouse` there take lines as the devices give them
 and act on them as if they had come from there, so a script can type and click too, which is how the tests drive Lantern
-where the host can't move a mouse; `stat` counts what's been painted. `ctl` reads as `screen W H`, `free X Y W H` (what
-the docked windows leave), `frame B T` (a frame's border and its title's height) and `scale S`. **`wait`** is every
+where the host can't move a mouse; `stat` counts what's been painted. `ctl` reads as facts, each line starting `#` so that it can be
+written back as any control file can ([files.md](files.md), "The ctl grammar"): `# screen W H`, `# free X Y W H` (what
+the docked windows leave), `# frame B T` (a frame's border and its title's height) and `# scale S`. **`wait`** is every
 window's `wait` at once, each line led by the window's number (`3 new`, `3 label notes`, `3 current`, `3 deleted`); each open
 has a queue of its own (4 KB), so two readers don't take each other's lines, and one that falls behind is told `overflow`
 and reads the windows' `ctl` files again. A bar, a tiler, or a script that reacts to windows coming and going waits there. A script can make, arrange and read windows:
@@ -251,7 +252,7 @@ bars and workspaces are programs any user can replace; Lantern places rectangles
 On a screen wider than 2,400 pixels, or with `lantern -s 2`, everything Lantern draws is twice the size: `spleen/16x32`
 for text, the frame, title, scroll bar and cursor doubled, and the menus' and titles' `sans/14` drawn twice as large by
 libgfx's scaled blit (blocky, but readable; a `sans/24` would look better, and would bring its licence with it). The scale is
-chosen at start and fixed; `/n/lantern/ctl` says it (`scale 2`), and a graphical program decides for itself (`bar` does).
+chosen at start and fixed; `/n/lantern/ctl` says it (`# scale 2`), and a graphical program decides for itself (`bar` does).
 Fractional scales and anti-aliasing aren't proposed (D12).
 
 **On a touchscreen** (the phone): one window is full-screen at a time; a swipe from the left edge shows the window list,

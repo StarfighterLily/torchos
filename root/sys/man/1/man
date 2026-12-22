@@ -13,7 +13,19 @@ formats manual pages from
 .BR /sys/man
 for the terminal. With a section, for example
 .BR "man 1 ls" ,
-it opens only that section. With no section it searches sections 1, 2, 3, 4, 6 and 8, in that order.
+it opens only that section. With no section it searches sections 1, 2, 3, 4, 6 and 8, in that order. A
+.I name
+with a
+.B /
+in it is a page's file, and
+.IB name ( section )
+is the same as
+.I section name.
+.PP
+The text is filled to 78 columns, which fit in a window of
+.IR lantern (1),
+with a section's text indented under its heading and each tag beside what it describes where it fits.
+Fonts are dropped: what comes out is plain text, for the console, a window or a file.
 .TP
 .B -a
 Show every matching page, instead of the first page found.
@@ -31,3 +43,9 @@ in section
 .SH SEE ALSO
 .IR cat (1),
 .IR ls (1)
+.SH BUGS
+It knows the macros and escapes the pages in
+.B /sys/man
+use, and no more of
+.IR troff 's.
+There's no pager: a long page goes by, and in a window Page Up looks back.

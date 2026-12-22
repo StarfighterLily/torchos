@@ -5,6 +5,8 @@ Torch: light it and see.
 % fn super { { echo d lsuper; for(k) { if(~ $k ?) echo d $k $k; if not echo d $k; echo u $k }; echo u lsuper } >/n/lantern/kbd }
 % fn mouse { echo m $* >/n/lantern/mouse }
 % fn state { for(w in /n/lantern/[0-9]*) echo $w `{awk '/^(size|move|shown|hidden|current|max|dock|attention)/' $w/ctl} }
+% mkdir /tmp/adm; bind -c /tmp/adm /adm
+% { echo 'window -dock top bar -t 1797329400'; echo window } >/adm/lantern
 % lantern &
 % while(! test -e /n/lantern/2/text) sleep 0.1; upto 2 '%'
 % ls /n/lantern
@@ -18,10 +20,10 @@ snarf
 stat
 wait
 % cat /n/lantern/ctl
-screen 1024 768
-free 0 24 1024 744
-frame 4 22
-scale 1
+# screen 1024 768
+# free 0 24 1024 744
+# frame 4 22
+# scale 1
 % state
 /n/lantern/1 size 1024 24 move 0 0 shown dock top
 /n/lantern/2 size 660 408 move 44 68 shown current
@@ -104,39 +106,42 @@ thre
 /n/lantern/4 size 660 408 move 72 96 shown current
 % mouse 70 12 1; mouse 70 12 0; sleep 0.5; state
 /n/lantern/1 size 1024 24 move 0 0 shown dock top
-/n/lantern/2 size 660 408 move 44 68 hidden
+/n/lantern/2 size 660 408 move 44 68 shown current
 /n/lantern/3 size 400 200 move 300 300 shown
-/n/lantern/4 size 660 408 move 72 96 shown current
+/n/lantern/4 size 660 408 move 72 96 shown
 % mouse 70 12 1; mouse 70 12 0; sleep 0.5; state
 /n/lantern/1 size 1024 24 move 0 0 shown dock top
 /n/lantern/2 size 660 408 move 44 68 hidden
 /n/lantern/3 size 400 200 move 300 300 shown
 /n/lantern/4 size 660 408 move 72 96 shown current
-% # docked at the bottom, and back; what's refused
+% # docked at the bottom, and back; what's refused; what ctl reads can be written back
 % echo dock bottom 40 >/n/lantern/4/ctl; cat /n/lantern/ctl; state
-screen 1024 768
-free 0 24 1024 704
-frame 4 22
-scale 1
+# screen 1024 768
+# free 0 24 1024 704
+# frame 4 22
+# scale 1
 /n/lantern/1 size 1024 24 move 0 0 shown dock top
 /n/lantern/2 size 660 408 move 44 68 hidden
-/n/lantern/3 size 400 200 move 300 300 shown
-/n/lantern/4 size 1024 40 move 0 728 shown current dock bottom
+/n/lantern/3 size 400 200 move 300 300 shown current
+/n/lantern/4 size 1024 40 move 0 728 shown dock bottom
+% cat /n/lantern/ctl >/n/lantern/ctl; cat /n/lantern/4/ctl >/n/lantern/4/ctl; echo frame 1 2 >/n/lantern/ctl
+echo: write error: unknown control message: frame 1 2
 % echo max >/n/lantern/3/ctl; cat /n/lantern/3/ctl
 size 1016 674
 move 0 24
 label 'echo three; cat'
 shown
+current
 max
 % echo dock none >/n/lantern/4/ctl; cat /n/lantern/ctl; state
-screen 1024 768
-free 0 24 1024 744
-frame 4 22
-scale 1
+# screen 1024 768
+# free 0 24 1024 744
+# frame 4 22
+# scale 1
 /n/lantern/1 size 1024 24 move 0 0 shown dock top
 /n/lantern/2 size 660 408 move 44 68 hidden
-/n/lantern/3 size 1016 714 move 0 24 shown max
-/n/lantern/4 size 1016 40 move 0 24 shown current
+/n/lantern/3 size 1016 714 move 0 24 shown current max
+/n/lantern/4 size 1016 40 move 0 24 shown
 % echo dock left >/n/lantern/4/ctl
 echo: write error: bad edge
 % echo dock top 0 >/n/lantern/4/ctl
@@ -229,21 +234,24 @@ wait
 2 current
 4 new
 4 current
+2 current
 2 hidden
 4 current
 4 resize 1024 40
 4 move 0 728
+3 current
 4 dock bottom
-4 move 0 728
 3 resize 1016 674
 3 move 0 24
 3 max
 4 resize 1016 40
+4 move 0 24
 4 dock none
 3 resize 1016 714
 3 resize 400 200
 3 move 300 300
 3 restore
+4 current
 3 deleted
 % # two readers, each with its own lines; one let fall behind is told overflow
 % { while(! test -e /tmp/go) sleep 0.2; read; echo label three >/n/lantern/2/ctl; read } </n/lantern/wait >/tmp/o &
@@ -304,5 +312,17 @@ snarf
 stat
 wait
 % while(test -e /srv/lantern) sleep 0.1; sleep 0.5; ls /n/lantern; ps | awk '/bar|lantern|tile/' | wc -l
+      0
+% # with nothing in /adm/lantern, what's installed: the bar, and a shell
+% rm /adm/lantern; cat /lib/lantern/start
+# What Lantern runs when it is started with no command and /adm/lantern is empty (lantern(1)):
+# the bar across the top, and a shell. Copy it to /adm/lantern to change it.
+window -dock top bar
+window
+% lantern &
+% while(! test -e /n/lantern/2/text) sleep 0.1; upto 2 '%'; state
+/n/lantern/1 size 1024 24 move 0 0 shown dock top
+/n/lantern/2 size 660 408 move 44 68 shown current
+% echo delete >/n/lantern/2/ctl; while(test -e /srv/lantern) sleep 0.1; sleep 0.5; ps | awk '/bar|lantern/' | wc -l
       0
 % exit

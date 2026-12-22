@@ -455,14 +455,10 @@ windock(Window *w, int edge, int h)
 			w->r = frame(f.x0, f.y0, w->w, w->h);
 		damage(w->r);
 		textdamage(&w->t);
+		winchanged(w, "move %d %d\n", w->r.x0, w->r.y0);
 		winchanged(w, "dock none\n");
 		relayout();
 		return 0;
-	}
-	if(current == w){
-		current = nil;
-		damage(w->r);
-		another();
 	}
 	damage(w->r);
 	w->dock = edge;
@@ -470,7 +466,11 @@ windock(Window *w, int edge, int h)
 		w->dock = old;
 		return -1;
 	}
-	w->r = outer(w, 0, 0);
+	if(current == w){
+		/* docked first, so that another() passes it over */
+		current = nil;
+		another();
+	}
 	if(old == Dnone){
 		/* on top of everything */
 		i = place(w);

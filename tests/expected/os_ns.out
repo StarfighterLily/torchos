@@ -73,6 +73,7 @@ status
 cron
 export/
 font/
+lantern/
 limine/
 motd
 namespace
@@ -94,6 +95,7 @@ usbether
 cron
 export/
 font/
+lantern/
 limine/
 motd
 namespace
@@ -136,6 +138,7 @@ bind -a /lib /n
 cron
 export/
 font/
+lantern/
 limine/
 motd
 namespace

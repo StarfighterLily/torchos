@@ -263,7 +263,7 @@ The ones you'll use, by what they're for:
 | Disks | `inst`, `fatfs`, `mkfat`, `mkhearth`, `hearthck`, `ash`, `yesterday` |
 | Network | `ipconfig`, `ping`, `ndbq`, `hget`, `dial`, `call`, `listen`, `netstat`, `snoopy`, `tlsclient` |
 | Your machines | `pair`, `import`, `export`, `carry`, `seal`, `tinderbox` |
-| Screen and sound | `lantern` (windows), `clock`, `img`, `screenshot`, `play` |
+| Screen and sound | `lantern` (windows), `window`, `bar`, `tile`, `clock`, `img`, `screenshot`, `play` |
 | The machine | `pci`, `power`, `usb/probe` |
 | C (section 16) | `cproc`, which runs the compiler's passes `cpp`, `cproc-qbe` and `qbe`, as yet without an assembler or linker |
 
@@ -291,17 +291,14 @@ for the terminal:
 SLEEP(1)
 
 NAME
-sleep - wait a while
+    sleep - wait a while
 
 SYNOPSIS
-sleep
-seconds
+    sleep seconds
 
 DESCRIPTION
-Sleep
-waits that many seconds, which may have a fraction
-(sleep 0.25),
-to the millisecond. A note ends it early.
+    Sleep waits that many seconds, which may have a fraction (sleep 0.25), to
+    the millisecond. A note ends it early.
 ```
 
 The guide refers to pages as *name(section)*: rc(1) is `/sys/man/1/rc`. They're also in the source tree, under
@@ -1401,73 +1398,114 @@ snapshot.
 ## 12. Windows: Lantern
 
 **Lantern** is Torch's window system, after Plan 9's rio. Type `lantern` at the console and the screen becomes a
-desktop with one window running a shell; everything you can do at the console works in a window. To have it every
-time the machine starts, make the file `/adm/lantern` (`touch /adm/lantern`; the word `nolantern` at boot skips it).
+desktop: a bar across the top, and one window running a shell. Everything you can do at the console works in a
+window. To have it every time the machine starts, make the file `/adm/lantern` (`touch /adm/lantern`; the word
+`nolantern` at boot skips it).
 
-![Lantern: a shell, a clock, and a window labelled notes](../../tests/expected/guide_lantern.desk.png)
+![Lantern: the bar, a shell, a clock, and a window labelled notes](../../tests/expected/guide_lantern.desk.png)
 
-*The screen as the `guide_lantern` test leaves it: the first window's shell, a clock, and a window whose label was
-changed to "notes" through its files.*
+*The screen as the `guide_lantern` test leaves it: the bar, the first window's shell, a clock, and a window whose
+label was changed to "notes" through its files. The bar and the clock were told a time, so that the picture stays
+the same.*
+
+The **bar** has **New** at the left (a new window running a shell), a button for each window by its label, and the
+time (UTC) at the right. The current window's button is in ember and a hidden one's is dimmed. A click on a button
+makes that window current and shows it, and a click on the current one's hides it.
 
 | | |
 |-|-|
-| Right button | The menu: **New** (then sweep out the window with any button; a click alone gives the usual size), **Resize**, **Move**, **Delete**, **Hide**, and the hidden windows by name. Escape gives up |
-| Left button | Makes a window current (keys go to it) and brings it to the top. Drag its title to move it, an edge or corner to resize it |
-| Middle button | In a text window: **Cut**, **Snarf** (copy), **Paste**, and **Send** (type the selection at the end, and Enter) |
+| Left button | Makes a window current (keys go to it) and brings it to the top. Drag its title to move it, an edge or corner to resize it. A double click on the title maximizes it, or puts it back |
+| The **×** at the right of a title | Deletes the window (its programs get the note `hangup`) |
+| Right button, in a window's text | Editing: **Cut**, **Paste**, **Copy**, and **Send** (type the selection at the end, and Enter) |
+| Right button, anywhere else | The window menu: **New** (then sweep out the window with any button; a click alone gives the usual size), **Resize**, **Move**, **Delete**, **Hide**, and the hidden windows by name. Escape gives up |
+| Middle button, in a window's text | Editing too, as in rio |
 | Super+Enter | A new window |
-| Super+Tab | The next window |
-| Super+Q | Deletes the current window |
+| Super+Tab, Super+Shift+Tab | The next window, and the one before; a hidden one is shown when it's reached |
+| Super+C, Super+X, Super+V | Copy, Cut and Paste in the current window |
+| Super+Up | Maximize the current window, or put it back |
+| Super+Left, Super+Right | The left or the right half of the screen |
+| Super+Down | Put it back as it was; if it's there already, hide it |
+| Super+H, Super+Q | Hide it; delete it |
 | Page Up, Page Down, the wheel | Look back through a window's text, and forward |
 
-In a text window, drag with the left button to select (a double click selects a word, or a line near its end).
-Text anywhere in the window can be changed, and what you type before a program reads it can be edited until it
-does. Line editing and history (section 3) work in every window, each with its own history. A window closes when
-its programs end; Lantern ends with its last window, and the console comes back.
+Super (the Windows key) is Lantern's, and Ctrl is the program's: Ctrl+C is still an interrupt in every window. In a
+text window, drag with the left button to select (a double click selects a word, or a line near its end). Text
+anywhere in the window can be changed, and what you type before a program reads it can be edited until it does.
+Line editing and history (section 3) work in every window, each with its own history. A window closes when its
+programs end; Lantern ends with its last window (the bar goes with it), and the console comes back. On a screen
+wider than 2,400 pixels everything is drawn twice the size, or ask for that with `lantern -s 2`.
 
 **Windows are files too.** Lantern is a file server, mounted at `/n/lantern`, with a directory for each window; and
 inside a window, `/dev/win` is that window's own, and `/dev/cons` is its text. That's how every program writes in
-its own window without knowing about windows. A script can make windows, read them and move them:
+its own window without knowing about windows. The bar is window 1, docked at the top, and the shell is window 2. A
+script can make windows, read them and move them:
 
 <!-- transcript: guide_lantern -->
 ```
 % ls /n/lantern
 1/
+2/
+ctl
 kbd
 mouse
 new
 snarf
 stat
-% echo new -r 708 16 290 290 clock -t 1797329400 >/n/lantern/new
-% echo new -r 16 476 640 250 'echo hello from window 3; cat /dev/win/ctl; cat' >/n/lantern/new
+wait
+% cat /n/lantern/1/ctl
+size 1024 24
+move 0 0
+label bar
+shown
+dock top
+% echo new -r 708 40 290 290 clock -t 1797329400 >/n/lantern/new
+% echo new -r 16 476 640 250 'echo hello from window 4; cat /dev/win/ctl; cat' >/n/lantern/new
 ```
 
-`new` makes a window at `-r x y width height` running a command (`rc -i` if none is given). Window 2 is the clock
-(told a time, so it stands still for the picture); window 3 prints its own `ctl`:
+`new` makes a window at `-r x y width height` running a command (`rc -i` if none is given). Window 3 is the clock
+(told a time, so it stands still for the picture); window 4 prints its own `ctl`:
 
 <!-- transcript: guide_lantern -->
 ```
-% cat /n/lantern/3/text
-hello from window 3
+% cat /n/lantern/4/text
+hello from window 4
 size 640 250
 move 16 476
-label 'echo hello from window 3; cat /dev/win/ctl; cat'
+label 'echo hello from window 4; cat /dev/win/ctl; cat'
 shown
 current
-% echo label notes >/n/lantern/3/ctl
-% cat /n/lantern/3/label; echo
+% echo label notes >/n/lantern/4/ctl
+% cat /n/lantern/4/label; echo
 notes
 ```
 
 | `/n/lantern/N/` | |
 |-|-|
-| `ctl` | Read: its size, place, label, and whether it's shown and current. Written: `size w h`, `move x y`, `label text`, `hidden`, `shown`, `current`, `top`, `bottom`, `delete` |
+| `ctl` | Read: its size, place, label, whether it's shown, and whether it's current, maximized, docked or wants attention. Written: `size w h`, `move x y`, `label text`, `hidden`, `shown`, `current`, `top`, `bottom`, `max`, `left`, `right`, `restore`, `dock top`, `dock bottom` or `dock none`, `attention`, `delete` |
 | `label` | Its title |
 | `text` | Everything it has shown, what has scrolled away too |
 | `wait` | A read waits for something to happen to it, and says what |
 
-`/n/lantern/kbd` and `/n/lantern/mouse` take lines as if from the keyboard and mouse, so a script can type and
-click. `screenshot file.png` saves the screen, or one window of it with `-w N`. `img picture.png` shows a picture in
-a window. lantern(1) and lantern(4) have the rest.
+`/n/lantern/wait` is every window's `wait` at once, each line led by the window's number (`4 new`, `4 label notes`,
+`4 deleted`): a script that reacts to windows coming and going reads it. `/n/lantern/ctl` says the screen's size and
+the room the bar leaves. `/n/lantern/kbd` and `/n/lantern/mouse` take lines as if from the keyboard and mouse, so a
+script can type and click.
+
+**Programs for windows**: `window [-r x y w h] [-hide] [cmd ...]` makes a window (it's a line written to
+`/n/lantern/new`), `bar` is the bar, and `tile &` keeps the windows side by side, one large on the left and the rest
+stacked on the right (`tile -c`: in columns); a window you move by hand is left alone till Super+Up puts it back, and
+`kill`ing `tile` leaves them where they are. When `/adm/lantern` has something in it, Lantern runs it instead of
+`/lib/lantern/start` (the bar and a shell), so a start-up of your own looks like:
+
+```
+window -dock top bar
+window -r 0 24 683 700
+window -r 683 24 683 700 'cat /dev/kmesg'
+tile &
+```
+
+`screenshot file.png` saves the screen, or one window of it with `-w N`. `img picture.png` shows a picture in a
+window. lantern(1), window(1) and lantern(4) have the rest.
 
 ## 13. The machine, through files
 
@@ -1881,8 +1919,7 @@ shape (files, processes, a shell, pipes, small programs that do one thing); what
 | `find` | `walk` |
 | `grep`, `sed`, `sort`, `head`, `uniq` | `awk` and `lua` for now (section 6) |
 | `vi`, `nano` | `ed`; text in Lantern's windows can be edited in place |
-| `man ls` | `man ls` |
-| `man 1 ls` | `man 1 ls` |
+| `man ls`, `man 1 ls` | The same (`man -w ls` for the page's file) |
 | `python`, `perl` | `lua`, `awk` |
 | `gcc` | Programs are built on the host; on Torch, `cproc -S` makes assembly, and there's no assembler or linker yet |
 | `shutdown -h now`, `reboot` | `exit` at the console, `power off`, `power reboot` |

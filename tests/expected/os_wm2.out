@@ -67,8 +67,8 @@ current
 % key h i; echo d enter >/n/lantern/kbd; upto 2 hi; text 2 | cat >/tmp/t; tail=`{wc -l /tmp/t}; echo $tail(1)
 13
 % replay /n/lantern
-BAD /n/lantern/ctl: open to write: permission denied
 /n/lantern/N/ctl
+/n/lantern/ctl
 % echo help >/n/lantern/2/ctl; cat /n/lantern/2/ctl
 size w h
 move x y

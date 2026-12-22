@@ -4,6 +4,7 @@ Torch: light it and see.
 cron
 export/
 font/
+lantern/
 limine/
 motd
 namespace
@@ -16,7 +17,7 @@ usbdb.root
 usbether
 done
 % ls /bin | wc -l
-     95
+     99
 % wc < /lib/motd
       1       5      25
 % echo -n no newline; echo

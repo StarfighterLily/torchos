@@ -30,13 +30,13 @@ or the file
 if there's anything in it, or else
 .BR /lib/lantern/start ,
 which makes the
-.IR bar (1)
+.I bar
 across the top and a window running
 .BR "rc -i" .
 That script has no window of its own: what it says goes to the console. It makes windows with
 .IR window (1),
 and it's where to start
-.IR tile (1)
+.I tile
 or anything else that should run with the windows. Lantern ends when its last window that isn't docked has, and the console has the screen and the keyboard back. What's typed on the serial line still goes to
 the shell there.
 .PP
@@ -146,12 +146,10 @@ Windows are files:
 .br
 .B /n/lantern
 .SH SEE ALSO
-.IR bar (1),
 .IR clock (1),
 .IR img (1),
 .IR rc (1),
 .IR screenshot (1),
-.IR tile (1),
 .IR window (1),
 .IR gfx (2),
 .IR fb (3),

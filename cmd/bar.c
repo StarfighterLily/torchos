@@ -3,8 +3,9 @@
 #include <gfx.h>
 
 /*
- * bar: Lantern's windows as a row of buttons, docked across the top of the
- * screen (bar(1)). New at the left, the time (UTC) at the right. A click on
+ * bar [-t seconds]: Lantern's windows as a row of buttons, docked across
+ * the top of the screen (window(1)). New at the left, the time (UTC) at
+ * the right; -t stops it at that time, as clock's does. A click on
  * a window's button makes it current and shows it, and on the current
  * one's hides it. What it knows it learns from /n/lantern: each window's
  * files once, and then /n/lantern/wait, which a second process reads,
@@ -49,6 +50,7 @@ static Win *win;
 static Font *font;
 static int scale = 1;
 static Rect newr;
+static vlong still = -1;	/* -t's */
 
 static Item*
 find(int id)
@@ -244,8 +246,6 @@ draw(void)
 	Image *m;
 	Item *it;
 	Tm *tm;
-	vlong now;
-	char *bt;
 	int x, y, w, n, room, wide, h, pad;
 	u32 bg, fg;
 
@@ -259,13 +259,8 @@ draw(void)
 	newr = rect(pad, 2*scale, pad + w, h - 2*scale);
 	imgfill(m, newr, Cbutton);
 	text(m, newr.x0 + 2*pad, y, Cfg, Cbutton, "New", w);
-	/* the time: BARTIME (seconds since the epoch) overrides for testing */
-	bt = getenv("BARTIME");
-	if(bt != nil)
-		now = (vlong)strtol(bt, nil, 10);
-	else
-		now = time(nil);
-	tm = gmtime(now);
+	/* the time */
+	tm = gmtime(still >= 0 ? still : time(nil));
 	snprint(clock, sizeof clock, "%02d:%02d", tm->hour, tm->min);
 	wide = fontwidth(font, clock, -1) * scale;
 	text(m, m->w - wide - 2*pad, y, Cfg, Cbg, clock, wide);
@@ -343,19 +338,26 @@ click(int x, int y)
 		ctl(id, "current\ntop\n");
 }
 
-/* Lantern's scale, from /n/lantern/ctl */
+/* Lantern's scale, from /n/lantern/ctl's "# scale S" */
 static int
 getscale(void)
 {
-	char buf[256], *l[8];
+	char buf[256], *l[8], *f[4];
 	int n;
 
 	readfile("/n/lantern/ctl", buf, sizeof buf);
 	n = getfields(buf, l, nelem(l), 1, "\n");
 	for(int i = 0; i < n; i++)
-		if(strncmp(l[i], "scale ", 6) == 0 && atoi(l[i] + 6) > 0)
-			return atoi(l[i] + 6);
+		if(tokenize(l[i], f, nelem(f)) == 3 && strcmp(f[0], "#") == 0 && strcmp(f[1], "scale") == 0 && atoi(f[2]) > 0)
+			return atoi(f[2]);
 	return 1;
+}
+
+static void
+usage(void)
+{
+	fprint(2, "usage: bar [-t seconds]\n");
+	exits("usage");
 }
 
 void
@@ -366,15 +368,15 @@ main(int argc, char **argv)
 	int fd, last, pid;
 
 	ARGBEGIN{
+	case 't':
+		still = strtol(EARGF(usage()), nil, 10);
+		break;
 	default:
-		fprint(2, "usage: bar\n");
-		exits("usage");
+		usage();
 	}ARGEND
 	USED(argv);
-	if(argc != 0){
-		fprint(2, "usage: bar\n");
-		exits("usage");
-	}
+	if(argc != 0)
+		usage();
 	if((font = fontopen("/lib/font/sans/14.font")) == nil && (font = fontopen(nil)) == nil)
 		sysfatal("the font: %r");
 	scale = getscale();
@@ -391,7 +393,7 @@ main(int argc, char **argv)
 	case 0:
 		watcher(fd);
 	}
-	close(fd);
+	/* fd stays open: the watcher shares this fd table (no RFFDG), and a close here would be its too */
 	last = 0;
 	draw();
 	for(;;){

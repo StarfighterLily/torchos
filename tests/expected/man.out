@@ -4,67 +4,170 @@ Torch: light it and see.
 SLEEP(1)
 
 NAME
-sleep - wait a while
+    sleep - wait a while
 
 SYNOPSIS
-sleep
-seconds
+    sleep seconds
 
 DESCRIPTION
-Sleep waits that many seconds, which may have a fraction
-(sleep 0.25), to the millisecond. A note ends it early.
+    Sleep waits that many seconds, which may have a fraction (sleep 0.25), to
+    the millisecond. A note ends it early.
 % man sleep
 SLEEP(1)
 
 NAME
-sleep - wait a while
+    sleep - wait a while
 
 SYNOPSIS
-sleep
-seconds
+    sleep seconds
 
 DESCRIPTION
-Sleep waits that many seconds, which may have a fraction
-(sleep 0.25), to the millisecond. A note ends it early.
+    Sleep waits that many seconds, which may have a fraction (sleep 0.25), to
+    the millisecond. A note ends it early.
 % man -w ls
 /sys/man/1/ls
+% man -a -w lantern
+/sys/man/1/lantern
+/sys/man/4/lantern
 % man 1 no-such
 man: no-such: no manual page
 % man 'ls(1)'
 LS(1)
 
 NAME
-ls - list files and directories
+    ls - list files and directories
 
 SYNOPSIS
-ls [
--dlp ] [
-name ... ]
+    ls [ -dlp ] [ name ... ]
 
 DESCRIPTION
-Ls prints the names given, and lists the directories among them (under each one's name when there are several), in
-order. With no names it lists the current directory. A directory's entries that are directories end in
-/.
+    Ls prints the names given, and lists the directories among them (under
+    each one's name when there are several), in order. With no names it lists
+    the current directory. A directory's entries that are directories end in
+    /.
 
-  -d Directories are named, not listed.
+    -d     Directories are named, not listed.
 
-  -l The long form: the mode
-(d a directory,
-a append only,
-l exclusive use, or
--, then
-r,
-w,
-x for the one owner), the device letter
-(R the boot image,
-c the console,
-H a Hearth disk,
-p
-/proc ...), the length in bytes, the date and time written (UTC), and the name.
+    -l     The long form: the mode (d a directory, a append only, l exclusive
+           use, or -, then r, w, x for the one owner), the device letter (R
+           the boot image, c the console, H a Hearth disk, p /proc...), the
+           length in bytes, the date and time written (UTC), and the name.
 
-  -p Only the last element of each name.
+    -p     Only the last element of each name.
 
 DIAGNOSTICS
-A name that can't be found is reported; the status is then
-errors.
+    A name that can't be found is reported; the status is then errors.
+% man cp | cat
+CP(1)
+
+NAME
+    cp - copy files
+
+SYNOPSIS
+    cp [ -rx ] from to
+    cp [ -rx ] from ... dir
+
+DESCRIPTION
+    Cp copies from to to, or each from into the directory dir, under its own
+    name. A file made has the original's permissions; one that's there already
+    keeps its own, and what was in it is lost.
+
+    -r copies a directory and everything in it. Where to is there already the
+    copy goes into it, with what it holds. A file isn't copied onto itself,
+    nor a directory into itself. -x keeps the times written, and the
+    permissions of what was there already become the original's.
+
+DIAGNOSTICS
+    What couldn't be copied is named, with why; the rest is copied, and the
+    status is errors. A copy that failed part way is left as it was then.
+
+SEE ALSO
+    mv(1), tar(1)
+% man man window | cat
+MAN(1)
+
+NAME
+    man - format manual pages
+
+SYNOPSIS
+    man [-a] [-w] [section] name ...
+
+DESCRIPTION
+    Man formats manual pages from /sys/man for the terminal. With a section,
+    for example man 1 ls, it opens only that section. With no section it
+    searches sections 1, 2, 3, 4, 6 and 8, in that order. A name with a / in
+    it is a page's file, and name(section) is the same as section name.
+
+    The text is filled to 78 columns, which fit in a window of lantern(1),
+    with a section's text indented under its heading and each tag beside what
+    it describes where it fits. Fonts are dropped: what comes out is plain
+    text, for the console, a window or a file.
+
+    -a     Show every matching page, instead of the first page found.
+
+    -w     Print the path of each matching page without formatting it.
+
+FILES
+    /sys/man/N/name  The manual page for name in section N.
+
+SEE ALSO
+    cat(1), ls(1)
+
+BUGS
+    It knows the macros and escapes the pages in /sys/man use, and no more of
+    troff's. There's no pager: a long page goes by, and in a window Page Up
+    looks back.
+
+WINDOW(1)
+
+NAME
+    window, bar, tile - making and arranging windows
+
+SYNOPSIS
+    window [ -r x y w h ] [ -hide ] [ -dock top|bottom ] [ command ... ]
+    bar [ -t seconds ]
+    tile [ -c ]
+
+DESCRIPTION
+    These are programs, not parts of lantern(1): each does what it does
+    through /n/lantern (lantern(4)), and any of them can be replaced by one a
+    user writes.
+
+    Window makes a window running the command (with rc -c), or rc -i. -r puts
+    it at x, y, w by h inside; -hide makes it hidden; -dock keeps it across
+    the screen at that edge. It's an rc(1) script that writes a line to
+    /n/lantern/new.
+
+    Bar shows Lantern's windows as a row of buttons, docked across the top of
+    the screen: New at the left (a window running rc -i), a button for each
+    window by its label, and the time (UTC) at the right, which -t stops at
+    that many seconds since 1970, as clock(1)'s does. The current window's
+    button is in ember, a hidden one's dimmed, and one that wants attention
+    has a mark. A click makes that window current and shows it; on the current
+    one's, it hides it. It's started with window -dock top bar (as
+    /lib/lantern/start does); killing it gives the strip back.
+
+    Tile keeps the windows that are shown and aren't docked side by side, in
+    the order they were made: the first on the left half of the screen and the
+    rest stacked on the right, or with -c in columns of the same width. It
+    arranges them again as windows come, go, hide and show. A window moved or
+    resized by hand is left where it's put, until Super+Up (or max in its ctl)
+    puts it back in the arrangement. Killing tile leaves the windows where
+    they are.
+
+EXAMPLES
+    A start-up of one's own, in /adm/lantern:
+        window -dock top bar
+        window -r 0 24 683 700
+        window -r 683 24 683 700 'cat /dev/kmesg'
+        tile &
+
+FILES
+    /n/lantern/wait (what bar and tile read)
+
+SEE ALSO
+    lantern(1), lantern(4)
+
+BUGS
+    There are no workspaces: a script can make them from hidden and shown.
 % exit

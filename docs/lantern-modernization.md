@@ -1,9 +1,11 @@
 # Lantern, modernized: a proposal
 
-**Status: proposed, not built.** Lantern as it is lives in [graphics.md](graphics.md), "Lantern", and section 12 of the
-[user's guide](userguide/users%20guide.md). This document proposes what to change so that someone who has used any
-desktop of the last fifteen years can use Lantern within a minute, without taking anything from the Plan 9 user. When a stage
-is built, graphics.md, the user's guide, lantern(1) and lantern(4) change with it and this document says so (the docs lead).
+**Status: built, stages 1 to 4** (December 2026; [the log](log.md), "Lantern, modernized"), with the owner's answers to
+the open questions at the end. Touch is still unbuilt. This document is kept for the reasons behind what was done;
+Lantern as it is lives in [graphics.md](graphics.md), "Lantern", section 12 of the
+[user's guide](userguide/users%20guide.md), lantern(1), lantern(4) and window(1), and where they and this differ,
+they're right. It proposed what to change so that someone who has used any desktop of the last fifteen years can use
+Lantern within a minute, without taking anything from the Plan 9 user.
 
 ## What stays
 
@@ -108,7 +110,8 @@ The fix for problems 2 and 5. About 150 lines in Lantern (`fs.c`), and a new pro
 queue, so two programs don't steal each other's lines. A reader that falls behind gets `overflow` and reads
 `/n/lantern/*/ctl` again.
 
-**`/n/lantern/ctl`**: reads `screen W H` and the area left for windows (`free X Y W H`).
+**`/n/lantern/ctl`**: reads `screen W H` and the area left for windows (`free X Y W H`). (As built, each is a line
+starting `#`, read-only facts in the ctl grammar.)
 
 **`dock top|bottom|none`** in a window's `ctl`: the window is kept across the whole width at that edge, above every
 other, out of Super+Tab. Maximize, halves and new windows' places stay out of its strip. The space comes back when it

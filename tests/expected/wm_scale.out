@@ -2,13 +2,14 @@ Torch x86_64
 Torch: light it and see.
 % echo mode 1024 768 32 >/dev/fbctl
 % fn upto { while(! ~ $2 `{cat /n/lantern/$1/text}) sleep 0.1 }
-% lantern -s 2 &
+% { echo 'window -dock top bar -t 1797329400'; echo window } >/tmp/start
+% lantern -s 2 -i /tmp/start &
 % while(! test -e /n/lantern/2/text) sleep 0.1; upto 2 '%'
 % cat /n/lantern/ctl /n/lantern/1/ctl /n/lantern/2/ctl
-screen 1024 768
-free 0 48 1024 720
-frame 8 44
-scale 2
+# screen 1024 768
+# free 0 48 1024 720
+# frame 8 44
+# scale 2
 size 1024 48
 move 0 0
 label bar
