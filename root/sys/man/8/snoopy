@@ -2,22 +2,34 @@
 .SH NAME
 snoopy \- the frames on an Ethernet
 .SH SYNOPSIS
-.B snoopy [
-.B -pqx ] [
+.B snoopy
+[
+.B -pqx
+] [
 .B -n
-.I count ] [
+.I count
+] [
 .B -f
-.I filter ] [
-.I ether ]
-.SH DESCRIPTION
-.I Snoopy prints a line for each frame that comes or goes on
+.I filter
+] [
 .I ether
-.RB ( /net/ether0 ): the time, unless
-.B -q says not, and what's in it as far as ARP, IP, ICMP, UDP and TCP go.
-.B -n stops it after so many, and
-.B -f prints only those that are of the protocol named, or have the address or the port.
-.B -p takes those meant for other machines too, and
-.B -x adds the bytes.
+]
+.SH DESCRIPTION
+.I Snoopy
+prints a line for each frame that comes or goes on
+.I ether
+.RB ( /net/ether0 ):
+the time, unless
+.B -q
+says not, and what's in it as far as ARP, IP, ICMP, UDP and TCP go.
+.B -n
+stops it after so many, and
+.B -f
+prints only those that are of the protocol named, or have the address or the port.
+.B -p
+takes those meant for other machines too, and
+.B -x
+adds the bytes.
 .SH EXAMPLES
 .EX
 % snoopy -q -f arp
