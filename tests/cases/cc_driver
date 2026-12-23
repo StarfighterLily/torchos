@@ -1,7 +1,7 @@
 # cc_driver: cproc, the C compiler's driver (N14, D18), running cpp, cproc-qbe and qbe for itself: -E, -emit-qbe,
 # -S, -o, -v and -x; what it defines; every header in /sys/include/ape and /sys/include through the compiler, with
 # static assertions that ape's freestanding ones (limits.h, stdint.h, stddef.h, float.h) say what the machine is;
-# cpp's -o and -; and what a failing pass and the missing assembler look like (a pass's process number is made N;
+# cpp's -o and -; -c, through as; and what a failing pass and the missing linker look like (a pass's process number is made N;
 # cproc kills the other passes when one fails, and whether each is still there to be killed is a race, so the lines
 # saying one was are left out).
 cmdline: root=rom nonet
@@ -58,8 +58,11 @@ echo 'int f(void) { return y; }' >bad.c
 cproc -S bad.c >[2=1] | awk '!/process signaled/ { gsub(/process [0-9]+/, "process N"); print }'
 ls bad.s
 cproc -S none.c >[2=1] | awk '!/process signaled/ { gsub(/process [0-9]+/, "process N"); print }'
-cproc -c hello.c >[2=1] | awk '!/process signaled/'
+cproc -c hello.c >[2=1] | awk '!/process signaled/ { gsub(/process [0-9]+/, "process N"); print }'
 ls hello.o
+as -o h1.o hello.s && cmp h1.o hello.o && echo as of hello.s: same
+cproc -o hello hello.c >[2=1] | awk '!/process signaled/ { gsub(/process [0-9]+/, "process N"); print }'
+ls hello
 cproc -S -o x.s hello.c m.c
 cproc -q hello.c
 exit

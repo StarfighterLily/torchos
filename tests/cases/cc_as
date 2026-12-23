@@ -1,0 +1,33 @@
+# cc_as: as, the assembler (N14, D18), on Torch, against clang's assembler on the host (tools/ccshare.py): each of
+# QBE's tests' x86-64 assembly and each of cproc's x86-64 tests', as the host's QBE writes them (the second on
+# standard input, as cproc's driver gives it), must make the same object byte for byte; only what differs is named. Then what as says of a source it can't assemble, and of a symbol never defined. (tools/ascheck.py checks
+# much more on the host: every form of every instruction.) -t x86_64, so that it's the same on AArch64.
+cmdline: root=rom devhost=10.0.2.2!{9p} notime
+vm: qemu
+net: virtio
+peer: 9p
+share: build/hearth/ccshare
+timeout: 600
+---
+while(! test -e /n/host/stamp) sleep 0.1
+cd /n/host/qbe
+fn a { as -t x86_64 -o /tmp/out.o $1.amd64.s && cmp -s /tmp/out.o $1.amd64.o || echo differs: $1 }
+for(t in `{cat list}) a $t
+echo `{cat list | wc -l} tests of QBE
+cd /n/host/cproc
+fn c { as -t x86_64 -o /tmp/out.o - <$1.s && cmp -s /tmp/out.o $1.o || echo differs: $1 }
+x=`{awk '$2 == "x86_64-sysv" { print $1 }' qbe.list}
+for(t in $x) c $t
+echo $#x tests of cproc
+cd /tmp
+echo 'movq %eax, %rbx' >bad.s
+echo 'frob %rax' >>bad.s
+echo 'addq $0x100000000, %rax' >>bad.s
+echo '.byte 1, , 2' >>bad.s
+as -t x86_64 bad.s; echo $status
+ls bad.o
+echo 'jmp .Lnowhere' >undef.s
+as -t x86_64 undef.s; echo $status
+as -t x86_64 bad.s undef.s
+as -t pdp11 bad.s
+exit

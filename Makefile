@@ -11,7 +11,7 @@
 #	make vbox           boot in VirtualBox, BIOS and EFI: serial log and screen in build/vbox
 #	make budget         line counts against docs/design.md §6
 #	make guide          the user's guide's sessions against their transcripts (test and test-all run it too)
-#	make hosttest       TCP's engine, Hearth's shared code, libfat, libregexp, libflate, libip's parsers, libsec, ed and diff on the host,
+#	make hosttest       TCP's engine, Hearth's shared code, libfat, libregexp, libflate, libip's parsers, libsec, ed, diff and as on the host,
 #	                    with ASan and UBSan    SEEDS=n
 #
 # On Windows this is run as mingw32-make. Recipes are plain program
@@ -450,7 +450,7 @@ $(HB)/qbe$(EXE): $(QBESRC) $(wildcard third_party/qbe/*.h third_party/qbe/*/*.h)
 	$(HOSTCC) -std=c99 -O1 -w -Iports/qbe -o $@ $(QBESRC) -x c -std=c17 -Itools/hostlib lib/libc/qsort.c
 
 $(HB)/ccshare/stamp: tools/ccshare.py $(HB)/qbe$(EXE) $(wildcard third_party/qbe/test/* third_party/cproc/test/* third_party/cproc/test/constraint/*)
-	$(PYTHON) tools/ccshare.py --qbe $(HB)/qbe$(EXE) --out $(HB)/ccshare
+	$(PYTHON) tools/ccshare.py --qbe $(HB)/qbe$(EXE) --cc $(CC) --out $(HB)/ccshare
 
 $(HB)/mkhearth$(EXE): tools/hearth/mkhearth.c $(HEARTHDEP)
 	$(HOSTCC) $(HOSTCFLAGS) -o $@ tools/hearth/mkhearth.c $(HEARTHSRC)
@@ -515,7 +515,12 @@ $(HB)/prog.o: tools/hostlib/prog.c tools/hostlib/prog.h $(HOSTLIBDEP)
 $(HB)/diff$(EXE) $(HB)/ed$(EXE): $(HB)/%$(EXE): cmd/%.c $(HB)/prog.o $(PROGDEP)
 	$(HOSTCC) $(PROGFLAGS) -include tools/hostlib/prog.h $(SANFLAGS) -o $@ $< $(PROGSRC) $(HB)/prog.o
 
-hosttest: $(HB)/sectest$(EXE) $(HB)/usbtest$(EXE)$(HB)/fonttest$(EXE) $(HB)/gfxtest$(EXE) $(HB)/tcptest$(EXE) $(HB)/netmsgtest$(EXE) $(HB)/diff$(EXE) $(HB)/ed$(EXE) $(HB)/retest$(EXE) $(HB)/flatetest$(EXE) $(HB)/zsize$(EXE) $(HB)/fattest$(EXE) $(HB)/hearthtest$(EXE) $(HB)/mkhearth-san$(EXE) $(HB)/hearthck-san$(EXE) $(HB)/mkhearth$(EXE) $(HB)/hearthck$(EXE) $(B)/root.tar
+# as (N14), checked against clang's assembler by tools/ascheck.py
+ASSRC	:= $(wildcard cmd/as/*.c)
+$(HB)/as$(EXE): $(ASSRC) cmd/as/as.h $(HB)/prog.o $(PROGDEP)
+	$(HOSTCC) $(PROGFLAGS) -include tools/hostlib/prog.h $(SANFLAGS) -o $@ $(ASSRC) $(PROGSRC) $(HB)/prog.o
+
+hosttest: $(HB)/sectest$(EXE) $(HB)/usbtest$(EXE) $(HB)/fonttest$(EXE) $(HB)/gfxtest$(EXE) $(HB)/tcptest$(EXE) $(HB)/netmsgtest$(EXE) $(HB)/diff$(EXE) $(HB)/ed$(EXE) $(HB)/as$(EXE) $(HB)/qbe$(EXE) $(HB)/retest$(EXE) $(HB)/flatetest$(EXE) $(HB)/zsize$(EXE) $(HB)/fattest$(EXE) $(HB)/hearthtest$(EXE) $(HB)/mkhearth-san$(EXE) $(HB)/hearthck-san$(EXE) $(HB)/mkhearth$(EXE) $(HB)/hearthck$(EXE) $(B)/root.tar
 	$(PYTHON) tools/hosttest.py --hostcc $(HOSTCC) --dir $(HB) --fonts $(B)/root/lib/font --root $(B)/root.tar --seeds $(SEEDS)
 
 clean:

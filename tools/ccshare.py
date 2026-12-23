@@ -6,7 +6,8 @@ elsewhere:
 
   qbe/        QBE's own tests (third_party/qbe/test/*.ssa), and what the host's
               build of the same QBE writes for each on both of Torch's targets:
-              NAME.amd64.s and NAME.arm64.s. list: the names. That QBE has
+              NAME.amd64.s and NAME.arm64.s, and what clang's assembler makes
+              of the first, NAME.amd64.o (as's answer, cc_as). list: the names. That QBE has
               Torch's qsort (the Makefile's), since how ties are ordered
               changes what QBE spills: with the host's, two tests differ.
   cproc/      cproc's own tests (third_party/cproc/test, constraint/ too) with
@@ -14,9 +15,13 @@ elsewhere:
               NAME.pp (-E) or NAME.err (the message, after its place). qbe.list,
               pp.list and err.list: a name and its target on each line, the
               target from the name (+aarch64) as cproc's runtests has it.
+              For each of qbe.list's on x86-64, NAME.s, its NAME.qbe through
+              the host's QBE, and NAME.o, clang's assembler's of that (cc_as).
+              Not Torch's QBE's: QBE reads s_nan with the C library's
+              fscanf, and the host's gives NaN other bits than Torch's.
   stamp       written last: the case waits for it
 
-  python tools/ccshare.py --qbe build/hearth/qbe.exe --out build/hearth/ccshare
+  python tools/ccshare.py --qbe build/hearth/qbe.exe --cc E:/LLVM/bin/clang --out build/hearth/ccshare
 
 The host's QBE writes text with Windows's line ends where the host is Windows,
 and a checkout with core.autocrlf gives the tests them: neither QBE's nor
@@ -44,7 +49,14 @@ def copy(src, dst):
         f.write(lf(b))
 
 
-def qbe(exe, out):
+def assemble(cc, src, obj):
+    """clang's assembler's object for src: what as must make of it"""
+    r = subprocess.run([cc, "--target=x86_64-unknown-elf", "-c", "-x", "assembler", "-o", obj, src], capture_output=True)
+    if r.returncode != 0:
+        sys.exit(f"ccshare: clang -c {src} failed: {r.stderr.decode(errors='replace')}")
+
+
+def qbe(exe, cc, out):
     src = os.path.join(ROOT, "third_party", "qbe", "test")
     dst = os.path.join(out, "qbe")
     os.makedirs(dst)
@@ -57,11 +69,12 @@ def qbe(exe, out):
                 sys.exit(f"ccshare: the host's qbe -t {target} {n}.ssa failed: {r.stderr.decode(errors='replace')}")
             with open(os.path.join(dst, f"{n}.{short}.s"), "wb") as f:
                 f.write(lf(r.stdout))
+        assemble(cc, os.path.join(dst, f"{n}.amd64.s"), os.path.join(dst, f"{n}.amd64.o"))
     with open(os.path.join(dst, "list"), "w", newline="\n") as f:
         f.write("".join(n + "\n" for n in names))
 
 
-def cproc(out):
+def cproc(exe, cc, out):
     src = os.path.join(ROOT, "third_party", "cproc", "test")
     dst = os.path.join(out, "cproc")
     lists = {"qbe": [], "pp": [], "err": []}
@@ -85,17 +98,30 @@ def cproc(out):
     for kind, lines in lists.items():
         with open(os.path.join(dst, kind + ".list"), "w", newline="\n") as f:
             f.write("".join(lines))
+    for line in lists["qbe"]:
+        name, target = line.split()
+        if target != "x86_64-sysv":
+            continue
+        r = subprocess.run([exe, "-t", "amd64_sysv", os.path.join(dst, name + ".qbe")], capture_output=True)
+        if r.returncode != 0:
+            sys.exit(f"ccshare: the host's qbe {name}.qbe failed: {r.stderr.decode(errors='replace')}")
+        s = os.path.join(dst, name + ".s")
+        with open(s, "wb") as f:
+            f.write(lf(r.stdout))
+        assemble(cc, s, os.path.join(dst, name + ".o"))
 
 
 def main():
     a = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     a.add_argument("--qbe", required=True, help="the host's QBE")
+    a.add_argument("--cc", required=True, help="the clang whose assembler as is checked against")
     a.add_argument("--out", required=True)
     args = a.parse_args()
     shutil.rmtree(args.out, True)
     os.makedirs(args.out)
-    qbe(os.path.abspath(args.qbe), args.out)     # CreateProcess won't run a relative path with a / in it
-    cproc(args.out)
+    exe = os.path.abspath(args.qbe)     # CreateProcess won't run a relative path with a / in it
+    qbe(exe, args.cc, args.out)
+    cproc(exe, args.cc, args.out)
     with open(os.path.join(args.out, "stamp"), "w", newline="\n") as f:
         f.write("ccshare\n")
 

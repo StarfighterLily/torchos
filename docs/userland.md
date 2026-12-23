@@ -190,7 +190,14 @@ the PC. Native Torch aims higher, last (roadmap N14):
    ape's in `/sys/include/ape` (D18). QBE writes assembly, so Torch also needs:
 2. **`as` and `ld`**: an assembler for the subset of GNU syntax QBE and Torch's own assembly use, and a static ELF
    linker. Torch on Flare's `as` is the model: two passes, streaming, the same bytes as the host's tools (checked byte
-   for byte, as M9 checked `as` against `flare -o`).
+   for byte, as M9 checked `as` against `flare -o`). `as` (D18) is one program for both machines (`-t x86_64` or
+   `-t arm64`, `$objtype`'s by default) and writes ELF relocatable objects the same, byte for byte, as LLVM's
+   assembler (`clang -c`) writes for the same source: its section and symbol order, its string table, and its
+   choice of encoding where an instruction has several. Each section's contents are kept as pieces (bytes with the
+   places a value is still owed, jumps whose size isn't settled, alignments), laid out again until nothing changes,
+   every jump short until it can't be, as LLVM's are. Built: x86-64, what QBE writes, checked against clang on the
+   host for QBE's and cproc's tests and every form of every instruction (`tools/ascheck.py`), and on Torch
+   (`cc_as`).
 3. **`ec`, the Ember compiler**: Ember's front end (types, structs by value, bit-fields, `naked`, `asm`, the
    preprocessor, as [ember.md](../original%20docs/ember.md) describes) rewritten in C and emitting QBE's
    intermediate language. Native Ember drops Flare's 16-bit `int` and 32-bit `long`: `int` is 32 bits, `long` 64,

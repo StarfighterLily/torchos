@@ -1,0 +1,14 @@
+Torch x86_64
+Torch: light it and see.
+% cd /tmp
+% echo 'int twice(int x) { return 2 * x; }' >twice.c
+% cproc -S twice.c
+% cproc -c twice.c; ls twice.*
+twice.c
+twice.o
+twice.s
+% as -o t2.o twice.s; cmp t2.o twice.o && echo the same
+the same
+% echo 'addq %eax, %rbx' | as -o bad.o -
+as: -:1: addq: registers of 8 and 4 bytes
+% exit

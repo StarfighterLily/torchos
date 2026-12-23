@@ -265,7 +265,7 @@ The ones you'll use, by what they're for:
 | Your machines | `pair`, `import`, `export`, `carry`, `seal`, `tinderbox` |
 | Screen and sound | `lantern` (windows), `window`, `bar`, `tile`, `clock`, `img`, `screenshot`, `play` |
 | The machine | `pci`, `power`, `usb/probe` |
-| C (section 16) | `cproc`, which runs the compiler's passes `cpp`, `cproc-qbe` and `qbe`, as yet without an assembler or linker |
+| C (section 16) | `cproc`, which runs the compiler's passes `cpp`, `cproc-qbe` and `qbe`, and `as`, the assembler; as yet without a linker |
 
 The rest are started by the system (`init`, `cs`, `dns`, `timesync`, the `usb/` drivers) or are there for the tests
 (`calls`, `fcalls`, `mcalls`, `count`, `fault`, `heap`, `notes`, `threads`, `spin`, `torture`, `replay`, `keys`,
@@ -1836,8 +1836,27 @@ Its headers are in `/sys/include`: Torch's own, `u.h` and `libc.h` and the libra
 C's and POSIX's (`stdio.h`, `string.h`, `stdint.h`...), which it looks in first, so a program written for another
 system's C compiles as it is. `cproc -v` shows each pass it runs. cproc(1) says the rest.
 
-What isn't there yet is the assembler and the linker that make a program of the assembly (`cproc -c` says
-`spawn "as": file does not exist`), and then Ember, the language Torch on Flare was written in. Meanwhile:
+`cproc -c` goes one step further, to an object file, `twice.o`: it runs `as`, Torch's assembler, on what `qbe`
+wrote. `as` can be run by itself too, on a file or, given `-`, on what's piped to it:
+
+<!-- transcript: guide_as -->
+```
+% cproc -c twice.c; ls twice.*
+twice.c
+twice.o
+twice.s
+% as -o t2.o twice.s; cmp t2.o twice.o && echo the same
+the same
+% echo 'addq %eax, %rbx' | as -o bad.o -
+as: -:1: addq: registers of 8 and 4 bytes
+```
+
+It takes the AT&T syntax that GNU's and LLVM's assemblers take, and each object it makes is the same, byte for
+byte, as LLVM's assembler makes of the same source; as(1) lists what it knows. It assembles x86-64's
+instructions only for now, on either machine (`-t x86_64`).
+
+What isn't there yet is the linker that makes a program of the objects (`cproc -o hello hello.c` says
+`spawn "ld": file does not exist`), and then Ember, the language Torch on Flare was written in. Meanwhile:
 
 **On Torch**, write scripts in rc (section 5), awk or Lua (section 6). Lua is a complete language, with files
 (`io.open`), other programs (`io.popen`, `os.execute`) and its whole standard library.
@@ -1921,7 +1940,7 @@ shape (files, processes, a shell, pipes, small programs that do one thing); what
 | `vi`, `nano` | `ed`; text in Lantern's windows can be edited in place |
 | `man ls`, `man 1 ls` | The same (`man -w ls` for the page's file) |
 | `python`, `perl` | `lua`, `awk` |
-| `gcc` | Programs are built on the host; on Torch, `cproc -S` makes assembly, and there's no assembler or linker yet |
+| `gcc` | Programs are built on the host; on Torch, `cproc -c` makes an object file, and there's no linker yet |
 | `shutdown -h now`, `reboot` | `exit` at the console, `power off`, `power reboot` |
 
 ### What Torch doesn't have, on purpose
@@ -1934,8 +1953,8 @@ shape (files, processes, a shell, pipes, small programs that do one thing); what
 
 ### What it doesn't have yet
 
-`grep`, `sed`, `sort` and the other text tools (section 6); a whole C compiler on Torch (an assembler
-and a linker); rc's here documents, `<{}` and functions given to children; a start-up file for rc; time zones (everything is UTC); keyboard layouts other than
+`grep`, `sed`, `sort` and the other text tools (section 6); a whole C compiler on Torch (a linker,
+and an assembler for AArch64); rc's here documents, `<{}` and functions given to children; a start-up file for rc; time zones (everything is UTC); keyboard layouts other than
 the US one; a shell on a second serial line; machines finding each other on the network; IPv6; TLS 1.3; NVMe disks;
 Wi-Fi. [roadmap.md](../roadmap.md) and [the log](../log.md) say what's next.
 

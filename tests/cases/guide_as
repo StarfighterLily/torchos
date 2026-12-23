@@ -1,0 +1,13 @@
+# guide_as: the user's guide's assembler (docs/userguide/users guide.md, section 16): cproc -c, which runs as, and as
+# by itself on a file and on a pipe, with what an error looks like. x86-64 only: as has no AArch64 yet. The guide
+# quotes this transcript; tools/guidecheck.py checks that it still does. Change the guide with it.
+cmdline: root=rom nonet
+arch: x86_64
+---
+cd /tmp
+echo 'int twice(int x) { return 2 * x; }' >twice.c
+cproc -S twice.c
+cproc -c twice.c; ls twice.*
+as -o t2.o twice.s; cmp t2.o twice.o && echo the same
+echo 'addq %eax, %rbx' | as -o bad.o -
+exit

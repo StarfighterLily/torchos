@@ -40,11 +40,11 @@ preprocesses,
 .IR cproc-qbe (1)
 compiles C to QBE's intermediate language,
 .IR qbe (1)
-makes assembly of that, and then
-.I as
-would assemble it and
+makes assembly of that,
+.IR as (1)
+assembles it, and then
 .I ld
-link the program.
+would link the program.
 .PP
 What a file is, and so where it starts, is said by its name:
 .B .c
@@ -159,6 +159,7 @@ and
 .SH EXAMPLES
 .EX
 % cproc -S prog.c
+% cproc -c prog.c
 % cproc -v -emit-qbe -DNDEBUG -o - prog.c
 .EE
 .SH FILES
@@ -181,17 +182,16 @@ would have written for Torch
 A pass that fails is named, with its process's number and exit status,
 after its own message; the status is then 1, and the output is removed.
 .SH SEE ALSO
+.IR as (1),
 .IR cpp (1),
 .IR cproc-qbe (1),
 .IR qbe (1),
 .IR ape (2)
 .SH BUGS
 Torch has no
-.I as
-or
 .I ld
 yet: a C file goes no further than
-.BR -S .
+.BR -c .
 .br
 The
 .B -I

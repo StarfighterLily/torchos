@@ -77,4 +77,4 @@ is 1.
 .IR cpp (1),
 .IR qbe (1)
 .SH BUGS
-There's no assembler or linker on Torch yet to finish the job.
+There's no linker on Torch yet to finish the job.

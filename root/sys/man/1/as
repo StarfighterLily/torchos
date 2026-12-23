@@ -1,0 +1,166 @@
+.TH AS 1
+.SH NAME
+as \- the assembler
+.SH SYNOPSIS
+.B as
+[
+.B -t
+.I machine
+] [
+.B -o
+.I ofile
+] [
+.I file ...
+]
+.SH DESCRIPTION
+.I As
+reads assembly in GNU's syntax (from each
+.IR file ,
+one after the other, or the standard input if there are none or the
+name is
+.BR - )
+and writes an ELF relocatable object: its sections, its symbols, and
+the relocations a linker is to settle. The object is the same, byte for byte, as LLVM's
+assembler
+.RB ( "clang -c" )
+makes of the same source, on any machine: the same encoding where an
+instruction has more than one, the same layout of the file, the same
+order of symbols.
+.PP
+x86-64's instructions are AT&T's: the source operand first, registers
+with
+.BR % ,
+immediates with
+.BR $ ,
+memory as
+.IB disp ( base , index , scale )\fR,
+and the operand's size in the name's last letter
+.RB ( addq )
+or in its registers'.
+They are what
+.IR qbe (1)
+writes and the others like them: arithmetic, moves, shifts,
+multiplication and division,
+.BR set ,
+.BR cmov ,
+jumps, calls, the stack, and SSE's scalar floating point.
+A jump to a label in its own section is made short, two bytes, unless
+the label is too far for that once everything is laid out.
+.PP
+A line is labels
+.RI ( name\fB: ,
+or a number for a label that
+.IB n b
+and
+.IB n f
+name, the one before or the one after), then a directive or an
+instruction; a
+.B ;
+separates statements on a line, and
+.B #
+and
+.B /* */
+are comments.
+An expression is numbers, names and
+.BR . ,
+with
+.B + - * / << >> | & ^ ~
+and parentheses; once laid out, it must be a number, a symbol and a
+number, or two symbols of one section subtracted.
+A name in quotes may hold any character.
+The directives:
+.TP
+.BR .text ", " .data ", " .bss ", " ".section \fIname\fR[\fB,\fR\fI\(dqflags\(dq\fR[\fB,@\fItype\fR[\fB,\fIsize\fR]]]"
+The section the source goes into: its flags
+.BR a ,
+.BR w ,
+.BR x ,
+.BR M ,
+.BR S ,
+.BR T ,
+added to those its name has, and its type
+.BR @progbits ,
+.BR @nobits ,
+.BR @note ,
+.BR @init_array ...
+.TP
+.BR .byte ", " .short ", " .int ", " .long ", " .quad ", " .word
+Values of 1, 2, 4, 4, 8 and (on x86-64) 2 bytes, each an expression.
+.TP
+.BR .ascii ", " .asciz ", " .string
+Strings, with C's escapes;
+.B .asciz
+and
+.B .string
+end each with a zero.
+.TP
+.BI .fill " n\fR[\fB, \fIsize\fR[\fB, \fIvalue\fR]], " .zero " n\fR, " .skip " n\fR[\fB, \fIvalue\fR]"
+.I n
+times the value (zeros if there's none).
+.TP
+.BI .balign " n\fR[\fB, \fIfill\fR[\fB, \fImax\fR]], " .p2align " p\fR[\fB, \fIfill\fR[\fB, \fImax\fR]]"
+To a multiple of
+.I n
+(or 2 to the
+.IR p ),
+with no-ops in code and zeros elsewhere unless a fill is given, and no
+more than
+.I max
+bytes of them.
+.TP
+.BR .globl ", " .weak ", " .local ", " .hidden ", " ".type \fIname\fB, @function\fR|\fB@object" ", " ".size \fIname\fB, \fIexpr"
+What a symbol is.
+.TP
+.BI .comm " name\fB, \fIsize\fR[\fB, \fIalign\fR]"
+A common symbol.
+.TP
+.BI -t " machine"
+.B x86_64
+(or
+.BR amd64 ),
+the default on x86-64.
+.TP
+.BI -o " ofile"
+The object's name. Without it, the one
+.IB file .s
+or
+.IB file .S
+named makes
+.IB file .o
+in the current directory.
+.SH EXAMPLES
+.EX
+% qbe prog.qbe | as -o prog.o -
+% cproc -c prog.c
+% as -o start.o start.s
+.EE
+.SH SOURCE
+.B cmd/as
+.SH DIAGNOSTICS
+A message for each line it can't assemble, with the file's name and
+the line's number, and the exit status
+.BR errors ;
+it stops after 20. No object is written if there was any.
+.SH SEE ALSO
+.IR cproc (1),
+.IR qbe (1)
+.SH BUGS
+AArch64's instructions aren't there yet; on an AArch64
+.I as
+says so unless given
+.BR "-t x86_64" .
+.PP
+Of x86-64's, the system's own instructions (control registers,
+.BR iretq ,
+.BR lgdt ...),
+.B rep
+and
+.BR lock ,
+and the vector instructions past SSE's scalar ones aren't there yet,
+nor are macros,
+.BR .set ,
+.BR .include ,
+.BR .rept ,
+and debugging information
+.RB ( .file ,
+.BR .loc ).

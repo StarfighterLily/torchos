@@ -1,0 +1,37 @@
+Torch x86_64
+Torch: light it and see.
+% while(! test -e /n/host/stamp) sleep 0.1
+% cd /n/host/qbe
+% fn a { as -t x86_64 -o /tmp/out.o $1.amd64.s && cmp -s /tmp/out.o $1.amd64.o || echo differs: $1 }
+% for(t in `{cat list}) a $t
+% echo `{cat list | wc -l} tests of QBE
+76 tests of QBE
+% cd /n/host/cproc
+% fn c { as -t x86_64 -o /tmp/out.o - <$1.s && cmp -s /tmp/out.o $1.o || echo differs: $1 }
+% x=`{awk '$2 == "x86_64-sysv" { print $1 }' qbe.list}
+% for(t in $x) c $t
+% echo $#x tests of cproc
+167 tests of cproc
+% cd /tmp
+% echo 'movq %eax, %rbx' >bad.s
+% echo 'frob %rax' >>bad.s
+% echo 'addq $0x100000000, %rax' >>bad.s
+% echo '.byte 1, , 2' >>bad.s
+% as -t x86_64 bad.s; echo $status
+as: bad.s:1: movq: registers of 8 and 4 bytes
+as: bad.s:2: frob: not an instruction this knows
+as: bad.s:3: addq: $4294967296 doesn't fit in 4 bytes, sign-extended
+as: bad.s:4: an expression expected at ', 2'
+errors
+% ls bad.o
+ls: bad.o: file does not exist
+% echo 'jmp .Lnowhere' >undef.s
+% as -t x86_64 undef.s; echo $status
+as: undef.s:1: .Lnowhere isn't defined
+errors
+% as -t x86_64 bad.s undef.s
+as: -o is needed unless there's one file.s
+usage: as [-t x86_64|arm64] [-o file.o] [file.s ...]
+% as -t pdp11 bad.s
+as: -t pdp11: not a machine this knows
+% exit

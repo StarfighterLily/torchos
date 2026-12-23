@@ -236,10 +236,18 @@ ls: bad.s: file does not exist
 % cproc -S none.c >[2=1] | awk '!/process signaled/ { gsub(/process [0-9]+/, "process N"); print }'
 cpp: Can't open input file none.c
 cproc: preprocess: process N exited with status 1
-% cproc -c hello.c >[2=1] | awk '!/process signaled/'
-cproc: assemble: spawn "as": file does not exist
+% cproc -c hello.c >[2=1] | awk '!/process signaled/ { gsub(/process [0-9]+/, "process N"); print }'
+as: arm64's instructions: not yet; -t x86_64 assembles x86-64's
+cproc: assemble: process N exited with status 1
 % ls hello.o
 ls: hello.o: file does not exist
+% as -o h1.o hello.s && cmp h1.o hello.o && echo as of hello.s: same
+as: arm64's instructions: not yet; -t x86_64 assembles x86-64's
+% cproc -o hello hello.c >[2=1] | awk '!/process signaled/ { gsub(/process [0-9]+/, "process N"); print }'
+as: arm64's instructions: not yet; -t x86_64 assembles x86-64's
+cproc: assemble: process N exited with status 1
+% ls hello
+ls: hello: file does not exist
 % cproc -S -o x.s hello.c m.c
 cproc: cannot specify -o with multiple input files without linking
 usage: cproc [-c|-S|-E] [-D name[=value]] [-U name] [-s] [-g] [-o output] input...

@@ -252,7 +252,10 @@ looks: Torch's own (`u.h`, `libc.h`, `fcall.h` and the libraries') in `/sys/incl
 `/$objtype/include` (every image has both machines', as Plan 9's tree had every machine's), and ape's in `/sys/include/ape`, which the driver (`cproc`, its `config.h` in `ports/cproc`)
 puts first, so that a program from elsewhere compiles as it is; Torch has no compiler's headers, so ape has its own
 `stddef.h`, `stdarg.h`, `stdint.h`, `limits.h` and `float.h`, each type the one clang's give, which the host's builds
-use too. The libraries and start files go in `/$objtype/lib` when there's an `ld`. That Plan 9's `cpp` takes no `-o`
+use too. The assembler, `as`, is Torch's own (userland.md), one program for both machines, and its
+objects are the same bytes as LLVM's assembler makes of the same source, so that what's built on Torch can be checked
+against the host's build one object at a time; porting GNU's (GPL, and far larger) or writing objects of another
+format (Plan 9's, which no tool on the host reads) were the alternatives. The libraries and start files go in `/$objtype/lib` when there's an `ld`. That Plan 9's `cpp` takes no `-o`
 and no `-` for its input, as the driver gives them, is a few lines in `ports/cpp`'s glue, not a change to the driver.
 
 ## 5. Left out on purpose

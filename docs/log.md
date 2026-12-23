@@ -3823,3 +3823,80 @@ checked again, and what that found.
   it's rewritten from `guide_lantern`.
 - Pages named in SEE ALSO that don't exist: `bar(1)` and `tile(1)` (window(1) has them, now said so), and from
   before, `img(1)`, `screenshot(1)`, `print(2)`, `rfork(2)`.
+
+## 2026-12-23: N14, as for x86-64
+
+### Done
+
+- **`/bin/as`** (`cmd/as/`, D18, userland.md): Torch's own assembler, one program for both machines (`-t x86_64` or
+  `-t arm64`, `$objtype`'s by default), its objects the same bytes as LLVM's assembler makes of the same source
+  (`clang -c`), so that what's built on Torch can be checked against the host's build one object at a time. Built:
+  x86-64, the AT&T syntax, what QBE writes and more: the general-purpose instructions in each size, SSE's scalar
+  ones and moves, `%fs:`/`%gs:`, TLS and GOT relocations, numeric labels, the data directives, `.section` with
+  LLVM's flags for each name, `.comm`, `.size` and `.type`. `as.c` reads and lays out, `amd64.c` encodes, `elf.c`
+  writes ELF as LLVM orders it. On AArch64 without `-t x86_64` it says `arm64's instructions: not yet`. as(1).
+- **cproc goes to `-c`**: its driver's `as -o FILE.o -` finds `as`, and `cproc -c` makes an object; `-o` now stops
+  at `spawn "ld": file does not exist`. cproc(1), cproc-qbe(1) and the user's guide (section 16, its program table,
+  section 17) say so.
+- **`tools/ascheck.py`** (in `hosttest`, `--only as`): the host's build of `as` against clang, byte for byte, on
+  QBE's tests and cproc's (through the host's QBE), on generated jumps that relax in mixes of short and long, on the
+  data directives, and on every form of every instruction it knows with every kind of operand (registers of each
+  size, memory in each addressing form, immediates at each edge); a line clang refuses, `as` must refuse too.
+- `cc_as`: on Torch, QBE's 76 tests' assembly and cproc's 167 x86-64 tests', as the host's QBE writes them, each
+  the same object as clang's (`tools/ccshare.py` writes both now), and what `as` says of bad lines and an undefined
+  symbol. `cc_driver` (both machines) runs `cproc -c`; `guide_as` (x86-64) is the guide's session.
+
+### Found
+
+- **LLVM's ELF, as it lays it out**: section headers null, `.strtab` (one table for section and symbol names), each
+  section in the order it was first switched to with its `.rela` straight after, `.symtab` last; in the file, the
+  sections' bytes, then `.symtab`, the `.rela`s and `.strtab`. Its string table sorts names by their reversed
+  bytes, descending, and shares a tail only with the name just before. Symbols: locals, then globals, each in the
+  order first seen; a section's symbol only if a relocation uses it; undefined ones are global. `.text` is aligned
+  to 4, other sections to 1 until `.p2align` says more, even where its maximum stops the padding.
+- **What LLVM relocates and what it settles**: a branch or rip-relative reference to a *local* label of the same
+  section is settled; a global one keeps its relocation even there. A relocation against a local symbol is made
+  against its section with the offset added, except one with `@gotpcrel`/TLS or in a `SHF_MERGE` section with an
+  addend (then the `.L` symbol goes in the table). `call sym` is `PLT32` but `call sym+4` is `PC32`; a branch to a
+  number is `PC32` against symbol 0. `@gotpcrel` is `REX_GOTPCRELX` on an instruction a linker could relax that has
+  REX, `GOTPCRELX` on one without, `GOTPCREL` otherwise.
+- **LLVM's encodings that aren't the obvious ones**: register to register ALU and `mov` use the `01`/`89` form; the
+  accumulator's short forms are taken for bytes and `test` always, but for `w`, `l` and `q` only when the immediate
+  is a number, not a symbol; the 8-bit immediate forms go by LLVM's range checks on the value (`addw $0xffff` is
+  `-1`, `addw $65536` keeps 16 bits); `b`, `w` and `l` immediates of any size are taken and cut, only 64-bit ones
+  sign-extended from 32 are checked; `movslq %eax, %rax` is not made `cltq`; `xchgq %rax, %rax` is `90` but
+  `xchgl %eax, %eax` is `87 c0`; `movq $sym` is `C7` with `32S`; `16(%rip)` is written directly. clang refuses a
+  direct `jmpq sym` but takes `callq sym`.
+- **Jumps**: every jump to a local label of its section starts short, and all are judged against the previous
+  layout, then laid out again, until nothing changes; a jump once long stays long.
+- **The host's QBE writes another NaN**: QBE reads `s_nan` with `fscanf("%f")`, and MinGW's gives `0x7fffffff`
+  where Torch's (dtoa's) gives `0x7fc00000`, which is clang's `__builtin_nanf("")`. So `cc_as` assembles the host's
+  QBE's output rather than Torch's QBE's; comparing the two QBEs is `cc_suites`' job, on QBE's own tests, which have
+  no NaN. A self-hosting check will meet this again.
+- The apostrophe trap of 2026-12-15 again: `cc_as`'s `echo ... of QBE's tests` opened an rc quote, and the case ran
+  to its timeout with nothing after the loop. The loop takes 2 s; the whole case 36 s.
+- `as` takes a line's `\r` before its `\n` as clang does: the host's QBE writes CRLF.
+- `tools/hosttest`'s Makefile list had `usbtest` and `fonttest` glued into one name, so neither was built by it.
+
+### Results
+
+- Before: `test-all` 310 passed, 0 failed, 14 skipped; `make guide` 61 blocks, 0 problems.
+- At the end: `test-all` 308 passed and 6 failed, which were `os_boot`, `os_rc` and `os_rc2` on both firmwares, whose
+  diffs were only `/bin/as` (re-recorded; then each passed); so 314 passed, 14 skipped. `make test ARCH=arm64` 143
+  passed, 2 failed, 19 skipped: `guide_lantern`, whose window's label was `'bar -t 1797329400'` where it's `bar` (read
+  before `bar` set it: a race from the Lantern's work, not this), and `hearth_tools`, its output cut off at `exit`
+  while the host was busy with `ascheck`; both passed run again. `hosttest --only as` 324 sources, 45,393 forms the
+  same, 1,243 refused by both (a minute). `make guide` 62 blocks, 0 problems. In VirtualBox (BIOS and EFI)
+  `guide_as` and `cc_driver` passed; `cc_as` is QEMU's only (its 9P peer). The whole `test-vbox` not run: no kernel
+  or driver code changed.
+- Re-recorded, each diff read: `cc_driver` (both machines: `cproc -c` through `as`, the linker missing), `os_boot`,
+  `os_rc`, `os_rc2`. New: `cc_as`, `guide_as`.
+- New code: `cmd/as` 3,804 lines (`amd64.c` 1,667, `as.c` 1,452, `elf.c` 472, `as.h` 213), `tools/ascheck.py` 385.
+  The kernel unchanged: `port/` 28,357 of 30,000.
+
+### Next
+
+`as` for AArch64: QBE's `arm64` output first, checked the same way (`ascheck.py` against clang on QBE's and
+cproc's AArch64 assembly, and forms generated from the instructions' classes), with AArch64's relocations (`ADR_PREL_PG_HI21`,
+`ADD_ABS_LO12_NC`, `CALL26`, `JUMP26`...). Then `ld`, and libc, ape and the start files in `/$objtype/lib`, so that
+`cproc -o` makes a program. The race in `guide_lantern`'s label wants looking at.

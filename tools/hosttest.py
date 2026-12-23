@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""hosttest.py: the host tests of TCP's engine, Hearth, libfat, libregexp, libflate, libgfx, libip, libsec, ed and diff (docs/build.md, "Host unit tests").
+"""hosttest.py: the host tests of TCP's engine, Hearth, libfat, libregexp, libflate, libgfx, libip, libsec, ed, diff and as (docs/build.md, "Host unit tests").
 
     python tools/hosttest.py --dir build/hearth --root build/x86_64/root.tar [--seeds 8] [--steps 4000] [--only regexp]
 
@@ -12,7 +12,8 @@ by fatck.py, against what its model holds, and what it left part way
 through its writes, as a machine stopped there would (fatck.py --crash).
 Then libregexp against Python's re (regexpgen.py makes the cases) and
 libflate against zlib, its size against classic zlib's (flatecheck.py, zsize), and ed and diff against what
-they should do (progcheck.py). TCP's engine talks to itself over a wire that
+they should do (progcheck.py), and as against clang's assembler, byte for byte
+(ascheck.py). TCP's engine talks to itself over a wire that
 loses, repeats and reorders (tcptest), and libip's DNS and DHCP parsers are
 given damaged messages (netmsgtest), as what USB devices say of themselves is
 (usbtest), for the seeds. libsec (sectest) against the published answers of
@@ -33,6 +34,7 @@ import subprocess
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import ascheck  # noqa: E402
 import fatck  # noqa: E402
 import flatecheck  # noqa: E402
 import gfxcheck  # noqa: E402
@@ -239,7 +241,7 @@ def main():
     ap.add_argument("--fonts", help="/lib/font as built, for fonttest")
     ap.add_argument("--seeds", type=int, default=8)
     ap.add_argument("--steps", type=int, default=4000)
-    ap.add_argument("--only", choices=["hearth", "fat", "net", "sec", "regexp", "flate", "prog"])
+    ap.add_argument("--only", choices=["hearth", "fat", "net", "sec", "regexp", "flate", "gfx", "prog", "as"])
     a = ap.parse_args()
 
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -302,10 +304,11 @@ def main():
     for name, test in (("regexp", lambda: retest(a, env)),
                        ("gfx", lambda: gfxcheck.check(exe(a.dir, "gfxtest"), env)),
                        ("flate", lambda: flatecheck.check(exe(a.dir, "flatetest"), exe(a.dir, "zsize"), a.root, env)),
-                       ("prog", lambda: progcheck.check(a.dir, env))):
+                       ("prog", lambda: progcheck.check(a.dir, env)),
+                       ("as", lambda: ascheck.check(exe(a.dir, "as"), exe(a.dir, "qbe"), a.hostcc, env))):
         if a.only not in (None, name):
             continue
-        what = "programs" if name == "prog" else "lib" + name
+        what = {"prog": "programs", "as": "as"}.get(name, "lib" + name)
         bad, last = test()
         if bad:
             failed += 1
