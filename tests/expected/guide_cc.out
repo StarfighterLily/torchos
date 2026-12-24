@@ -48,4 +48,28 @@ twice:
 /* end function twice */
 
 .section .note.GNU-stack,"",@progbits
+% echo '#include <stdio.h>' >hello.c
+% echo 'int main(int argc, char **argv) { printf("hello, %s\n", argc > 1 ? argv[1] : "world"); return 0; }' >>hello.c
+% cproc -o hello hello.c
+% ./hello; ./hello Torch
+hello, world
+hello, Torch
+% echo '#include <u.h>' >args.c
+% echo '#include <libc.h>' >>args.c
+% echo 'void main(int argc, char **argv) { print("%d arguments\n", argc - 1); exits(argc > 1 ? nil : "none"); }' >>args.c
+% cproc -o args args.c
+% ./args a b
+2 arguments
+% ./args; echo $status
+0 arguments
+none
+% echo '#include <u.h>' >match.c
+% echo '#include <libc.h>' >>match.c
+% echo '#include <regexp.h>' >>match.c
+% echo 'void main(int argc, char **argv) { USED(argc); print("%s\n", regexec(regcomp(argv[1]), argv[2], nil, 0) ? "yes" : "no"); exits(nil); }' >>match.c
+% cproc -o match match.c -l regexp
+% ./match 'h.*o' hello
+yes
+% ./match '^o' hello
+no
 % exit

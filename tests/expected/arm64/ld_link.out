@@ -1,0 +1,40 @@
+Torch arm64
+Torch: light it and see.
+% while(! test -e /n/host/ld/stamp) sleep 0.1
+% cd /n/host/ld
+% for(f in `{ls lib}) cmp lib/$f /$objtype/lib/$f || echo differs: /$objtype/lib/$f
+% fn l { n=$1; shift; ld -o /tmp/$n $* && cmp -s /tmp/$n $n.lld || echo differs: $n }
+% . ./link
+% echo `{cat link | wc -l} programs linked as lld links them
+10 programs linked as lld links them
+% /tmp/echo linked on Torch
+linked on Torch
+% /tmp/awk 'BEGIN { printf "%.6f\n", sqrt(2) }'
+1.414214
+% /tmp/rc-s -c 'echo rc, with no symbols: $#*' a b c
+rc, with no symbols: 3
+% cd /tmp
+% echo 'int f(void); int main(void) { return f(); }' >u.c
+% cproc -c u.c
+% ld -o u /$objtype/lib/start.o u.o -lc; echo $status
+ld: f: undefined (referenced by u.o:(.text+0xc))
+errors
+% ls u
+ls: u: file does not exist
+% echo 'int main(void) { return 0; }' >v.c
+% cproc -c v.c
+% ld -o v v.o; echo $status
+ld: _start: undefined (the entry point)
+errors
+% ld -o v /$objtype/lib/start.o v.o v.o; echo $status
+ld: main: defined twice: in v.o and in v.o
+errors
+% ld -o v v.o -lnone
+ld: can't find -lnone
+% ld -o v none.o
+ld: can't open none.o: file does not exist
+% ld -q v.o
+usage: ld [-s] [-o out] [-e entry] [-L dir] [--wrap=name] file... [-l name]
+% ld
+usage: ld [-s] [-o out] [-e entry] [-L dir] [--wrap=name] file... [-l name]
+% exit

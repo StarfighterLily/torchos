@@ -261,7 +261,7 @@ wait
 % echo label one >/n/lantern/2/ctl
 % awk 'BEGIN { for(i = 0; i < 300; i++) { print "move", i, 100; fflush() } }' >/n/lantern/2/ctl
 % echo label two >/n/lantern/2/ctl
-% touch /tmp/go; wait $reader; sleep 1; cat /tmp/o; kill $two; awk 'NR == 1 || NR >= 300' /tmp/two; wc -l </tmp/two
+% touch /tmp/go; wait $reader; while(! ~ `{wc -l </tmp/two} 303) sleep 0.1; cat /tmp/o; kill $two; awk 'NR == 1 || NR >= 300' /tmp/two; wc -l </tmp/two
 overflow
 2 label three
 2 label one

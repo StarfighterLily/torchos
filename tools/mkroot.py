@@ -5,9 +5,10 @@
 
 Later directories overlay earlier ones. dest=path puts a file, or a directory's
 tree, at dest in the archive instead (sys/include=lib/libbio/bio.h: the
-headers kept beside their libraries' sources). With --objcopy, the programs in bin/
-go in without their debug information (llvm-objcopy --strip-debug; their
-symbols stay): the copies the build keeps have it, for llvm-symbolizer and
+headers kept beside their libraries' sources). With --objcopy, the programs in bin/,
+and the libraries and objects in a machine's lib (x86_64/lib/libc.a, which ld
+links), go in without their debug information (llvm-objcopy --strip-debug;
+their symbols stay): the copies the build keeps have it, for llvm-symbolizer and
 lldb, and the image is a third of the size, so that two root.tars fit in a
 small disk's ESP as an upgrade needs (docs/storage.md, "Installing"). The archive is the same bytes for the
 same input: entries sorted, times zero, owner "torch", so builds repeat and
@@ -28,8 +29,8 @@ STANDARD = ["adm", "bin", "dev", "env", "home", "lib", "mnt", "mnt/carry", "mnt/
 
 
 def stripped(objcopy, host, data):
-    """A program without its debug information."""
-    fd, tmp = tempfile.mkstemp(suffix=".elf")
+    """A program, object or library without its debug information."""
+    fd, tmp = tempfile.mkstemp(suffix=os.path.splitext(host)[1] or ".elf")
     os.close(fd)
     try:
         subprocess.run([objcopy, "--strip-debug", host, tmp], check=True)
@@ -80,7 +81,9 @@ def main():
                 continue
             with open(host, "rb") as f:
                 data = f.read()
-            if objcopy and path.startswith("bin/") and data[:4] == b"\x7fELF":
+            elf = data[:4] == b"\x7fELF"
+            machlib = path.split("/")[1:2] == ["lib"] and (elf or data[:8] == b"!<arch>\n")
+            if objcopy and (path.startswith("bin/") and elf or machlib):
                 data = stripped(objcopy, host, data)
             info.size = len(data)
             # programs are built into bin/; everything else is a plain file

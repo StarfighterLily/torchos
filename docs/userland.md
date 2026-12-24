@@ -99,7 +99,7 @@ C; then what native Torch adds. Each has a manual page (`man 1 name`).
 | Machines | `pair`, `import`, `export`, `carry`, `seal`, `tinderbox` |
 | Screen | `lantern`, `play`, `screenshot` (writes the framebuffer as PNG, or a window of it), `img` (shows an image in a window), `clock` |
 | Devices | `usb/start` and the USB class drivers (`usb/kb`, `usb/mouse`, `usb/disk`, `usb/ether`, `usb/hub`), `usb/probe` (what's plugged in), `pci`, `cpuinfo`, `power` |
-| Programming | `cpp`, `cproc-qbe`, `qbe` (the C compiler's passes, D18), `lua`; `lisp` (from Flare), `man`, and later the `cproc` driver, `ec` (Ember), `as`, `ld` (N14) |
+| Programming | `cproc` (C: its passes `cpp`, `cproc-qbe`, `qbe`, D18), `as`, `ld`, `lua`; `lisp` (from Flare), `man`, and later `ec` (Ember) (N14) |
 | System | `init`, `login`, `rc`, `inst`, `sysinfo` |
 | Tests | `torture` (every limit, every table, a system-call fuzzer: Flare's, extended), `tcptest`, `nettest`, `wintest` (what a program in a window can do, and how fast), `fstest`, `replay` (the ctl replay test), and the per-call checkers (`calls`, `fcalls`, `mcalls`, `heap`, `notes`) as on Flare; `keys` (raw keys, as hex) |
 
@@ -199,6 +199,15 @@ the PC. Native Torch aims higher, last (roadmap N14):
    LLVM's on AArch64, it marks where code and data start in each section (`$x`, `$d`). Built: x86-64 and AArch64,
    what QBE writes and libc's own assembly, checked against clang on the host for QBE's and cproc's tests, libc's
    `.S` files and every form of every instruction (`tools/ascheck.py`), and on Torch for both machines (`cc_as`).
+   `ld` (D18) is one program for both machines too (it takes the first object's), and makes the executable
+   `ld.lld` makes of the same objects with `user.ld`, byte for byte: archive members read as lld reads them (each
+   the moment something wants a symbol it defines), sections laid out by the script's rules (built in), every
+   section nothing reaches from `_start` left out, strings and constants merged into lld's 32 shards by xxh3,
+   relocations settled with lld's relaxation of AArch64's `adrp` and `add` to `adr`, DWARF's references to what was
+   left out made lld's tombstone, and the symbol table in lld's order. `-s` leaves out DWARF and the symbol table.
+   Built: x86-64 and AArch64, checked against lld for every program the build links and cases of what none of them
+   has (`tools/ldcheck.py`), and on Torch (`ld_link`); `cproc -o` makes a program with it, from
+   `/$objtype/lib`'s `start.o` and libraries.
 3. **`ec`, the Ember compiler**: Ember's front end (types, structs by value, bit-fields, `naked`, `asm`, the
    preprocessor, as [ember.md](../original%20docs/ember.md) describes) rewritten in C and emitting QBE's
    intermediate language. Native Ember drops Flare's 16-bit `int` and 32-bit `long`: `int` is 32 bits, `long` 64,

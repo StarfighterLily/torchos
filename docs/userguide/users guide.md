@@ -265,7 +265,7 @@ The ones you'll use, by what they're for:
 | Your machines | `pair`, `import`, `export`, `carry`, `seal`, `tinderbox` |
 | Screen and sound | `lantern` (windows), `window`, `bar`, `tile`, `clock`, `img`, `screenshot`, `play` |
 | The machine | `pci`, `power`, `usb/probe` |
-| C (section 16) | `cproc`, which runs the compiler's passes `cpp`, `cproc-qbe` and `qbe`, and `as`, the assembler; as yet without a linker |
+| C (section 16) | `cproc`, which runs the compiler's passes `cpp`, `cproc-qbe` and `qbe`, then `as`, the assembler, and `ld`, the linker |
 
 The rest are started by the system (`init`, `cs`, `dns`, `timesync`, the `usb/` drivers) or are there for the tests
 (`calls`, `fcalls`, `mcalls`, `count`, `fault`, `heap`, `notes`, `threads`, `spin`, `torture`, `replay`, `keys`,
@@ -1770,7 +1770,7 @@ shared. `/lib/export/backup` shares nothing of this machine, for one that only s
 
 ## 16. Writing programs
 
-Torch is getting a C compiler of its own: it's the last milestone (N14). Its three passes are there, each a program:
+Torch has a C compiler of its own, the last milestone's (N14) first half. Its three passes are each a program:
 `cpp` (Plan 9's preprocessor) follows the `#include`s and expands the macros, `cproc-qbe` (cproc's compiler) turns C
 into QBE's intermediate language, and `qbe` turns that into assembly, for this machine or, with `-t arm64` or `-t
 amd64_sysv`, for the other. They work in a pipe:
@@ -1858,13 +1858,68 @@ object it makes is the same, byte for byte, as LLVM's assembler makes of the sam
 knows. It assembles the machine's own instructions unless told another's: `-t x86_64` or `-t arm64` makes
 either machine's objects on either machine.
 
-What isn't there yet is the linker that makes a program of the objects (`cproc -o hello hello.c` says
-`spawn "ld": file does not exist`), and then Ember, the language Torch on Flare was written in. Meanwhile:
+`cproc -o` goes all the way, to a program: `ld`, Torch's linker, joins the objects with `start.o` (where a program
+starts) and the libraries, from `/x86_64/lib` (`/arm64/lib` on an AArch64 machine; `$objtype` says which). Without
+`-o` the program is `a.out`. A program written for C anywhere, with `main` and `printf`, is linked against ape,
+the POSIX layer the ports use (the end of this section), so `main`'s return is its exit status:
 
-**On Torch**, write scripts in rc (section 5), awk or Lua (section 6). Lua is a complete language, with files
-(`io.open`), other programs (`io.popen`, `os.execute`) and its whole standard library.
+<!-- transcript: guide_cc -->
+```
+% echo '#include <stdio.h>' >hello.c
+% echo 'int main(int argc, char **argv) { printf("hello, %s\n", argc > 1 ? argv[1] : "world"); return 0; }' >>hello.c
+% cproc -o hello hello.c
+% ./hello; ./hello Torch
+hello, world
+hello, Torch
+```
 
-**On the host**, programs are C, built with Torch's libraries. A program is a file `cmd/NAME.c` in the source tree
+One in Torch's own style (`u.h`, `libc.h`, `void main` and `exits`, as below) is compiled and linked the same way:
+
+<!-- transcript: guide_cc -->
+```
+% echo '#include <u.h>' >args.c
+% echo '#include <libc.h>' >>args.c
+% echo 'void main(int argc, char **argv) { print("%d arguments\n", argc - 1); exits(argc > 1 ? nil : "none"); }' >>args.c
+% cproc -o args args.c
+% ./args a b
+2 arguments
+% ./args; echo $status
+0 arguments
+none
+```
+
+Torch's other libraries (`bio`, `regexp`, `thread`, `ip`, `gfx`...: section 2 of the manual) are named with `-l`,
+after the files that use them: `-l regexp` is `/x86_64/lib/libregexp.a`.
+
+<!-- transcript: guide_cc -->
+```
+% echo '#include <u.h>' >match.c
+% echo '#include <libc.h>' >>match.c
+% echo '#include <regexp.h>' >>match.c
+% echo 'void main(int argc, char **argv) { USED(argc); print("%s\n", regexec(regcomp(argv[1]), argv[2], nil, 0) ? "yes" : "no"); exits(nil); }' >>match.c
+% cproc -o match match.c -l regexp
+% ./match 'h.*o' hello
+yes
+% ./match '^o' hello
+no
+```
+
+A symbol that no object or library defines is named with the object and the place that wants it, and no
+program is made. `ld` can be run by itself too (`cproc -v` shows how cproc runs it); like `as`, it makes the same
+program, byte for byte, as LLVM's linker does of the same objects. `cproc -s` (or `ld -s`) leaves out the symbol
+table, and the debugging information of objects that have some. ld(1) says the rest.
+
+> **From Linux**: there are no shared libraries, so every program is static and `-l` takes a library's archive;
+> there's no `-lm` to remember, since `cproc` always links libm (and ape and libc). A missing library is said when
+> linking, not when compiling: `-l` is the linker's.
+
+What isn't there yet is Ember, the language Torch on Flare was written in, and building Torch itself on Torch (a
+`make` for its source). Meanwhile:
+
+**On Torch**, write scripts in rc (section 5), awk or Lua (section 6), or C as above. Lua is a complete language,
+with files (`io.open`), other programs (`io.popen`, `os.execute`) and its whole standard library.
+
+**On the host**, Torch's own programs are C, built with Torch's libraries. A program is a file `cmd/NAME.c` in the source tree
 (or a directory `cmd/NAME/` of them), and `mingw32-make` builds it into the next image's `/bin`. Here's
 `cmd/hello.c`, the first program Torch ran:
 
@@ -1943,7 +1998,7 @@ shape (files, processes, a shell, pipes, small programs that do one thing); what
 | `vi`, `nano` | `ed`; text in Lantern's windows can be edited in place |
 | `man ls`, `man 1 ls` | The same (`man -w ls` for the page's file) |
 | `python`, `perl` | `lua`, `awk` |
-| `gcc` | Programs are built on the host; on Torch, `cproc -c` makes an object file, and there's no linker yet |
+| `gcc`, `cc` | `cproc` (section 16): `cproc -o prog prog.c`, static programs, `-l` for Torch's libraries |
 | `shutdown -h now`, `reboot` | `exit` at the console, `power off`, `power reboot` |
 
 ### What Torch doesn't have, on purpose
@@ -1956,7 +2011,7 @@ shape (files, processes, a shell, pipes, small programs that do one thing); what
 
 ### What it doesn't have yet
 
-`grep`, `sed`, `sort` and the other text tools (section 6); a whole C compiler on Torch (a linker); rc's here documents, `<{}` and functions given to children; a start-up file for rc; time zones (everything is UTC); keyboard layouts other than
+`grep`, `sed`, `sort` and the other text tools (section 6); building Torch itself on Torch (a `make`), and Ember; rc's here documents, `<{}` and functions given to children; a start-up file for rc; time zones (everything is UTC); keyboard layouts other than
 the US one; a shell on a second serial line; machines finding each other on the network; IPv6; TLS 1.3; NVMe disks;
 Wi-Fi. [roadmap.md](../roadmap.md) and [the log](../log.md) say what's next.
 

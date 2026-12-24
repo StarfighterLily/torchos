@@ -241,10 +241,20 @@ cproc: preprocess: process N exited with status 1
 hello.o
 % as -o h1.o hello.s && cmp h1.o hello.o && echo as of hello.s: same
 as of hello.s: same
-% cproc -o hello hello.c >[2=1] | awk '!/process signaled/ { gsub(/process [0-9]+/, "process N"); print }'
-cproc: link: spawn "ld": file does not exist
-% ls hello
-ls: hello: file does not exist
+% cproc -o hello hello.c; echo $status
+
+% ./hello; ./hello torch; echo $status
+hello, world
+hello, torch
+
+% cproc -s -o hello2 hello.c && ./hello2 stripped
+hello, stripped
+% echo 'int f(void); int main(void) { return f(); }' >undef.c
+% cproc -o undef undef.c >[2=1] | awk '!/process signaled/ { gsub(/process [0-9]+/, "process N"); gsub(/cproc-[a-z0-9]+/, "cproc-OBJ"); print }'
+ld: f: undefined (referenced by /tmp/cproc-OBJ:(.text+0xc))
+cproc: link: process N exited with status 1
+% ls undef
+ls: undef: file does not exist
 % cproc -S -o x.s hello.c m.c
 cproc: cannot specify -o with multiple input files without linking
 usage: cproc [-c|-S|-E] [-D name[=value]] [-U name] [-s] [-g] [-o output] input...

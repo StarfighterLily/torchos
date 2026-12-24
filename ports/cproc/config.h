@@ -6,19 +6,25 @@
  * only a name that can't be #defined, which -D still can), so __STDC__,
  * __STDC_VERSION__ and __STDC_HOSTED__ are given here too. ape's headers (/sys/include/ape)
  * are searched first; Plan 9's cpp then looks in /$objtype/include and
- * /sys/include, where libc's are. The libraries and the start files wait
- * for ld.
+ * /sys/include, where libc's are. A program is linked by ld as an ape
+ * program, as the ports are (D18): libc's start.o first, its own objects,
+ * then main wrapped by ape's (environ, exit's flushing) and ape, libm and
+ * libc, which ld finds in /$objtype/lib. A native program (void main,
+ * exits) links the same way: ape's wrapper calls its main, which never
+ * returns. -nostdlib leaves all of it out.
  */
 #ifdef __aarch64__
 static const char target[]	= "aarch64-unknown-torch";
 #define ARCHDEFS	"-D", "__aarch64__",
+#define STARTFILE	"/arm64/lib/start.o"
 #else
 static const char target[]	= "x86_64-unknown-torch";
 #define ARCHDEFS	"-D", "__x86_64__", "-D", "__amd64__",
+#define STARTFILE	"/x86_64/lib/start.o"
 #endif
 
-static const char *const startfiles[]	= {0};
-static const char *const endfiles[]	= {0};
+static const char *const startfiles[]	= {STARTFILE};
+static const char *const endfiles[]	= {"--wrap=main", "-l", "ape", "-l", "m", "-l", "c"};
 static const char *const preprocesscmd[] = {
 	"cpp",
 	"-I", "/sys/include/ape",

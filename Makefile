@@ -382,9 +382,11 @@ LIMINEROOT := $(B)/root/lib/limine/$(LIMINEEFI)
 $(LIMINEROOT): tools/mklimine.py $(wildcard third_party/limine/*)
 	$(PYTHON) tools/mklimine.py --arch $(ARCH) $(B)/root/lib/limine
 
-$(B)/root.tar: tools/mkroot.py $(ROOTFILES) $(CMDBIN) $(DIRBIN) $(PORTBIN) $(FONTSTAMP) $(SOUNDS) $(TLSROOTS) $(LICENCES) $(LIMINEROOT) $(SYSINCLUDE) $(APEINCLUDE) $(ARCHINCLUDE)
+# the machine's own libraries and start.o in /$(ARCH)/lib, for ld (cproc's driver names them: ports/cproc/config.h)
+SYSLIB	:= $(CRT0) $(sort $(ULIBS) $(APELIBS))
+$(B)/root.tar: tools/mkroot.py $(ROOTFILES) $(CMDBIN) $(DIRBIN) $(PORTBIN) $(FONTSTAMP) $(SOUNDS) $(TLSROOTS) $(LICENCES) $(LIMINEROOT) $(SYSINCLUDE) $(APEINCLUDE) $(ARCHINCLUDE) $(SYSLIB)
 	$(PYTHON) tools/mkroot.py --objcopy $(OBJCOPY) $@ root $(B)/root $(addprefix sys/include=,$(SYSINCLUDE)) sys/include/ape=lib/ape/include x86_64/include/bits=third_party/musl/arch/x86_64/bits/fenv.h \
-		arm64/include/bits=third_party/musl/arch/aarch64/bits/fenv.h
+		arm64/include/bits=third_party/musl/arch/aarch64/bits/fenv.h $(addprefix $(ARCH)/lib=,$(SYSLIB))
 
 $(B)/torch.img: tools/mkimage.py tools/licences.py $(LICENCES) $(B)/torch $(B)/root.tar
 	$(PYTHON) tools/mkimage.py --arch $(ARCH) --out $@ --kernel $(B)/torch --module $(B)/root.tar --cmdline "root=rom"
@@ -416,8 +418,9 @@ run-disk: all
 debug: all
 	$(PYTHON) tools/qemu.py --arch $(ARCH) --debug
 
-# what the cases want of the host: Hearth's tools, and the compiler's answers (cc_, tools/ccshare.py)
-TESTHOST := $(HB)/mkhearth$(EXE) $(HB)/hearthck$(EXE) $(HB)/hearthls$(EXE) $(HB)/ccshare/stamp
+# what the cases want of the host: Hearth's tools, and the compiler's answers (cc_, tools/ccshare.py), and lld's
+# of some of the machine's programs (ld_link, tools/ldcheck.py --share)
+TESTHOST := $(HB)/mkhearth$(EXE) $(HB)/hearthck$(EXE) $(HB)/hearthls$(EXE) $(HB)/ccshare/stamp $(B)/ldshare/stamp
 
 test: all $(TESTHOST)
 	$(PYTHON) tools/torchrun.py --arch $(ARCH) $(if $(ONLY),--only $(ONLY)) $(if $(UPDATE),--update)
@@ -451,6 +454,9 @@ $(HB)/qbe$(EXE): $(QBESRC) $(wildcard third_party/qbe/*.h third_party/qbe/*/*.h)
 
 $(HB)/ccshare/stamp: tools/ccshare.py $(HB)/qbe$(EXE) $(wildcard third_party/qbe/test/* third_party/cproc/test/* third_party/cproc/test/constraint/*)
 	$(PYTHON) tools/ccshare.py --qbe $(HB)/qbe$(EXE) --cc $(CC) --out $(HB)/ccshare
+
+$(B)/ldshare/stamp: tools/ldcheck.py $(SYSLIB) $(CMDBIN) $(DIRBIN) $(PORTBIN)
+	$(PYTHON) tools/ldcheck.py --make $(MAKE) --share $(B)/ldshare --machine $(ARCH)
 
 $(HB)/mkhearth$(EXE): tools/hearth/mkhearth.c $(HEARTHDEP)
 	$(HOSTCC) $(HOSTCFLAGS) -o $@ tools/hearth/mkhearth.c $(HEARTHSRC)
@@ -520,7 +526,12 @@ ASSRC	:= $(wildcard cmd/as/*.c)
 $(HB)/as$(EXE): $(ASSRC) cmd/as/as.h $(HB)/prog.o $(PROGDEP)
 	$(HOSTCC) $(PROGFLAGS) -include tools/hostlib/prog.h $(SANFLAGS) -o $@ $(ASSRC) $(PROGSRC) $(HB)/prog.o
 
-hosttest: $(HB)/sectest$(EXE) $(HB)/usbtest$(EXE) $(HB)/fonttest$(EXE) $(HB)/gfxtest$(EXE) $(HB)/tcptest$(EXE) $(HB)/netmsgtest$(EXE) $(HB)/diff$(EXE) $(HB)/ed$(EXE) $(HB)/as$(EXE) $(HB)/qbe$(EXE) $(HB)/retest$(EXE) $(HB)/flatetest$(EXE) $(HB)/zsize$(EXE) $(HB)/fattest$(EXE) $(HB)/hearthtest$(EXE) $(HB)/mkhearth-san$(EXE) $(HB)/hearthck-san$(EXE) $(HB)/mkhearth$(EXE) $(HB)/hearthck$(EXE) $(B)/root.tar
+# ld (N14), checked against lld by tools/ldcheck.py
+LDSRC	:= $(wildcard cmd/ld/*.c)
+$(HB)/ld$(EXE): $(LDSRC) cmd/ld/ld.h $(HB)/prog.o $(PROGDEP)
+	$(HOSTCC) $(PROGFLAGS) -include tools/hostlib/prog.h $(SANFLAGS) -o $@ $(LDSRC) $(PROGSRC) $(HB)/prog.o
+
+hosttest: $(HB)/sectest$(EXE) $(HB)/usbtest$(EXE) $(HB)/fonttest$(EXE) $(HB)/gfxtest$(EXE) $(HB)/tcptest$(EXE) $(HB)/netmsgtest$(EXE) $(HB)/diff$(EXE) $(HB)/ed$(EXE) $(HB)/as$(EXE) $(HB)/ld$(EXE) $(HB)/qbe$(EXE) $(HB)/retest$(EXE) $(HB)/flatetest$(EXE) $(HB)/zsize$(EXE) $(HB)/fattest$(EXE) $(HB)/hearthtest$(EXE) $(HB)/mkhearth-san$(EXE) $(HB)/hearthck-san$(EXE) $(HB)/mkhearth$(EXE) $(HB)/hearthck$(EXE) $(B)/root.tar
 	$(PYTHON) tools/hosttest.py --hostcc $(HOSTCC) --dir $(HB) --fonts $(B)/root/lib/font --root $(B)/root.tar --seeds $(SEEDS)
 
 clean:

@@ -115,7 +115,8 @@ hearthck: no                        left attached on purpose (a journal to repla
 peer: 9p                            the host's end of a service (tools/netpeer.py): 9p serves a fresh share directory,
                                     which cmdline: devhost=10.0.2.2!{9p} mounts at /n/host (net_host; wants net: virtio)
 share: build/hearth/ccshare         that directory's contents go in the 9P share too, made by a Makefile target in
-                                    TESTHOST (cc_suites: inputs and the host's answers, compared on Torch with cmp -s)
+                                    TESTHOST (cc_suites: inputs and the host's answers, compared on Torch with cmp -s);
+                                    share@arm64: for one machine's own (ld_link: build/x86_64/ldshare, build/arm64/ldshare)
 boot: disk                          boot from a disk made as disk.img is (tools/mkdisk.py: GPT, esp, hearth from
                                     root.tar) instead of torch.img; with cmdline: root=hearth:746f7263-6864-6973-6b00-
                                     000000000001 the root is on it (sdC0); hearthck checks it after, and fatck.py

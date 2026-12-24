@@ -80,7 +80,7 @@ two=$apid; sleep 1
 echo label one >/n/lantern/2/ctl
 awk 'BEGIN { for(i = 0; i < 300; i++) { print "move", i, 100; fflush() } }' >/n/lantern/2/ctl
 echo label two >/n/lantern/2/ctl
-touch /tmp/go; wait $reader; sleep 1; cat /tmp/o; kill $two; awk 'NR == 1 || NR >= 300' /tmp/two; wc -l </tmp/two
+touch /tmp/go; wait $reader; while(! ~ `{wc -l </tmp/two} 303) sleep 0.1; cat /tmp/o; kill $two; awk 'NR == 1 || NR >= 300' /tmp/two; wc -l </tmp/two
 # tile: one large on the left, the rest on the right; one moved by hand is left; Super+Up puts it back
 echo shown >/n/lantern/2/ctl; echo new -r 10 300 200 100 cat >/n/lantern/new; echo new -r 50 300 200 100 cat >/n/lantern/new
 while(! test -e /n/lantern/6/text) sleep 0.1

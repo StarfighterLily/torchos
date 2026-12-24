@@ -21,8 +21,9 @@ mingw32-make budget             line counts against docs/design.md §6
 mingw32-make guide              the user's guide's sessions against their transcripts (test and test-all end with it)
 mingw32-make test-vbox          the same cases in VirtualBox, BIOS and EFI (ONLY= too): before a milestone is done
 mingw32-make vbox               boot in VirtualBox (BIOS, EFI): serial logs and screens in build/vbox
-mingw32-make hosttest           TCP's engine, Hearth's shared code, libfat, libregexp, libflate, libgfx, libip, libsec, USB's descriptors, ed, diff and as on the host, ASan+UBSan (minutes)
+mingw32-make hosttest           TCP's engine, Hearth's shared code, libfat, libregexp, libflate, libgfx, libip, libsec, USB's descriptors, ed, diff, as and ld on the host, ASan+UBSan (minutes)
 python tools/ascheck.py --as build/hearth/as.exe --qbe build/hearth/qbe.exe     as against clang's assembler, byte for byte, both machines (--machine arm64, --keep DIR; 7 minutes)
+python tools/ldcheck.py --ld build/hearth/ld.exe     ld against ld.lld, byte for byte: every program the build links, both machines built (--only NAME|cases, --keep DIR; hosttest runs it)
 python tools/crashtest.py       Hearth in Torch, QEMU killed mid-write and booted again: 200 runs (--runs, --seed, --keep)
 python tools/crashtest.py --power     the same, the power cut instead: what the disk wasn't told to flush is lost (10 runs)
 python tools/qemu.py --headless --timeout 20 --shot build/shot.png      boot, print the serial log, save the screen
@@ -52,8 +53,7 @@ Ports (`lua`, `awk`) are built unchanged from `third_party/` against `lib/ape` (
 `lib/ape/include`, the calls whose meaning differs under `_ape_` asm labels, `errno` from the error string; ape(2),
 design.md D17) and `lib/libm` (musl's mathematics), linked `--wrap=main`; awk's parser is made by byacc on the host
 (`tools/mkawk.py`). The C compiler's passes (N14, D18) are `cpp` (Plan 9's, `third_party/cpp`, on libc with
-`ports/cpp`'s glue), `cproc-qbe` and `qbe` (on ape), run by `cproc`, cproc's driver (`ports/cproc/config.h`; as far as `-c` until
-there's an `ld`), then `as` (`cmd/as/`, Torch's own, for x86-64 and AArch64 (`-t`), its objects the same bytes as `clang -c` makes, which `tools/ascheck.py` checks), with the headers in `/sys/include` and ape's (its own `stddef.h`, `stdint.h`, `limits.h`...) in
+`ports/cpp`'s glue), `cproc-qbe` and `qbe` (on ape), run by `cproc`, cproc's driver (`ports/cproc/config.h`), then `as` (`cmd/as/`, Torch's own, for x86-64 and AArch64 (`-t`), its objects the same bytes as `clang -c` makes, which `tools/ascheck.py` checks), then `ld` (`cmd/ld/`, Torch's own, its programs the same bytes as `ld.lld` with `user.ld` makes, which `tools/ldcheck.py` checks; `ld_link` on Torch from `build/ARCH/ldshare`, `share@ARCH:`), linking `cproc -o`'s programs as ape's (`--wrap=main -l ape -l m -l c`) from `/$objtype/lib` (`start.o` and every library, which `mkroot.py` strips as it does `/bin`), with the headers in `/sys/include` and ape's (its own `stddef.h`, `stdint.h`, `limits.h`...) in
 `/sys/include/ape` (`mkroot.py`'s `dest=path`); `cc_suites` runs QBE's and cproc's own tests on Torch from the
 host's `build/hearth/ccshare` (`tools/ccshare.py`; a case's `share:` puts a directory in its 9P peer's share), the
 host's QBE built with Torch's `qsort`, since how ties are ordered changes QBE's output. `/tmp` is a `ramfs`

@@ -24,12 +24,18 @@ cproc \- the C compiler
 .B -o
 .I ofile
 ] [
+.B -s
+] [
 .B -v
 ] [
 .B -x
 .I language
 ]
 .I file ...
+[
+.B -l
+.I name
+]
 .SH DESCRIPTION
 .I Cproc
 is the C compiler's driver: it runs its passes for each
@@ -42,9 +48,13 @@ compiles C to QBE's intermediate language,
 .IR qbe (1)
 makes assembly of that,
 .IR as (1)
-assembles it, and then
-.I ld
-would link the program.
+assembles it, and
+.IR ld (1)
+links the objects, with the libraries, into a program
+.RB ( a.out
+unless
+.B -o
+names another).
 .PP
 What a file is, and so where it starts, is said by its name:
 .B .c
@@ -58,7 +68,11 @@ QBE's language,
 .B .s
 assembly and
 .B .S
-assembly to preprocess first. The last pass is chosen by an option:
+assembly to preprocess first, and
+.B .o
+and
+.B .a
+objects and libraries, only linked. The last pass is chosen by an option:
 .TP
 .B -E
 Only preprocesses, to the standard output.
@@ -86,6 +100,31 @@ Names the output (of one file, unless it's linking);
 .B -
 is the standard output.
 .TP
+.BI -l " name\fR, " -L " dir"
+Link with the library
+.BI lib name .a\fR,
+looked for in each
+.B -L
+directory, then in
+.BR /$objtype/lib .
+Where it's named among the files is where
+.IR ld (1)
+reads it, so it comes after the objects that use it.
+.TP
+.B -s
+Links the program without a symbol table.
+.TP
+.BI -Wl, arg\fR[\fB,\fIarg\fR...]
+Gives each
+.I arg
+to
+.IR ld (1).
+.TP
+.B -nostdlib
+Links only the files given: not
+.B start.o
+nor the libraries below.
+.TP
 .B -v
 Prints each pass's command before running it.
 .TP
@@ -109,6 +148,26 @@ Prints the machine it compiles for,
 or
 .BR aarch64-unknown-torch ,
 and does nothing else.
+.PP
+A program is linked as the ports from elsewhere are:
+.BI / $objtype /lib/start.o\fR,
+its own objects and libraries, then
+.B --wrap=main
+and
+.B -l ape -l m -l c
+(the order
+.IR ld (1)
+needs), so that a C program's
+.B main
+returning is
+.B exit
+(which flushes its streams) and it has
+.BR environ .
+A program in Torch's own style, whose
+.B main
+ends with
+.IR exits ,
+is linked the same way and never returns there.
 .PP
 .BR -g ,
 .BR -O ,
@@ -161,6 +220,8 @@ and
 % cproc -S prog.c
 % cproc -c prog.c
 % cproc -v -emit-qbe -DNDEBUG -o - prog.c
+% cproc -o hello hello.c
+% cproc -o match match.c -l regexp
 .EE
 .SH FILES
 .TP
@@ -169,6 +230,10 @@ C's and POSIX's headers
 .TP
 .B /sys/include
 Torch's
+.TP
+.BI / $objtype /lib
+.B start.o
+and the libraries
 .SH SOURCE
 .B third_party/cproc/driver.c
 (the repository's d1c53dd), built unchanged on
@@ -183,16 +248,12 @@ A pass that fails is named, with its process's number and exit status,
 after its own message; the status is then 1, and the output is removed.
 .SH SEE ALSO
 .IR as (1),
+.IR ld (1),
 .IR cpp (1),
 .IR cproc-qbe (1),
 .IR qbe (1),
 .IR ape (2)
 .SH BUGS
-Torch has no
-.I ld
-yet: a C file goes no further than
-.BR -c .
-.br
 The
 .B -I
 directories are searched after

@@ -255,7 +255,19 @@ puts first, so that a program from elsewhere compiles as it is; Torch has no com
 use too. The assembler, `as`, is Torch's own (userland.md), one program for both machines, and its
 objects are the same bytes as LLVM's assembler makes of the same source, so that what's built on Torch can be checked
 against the host's build one object at a time; porting GNU's (GPL, and far larger) or writing objects of another
-format (Plan 9's, which no tool on the host reads) were the alternatives. The libraries and start files go in `/$objtype/lib` when there's an `ld`. That Plan 9's `cpp` takes no `-o`
+format (Plan 9's, which no tool on the host reads) were the alternatives. The linker, `ld`, is Torch's own for the
+same reason: a static program's ELF executable the same, byte for byte, as LLVM's `ld.lld` makes of the same objects
+with `lib/libc/MACHINE/user.ld` and `--gc-sections`, as the build links them (lld's order of archive members,
+sections and symbols, its merging of strings and constants, its relaxations), checked for every program the build
+makes (`tools/ldcheck.py`); the layout is built in (the script's sections, `etext`, `edata`, `end`), not read from a
+script, and what Torch's programs never have (shared objects, thread-local storage, COMMON, section groups) is refused
+by name. The libraries and `start.o` are in the machine's own `/$objtype/lib`, without their debug information as
+`/bin`'s programs are (2 MB instead of 7.5: two images must fit a small ESP), so a program linked on Torch is the host's
+build of it less its DWARF until the libraries are built on Torch too. `cproc` links a C program as the ports are
+linked, `start.o`, its objects, then `--wrap=main` and ape, libm and libc: C's `main` returns its status and `exit`
+flushes stdio, as C wants, and a program in Torch's style (`void main`, `exits`) links the same way and never returns
+to ape's wrapper, so one driver serves both without a flag; the alternative, plain libc unless asked, would make every
+program from elsewhere need one. That Plan 9's `cpp` takes no `-o`
 and no `-` for its input, as the driver gives them, is a few lines in `ports/cpp`'s glue, not a change to the driver.
 
 ## 5. Left out on purpose

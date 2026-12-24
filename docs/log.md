@@ -3995,3 +3995,82 @@ true for `bar -t 1797329400`. Compare the whole with `$"`: ``l=`{cat label}; ~ $
 
 - `guide_lantern` passed with the three-second delay in `bar`, then without it: BIOS, UEFI, 4 CPUs, and AArch64.
   `make guide` 62 blocks, 0 problems. Nothing else changed.
+
+## 2026-12-23: ld, and cproc -o
+
+### Done
+
+- **`ld`** (`cmd/ld/`, ld(1), D18): Torch's static linker, one program for both machines (the first object's), whose
+  executable is the same, byte for byte, as `ld.lld` makes of the same objects with `lib/libc/MACHINE/user.ld`,
+  `--gc-sections` and the build's other options. What it does is lld's, in lld's order: files read in turn, an
+  archive's members lazy until something wants a symbol one defines (then read at once, their wants in turn);
+  `--wrap`; `etext`, `edata` and `end` defined by the layout; what `_start` reaches kept, the rest of the loaded
+  sections dropped and their symbols with them; `.comment`, `.note*` and `.eh_frame` discarded as the script says;
+  the script's sections built in (`.text`, `.rodata`, `etext`, the next page, `.data`, `edata`, `.bss`, `end`), the
+  debugging sections after in the order first met; mergeable strings and constants each kept once in lld's 32 shards
+  by xxh3's top bits; x86-64's and AArch64's relocations (AArch64's `adrp`+`add` relaxed to `nop`+`adr` as lld does,
+  undefined weak symbols as lld settles them); DWARF's references to what was dropped made lld's tombstone; the two
+  segments; the symbol table in lld's order (each file's locals, hidden globals made local at their file's end, then
+  the globals as they were first met). `-s` is lld's `--strip-all`. What Torch's programs never have (shared objects,
+  thread-local storage, COMMON, section groups, a section the layout has no place for) is refused by name; so is a
+  program with no entry point, which lld only warns of. 2,970 lines, with its own xxh3 (no `__int128`, for cproc).
+- **`tools/ldcheck.py`** (in `make hosttest`): every program the build links on each machine (106 each: `make -n -B`
+  gives their lld lines) linked by both linkers into a scratch directory and compared, the first difference named by
+  its section; rc again with `-s`; and cases of what no program has (weak definitions and references, members wanted
+  by members, strings merged with an alignment, constants across objects, a hidden symbol, `adrp` past `adr`'s reach,
+  strings of every length xxh3 treats its own way, `-s`, and what both must refuse). `--share` makes
+  `build/ARCH/ldshare` for `ld_link`.
+- **`/$objtype/lib`**: `start.o` and every library (libc, ape, libm and the rest) in root.tar, without their debug
+  information as `/bin` is (`mkroot.py` strips archives with the same `llvm-objcopy --strip-debug`): 2 MB, not 7.5;
+  root.tar 11.7 MB on x86-64 (it was 9.7).
+- **`cproc -o`** links: `ports/cproc/config.h` gives `start.o` first and `--wrap=main -l ape -l m -l c` last, so every C
+  program is linked as the ports are (D18 says why), and a Torch-style program the same way. The first program built
+  on Torch ran.
+- Cases: `ld_link` (nine programs and rc with `-s`, from the build's objects and the stripped libraries, which must be
+  what `/$objtype/lib` holds, linked on Torch and compared with lld's; some of them run; ld's messages), `cc_driver`
+  (`cproc -o`, `-s`, a symbol nowhere defined), `guide_cc` (C's hello, a Torch-style program, `-l regexp`), each on
+  both machines. torchrun's `share@ARCH:` (the existing `@ARCH` headers) gives each machine its own share.
+- Docs: D18 (ld, `/$objtype/lib`, how cproc links), userland.md, ld(1), cproc(1), as(1), the user's guide (section
+  16, the tables, "not yet"), build.md, CLAUDE.md, the build skill.
+
+### Found
+
+- **lld's order is the whole difficulty**, and its sources (23.1.7) are the only description: `parseFile` appends an
+  object then inserts all its globals before resolving any; an archive member is a lazy object whose symbols are
+  inserted in member order, and extracting one stops `parseLazy` there; `--wrap` copies the symbol's whole record into
+  the real slot; script symbols are inserted after parsing (and so come after every object's in `.symtab`); hidden
+  symbols move to the end of their file's locals (a MapVector); `.strtab` shares nothing and `.shstrtab` does.
+- **Merge sections**: lld splits each into pieces and hashes each with xxh3-64 (strings without their NUL), keeping
+  31 bits, the low 32's top (a piece's `hash : 31` field); the shard, of 32, is those bits' top five (`>> 26`). Each
+  shard keeps the first of equal pieces, and each shard's start is aligned to the section's alignment. A piece is live only if a relocation reaches it (a section symbol's value plus addend; out of
+  range is skipped, not an error); non-loaded merge sections keep every piece.
+- **`$d` mapping symbols** in AArch64's `.comment` crashed `ld` (UBSan, a null output section) until discarded sections
+  were marked dead before symbols in dead sections were demoted. On AArch64 an undefined weak target is the branch's
+  next instruction for `b`/`bl` and the place itself for the other PC-relative ones and `adrp`: lld's
+  `getAArch64UndefinedRelativeWeakVA`.
+- lld's `-s` drops non-loaded sections named `.debug*` and the symbol table and its strings; nothing else moves.
+- `llvm-objcopy --strip-debug` takes an archive and writes one (with its symbol index): no need to take it apart.
+- cproc's objects have no DWARF, so `-s` on a program built on Torch only takes the symbol table.
+- Torch's `ls DIR` prints the names alone, not `DIR/name` as Plan 9's does.
+- clang refuses `.quad` in `.bss` (`.zero` it is).
+
+### Results
+
+- Before: `test-all` 314 passed, 0 failed, 14 skipped; `make guide` 62 blocks, 0 problems.
+- At the end: `test-all` 309 passed, 7 failed, 14 skipped: `os_boot`, `os_rc` and `os_rc2` on both firmwares (`/bin/ld`
+  is new: a name in two listings, a count of `/bin` 101), each diff read and re-recorded, then passing on both; and
+  `wm_modern` on UEFI alone, a race in the case (it killed the second reader of `/n/lantern/wait` a second after the
+  first was done, when it had read 13 of its 303 lines; it passed alone twice), which now waits for the 303 lines,
+  the typed line the only change to its transcript, passing on both. `make test ARCH=arm64` 146 passed, 1 failed
+  (`guide_cc`, its AArch64 transcript without the new lines: recorded), 18 skipped. `make guide` 65 blocks, 0
+  problems. `ldcheck`: 106 of 106 programs the same on each machine, 8 cases on x86-64 and 6 on AArch64 as lld's.
+  `test-vbox` not run: no kernel or driver code changed, and `ld_link` is QEMU's only (`vm: qemu`, as `cc_as`).
+- New code: `cmd/ld` 2,970 lines; `tools/ldcheck.py` 420. The kernel unchanged: `port/` 28,357 of 30,000.
+
+### Next
+
+N14's proof, Torch's userland rebuilt on Torch and the same as the host's build: cproc and QBE on Torch make the
+same objects as the host's QBE and clang's assembler only for what the host compiles with cproc too, so the host's
+build of the userland would have to be made with cproc and QBE (not clang) for the comparison to mean anything; and
+Torch needs a way to run the build (a `make`, or `mk`, or a script in rc). Then `ec`. `ld` lacks COMMON symbols,
+section groups and thread-local storage, none of which the userland has.

@@ -1,0 +1,36 @@
+# ld_link: ld, the linker (N14, D18), on Torch, against lld on the host (tools/ldcheck.py --share): some of the
+# machine's programs (one of a file, rc's directory, hget's libsec and libip, lantern's libthread and libgfx, awk and
+# qbe as ports, as and ld), from the objects the build made and the libraries as /$objtype/lib holds them (which the
+# share's must be), and rc again with -s, must be what lld made byte for byte; only what differs is named. Then some
+# of what ld linked runs, and what ld says of what it can't link. (ldcheck.py checks every program on the host.)
+cmdline: root=rom devhost=10.0.2.2!{9p} notime
+vm: qemu
+net: virtio
+peer: 9p
+share@x86_64: build/x86_64/ldshare
+share@arm64: build/arm64/ldshare
+timeout: 300
+---
+while(! test -e /n/host/ld/stamp) sleep 0.1
+cd /n/host/ld
+for(f in `{ls lib}) cmp lib/$f /$objtype/lib/$f || echo differs: /$objtype/lib/$f
+fn l { n=$1; shift; ld -o /tmp/$n $* && cmp -s /tmp/$n $n.lld || echo differs: $n }
+. ./link
+echo `{cat link | wc -l} programs linked as lld links them
+/tmp/echo linked on Torch
+/tmp/awk 'BEGIN { printf "%.6f\n", sqrt(2) }'
+/tmp/rc-s -c 'echo rc, with no symbols: $#*' a b c
+cd /tmp
+echo 'int f(void); int main(void) { return f(); }' >u.c
+cproc -c u.c
+ld -o u /$objtype/lib/start.o u.o -lc; echo $status
+ls u
+echo 'int main(void) { return 0; }' >v.c
+cproc -c v.c
+ld -o v v.o; echo $status
+ld -o v /$objtype/lib/start.o v.o v.o; echo $status
+ld -o v v.o -lnone
+ld -o v none.o
+ld -q v.o
+ld
+exit

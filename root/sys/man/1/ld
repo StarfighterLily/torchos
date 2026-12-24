@@ -1,0 +1,158 @@
+.TH LD 1
+.SH NAME
+ld \- the linker
+.SH SYNOPSIS
+.B ld
+[
+.B -s
+] [
+.B -o
+.I ofile
+] [
+.B -e
+.I entry
+] [
+.B -L
+.I dir
+] [
+.BI --wrap= name
+]
+.I file ...
+[
+.B -l
+.I name
+]
+.SH DESCRIPTION
+.I Ld
+makes a program, a static ELF executable
+.RB ( a.out
+unless
+.B -o
+names another), of relocatable objects and archives of them,
+for the machine the first object is for (x86-64 or AArch64).
+The program is the same, byte for byte, as LLVM's
+.B ld.lld
+makes of the same files with the layout Torch's programs have
+.RB ( lib/libc/ machine /user.ld
+in Torch's source) and
+.BR --gc-sections ,
+which is how the host's build links them.
+.PP
+The files are read in the order given. An archive's members are read
+as they're needed: a member is taken the moment something already read
+wants a symbol it defines, and its own wants are then looked for in
+turn, so a library given once satisfies the objects before it and the
+members it brings in.
+A program's sections are what
+.I entry
+reaches, through the relocations, and the debugging sections; the
+rest are left out.
+Code (the
+.B .text
+sections) comes first at 0x400000 with the constants
+.RB ( .rodata ),
+then
+.BR etext ;
+at the next page, the data
+.RB ( .data ),
+then
+.BR edata ,
+then
+.BR .bss ,
+then
+.BR end :
+two segments, the first read and executed, the second read and written
+(abi.md, "Executables").
+Strings and constants in sections marked mergeable are each kept once.
+A symbol defined in more than one object is an error, unless all but
+one of them are weak; a weak reference to a symbol nowhere defined is 0.
+.TP
+.B -s
+No debugging sections and no symbol table.
+.TP
+.BI -o " ofile"
+The program's name.
+.TP
+.BI -e " entry"
+The symbol where the program starts:
+.B _start
+unless given, which libc's
+.B start.o
+defines.
+.TP
+.BI -L " dir"
+A directory to look in for
+.BR -l 's
+libraries, before
+.BI / $objtype /lib\fR.
+.TP
+.BI -l " name\fR, " -l name
+The archive
+.BI lib name .a
+from the first of those directories that has one, read where it's
+named.
+.TP
+.BI --wrap= name
+A reference to
+.I name
+is to
+.BI __wrap_ name
+instead, and one to
+.BI __real_ name
+is to
+.I name
+itself.
+ape's programs are linked so
+.RB ( --wrap=main ),
+for ape's own
+.B main
+to set up the environment first; see
+.IR cproc (1).
+.PP
+.B -static
+is taken and means nothing: every program is static.
+.SH EXAMPLES
+A program of Torch's own, as
+.IR cproc (1)
+links one:
+.EX
+% cproc -c prog.c
+% ld -o prog /$objtype/lib/start.o prog.o --wrap=main -l ape -l m -l c
+.EE
+and with another library, before libc, which it uses:
+.EX
+% ld -o match /$objtype/lib/start.o match.o -l regexp -l c
+.EE
+.SH FILES
+.TP
+.BI / $objtype /lib/start.o
+Where a program starts: it calls
+.BR main ,
+then
+.BR exits .
+.TP
+.BI / $objtype /lib/lib*.a
+The libraries: libc, ape and libm, and the others of
+.B /sys/include
+(bio, 9p, thread, regexp, flate, ip, gfx, fat, hearth, usb, sec), without
+their debugging information.
+.SH SOURCE
+.B cmd/ld
+.SH DIAGNOSTICS
+A message for each symbol nowhere defined, with the object and the
+place in its section that wants it, for each defined twice, and for
+each relocation whose value doesn't fit; the exit status is
+.B errors
+and it stops after 20. No program is written if there was any.
+Unlike
+.BR ld.lld ,
+which only warns, it refuses a program whose entry point is nowhere
+defined.
+.SH SEE ALSO
+.IR as (1),
+.IR cproc (1)
+.SH BUGS
+What Torch's programs don't have, it refuses, by name: shared objects,
+thread-local storage, common symbols, section groups (C++'s COMDAT) and
+a section its layout has no place for.
+A linker script can't be given: the layout is built in.

@@ -206,6 +206,7 @@ the line's number, and the exit status
 it stops after 20. No object is written if there was any.
 .SH SEE ALSO
 .IR cproc (1),
+.IR ld (1),
 .IR qbe (1)
 .SH BUGS
 Of AArch64's, SIMD's vector instructions, the system's own
