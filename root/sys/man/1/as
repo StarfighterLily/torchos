@@ -43,7 +43,19 @@ writes and the others like them: arithmetic, moves, shifts,
 multiplication and division,
 .BR set ,
 .BR cmov ,
-jumps, calls, the stack, and SSE's scalar floating point.
+jumps, calls, the stack, SSE's scalar floating point,
+.BR lock 's
+atomics, and the kernel's: control and segment registers,
+.B in
+and
+.BR out ,
+.BR lgdt ,
+.BR iretq ,
+.BR swapgs ,
+.BR rdmsr ,
+.BR fxsave ,
+.B rdrand
+and the like.
 A jump to a label in its own section is made short, two bytes, unless
 the label is too far for that once everything is laid out.
 .PP
@@ -79,7 +91,37 @@ exclusive and acquire-release ones, scalar floating point,
 the barriers,
 .B mrs
 and
-.BR msr .
+.B msr
+(of the system registers a program or the kernel names, each only as
+it may be read or written, or any as
+.BR s3_3_c13_c0_2 ;
+and
+.BR "msr daifset, #2" ,
+.BR daifclr ,
+.BR spsel ),
+.BR eret ,
+.BR hlt ,
+and the cache's and the TLB's
+.BR dc ,
+.BR ic ,
+.B tlbi
+and
+.BR at .
+.B "ldr x0, =value"
+is a
+.B mov
+if one
+.B movz
+makes the number, else a load from a pool of constants at the end of
+the section, or where
+.B .ltorg
+(or
+.BR .pool )
+says: 8 bytes for an
+.B x
+register, 4 for a
+.BR w ,
+and a value met again loaded from where it is.
 Where a value fits more than one form, the form is LLVM's: add of a
 negative number is sub, mov of a number is
 .BR movz ,
@@ -115,8 +157,15 @@ are comments.
 An expression is numbers, names and
 .BR . ,
 with
-.B + - * / << >> | & ^ ~
-and parentheses; once laid out, it must be a number, a symbol and a
+.B + - * / << >> | & ^ ~ !
+.B "== != < <= > >= && ||"
+and parentheses, at LLVM's precedences (a comparison that's true is
+\-1;
+.BR ! ,
+.B &&
+and
+.B ||
+make 1); once laid out, it must be a number, a symbol and a
 number, or two symbols of one section subtracted.
 A name in quotes may hold any character.
 The directives:
@@ -172,6 +221,29 @@ What a symbol is.
 .BI .comm " name\fB, \fIsize\fR[\fB, \fIalign\fR]"
 A common symbol.
 .TP
+.IB name " = " expr\fR, " .set " name\fB, \fIexpr\fR, " .equ " name\fB, \fIexpr"
+A number by a name: what it is when it's used, which a later
+assignment changes; in the object, a local absolute symbol with the
+last.
+.TP
+.BI .rept " n\fR ... " .endr
+The lines between,
+.I n
+times.
+.TP
+.BI .macro " name\fR [\fIparam\fR[\fB=\fIdefault\fR]...] ... " .endm
+A macro: its name as an instruction is the lines between, each
+.BI \e param
+its argument (the arguments separated by commas),
+.B \e()
+nothing, and
+.B \e@
+how many macros were expanded before it.
+.TP
+.BI .if " expr\fR, " .ifdef " name\fR, " .ifndef " name\fR, " .elseif " expr\fR, " .else ", " .endif
+The lines up to the next of them only if the expression isn't 0 (or
+the name is defined, or isn't).
+.TP
 .BI -t " machine"
 .B x86_64
 (or
@@ -209,25 +281,21 @@ it stops after 20. No object is written if there was any.
 .IR ld (1),
 .IR qbe (1)
 .SH BUGS
-Of AArch64's, SIMD's vector instructions, the system's own
-.RB ( msr
-to PSTATE's fields,
-.BR eret ,
-the cache and TLB maintenance ones), LSE's atomics, and the literal pool
-.RB ( "ldr x0, =n" )
-aren't there yet.
+Of AArch64's, SIMD's vector instructions and LSE's atomics aren't
+there yet, nor are system registers past those named above but by their
+numbers.
 .PP
-Of x86-64's, the system's own instructions (control registers,
-.BR iretq ,
-.BR lgdt ...),
+Of x86-64's,
 .B rep
-and
-.BR lock ,
-and the vector instructions past SSE's scalar ones aren't there yet,
-nor are macros,
-.BR .set ,
+and the vector instructions past SSE's scalar ones aren't there yet.
+.PP
+Nor are
 .BR .include ,
-.BR .rept ,
-and debugging information
+.BR .irp ,
+a macro's
+.B :req
+and
+.B :vararg
+parameters, and debugging information
 .RB ( .file ,
 .BR .loc ).

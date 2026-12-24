@@ -99,7 +99,7 @@ C; then what native Torch adds. Each has a manual page (`man 1 name`).
 | Machines | `pair`, `import`, `export`, `carry`, `seal`, `tinderbox` |
 | Screen | `lantern`, `play`, `screenshot` (writes the framebuffer as PNG, or a window of it), `img` (shows an image in a window), `clock` |
 | Devices | `usb/start` and the USB class drivers (`usb/kb`, `usb/mouse`, `usb/disk`, `usb/ether`, `usb/hub`), `usb/probe` (what's plugged in), `pci`, `cpuinfo`, `power` |
-| Programming | `cproc` (C: its passes `cpp`, `cproc-qbe`, `qbe`, D18), `as`, `ld`, `ar`, `lua`; `lisp` (from Flare), `man`, and later `ec` (Ember) (N14) |
+| Programming | `cproc` (C: its passes `cpp`, `cproc-qbe`, `qbe`, D18), `as`, `ld`, `ar`, `nm`, `lua`; `lisp` (from Flare), `man`, and later `ec` (Ember) (N14) |
 | System | `init`, `login`, `rc`, `inst`, `sysinfo` |
 | Tests | `torture` (every limit, every table, a system-call fuzzer: Flare's, extended), `tcptest`, `nettest`, `wintest` (what a program in a window can do, and how fast), `fstest`, `replay` (the ctl replay test), and the per-call checkers (`calls`, `fcalls`, `mcalls`, `heap`, `notes`) as on Flare; `keys` (raw keys, as hex) |
 
@@ -200,8 +200,10 @@ the PC. Native Torch aims higher, last (roadmap N14):
    places a value is still owed, jumps whose size isn't settled, alignments), laid out again until nothing changes,
    every jump short until it can't be, as LLVM's are (AArch64's instructions are all four bytes: nothing moves). Like
    LLVM's on AArch64, it marks where code and data start in each section (`$x`, `$d`). Built: x86-64 and AArch64,
-   what QBE writes and libc's own assembly, checked against clang on the host for QBE's and cproc's tests, libc's
-   `.S` files and every form of every instruction (`tools/ascheck.py`), and on Torch for both machines (`cc_as`).
+   what QBE writes and libc's and the kernel's own assembly (with the directives that uses, `.rept`, `.macro`, `.if`
+   and assignments, and AArch64's literal pools), checked against clang on the host for QBE's and cproc's tests,
+   libc's and the kernel's `.S` files and every form of every instruction (`tools/ascheck.py`), and on Torch for
+   both machines (`cc_as`).
    `ld` (D18) is one program for both machines too (it takes the first object's), and makes the executable
    `ld.lld` makes of the same objects with `user.ld`, byte for byte: archive members read as lld reads them (each
    the moment something wants a symbol it defines), sections laid out by the script's rules (built in), every
@@ -213,7 +215,9 @@ the PC. Native Torch aims higher, last (roadmap N14):
    `/$objtype/lib`'s `start.o` and libraries.
    `ar` (D18) makes the archive `llvm-ar rcs` makes of the same objects, byte for byte (its GNU symbol table, its
    long names, its dates and owners zero), and `ar t` lists one; checked for every library the build makes
-   (`tools/ldcheck.py`).
+   (`tools/ldcheck.py`). `nm` lists an object's, a program's or a library's symbols as `llvm-nm` does, line for
+   line (checked by `ccbuild.py --check` for every library and the kernel); with `tools/mksyms.awk` it makes the
+   kernel's table of its functions on Torch.
 3. **`ec`, the Ember compiler**: Ember's front end (types, structs by value, bit-fields, `naked`, `asm`, the
    preprocessor, as [ember.md](../original%20docs/ember.md) describes) rewritten in C and emitting QBE's
    intermediate language. Native Ember drops Flare's 16-bit `int` and 32-bit `long`: `int` is 32 bits, `long` 64,
@@ -226,7 +230,10 @@ the PC. Native Torch aims higher, last (roadmap N14):
    103 programs, in 11 minutes on QEMU's four x86-64 CPUs) and compares: on x86-64 every library and program is the
    host's; on AArch64 all but libm, nine of whose objects hold a NaN QBE folded from `0/0.0f` with the CPU it ran
    on, positive on AArch64 and negative on the host's x86-64. On the host, Torch's `as`, `ar` and `ld` make what
-   LLVM's do of the whole build, both machines (`ccbuild.py --check`, in `hosttest`). Not yet: the kernel.
+   LLVM's do of the whole build, both machines (`ccbuild.py --check`, in `hosttest`). Built, for the kernel too (D18):
+   the same script compiles its objects (127 in a link on x86-64, 104 on AArch64, uACPI's among them), links them with
+   `ld -k`, makes the table of their functions with `nm -n` and `tools/mksyms.awk` and links again; both links are
+   the host's cproc build's, byte for byte, on both machines, and `cc_kernel` boots that kernel on four CPUs.
 
 ## Manual
 

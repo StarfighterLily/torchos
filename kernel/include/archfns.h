@@ -24,6 +24,8 @@ noreturn void	archstack(void *top, void (*fn)(void));	/* call fn on the stack th
  * top, as a function that was called and must never return.
  */
 Mach*		machp(void);
+uintptr		getcallerpc(void);	/* the return address of the function calling it, by its frame pointer */
+uintptr*	getfp(void);		/* the caller's frame: its caller's frame pointer, then its return address */
 int		setlabel(Label*) __attribute__((returns_twice));
 noreturn void	gotolabel(Label*);
 void		labelinit(Label*, void *top, void (*fn)(void));

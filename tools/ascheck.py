@@ -30,6 +30,9 @@ string table. For each machine, x86-64 and AArch64, the sources are
             on AArch64 the mapping symbols ($x, $d) where code and data
             meet
   refused   (AArch64) sources both must refuse: branches out of reach
+  kernel    the kernel's own assembly (kernel/MACHINE/*.S) through clang's
+            preprocessor, and both machines' directives: assignments,
+            .if, .rept and macros, as its entry.S has them
 
 A form clang refuses is left out of the comparison, and as must refuse it
 too (counted in its errors, a few lines at a time). Where an object
@@ -164,6 +167,26 @@ def forms():
         out += [f"{m} %{b}, %{a}" for a in R32 + R64 for b in XMM[::2]]
         out += [f"{m}{s} %{b}, %{a}" for s, rs in (("l", R32), ("q", R64)) for a in rs[:3] for b in XMM[::2]]
         out += [f"{m} {x}, %{a}" for x in MEM[::3] for a in R32[:2] + R64[:2]]
+    # the kernel's (kernel/x86_64/*.S): control and segment registers, ports, the tables, and the rest
+    out += [f"movq %cr{c}, %{r}" for c in "0234815" for r in ["rax", "r9"]]
+    out += [f"movq %{r}, %cr{c}" for c in "0234815" for r in ["rdi", "r10"]] + ["movl %cr0, %eax", "movq $1, %cr0"]
+    out += [f"mov{s} %{r}, %{g}" for g in ["ds", "es", "fs", "gs", "ss", "cs"]
+            for s, r in [("w", "ax"), ("l", "eax"), ("q", "rax"), ("w", "r9w"), ("", "ax"), ("b", "al")]]
+    out += [f"mov{s} %{g}, %{r}" for g in ["ds", "fs", "gs"] for s, r in [("w", "ax"), ("l", "eax"), ("q", "rax"),
+                                                                         ("", "r9")]]
+    out += ["movw %ax, (%rax)", "movw (%rax), %ds", "movw %ds, (%rbx)", "movl (%rax), %fs", "mov %ds, (%rbx)",
+            "movl %fs, (%rax)", "movq (%rax), %fs", "movw %fs, (%rax)", "movq %fs, (%rax)"]
+    out += [f"in{s} %dx, %{r}" for s, r in [("b", "al"), ("w", "ax"), ("l", "eax"), ("", "al"), ("q", "rax"),
+                                             ("b", "bl")]]
+    out += [f"in{s} ${p}, %{r}" for s, r in [("b", "al"), ("l", "eax")] for p in ["0x60", "0xcf", "255", "256"]]
+    out += [f"out{s} %{r}, %dx" for s, r in [("b", "al"), ("w", "ax"), ("l", "eax"), ("", "eax"), ("b", "cl")]]
+    out += [f"out{s} %{r}, ${p}" for s, r in [("b", "al"), ("w", "ax")] for p in ["0x80", "0", "256"]]
+    out += [f"ltr {x}" for x in ["%di", "%r9w", "(%rax)", "%edi", "%rdi"]]
+    for m in ["lgdt", "lidt", "invlpg", "fxsave", "fxrstor", "fxsave64", "fxrstor64"]:
+        out += [f"{m} {x}" for x in MEM[::3] + ["sym(%rip)", "%rax"]]
+    out += [f"{m} %{r}" for m in ["rdrand", "rdseed"] for r in ["rax", "eax", "r11", "ax", "al"]]
+    out += ["cld", "cli", "sti", "fninit", "iretq", "iretl", "iret", "lretq", "pushfq", "popfq", "rdmsr", "wrmsr",
+            "wbinvd", "swapgs", "sysretq", "rdtscp", "cli %eax"]
     return out
 
 
@@ -214,6 +237,25 @@ DATA = [
 ]
 
 
+# both machines': assignments, conditionals, .rept and macros (the kernel's entry.S has each), and LLVM's
+# precedence and truth (-1 for a comparison, 1 for && || !)
+DIRECTIVES = [
+    ".data\nx = 3\n.byte x\nx = x + 1\n.byte x\n.byte (1 == 1), (2 > 1) && 3, (0 || 5), !0, !7, 1 < 2, 2 <= 1, 3 != 3\n"
+    ".byte 1 + 2 == 3, 1 < 2 < 3, 5 > 4 >= 0, 1 | 2 == 3, 2 * 3 > 5 && 1, 0 || 0 && 1\ny = 5\n.globl z\nz = 7\n"
+    ".set w, 9\n.equ v, w + 1\n.quad v, w\n",
+    # a symbol set again is where it was last set among the symbols
+    ".data\nx = 1\nfoo:\n.byte 0\nx = 3\nbar:\nx = 5\nbaz:\n.quad x\ny = 2\nq:\ny = 3\nr:\n",
+    ".data\nvector = 0\n.rept 40\n.balign 4\n.if (vector == 8) || ((vector >= 10) && (vector <= 14)) || (vector == 17)\n"
+    ".byte 0xaa\n.elseif vector == 20\n.byte 0xbb\n.else\n.byte vector\n.endif\n.quad lab\nvector = vector + 1\n.endr\n"
+    "lab:\n.rept 2\n.rept 3\n.byte 1\n.endr\n.byte 2\n.endr\n.rept 0\n.byte 9\n.endr\n",
+    ".data\n.macro TWO a, b=7\n.byte \\a, \\b\n.quad \\a + lab\\@\n.byte 1\\()2\n.byte \\@\n.endm\n"
+    ".macro NEST x\nTWO \\x, \\x+1\n.byte \\@\n.endm\nTWO 1, 2\nTWO 3\nTWO (1+2), 4 + 5\nNEST 6\n"
+    "lab0: lab1: lab2: lab3: lab4: lab5:\n.byte 0\n",
+    ".data\n.ifdef nothere\n.byte 1\n.endif\n.ifndef nothere\n.byte 2\n.endif\nhere:\n.ifdef here\n.byte 3\n.else\n"
+    ".byte 4\n.endif\n.if 0\n.if 1\n.byte 5\n.else\n.byte 6\n.endif\n.elseif 1\n.byte 7\n.endif\n",
+]
+
+
 AX = ["x0", "x1", "x17", "x29", "x30", "xzr", "sp", "fp", "lr"]
 AW = ["w0", "w2", "w30", "wzr", "wsp"]
 AFP = ["s0", "s31", "d1", "d30", "h2", "b3", "q4"]
@@ -240,6 +282,15 @@ AMEM = ["[x1]", "[sp]", "[x1, #8]", "[x1, #4]", "[x1, #2]", "[x1, #1]", "[x1, #-
 APAIR = ["[x1]", "[sp, #16]", "[x1, #-512]", "[x1, #504]", "[x1, #512]", "[x1, #4]", "[x1, #8]", "[x1, #-256]",
          "[x1, #1008]", "[x1, #-1024]", "[x1, #-16]!", "[sp, #-1024]!", "[x1, #252]!", "[x1], #16", "[sp], 16",
          "[x1], #-8", "[x1], #-1024", "[x1, x2]", "[x1, :lo12:sym]"]
+# the system registers the kernel names (kernel/arm64/*.S)
+ASYSREGS = ["cntfrq_el0", "cnthctl_el2", "cntkctl_el1", "cntv_ctl_el0", "cntv_cval_el0", "cntvct_el0", "cntvoff_el2",
+            "cpacr_el1", "cptr_el2", "ctr_el0", "CurrentEL", "daif", "dczid_el0", "elr_el1", "elr_el2", "esr_el1",
+            "far_el1", "fpcr", "fpsr", "hcr_el2", "hstr_el2", "icc_bpr1_el1", "icc_ctlr_el1", "icc_eoir1_el1",
+            "icc_iar1_el1", "icc_igrpen1_el1", "icc_pmr_el1", "icc_sgi1r_el1", "icc_sre_el1", "icc_sre_el2",
+            "id_aa64isar0_el1", "id_aa64mmfr0_el1", "id_aa64pfr0_el1", "mair_el1", "mdcr_el2", "midr_el1",
+            "mpidr_el1", "nzcv", "par_el1", "pmcr_el0", "sctlr_el1", "sp_el0", "spsel", "spsr_el1", "spsr_el2",
+            "tcr_el1", "tpidr_el0", "tpidr_el1", "tpidrro_el0", "ttbr0_el1", "ttbr1_el1", "vbar_el1", "vmpidr_el2",
+            "vpidr_el2"]
 ACONDS = ["eq", "ne", "cs", "hs", "cc", "lo", "mi", "pl", "vs", "vc", "hi", "ls", "ge", "lt", "gt", "le", "al", "nv"]
 
 
@@ -387,6 +438,21 @@ def a64forms():
                                                                      "ctr_el0", "dczid_el0", "s3_3_c13_c0_2",
                                                                      "s3_0_c15_c2_0", "s1_0_c0_c0_0", "frob"]]
     out += [f"msr {s}, {r}" for r in ["x0", "w0"] for s in ["tpidr_el0", "nzcv", "fpcr", "fpsr", "s3_3_c13_c0_2"]]
+    # the kernel's: each register both ways (some may only be read, some only written), PSTATE's fields, the
+    # SYS aliases with a register and without, and ldr's =value, a mov or the section's pool
+    out += [f"mrs x3, {s}" for s in ASYSREGS] + [f"msr {s}, x5" for s in ASYSREGS]
+    out += [f"msr {f}, {i}" for f in ["daifset", "daifclr", "spsel", "DAIFSet", "pan"] for i in ["#0", "#2", "#0xf",
+                                                                                                "#16", "x1", "-1"]]
+    out += [f"{op} {n}" + r for op, ns in [("tlbi", "vmalle1 vmalle1is aside1 aside1is vaae1 vaae1is vale1 vale1is "
+                                                    "vae1 vae1is vaale1 vaale1is alle1"),
+                                         ("dc", "civac cvac cvau ivac zva cisw csw isw"),
+                                         ("ic", "iallu ialluis ivau"), ("at", "s1e1r s1e1w s1e0r s1e0w")]
+            for n in ns.split() for r in ["", ", x7", ", xzr", ", w7"]]
+    out += ["eret", "eret x0", "hlt #0", "hlt #0xf000", "hlt #65536"]
+    out += [f"ldr {r}, ={v}" for r in ["x1", "w2", "wzr", "sp", "s0"]
+            for v in ["0", "1", "0x10000", "0xffff0000", "0x12345", "0xffff000000000000", "0x100000000", "-1",
+                      "-65536", "-0x80000000", "-0x80000001", "0xffffffff", "lsym", "sym", "sym + 8", "(1 << 32)"]]
+    out += ["ldrsw x0, =5"]
     out += ["ADD X0, X1, #4", "Mov W0, WZR", "LDR x0, [SP, #8]", "B.EQ lsym", "frob x0", "add x0", "add x0, x1, x2, x3, x4"]
     return out
 
@@ -440,6 +506,20 @@ A64DATA = [
     ".text\nb fwd\n.data\nfwd: .word 1\n",
     ".text\nadrp x2, B1\nadd x2, x2, #:lo12:B1\nadr x3, x16\nadrp x4, :got:d1\n.data\nB1: .word 1\nx16: .word 2\n",
     ".text\n.globl w\n.weak w\nbl w\n.hidden hid\n.globl hid\nhid: ret\n.local loc\nloc: ret\nadr x0, loc\n",
+    # ldr's =value: the pools at their sections' ends, in the order each was first used, an entry met again
+    # (a number at its size, a symbol alone) loaded from where it is
+    ".text\nf: ldr x4, =0x0060000000000701\nldr x9, =0x4400ff\nldr x9, =0xb5103510\nldr w9, =0xb5103510\n"
+    "ldr x9, =0xb5103510\nldr x10, =ext\nldr x9, =ext + 16\nldr x9, =ext + 16\nldr x9, =f\nldr x9, =f\n"
+    "ldr w9, =f\nldr x0, =ext - .\nldr x0, =1f\n1: ret\n.data\nd: .quad 1\n"
+    ".section .text.other,\"ax\"\ng: ldr x0, =d\nldr w0, =0x777777\nret\n.text\nldr x2, =0x123456789\nnop\n",
+    # .ltorg puts out what's owed, and what's been put out is still loaded from where it is; a name a pooled value
+    # is the first to name comes in the symbol table where it's next named, or where the pool is put out
+    ".text\nf: ldr x0, =0x123456789\nldr w1, =0x12345\nldr x2, =ext\n.ltorg\nldr x0, =0x123456789\nldr x3, =ext\n"
+    "nop\n.pool\n.data\n.ltorg\n.byte 1\n.text\nldr x0, =0x123456789\nret\n",
+    ".text\nldr x0, =late1\nldr x1, =late2 + 8\nldr x2, =early\nnop\n.data\nearly: .quad 0\nlate2: .quad 1\n"
+    ".bss\nlate1: .zero 8\nlate3: .zero 8\n",
+    ".text\nldr x0, =e1\nldr x1, =e2\nbl e2\n.globl e1\nnop\n",
+    ".text\nldr x0, =a - b\nldr x0, =c\n.ltorg\nb c\n.data\nb: .quad 1\na: .quad 2\nc: .quad 3\n",
     ".text\nnop\n.quad 1\nnop\n.data\n.quad 2\nnop\n.word 3\n.text\n.word 4\nret\n.section .text.empty,\"ax\",@progbits\n"
     ".section .text.d,\"ax\",@progbits\n.byte 1\n.section .text.c,\"ax\",@progbits\nnop\n.bss\n.zero 4\n"
     ".section .tbss,\"awT\",@nobits\n.zero 4\n.section .rodata\n.Lr: .asciz \"\"\n.text\n.fill 0\n.ascii \"\"\nnop\n",
@@ -640,18 +720,33 @@ def libcsources(cc, machine):
     return out
 
 
+def kernelsources(cc, machine):
+    """the kernel's own assembly (kernel/MACHINE/*.S) through clang's preprocessor, as the build has it: (name, source)"""
+    out = []
+    d = os.path.join(ROOT, "kernel", machine)
+    for f in sorted(os.listdir(d)):
+        if f.endswith(".S"):
+            rc, so, se = run([cc, "--target=" + TARGET[machine], "-E", "-P", "-x", "assembler-with-cpp",
+                              "-I" + os.path.join(ROOT, "kernel", "include"), "-I" + d, os.path.join(d, f)])
+            if rc != 0:
+                raise SystemExit(f"ascheck: clang -E {f}: {se.decode(errors='replace')}")
+            out.append(("kernel-" + f[:-2], lf(so).decode()))
+    return out
+
+
 def checkone(c, qbe, machine):
     """one machine's sources and forms: what's said of them"""
     if machine == "x86_64":
-        srcs = corpus(qbe, machine) + libcsources(c.cc, machine)
+        srcs = corpus(qbe, machine) + libcsources(c.cc, machine) + kernelsources(c.cc, machine)
         srcs += [(f"jump{i}", s) for i, s in enumerate(jumps())]
         srcs += [(f"data{i}", s) for i, s in enumerate(DATA)]
         lines, refuse = forms(), []
     else:
-        srcs = corpus(qbe, machine) + libcsources(c.cc, machine)
+        srcs = corpus(qbe, machine) + libcsources(c.cc, machine) + kernelsources(c.cc, machine)
         srcs += [(f"branch{i}", s) for i, s in enumerate(a64branches())]
         srcs += [(f"data{i}", s) for i, s in enumerate(A64DATA)]
         lines, refuse = a64forms(), A64REFUSE
+    srcs += [(f"directive{i}", s) for i, s in enumerate(DIRECTIVES)]
     with concurrent.futures.ThreadPoolExecutor(max(1, (os.cpu_count() or 2) - 1)) as pool:
         for wrong in pool.map(lambda ns: c.compare(*ns), srcs):
             if wrong:

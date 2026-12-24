@@ -76,6 +76,8 @@ A case is tests/cases/NAME: a header, a line of ---, then what to type.
                                 in the transcript the number is {http} again
     share: build/hearth/ccshare  with peer: 9p, what this directory holds is in the share it serves (the case's
                                 /n/host, by devhost=), beside its hello; may repeat
+    kernel: build/x86_64/ccshare/cc/host/torch   the torch.img boots this kernel instead of the build's
+                                (kernel@x86_64: and kernel@arm64: for one each)
     boot: disk                  (default img: a torch.img) boot a disk made as disk.img is (mkdisk.py: GPT, ESP, Hearth from
                                 root.tar, UUID mkdisk.UUID) with the case's cmdline, instead of a
                                 torch.img; its Hearth is checked after the run as hearth:'s is, and
@@ -206,6 +208,7 @@ class Case:
         self.twin = None        # the second machine's card (twin:)
         self.peer = []
         self.share = []         # directories whose contents go in the 9P peer's share
+        self.kernel = None      # the kernel the image boots, from the tree's top (kernel:); None is the build's
         self.script = []
         self.then = []          # the script after --- boot disk, the line itself first
         with open(path, encoding="utf-8") as f:
@@ -320,8 +323,12 @@ class Case:
                     self.peer = value.split()
                 elif key == "share":
                     self.share.append(value)
+                elif key == "kernel":
+                    self.kernel = value
                 else:
                     sys.exit(f"{path}: unknown header {key}")
+        if self.kernel and self.boot != "img":
+            sys.exit(f"{path}: kernel: is for a torch.img, not boot: {self.boot}")
         if self.share and "9p" not in self.peer:
             sys.exit(f"{path}: share: with no peer: 9p to serve it")
         if self.sound and not self.audio:
@@ -935,8 +942,10 @@ def run1(case, fw, arch, update, vm, label, tag, ports):
         mkdisk.build(image, os.path.join(build, "torch"), [os.path.join(build, "root.tar")], hearthtool("mkhearth"),
                      cmdline=cmdline, limine_dir=limine, arch=arch)
     else:
-        mkimage.build(image, os.path.join(build, "torch"), [os.path.join(build, "root.tar")], cmdline,
-                      limine_dir=limine, arch=arch)
+        kernel = os.path.join(ROOT, case.kernel) if case.kernel else os.path.join(build, "torch")
+        if not os.path.exists(kernel):
+            return label, f"no kernel {case.kernel}: build it first", ""
+        mkimage.build(image, kernel, [os.path.join(build, "root.tar")], cmdline, limine_dir=limine, arch=arch)
     extra = []
     if case.net:
         extra += ["-netdev", "user,id=net0", "-device", CARDS[case.net] + ",netdev=net0"]

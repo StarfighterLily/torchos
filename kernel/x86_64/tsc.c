@@ -53,7 +53,7 @@ u64
 archns(void)
 {
 	if(usetsc)
-		return (unsigned __int128)(rdtsc() - tsc0) * tscmult >> 32;
+		return mulshr32(rdtsc() - tsc0, tscmult);
 	return hpetns() - hpet0;
 }
 

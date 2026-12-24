@@ -75,7 +75,8 @@ static struct {
 	usize	size;
 } early[Maxearly];
 static int nearly;
-static uchar earlypages[2*Maxearly][PGSIZE] __attribute__((aligned(PGSIZE)));
+/* a page more than they need, for the first page boundary: cproc's QBE aligns data to 64 bytes at most (D18) */
+static uchar earlyspace[(2*Maxearly+1)*PGSIZE];
 static int nearlypages;
 
 void ttbrswitch(u64 mair, u64 tcr, u64 ttbr1, u64 sctlr);
@@ -147,7 +148,7 @@ static void
 tlbforget(uintptr va)
 {
 	dsb(ishst);
-	__asm__ volatile("tlbi vaae1, %0" : : "r"((va >> PGSHIFT) & ((1ULL<<44)-1)) : "memory");
+	tlbiva((va >> PGSHIFT) & ((1ULL<<44)-1));
 	dsb(nsh);
 	isb();
 }
@@ -226,6 +227,7 @@ void*
 earlymap(u64 pa, usize size)
 {
 	u64 *t, *e, mair, a, base;
+	uchar *pg;
 	int idx, l;
 
 	if(root != nil){
@@ -246,11 +248,12 @@ earlymap(u64 pa, usize size)
 		for(l = Nlevel-1; l > 1; l--){
 			e = &t[((uintptr)KADDR(a) >> (PGSHIFT + 9*l)) & 0x1ff];
 			if(!(*e & PTEvalid)){
-				if(nearlypages == nelem(earlypages))
+				if(nearlypages == 2*Maxearly)
 					return nil;
-				memset(earlypages[nearlypages], 0, PGSIZE);
+				pg = (uchar*)PGROUND(earlyspace) + nearlypages++*PGSIZE;
+				memset(pg, 0, PGSIZE);
 				dsb(ishst);
-				*e = bootinfo->kpa + ((uintptr)earlypages[nearlypages++] - (uintptr)text) | PTEvalid | PTEtable;
+				*e = bootinfo->kpa + ((uintptr)pg - (uintptr)text) | PTEvalid | PTEtable;
 			}else if(!(*e & PTEtable))
 				return nil;
 			/* our pages are in the image, reached through the direct map like the loader's */
@@ -262,7 +265,7 @@ earlymap(u64 pa, usize size)
 		*e = a | PTEvalid | PTEaf | PTEattr(idx) | PTEpxn | PTEuxn;
 	}
 	dsb(ishst);
-	__asm__ volatile("tlbi vmalle1" : : : "memory");
+	tlbiall();
 	dsb(nsh);
 	isb();
 	early[nearly].pa = pa;
@@ -406,7 +409,7 @@ mmucpuinit(void)
 
 	syswr(ttbr0_el1, PADDR(idroot));
 	isb();
-	__asm__ volatile("tlbi vmalle1" : : : "memory");
+	tlbiall();
 	dsb(nsh);
 	isb();
 	f = (void(*)(u64, u64, u64, u64))imagepa(ttbrswitch);
@@ -425,7 +428,7 @@ loaderdone(void)
 {
 	syswr(ttbr0_el1, PADDR(uroot0));
 	isb();
-	__asm__ volatile("tlbi vmalle1" : : : "memory");
+	tlbiall();
 	dsb(nsh);
 	isb();
 }
@@ -435,7 +438,7 @@ static void
 userforget(void)
 {
 	dsb(ishst);
-	__asm__ volatile("tlbi aside1, xzr" : : : "memory");
+	tlbiasid0();
 	dsb(nsh);
 	isb();
 }
@@ -482,15 +485,15 @@ syncicache(void *va, usize n)
 	iline = 4 << (ctr & 0xf);
 	if(!(ctr & 1ULL<<28))		/* IDC: no need to clean to the point of unification */
 		for(a = (uintptr)va & ~(dline-1); a < (uintptr)va + n; a += dline)
-			__asm__ volatile("dc cvau, %0" : : "r"(a) : "memory");
+			dccvau(a);
 	dsb(ish);
 	if(ctr & 1ULL<<29)		/* DIC: no need to invalidate the instruction cache */
 		;
 	else if((ctr >> 14 & 3) != 3)	/* L1Ip: not PIPT, so the user's alias may hold lines this one wouldn't reach */
-		__asm__ volatile("ic ialluis" : : : "memory");
+		icialluis();
 	else
 		for(a = (uintptr)va & ~(iline-1); a < (uintptr)va + n; a += iline)
-			__asm__ volatile("ic ivau, %0" : : "r"(a) : "memory");
+			icivau(a);
 	dsb(ish);
 	isb();
 }
@@ -526,12 +529,12 @@ putmmu(uintptr va, uintptr pa, int prot)
 		/* another page where one was (copy-on-write): break before make (ARM ARM D8.14) */
 		*e = 0;
 		dsb(ishst);
-		__asm__ volatile("tlbi vale1, %0" : : "r"((va >> PGSHIFT) & ((1ULL<<44)-1)) : "memory");
+		tlbivale((va >> PGSHIFT) & ((1ULL<<44)-1));
 		dsb(nsh);
 	}
 	*e = pa | f;
 	dsb(ishst);
-	__asm__ volatile("tlbi vale1, %0" : : "r"((va >> PGSHIFT) & ((1ULL<<44)-1)) : "memory");
+	tlbivale((va >> PGSHIFT) & ((1ULL<<44)-1));
 	dsb(nsh);
 	isb();
 	return 0;
@@ -559,7 +562,7 @@ mmushot(void)
 	if(up != nil && up->newtlb && up->mmuroot != nil)
 		memset(pageva(up->mmuroot), 0, PGSIZE);
 	dsb(ishst);
-	__asm__ volatile("tlbi vmalle1" : : : "memory");
+	tlbiall();
 	dsb(nsh);
 	isb();
 }

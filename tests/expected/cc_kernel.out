@@ -1,0 +1,28 @@
+Torch x86_64
+Torch: light it and see.
+% spin 1 20
+b9d0c69aa3e3841b
+% spin 4 20
+b9d0c69aa3e3841b
+% spin -f 4 20
+b9d0c69aa3e3841b
+% spin -c 64; echo $status
+spin: wired 64: bad cpu: 64
+wired
+% fault write
+% count > /dev/null &
+% a=$apid
+% spin 4 100000
+% 
+% echo 'after ^C:' $status
+after ^C: interrupt
+% kill $a; wait $a; echo $status
+kill
+% for(i in 1 2 3 4) { echo file $i > /tmp/f$i }
+% cat /tmp/f* | wc -l
+      4
+% ls /bin/rc
+/bin/rc
+% echo hello | wc -c
+      6
+% exit

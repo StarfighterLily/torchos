@@ -241,12 +241,12 @@ and code of our own.
 **D18. Torch's C compiler is cproc, QBE and Plan 9's cpp.** N14's compiler is three programs, as C compilers were
 before they were one: `cpp`, the preprocessor; `cproc-qbe`, cproc's compiler proper (C11 and some of C23, ISC),
 which writes QBE's intermediate language; and `qbe` (QBE 1.3, MIT), which writes assembly for x86-64 and AArch64
-alike (`-t`). cproc's driver runs them. QBE is built unchanged on `ape` (D17), cproc with Torch's changes (`ports/cproc/torch.diff`, below). cproc has no preprocessor
+alike (`-t`). cproc's driver runs them. QBE is built on `ape` (D17) with one change (`ports/qbe/torch.diff`, below), cproc with Torch's changes (`ports/cproc/torch.diff`, below). cproc has no preprocessor
 of its own that works (its `pp.c` stops at `#include` and `#if`), and its README asks for the system's, so Torch's is
 Plan 9's: Dennis Ritchie's `cpp`, under the Plan 9 Foundation's MIT licence since 2021, about 3,000 lines, with C99's
 variadic macros. It's built on Torch's own libc, which is near enough to Plan 9's that the difference is a page of
 glue in `ports/cpp` (its stdio's messages, `ctime`, `getwd`, `strncpy`, `strtok`, `atol`, and a `dirfstat` that
-allocates), unchanged otherwise. The owner's choice (2026-12-15) over writing a preprocessor, porting mcpp or ucpp,
+allocates), and changed only where the kernel's uACPI needs what GCC's and clang's preprocessors do (below). The owner's choice (2026-12-15) over writing a preprocessor, porting mcpp or ucpp,
 or finishing cproc's own. A program's headers are where Plan 9 kept them, which is where Plan 9's `cpp` already
 looks: Torch's own (`u.h`, `libc.h`, `fcall.h` and the libraries') in `/sys/include`, a machine's own in
 `/$objtype/include` (every image has both machines', as Plan 9's tree had every machine's), and ape's in `/sys/include/ape`, which the driver (`cproc`, its `config.h` in `ports/cproc`)
@@ -308,6 +308,46 @@ finds its own; what cproc can't compile stays out of it: the programs whose poin
 compiled, as for a machine musl has none for), and musl's `nexttoward` (ape's `math.h` makes it `nextafter` under
 cproc). Plan 9's `cpp` takes C99's `//` comments only with `-+`, so the driver gives it; QBE aligns data to 64 bytes
 at most, so a page in a program's data is found in a buffer a page larger (`torture`).
+
+The kernel is the proof's second part, and the cproc kernel must not only be the same bytes on Torch as on the host
+but boot (the owner's choices, 2026-12-24, over comparing it unrun or running every case on it). cproc has no inline
+assembly, so the kernel has none: each `__asm__` becomes a call to a function in its architecture's assembly, for
+clang's kernel too, as Plan 9's kernels are written (the owner's choice, until cproc is taught inline assembly). GCC's
+`__atomic` builtins, which the kernel's locks and scheduler use and uACPI's headers use unasked, cproc lowers to calls
+of libatomic's sized functions (`__atomic_load_8`, `__atomic_compare_exchange_4`...), as GCC itself does where it
+can't inline one, and each architecture's kernel defines those in assembly: the kernel's sources keep their atomics,
+and clang's kernel keeps them inline (the owner's choice, over a kernel of calls for both compilers). The kernel is
+linked by `ld -k`, a second layout built in beside the programs' (the owner's choice, over teaching `ld` to read
+linker scripts): what `ld.lld` makes of the same objects with `kernel/ARCH/kernel.ld`, byte for byte, which
+`tools/ldcheck.py` checks for clang's kernel's own objects as well as cproc's.
+
+What else the kernel needed, its own sources changed where they're ours and the compiler where they aren't (uACPI's,
+in `third_party/`): cproc's patch has GCC's bit counts too (`__builtin_clz`, `ctz`, `popcount`, `ffs`), calls of
+libgcc's `__clzdi2` and the rest, which `kernel/port/rt.c` defines in C; `__attribute__((section))` on an object
+(Limine's requests, the symbol table); `packed` and `aligned` after a struct's closing brace, where uACPI and the
+kernel put them, laid out again with no padding and refused where cproc's layout can't be redone (a bit-field, a
+member aligned beyond its type); and `__FUNCTION__`. QBE's amd64 instruction selection folded a constant beyond 32
+bits into an address's displacement (`p - 0xffff800000000000`, the direct map's), which no assembler takes:
+`ports/qbe/torch.diff` leaves such an add alone (the owner's choice, 2026-12-24;
+upstream has it still), and QBE's tests keep their answers. Plan 9's `cpp` is given `#pragma once`, GNU's
+`, ## __VA_ARGS__` (with a variadic macro's `...` allowed to be left out of a call, as C23 has it), a macro's own
+`##` pasted inside another's argument, and `_` in a pp-number (`ports/cpp/torch.diff`, the owner's choice,
+2026-12-24); the userland's cproc build is the same bytes with and without them. uACPI asks the compiler how
+wide a pointer is, and only GCC and clang say, so the build tells it (`UACPI_POINTER_SIZE`). A `__int128` product
+became `mulshr32`, a 64-by-64 multiply's top half from 32-bit pieces; `_Alignas` stands where QBE won't align data
+beyond 64 bytes for a type (the FP save areas), and a page-aligned array is a page larger, its start rounded up
+(the early page tables). QBE's variadic functions store the FP argument registers (`xmm0`-`xmm7`, `q0`-`q7`) whatever
+the call, where clang's `-mgeneral-regs-only` kernel never touches them: harmless, the stores changing no register
+and FP never being trapped in the kernel, but FP must be usable before the first C, so each CPU's entry calls
+`fpuon` (each `cpu.S`) first.
+
+On Torch the kernel is built as the host's build has it, by the same script as the userland: its objects, `ld -k`,
+the table of its functions for a panic's backtrace (`tools/mksyms.py` on the host, from `llvm-nm -n`), then `ld -k`
+again with it. The table is made by Torch's own `nm` (`cmd/nm.c`, llvm-nm's output for what Torch's tools make,
+which the host's test checks) and `tools/mksyms.awk`, rather than a C program of its own, since an `nm` is
+something a system that builds itself has anyway. `as` reads the kernel's assembly as clang does, so it has the
+directives that assembly uses (`.rept`, `.macro`, `.if`, assignments) and AArch64's literal pools (`ldr x0, =n`) with
+LLVM's rules for where each entry goes and which it reuses.
 
 ## 5. Left out on purpose
 

@@ -265,7 +265,7 @@ The ones you'll use, by what they're for:
 | Your machines | `pair`, `import`, `export`, `carry`, `seal`, `tinderbox` |
 | Screen and sound | `lantern` (windows), `window`, `bar`, `tile`, `clock`, `img`, `screenshot`, `play` |
 | The machine | `pci`, `power`, `usb/probe` |
-| C (section 16) | `cproc`, which runs the compiler's passes `cpp`, `cproc-qbe` and `qbe`, then `as`, the assembler, and `ld`, the linker; `ar` makes a library |
+| C (section 16) | `cproc`, which runs the compiler's passes `cpp`, `cproc-qbe` and `qbe`, then `as`, the assembler, and `ld`, the linker; `ar` makes a library, `nm` lists symbols |
 
 The rest are started by the system (`init`, `cs`, `dns`, `timesync`, the `usb/` drivers) or are there for the tests
 (`calls`, `fcalls`, `mcalls`, `count`, `fault`, `heap`, `notes`, `threads`, `spin`, `torture`, `replay`, `keys`,
@@ -1914,7 +1914,10 @@ program, byte for byte, as LLVM's linker does of the same objects. `cproc -s` (o
 table, and the debugging information of objects that have some. ld(1) says the rest.
 
 A library of your own is an archive of objects, made by `ar rcs` (`ar t` lists one) and named to `cproc` or `ld`
-like any other file; the linker takes from it only the objects something wants. ar(1) has the rest.
+like any other file; the linker takes from it only the objects something wants. ar(1) has the rest. `nm` lists the
+symbols of an object, a program or a library: each one's address, a letter for what it is (`T` code, `D` data, `B`
+data that starts as zeros, `U` wanted from elsewhere; a small letter if only its own file sees it), and its name.
+`nm -u` shows only what an object wants from others, `nm -n` sorts by address; nm(1) has the letters.
 
 <!-- transcript: guide_cc -->
 ```
@@ -1925,9 +1928,21 @@ like any other file; the linker takes from it only the objects something wants. 
 % ar t libsum.a
 twice.o
 half.o
+% nm libsum.a
+
+twice.o:
+0000000000000000 T twice
+
+half.o:
+0000000000000000 T half
 % echo '#include <stdio.h>' >sum.c
 % echo 'int twice(int); int half(int);' >>sum.c
 % echo 'int main(void) { printf("%d %d\n", twice(21), half(21)); return 0; }' >>sum.c
+% cproc -c sum.c
+% nm -u sum.o
+                 U half
+                 U printf
+                 U twice
 % cproc -o sum sum.c libsum.a
 % ./sum
 42 10
@@ -1941,8 +1956,11 @@ Torch's own programs and libraries can be compiled on Torch with these tools: a 
 them again from their source, with a script the host writes from its build, and each comes out the same, byte for
 byte, as the host's build of it with the same compiler (on an AArch64 machine, all but nine of libm's objects, where
 a NaN QBE works out while compiling comes out positive, as AArch64 makes it, and the host's x86-64 makes it
-negative). What isn't there yet is Ember, the language Torch on Flare
-was written in, a `make` to build Torch's source on Torch by itself, and its kernel. Meanwhile:
+negative). So does Torch's kernel: its objects compiled, linked by `ld -k` (the kernel's layout, where `ld` alone
+makes a program's), its table of functions for a panic's backtrace made from that by `nm -n` and an awk program,
+and linked again with it, the same bytes as the host's build with the same compiler on both machines; a second
+test (`cc_kernel`) boots that kernel. What isn't there yet is Ember, the language Torch on Flare was written in, and
+a `make` to build Torch's source on Torch by itself. Meanwhile:
 
 **On Torch**, write scripts in rc (section 5), awk or Lua (section 6), or C as above. Lua is a complete language,
 with files (`io.open`), other programs (`io.popen`, `os.execute`) and its whole standard library.

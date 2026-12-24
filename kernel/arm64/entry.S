@@ -192,6 +192,7 @@ _start:
 	mov	x9, sp
 	msr	spsel, #1
 	mov	sp, x9
+	bl	fpuon			/* before any C: cpu.S */
 	mov	x29, #0
 	mov	x30, #0
 	b	limstart
@@ -201,6 +202,7 @@ apentry:
 	mov	x9, sp
 	msr	spsel, #1
 	mov	sp, x9
+	bl	fpuon
 	mov	x29, #0
 	mov	x30, #0
 	b	limapstart

@@ -50,6 +50,13 @@ static const char *const preprocesscmd[] = {
 	"-D", "__ORDER_BIG_ENDIAN__=__STDC_ENDIAN_BIG__",
 	"-D", "__BYTE_ORDER__=__STDC_ENDIAN_NATIVE__",
 	"-D", "__FLT_EVAL_METHOD__=1",
+	/* the memory orders of GCC's atomics, which cproc makes calls of (torch.diff) */
+	"-D", "__ATOMIC_RELAXED=0",
+	"-D", "__ATOMIC_CONSUME=1",
+	"-D", "__ATOMIC_ACQUIRE=2",
+	"-D", "__ATOMIC_RELEASE=3",
+	"-D", "__ATOMIC_ACQ_REL=4",
+	"-D", "__ATOMIC_SEQ_CST=5",
 	"-D", "__BITINT_MAXWIDTH__=64",
 	ARCHDEFS
 	"-D", "__LP64__",

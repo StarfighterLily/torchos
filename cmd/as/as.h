@@ -54,6 +54,7 @@ enum {
 	STV_DEFAULT	= 0,
 	STV_HIDDEN	= 2,
 
+	SHN_ABS		= 0xfff1,
 	SHN_COMMON	= 0xfff2,
 };
 
@@ -107,7 +108,10 @@ struct Sym {
 	vlong	csize;		/* .comm: its size and alignment */
 	vlong	calign;
 	int	common;
+	int	abs;		/* NAME = number (.set, .equ): a number, not a place; set again, its uses take it as it is then */
+	vlong	absval;
 	int	inreloc;	/* a relocation names it */
+	int	late;		/* named first by a pooled value: in LLVM's order when it's used elsewhere or the pool is put out */
 	int	index;		/* in the symbol table */
 	Sect	*secsym;	/* this is that section's own symbol */
 };
@@ -222,6 +226,8 @@ void*	erealloc(void*, usize);
 char*	estrdup(char*);
 Sym*	lookup(char*);
 Sym*	symdot(void);
+Sym*	pooled(Expr*, int);
+char*	poolexpr(char*, Expr*);
 void	mapsym(int);
 Frag*	newfrag(int);
 Frag*	datafrag(void);

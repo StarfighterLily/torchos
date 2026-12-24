@@ -139,61 +139,49 @@ uacpi_kernel_free(void *p)
 uacpi_u8
 uacpi_kernel_mmio_read8(void *p)
 {
-	uacpi_u8 v;
-
-	__asm__ volatile("movb %1, %%al" : "=a"(v) : "m"(*(volatile uacpi_u8*)p));
-	return v;
+	return axread8(p);
 }
 
 void
 uacpi_kernel_mmio_write8(void *p, uacpi_u8 v)
 {
-	__asm__ volatile("movb %%al, %0" : "=m"(*(volatile uacpi_u8*)p) : "a"(v));
+	axwrite8(p, v);
 }
 
 uacpi_u16
 uacpi_kernel_mmio_read16(void *p)
 {
-	uacpi_u16 v;
-
-	__asm__ volatile("movw %1, %%ax" : "=a"(v) : "m"(*(volatile uacpi_u16*)p));
-	return v;
+	return axread16(p);
 }
 
 void
 uacpi_kernel_mmio_write16(void *p, uacpi_u16 v)
 {
-	__asm__ volatile("movw %%ax, %0" : "=m"(*(volatile uacpi_u16*)p) : "a"(v));
+	axwrite16(p, v);
 }
 
 uacpi_u32
 uacpi_kernel_mmio_read32(void *p)
 {
-	uacpi_u32 v;
-
-	__asm__ volatile("movl %1, %%eax" : "=a"(v) : "m"(*(volatile uacpi_u32*)p));
-	return v;
+	return axread32(p);
 }
 
 void
 uacpi_kernel_mmio_write32(void *p, uacpi_u32 v)
 {
-	__asm__ volatile("movl %%eax, %0" : "=m"(*(volatile uacpi_u32*)p) : "a"(v));
+	axwrite32(p, v);
 }
 
 uacpi_u64
 uacpi_kernel_mmio_read64(void *p)
 {
-	uacpi_u64 v;
-
-	__asm__ volatile("movq %1, %%rax" : "=a"(v) : "m"(*(volatile uacpi_u64*)p));
-	return v;
+	return axread64(p);
 }
 
 void
 uacpi_kernel_mmio_write64(void *p, uacpi_u64 v)
 {
-	__asm__ volatile("movq %%rax, %0" : "=m"(*(volatile uacpi_u64*)p) : "a"(v));
+	axwrite64(p, v);
 }
 
 /* PCI configuration space: of the one segment there is */

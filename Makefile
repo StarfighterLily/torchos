@@ -102,17 +102,22 @@ LUAOBJ	:= $(patsubst third_party/lua/src/%.c,$(B)/ports/lua/%.o,$(filter-out %/l
 AWKGEN	:= $(B)/gen/awk
 AWKOBJ	:= $(patsubst third_party/awk/%.c,$(B)/ports/awk/%.o,$(filter-out %/maketab.c,$(wildcard third_party/awk/*.c))) \
 	$(B)/ports/awk/awkgram.tab.o $(B)/ports/awk/proctab.o
-# QBE (third_party/qbe, N14): the compiler's back end, every target it has (-t); ports/qbe/config.h says the default
-QBESRC	:= $(wildcard third_party/qbe/*.c third_party/qbe/amd64/*.c third_party/qbe/arm64/*.c third_party/qbe/rv64/*.c)
-QBEOBJ	:= $(patsubst third_party/qbe/%.c,$(B)/ports/qbe/%.o,$(QBESRC))
+# QBE (third_party/qbe, N14): the compiler's back end, every target it has (-t); ports/qbe/config.h says the default.
+# Built from build/src/qbe, QBE with Torch's change (ports/qbe/torch.diff, D18), for Torch and for the host alike
+QBEDIR	:= build/src/qbe
+QBESRC	:= $(patsubst third_party/qbe/%,$(QBEDIR)/%,$(wildcard third_party/qbe/*.c third_party/qbe/amd64/*.c third_party/qbe/arm64/*.c third_party/qbe/rv64/*.c))
+QBEOBJ	:= $(patsubst $(QBEDIR)/%.c,$(B)/ports/qbe/%.o,$(QBESRC))
 # cproc (third_party/cproc, N14): cproc-qbe, the compiler proper, C to QBE's language; driver.c is cproc, the driver
 # that runs the passes (ports/cproc/config.h says which, and what it defines). Built from build/src/cproc, cproc with
 # Torch's changes (ports/cproc/torch.diff, D18), for Torch and for the host alike
 CPROCSRC := build/src/cproc
 CPROCC	:= $(patsubst third_party/cproc/%,$(CPROCSRC)/%,$(filter-out %/driver.c,$(wildcard third_party/cproc/*.c)))
 CPROCOBJ := $(patsubst $(CPROCSRC)/%.c,$(B)/ports/cproc/%.o,$(CPROCC))
-# Plan 9's cpp (third_party/cpp, N14), on Torch's libc as it was on Plan 9's: ports/cpp has the little it wants besides
-CPPOBJ	:= $(patsubst third_party/cpp/%.c,$(B)/ports/cpp/%.o,$(wildcard third_party/cpp/*.c)) $(B)/ports/cpp/plan9.o
+# Plan 9's cpp (third_party/cpp, N14), on Torch's libc as it was on Plan 9's: ports/cpp has the little it wants besides.
+# Built from build/src/cpp, cpp with Torch's changes (ports/cpp/torch.diff, D18), for Torch and for the host alike
+CPPDIR	:= build/src/cpp
+CPPSRC	:= $(patsubst third_party/cpp/%,$(CPPDIR)/%,$(wildcard third_party/cpp/*.c))
+CPPOBJ	:= $(patsubst $(CPPDIR)/%.c,$(B)/ports/cpp/%.o,$(CPPSRC)) $(B)/ports/cpp/plan9.o
 PORTBIN	:= $(B)/root/bin/lua $(B)/root/bin/awk $(B)/root/bin/qbe $(B)/root/bin/cproc-qbe $(B)/root/bin/cproc $(B)/root/bin/cpp
 # the headers a C program on Torch includes (docs/files.md, "Standard directories"): libc's and the libraries' that
 # stand alone in /sys/include, ape's in /sys/include/ape (mkroot.py puts them there)
@@ -314,8 +319,11 @@ $(B)/ports/awk/%.o: third_party/awk/%.c $(AWKGEN)/awkgram.tab.h
 $(B)/ports/awk/%.o: $(AWKGEN)/%.c
 	$(CC) $(APECFLAGS) -I$(AWKGEN) -Ithird_party/awk -w -c -o $@ $<
 
-$(B)/ports/qbe/%.o: third_party/qbe/%.c
-	$(CC) $(APECFLAGS) -Iports/qbe -w -c -o $@ $<
+$(QBEDIR)/stamp: tools/patch.py ports/qbe/torch.diff $(wildcard third_party/qbe/*.c third_party/qbe/*.h third_party/qbe/*/*.c third_party/qbe/*/*.h)
+	$(PYTHON) tools/patch.py third_party/qbe ports/qbe/torch.diff $(QBEDIR)
+
+$(QBEOBJ): $(B)/ports/qbe/%.o: $(QBEDIR)/stamp
+	$(CC) $(APECFLAGS) -Iports/qbe -w -c -o $@ $(QBEDIR)/$*.c
 
 $(CPROCSRC)/stamp: tools/patch.py ports/cproc/torch.diff $(wildcard third_party/cproc/*.c third_party/cproc/*.h)
 	$(PYTHON) tools/patch.py third_party/cproc ports/cproc/torch.diff $(CPROCSRC)
@@ -328,8 +336,11 @@ $(B)/ports/cproc/driver.o: ports/cproc/config.h
 
 # cpp is a Plan 9 program: libc's headers, ports/cpp's in front (its libc.h includes libc's as <include/libc.h>)
 CPPCFLAGS := $(filter-out -Wall -Wextra -Werror -Wno-format-invalid-specifier -I%,$(UCFLAGS)) -Iports/cpp -Ilib/libc/include -Ilib/libc
-$(B)/ports/cpp/%.o: third_party/cpp/%.c
-	$(CC) $(CPPCFLAGS) -w -c -o $@ $<
+$(CPPDIR)/stamp: tools/patch.py ports/cpp/torch.diff $(wildcard third_party/cpp/*.c third_party/cpp/*.h)
+	$(PYTHON) tools/patch.py third_party/cpp ports/cpp/torch.diff $(CPPDIR)
+
+$(patsubst $(CPPDIR)/%.c,$(B)/ports/cpp/%.o,$(CPPSRC)): $(B)/ports/cpp/%.o: $(CPPDIR)/stamp
+	$(CC) $(CPPCFLAGS) -w -c -o $@ $(CPPDIR)/$*.c
 
 $(B)/ports/cpp/plan9.o: ports/cpp/plan9.c
 	$(CC) $(CPPCFLAGS) -Wall -Wextra -Werror -Wno-format-invalid-specifier -c -o $@ $<
@@ -454,10 +465,10 @@ budget:
 guide:
 	$(PYTHON) tools/guidecheck.py
 
-# QBE for the host, unchanged, with Torch's qsort (lib/libc/qsort.c, a heapsort) in place of the host's: how a sort
+# QBE for the host, from the same changed tree as Torch's (ports/qbe/torch.diff), with Torch's qsort (lib/libc/qsort.c, a heapsort) in place of the host's: how a sort
 # orders ties changes which temporaries QBE spills, so it's what makes the host's QBE answer as Torch's does; and its
 # floats read as ape reads them (tools/hostlib/qbefloat.h: the host's reads nan as other bits), by dtoa.c's strtod
-$(HB)/qbe$(EXE): $(QBESRC) $(wildcard third_party/qbe/*.h third_party/qbe/*/*.h) ports/qbe/config.h lib/libc/qsort.c tools/hostlib/qbefloat.h tools/hostlib/qbefloat.c $(HB)/dtoa.o
+$(HB)/qbe$(EXE): $(QBEDIR)/stamp ports/qbe/config.h lib/libc/qsort.c tools/hostlib/qbefloat.h tools/hostlib/qbefloat.c $(HB)/dtoa.o
 	$(HOSTCC) -std=c99 -O1 -w -Iports/qbe -include tools/hostlib/qbefloat.h -o $@ $(QBESRC) -x c -std=c17 -Itools/hostlib lib/libc/qsort.c tools/hostlib/qbefloat.c -x none $(HB)/dtoa.o
 
 $(HB)/dtoa.o: third_party/dtoa/dtoa.c
@@ -473,8 +484,9 @@ $(HB)/ccshare/stamp: tools/ccshare.py $(HB)/qbe$(EXE) $(wildcard third_party/qbe
 $(B)/ldshare/stamp: tools/ldcheck.py $(SYSLIB) $(CMDBIN) $(DIRBIN) $(PORTBIN)
 	$(PYTHON) tools/ldcheck.py --make $(MAKE) --share $(B)/ldshare --machine $(ARCH)
 
-# the userland built on the host by cproc's passes, and the rc that builds it again on Torch (cc_rebuild, N14)
-$(B)/ccshare/cc/stamp: tools/ccbuild.py ports/cproc/config.h $(HB)/cpp$(EXE) $(HB)/cproc-qbe$(EXE) $(HB)/qbe$(EXE) $(SYSLIB) $(CMDBIN) $(DIRBIN) $(PORTBIN)
+# the userland and the kernel built on the host by cproc's passes (cc_kernel boots that kernel), and the rc that
+# builds them again on Torch (cc_rebuild, N14)
+$(B)/ccshare/cc/stamp: tools/ccbuild.py tools/mksyms.py tools/mksyms.awk ports/cproc/config.h $(HB)/cpp$(EXE) $(HB)/cproc-qbe$(EXE) $(HB)/qbe$(EXE) $(SYSLIB) $(CMDBIN) $(DIRBIN) $(PORTBIN) $(B)/torch
 	$(PYTHON) tools/ccbuild.py --make $(MAKE) --machine $(ARCH) --cpp $(HB)/cpp$(EXE) --cproc $(HB)/cproc-qbe$(EXE) --qbe $(HB)/qbe$(EXE) --cc $(CC) --ar $(AR) --lld $(LD) --out $(B)/ccshare
 
 $(HB)/mkhearth$(EXE): tools/hearth/mkhearth.c $(HEARTHDEP)
@@ -553,11 +565,15 @@ $(HB)/ld$(EXE): $(LDSRC) cmd/ld/ld.h $(HB)/prog.o $(PROGDEP)
 $(HB)/ar$(EXE): cmd/ar.c $(HB)/prog.o $(PROGDEP)
 	$(HOSTCC) $(PROGFLAGS) -include tools/hostlib/prog.h $(SANFLAGS) -o $@ cmd/ar.c lib/libc/utf.c tools/hostlib/host.c $(HB)/prog.o
 
-# Plan 9's cpp for the host, on tools/hostlib/cpp's few of Plan 9's calls (tools/ccbuild.py's preprocessor, as Torch's)
-$(HB)/cpp$(EXE): $(wildcard third_party/cpp/*.c third_party/cpp/*.h) tools/hostlib/cpp/libc.h tools/hostlib/cpp/cpp.c tools/hostlib/u.h lib/libc/utf.c
-	$(HOSTCC) -std=c17 -O1 -w -Itools/hostlib/cpp -Itools/hostlib -o $@ $(wildcard third_party/cpp/*.c) tools/hostlib/cpp/cpp.c lib/libc/utf.c
+# nm (N14), checked against llvm-nm by tools/ccbuild.py's --check (hosttest's)
+$(HB)/nm$(EXE): cmd/nm.c $(HB)/prog.o $(PROGDEP)
+	$(HOSTCC) $(PROGFLAGS) -include tools/hostlib/prog.h $(SANFLAGS) -o $@ cmd/nm.c $(PROGSRC) $(HB)/prog.o
 
-hosttest: $(HB)/sectest$(EXE) $(HB)/usbtest$(EXE) $(HB)/fonttest$(EXE) $(HB)/gfxtest$(EXE) $(HB)/tcptest$(EXE) $(HB)/netmsgtest$(EXE) $(HB)/diff$(EXE) $(HB)/ed$(EXE) $(HB)/as$(EXE) $(HB)/ld$(EXE) $(HB)/ar$(EXE) $(HB)/qbe$(EXE) $(HB)/cpp$(EXE) $(HB)/cproc-qbe$(EXE) $(HB)/retest$(EXE) $(HB)/flatetest$(EXE) $(HB)/zsize$(EXE) $(HB)/fattest$(EXE) $(HB)/hearthtest$(EXE) $(HB)/mkhearth-san$(EXE) $(HB)/hearthck-san$(EXE) $(HB)/mkhearth$(EXE) $(HB)/hearthck$(EXE) $(B)/root.tar
+# Plan 9's cpp for the host, on tools/hostlib/cpp's few of Plan 9's calls (tools/ccbuild.py's preprocessor, as Torch's)
+$(HB)/cpp$(EXE): $(CPPDIR)/stamp tools/hostlib/cpp/libc.h tools/hostlib/cpp/cpp.c tools/hostlib/u.h lib/libc/utf.c
+	$(HOSTCC) -std=c17 -O1 -w -Itools/hostlib/cpp -Itools/hostlib -o $@ $(CPPSRC) tools/hostlib/cpp/cpp.c lib/libc/utf.c
+
+hosttest: $(HB)/sectest$(EXE) $(HB)/usbtest$(EXE) $(HB)/fonttest$(EXE) $(HB)/gfxtest$(EXE) $(HB)/tcptest$(EXE) $(HB)/netmsgtest$(EXE) $(HB)/diff$(EXE) $(HB)/ed$(EXE) $(HB)/as$(EXE) $(HB)/ld$(EXE) $(HB)/ar$(EXE) $(HB)/nm$(EXE) $(HB)/qbe$(EXE) $(HB)/cpp$(EXE) $(HB)/cproc-qbe$(EXE) $(HB)/retest$(EXE) $(HB)/flatetest$(EXE) $(HB)/zsize$(EXE) $(HB)/fattest$(EXE) $(HB)/hearthtest$(EXE) $(HB)/mkhearth-san$(EXE) $(HB)/hearthck-san$(EXE) $(HB)/mkhearth$(EXE) $(HB)/hearthck$(EXE) $(B)/root.tar
 	$(PYTHON) tools/hosttest.py --hostcc $(HOSTCC) --dir $(HB) --fonts $(B)/root/lib/font --root $(B)/root.tar --seeds $(SEEDS)
 
 clean:

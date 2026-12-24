@@ -1,0 +1,54 @@
+ports/qbe/torch.diff: Torch's change to QBE (D18), applied to a copy of
+third_party/qbe by tools/patch.py, which the build compiles both for Torch
+and for the host.
+
+- amd64's amatch, which folds the constants added to an address into its
+  displacement, no longer folds one beyond 32 bits (isel.c's disp32): an
+  x86-64 displacement is 32 bits, sign-extended, and the kernel's
+  p - 0xffff800000000000 was assembled as -0x800000000000(%rax), which no
+  assembler takes. The add is left as it is; QBE's noimm already puts such
+  a constant in a register. AArch64's isel folds no such displacement.
+  QBE 1.3 and upstream's master have it as the release does.
+
+The change is marked "Torch:" in the source. QBE's own tests give the
+answers they did (cc_suites).
+
+--- a/amd64/isel.c
++++ b/amd64/isel.c
+@@ -813,6 +813,17 @@
+ 	return r;
+ }
+ 
++/* Torch: an address's displacement is 32 bits, sign-extended;
++ * folding a constant beyond them made a wrong one (a kernel's
++ * p - 0xffff800000000000 was -0x800000000000(%rax))
++ */
++static int
++disp32(Con *c)
++{
++	return c->type != CBits
++		|| (c->bits.i >= INT32_MIN && c->bits.i <= INT32_MAX);
++}
++
+ static int
+ amatch(Addr *a, Num *tn, Ref r, Fn *fn)
+ {
+@@ -843,7 +854,8 @@
+ 
+ 	if (*p < 0 && co.type != CUndef)
+ 	if (amatch(a, tn, rb, fn))
+-		return addcon(&a->offset, &co, 1);
++		return addcon(&a->offset, &co, 1)
++			&& disp32(&a->offset);
+ 	if (!req(ro, R)) {
+ 		assert(rtype(ro) == RCon);
+ 		c = &fn->con[ro.val];
+@@ -857,6 +869,8 @@
+ 		s = c->bits.i;
+ 	}
+ 	ri = adisp(&co, tn, ri, fn, s);
++	if (!disp32(&co))
++		return 0;
+ 	*a = (Addr){co, rb, ri, s};
+ 
+ 	if (rtype(ri) == RTmp)

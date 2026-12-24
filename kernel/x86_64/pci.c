@@ -42,23 +42,20 @@ static Lock cfglock;
 static u32
 ecamr(uchar *p, int width)
 {
-	u32 v;
-
 	switch(width){
-	case 1:	__asm__ volatile("movzbl %1, %0" : "=a"(v) : "m"(*(volatile u8*)p)); break;
-	case 2:	__asm__ volatile("movzwl %1, %0" : "=a"(v) : "m"(*(volatile u16*)p)); break;
-	default:	__asm__ volatile("movl %1, %0" : "=a"(v) : "m"(*(volatile u32*)p)); break;
+	case 1:	return axread8(p);
+	case 2:	return axread16(p);
+	default:	return axread32(p);
 	}
-	return v;
 }
 
 static void
 ecamw(uchar *p, int width, u32 v)
 {
 	switch(width){
-	case 1:	__asm__ volatile("movb %%al, %0" : "=m"(*(volatile u8*)p) : "a"(v)); break;
-	case 2:	__asm__ volatile("movw %%ax, %0" : "=m"(*(volatile u16*)p) : "a"(v)); break;
-	default:	__asm__ volatile("movl %%eax, %0" : "=m"(*(volatile u32*)p) : "a"(v)); break;
+	case 1:	axwrite8(p, v); break;
+	case 2:	axwrite16(p, v); break;
+	default:	axwrite32(p, v); break;
 	}
 }
 

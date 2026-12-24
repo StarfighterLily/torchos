@@ -14,9 +14,10 @@ Then libregexp against Python's re (regexpgen.py makes the cases) and
 libflate against zlib, its size against classic zlib's (flatecheck.py, zsize), and ed and diff against what
 they should do (progcheck.py), as against clang's assembler, byte for byte
 (ascheck.py), and ld against lld, byte for byte, on every program each
-built machine links (ldcheck.py); then the userland compiled by cproc's passes, for each
-built machine, assembled, archived and linked by Torch's as, ar and ld, to be what LLVM's
-make of it (ccbuild.py --check: what cc_rebuild does on Torch). TCP's engine talks to itself over a wire that
+built machine links (ldcheck.py); then the userland and the kernel compiled by cproc's passes, for
+each built machine, assembled, archived and linked by Torch's as, ar and ld, to be what LLVM's
+make of it, and each library and kernel listed by Torch's nm as llvm-nm lists it (ccbuild.py --check:
+what cc_rebuild does on Torch). TCP's engine talks to itself over a wire that
 loses, repeats and reorders (tcptest), and libip's DNS and DHCP parsers are
 given damaged messages (netmsgtest), as what USB devices say of themselves is
 (usbtest), for the seeds. libsec (sectest) against the published answers of

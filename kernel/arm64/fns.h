@@ -3,11 +3,64 @@
  * drivers of its machines. Nothing in port/ sees this.
  */
 
-/* a system register by its name (or S3_... encoding) */
-#define sysrd(r)	({ u64 _v; __asm__ volatile("mrs %0, " #r : "=r"(_v)); _v; })
-#define syswr(r, v)	__asm__ volatile("msr " #r ", %0" : : "r"((u64)(v)))
-#define isb()		__asm__ volatile("isb" : : : "memory")
-#define dsb(o)		__asm__ volatile("dsb " #o : : : "memory")
+/*
+ * A system register by its name, and the barriers: each a function of
+ * cpu.S's, since the kernel has no inline assembly (design.md D18). A
+ * register not listed here is added to both.
+ */
+#define sysrd(r)	sysrd_##r()
+#define syswr(r, v)	syswr_##r(v)
+#define dsb(o)		dsb_##o()
+u64	sysrd_cntfrq_el0(void);
+u64	sysrd_cntkctl_el1(void);
+u64	sysrd_cntv_cval_el0(void);
+u64	sysrd_cntvct_el0(void);
+u64	sysrd_ctr_el0(void);
+u64	sysrd_far_el1(void);
+u64	sysrd_icc_ctlr_el1(void);
+u64	sysrd_icc_iar1_el1(void);
+u64	sysrd_icc_sre_el1(void);
+u64	sysrd_id_aa64isar0_el1(void);
+u64	sysrd_id_aa64mmfr0_el1(void);
+u64	sysrd_mair_el1(void);
+u64	sysrd_mpidr_el1(void);
+u64	sysrd_sctlr_el1(void);
+u64	sysrd_tcr_el1(void);
+u64	sysrd_ttbr0_el1(void);
+u64	sysrd_ttbr1_el1(void);
+void	syswr_cntkctl_el1(u64);
+void	syswr_cntv_ctl_el0(u64);
+void	syswr_cntv_cval_el0(u64);
+void	syswr_icc_bpr1_el1(u64);
+void	syswr_icc_ctlr_el1(u64);
+void	syswr_icc_eoir1_el1(u64);
+void	syswr_icc_igrpen1_el1(u64);
+void	syswr_icc_pmr_el1(u64);
+void	syswr_icc_sgi1r_el1(u64);
+void	syswr_icc_sre_el1(u64);
+void	syswr_tpidr_el1(u64);
+void	syswr_ttbr0_el1(u64);
+void	syswr_vbar_el1(u64);
+void	isb(void);
+void	fpuon(void);		/* FP and SIMD usable at EL1: each CPU's first thing (entry.S, head.S) */
+void	dsb_sy(void);
+void	dsb_ish(void);
+void	dsb_ishst(void);
+void	dsb_nsh(void);
+
+/* cpu.S's others */
+void	tlbiall(void);		/* every translation this CPU cached */
+void	tlbiasid0(void);	/* ASID 0's */
+void	tlbiva(u64 pn);		/* a page's in every ASID: pn is its address's page number, 44 bits */
+void	tlbivale(u64 pn);	/* the same, its last level only */
+void	dccivac(uintptr);	/* a line of the data cache cleaned and invalidated to the point of coherence */
+void	dccvau(uintptr);	/* cleaned to the point of unification */
+void	icivau(uintptr);	/* a line of the instruction cache invalidated */
+void	icialluis(void);	/* all of it, on every CPU */
+int	rndr64(u64 *v);		/* RNDR: 1 if v is good */
+void	semihost(u32 op, void *block);
+u64	hvccall(u64 fn, u64 a0, u64 a1, u64 a2);	/* PSCI's conduits */
+u64	smccall(u64 fn, u64 a0, u64 a1, u64 a2);
 
 enum {
 	Mpidraff = 0xff00ffffffULL,	/* MPIDR_EL1's affinity fields, 0-2 and 3 (ARM ARM D17.2.101) */

@@ -108,7 +108,7 @@ damage(uchar *msg, int n)
  * ends are done, and otherwise both must agree.
  */
 static void
-handshake(void)
+shake(void)
 {
 	End e[2];
 	uchar prologue[40], is[32], rs[32], ipub[32], rpub[32], o[32], other[32], pay[Maxmsg], msg[Maxmsg], got[Maxmsg];
@@ -204,7 +204,7 @@ main(int argc, char **argv)
 	if((s = seccheck()) != nil)
 		bad(s, "not the published answer");
 	for(theround = 0; theround < rounds; theround++)
-		handshake();
+		shake();
 	printf("published answers and %ld handshakes\n", rounds);
 	return 0;
 }

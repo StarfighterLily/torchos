@@ -50,7 +50,8 @@ static Bootinfo bi;
 static Memrange mem[Maxmem];
 static Module mods[1];
 static Cpuinfo cpus[Maxcpu];
-static u64 dmtables[Ndmtables][512] __attribute__((aligned(PGSIZE)));
+/* a page more than they need, for the first page boundary: cproc's QBE aligns data to 64 bytes at most (D18) */
+static uchar dmspace[(Ndmtables+1)*PGSIZE];
 static int ndmtables;
 char *bootproblem;		/* what went wrong before there was a console: archinit says */
 
@@ -205,7 +206,7 @@ dmwalk(u64 va, int level)
 				bootproblem = "out of pages for the direct map's tables: some memory isn't mapped";
 				return nil;
 			}
-			*e = imagepa(dmtables[ndmtables++]) | 3;
+			*e = imagepa((u64*)PGROUND(dmspace) + 512*ndmtables++) | 3;
 		}else if(!(*e & 2))
 			return nil;	/* a block: it's mapped already */
 		t = (u64*)(text + ((*e & PTEaddr) - bi.kpa));	/* every table here is the image's, not yet in the direct map */
@@ -251,7 +252,7 @@ directmap(void)
 		bi.fb.va = KADDR(bi.fb.pa);
 	}
 	dsb(ishst);
-	__asm__ volatile("tlbi vmalle1" : : : "memory");
+	tlbiall();
 	dsb(nsh);
 	isb();
 }

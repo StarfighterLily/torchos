@@ -22,12 +22,32 @@ and for the host. Where cproc stopped at what QBE hasn't, it now goes on:
   mkglobal): QBE writes a symbol as it is named, and the assembler took
   monocypher.c's "bl x16" for a branch to the register.
 
+And what Torch's kernel and uACPI, built into it, want (the kernel's half of
+N14's proof):
+
+- GCC's __atomic builtins (load, store, exchange, compare_exchange, the
+  fetch_op and op_fetch forms, thread_fence) and the bit counts
+  (__builtin_clz, ctz, popcount and ffs, each l and ll) are calls of the
+  functions libatomic and libgcc name for them, __atomic_load_8,
+  __clzdi2... (expr.c's rtcall), QBE having no instruction for any of them.
+  A program that uses them links whatever defines them: the kernel does,
+  in kernel/ARCH/atomic.S and kernel/port/rt.c. An order is the call's
+  argument, as libatomic takes it; the driver defines __ATOMIC_RELAXED
+  and the rest.
+- __attribute__((section("name"))) on an object (decl.c, qbe.c's
+  emitdata): QBE's section linkage, its flags "aw" as clang's for data.
+- __attribute__((packed)) and ((aligned(n))) after a struct's closing
+  brace, as GCC's attributes may be put (decl.c's repack): the members laid
+  out again with no padding, refused when the struct has a bit-field or a
+  member aligned beyond its type, where cproc's layout can't be redone.
+- __FUNCTION__, GCC's and clang's __func__ by another name (qbe.c).
+
 Every change is marked "Torch:" in the source. cproc's own tests give the
 answers its authors recorded, with or without the changes (cc_suites).
 
 --- a/cc.h
 +++ b/cc.h
-@@ -152,6 +152,23 @@
+@@ -152,6 +152,47 @@
  	BUILTINVAEND,
  	BUILTINVALIST,
  	BUILTINVASTART,
@@ -48,10 +68,42 @@ answers its authors recorded, with or without the changes (cc_suites).
 +	BUILTINISUNORDERED,
 +	BUILTINSIGNBIT,
 +	BUILTINTRAP,
++	/* Torch: GCC's atomics and bit counts, calls of libatomic's and libgcc's functions (expr.c's rtcall) */
++	BUILTINATOMICLOAD,
++	BUILTINATOMICSTORE,
++	BUILTINATOMICEXCHANGE,
++	BUILTINATOMICCMPXCHG,
++	BUILTINATOMICFENCE,
++	BUILTINATOMICFETCHADD,
++	BUILTINATOMICFETCHSUB,
++	BUILTINATOMICFETCHAND,
++	BUILTINATOMICFETCHOR,
++	BUILTINATOMICFETCHXOR,
++	BUILTINATOMICADDFETCH,
++	BUILTINATOMICSUBFETCH,
++	BUILTINATOMICANDFETCH,
++	BUILTINATOMICORFETCH,
++	BUILTINATOMICXORFETCH,
++	BUILTINCLZ,
++	BUILTINCLZL,
++	BUILTINCTZ,
++	BUILTINCTZL,
++	BUILTINPOPCOUNT,
++	BUILTINPOPCOUNTL,
++	BUILTINFFS,
++	BUILTINFFSL,
  };
  
  struct decl {
-@@ -360,6 +377,8 @@
+@@ -171,6 +212,7 @@
+ 			/* alignment of object storage (may be stricter than type requires) */
+ 			int align;
+ 			enum storageduration storage;
++			char *section;	/* Torch: __attribute__((section)): its name, quoted */
+ 		} obj;
+ 		struct {
+ 			/* the function might have an "inline definition" (C11 6.7.4p7) */
+@@ -360,6 +402,8 @@
  };
  
  extern const struct target *targ;
@@ -60,6 +112,198 @@ answers its authors recorded, with or without the changes (cc_suites).
  
  void targinit(const char *);
  
+--- a/decl.c
++++ b/decl.c
+@@ -59,6 +59,7 @@
+ 	struct member **last;
+ 	unsigned bits;  /* number of bits remaining in the last byte */
+ 	bool pack;
++	bool hasbits;	/* Torch: a bit-field, or a member more strictly aligned than its type: see repack */
+ };
+ 
+ struct decl *
+@@ -147,7 +148,8 @@
+ }
+ 
+ static void structdecl(struct scope *, struct structbuilder *);
+-static struct qualtype declspecs(struct scope *, enum storageclass *, enum funcspec *, int *);
++static struct qualtype declspecs(struct scope *, enum storageclass *, enum funcspec *, int *, struct attr *);
++static void repack(struct structbuilder *);
+ 
+ static struct type *
+ tagspec(struct scope *s)
+@@ -188,7 +190,7 @@
+ 		next();
+ 	}
+ 	if (kind == TYPEENUM && consume(TCOLON)) {
+-		et = declspecs(s, NULL, NULL, NULL).type;
++		et = declspecs(s, NULL, NULL, NULL, NULL).type;
+ 		if (!et)
+ 			error(&tok.loc, "no type in enum type specifier");
+ 	}
+@@ -224,12 +226,21 @@
+ 		b.last = &t->u.structunion.members;
+ 		b.bits = 0;
+ 		b.pack = a.kind & ATTRPACKED;
++		b.hasbits = false;
+ 		do structdecl(s, &b);
+ 		while (tok.kind != TRBRACE);
+ 		if (!t->u.structunion.members)
+ 			error(&tok.loc, "struct/union has no members");
+ 		next();
+-		if (!b.pack)
++		/* Torch: GCC's attributes after the closing brace, as uACPI's headers and Torch's kernel have them */
++		a.kind = 0;
++		if (gnuattr(&a, ATTRPACKED | ATTRALIGNED)) {
++			if (a.kind & ATTRPACKED && !b.pack)
++				repack(&b);
++			if (a.kind & ATTRALIGNED && a.align > t->align)
++				t->align = a.align;
++		}
++		if (!b.pack || a.kind & ATTRALIGNED)
+ 			t->size = ALIGNUP(t->size, t->align);
+ 		break;
+ 	case TYPEENUM:
+@@ -320,7 +331,7 @@
+ 
+ /* 6.7 Declarations */
+ static struct qualtype
+-declspecs(struct scope *s, enum storageclass *sc, enum funcspec *fs, int *align)
++declspecs(struct scope *s, enum storageclass *sc, enum funcspec *fs, int *align, struct attr *attrs)
+ {
+ 	struct type *t, *other;
+ 	struct decl *d;
+@@ -456,7 +467,7 @@
+ 			break;
+ 
+ 		case T__ATTRIBUTE__:
+-			gnuattr(NULL, 0);
++			gnuattr(attrs, attrs ? ATTRSECTION : 0);	/* Torch: a declaration's section */
+ 			break;
+ 
+ 		default:
+@@ -761,7 +772,7 @@
+ 	enum storageclass sc;
+ 
+ 	attr(NULL, 0);
+-	t = declspecs(s, &sc, NULL, NULL);
++	t = declspecs(s, &sc, NULL, NULL, NULL);
+ 	if (!t.type)
+ 		error(&tok.loc, "no type in parameter declaration");
+ 	if (sc && sc != SCREGISTER)
+@@ -771,6 +782,33 @@
+ 	d = mkdecl(name, DECLOBJECT, t.type, t.qual, LINKNONE);
+ 	d->u.obj.storage = SDAUTO;
+ 	return d;
++}
++
++/*
++ * Torch: packed after the closing brace, when the members have been laid
++ * out: each again where the last ended, as they would have been had it
++ * come first. Bit-fields and members aligned beyond their type are
++ * refused, as they are in a struct packed from the first.
++ */
++static void
++repack(struct structbuilder *b)
++{
++	struct type *t = b->type;
++	struct member *m;
++
++	if (b->hasbits)
++		error(&tok.loc, "a packed struct with bit-fields or aligned members is not supported");
++	t->size = 0;
++	for (m = t->u.structunion.members; m; m = m->next) {
++		if (t->kind == TYPESTRUCT) {
++			m->offset = t->size;
++			t->size += m->type->size;
++		} else if (t->size < m->type->size) {
++			t->size = m->type->size;
++		}
++	}
++	t->align = 1;
++	b->pack = true;
+ }
+ 
+ static void
+@@ -813,6 +851,8 @@
+ 	if (width == -1) {
+ 		m->bits.before = 0;
+ 		m->bits.after = 0;
++		if (align > mt.type->align)
++			b->hasbits = true;	/* Torch: see repack */
+ 		if (align < mt.type->align) {
+ 			if (align)
+ 				error(&tok.loc, "specified alignment of struct member '%s' is less strict than is required by type", name);
+@@ -834,6 +874,7 @@
+ 			error(&tok.loc, "alignment specified for bit-field '%s'", name);
+ 		if (b->pack)
+ 			error(&tok.loc, "bit-field '%s' in packed struct is not supported", name);
++		b->hasbits = true;	/* Torch: see repack */
+ 		if (!width && name)
+ 			error(&tok.loc, "bit-field '%s' with zero width must not have declarator", name);
+ 		if (width > mt.type->u.arith.width)
+@@ -900,7 +941,7 @@
+ 	if (staticassert(s))
+ 		return;
+ 	attr(NULL, 0);
+-	base = declspecs(s, NULL, NULL, &align);
++	base = declspecs(s, NULL, NULL, &align, NULL);
+ 	if (!base.type)
+ 		error(&tok.loc, "no type in struct member declaration");
+ 	if (tok.kind == TSEMICOLON) {
+@@ -932,7 +973,7 @@
+ {
+ 	struct qualtype t;
+ 
+-	t = declspecs(s, NULL, NULL, NULL);
++	t = declspecs(s, NULL, NULL, NULL, NULL);
+ 	if (t.type) {
+ 		t = declarator(s, t, NULL, NULL, NULL, true);
+ 		if (tq)
+@@ -1022,7 +1063,7 @@
+ 	enum typequal tq;
+ 	enum storageclass sc;
+ 	enum funcspec fs;
+-	struct attr a;
++	struct attr a, da;
+ 	struct init *init;
+ 	bool hasinit;
+ 	char *name, *asmname;
+@@ -1037,7 +1078,9 @@
+ 	a.kind = 0;
+ 	if (attr(&a, ATTRNORETURN) && consume(TSEMICOLON))
+ 		return true;
+-	base = declspecs(s, &sc, &fs, &align);
++	da.kind = 0;
++	da.section = NULL;
++	base = declspecs(s, &sc, &fs, &align, &da);
+ 	if (!base.type)
+ 		return false;
+ 	if (f) {
+@@ -1070,8 +1113,10 @@
+ 		} else {
+ 			asmname = NULL;
+ 		}
+-		gnuattr(&a, 0);  /* appertains to identifier */
++		gnuattr(&a, ATTRSECTION);  /* appertains to identifier */
+ 		kind = sc & SCTYPEDEF ? DECLTYPE : t->kind == TYPEFUNC ? DECLFUNC : DECLOBJECT;
++		if ((a.kind | da.kind) & ATTRSECTION && kind != DECLOBJECT)
++			error(&tok.loc, "GNU attribute 'section' is only supported for objects");
+ 		prior = scopegetdecl(s, name, false);
+ 		if (prior && prior->kind != kind)
+ 			error(&tok.loc, "'%s' redeclared with different kind", name);
+@@ -1092,6 +1137,11 @@
+ 			d = declcommon(s, kind, name, asmname, t, tq, sc, prior);
+ 			if (d->u.obj.align < align)
+ 				d->u.obj.align = align;
++			/* Torch: __attribute__((section)), which Torch's kernel puts Limine's requests in */
++			if (a.kind & ATTRSECTION)
++				d->u.obj.section = a.section;
++			else if (da.kind & ATTRSECTION)
++				d->u.obj.section = da.section;
+ 			if (d->linkage == LINKNONE && !(sc & SCSTATIC)) {
+ 				d->u.obj.storage = SDAUTO;
+ 			} else {
 --- a/driver.c
 +++ b/driver.c
 @@ -406,6 +406,8 @@
@@ -73,7 +317,7 @@ answers its authors recorded, with or without the changes (cc_suites).
  
 --- a/expr.c
 +++ b/expr.c
-@@ -853,6 +853,130 @@
+@@ -853,6 +853,305 @@
  	}
  }
  
@@ -201,10 +445,185 @@ answers its authors recorded, with or without the changes (cc_suites).
 +	return e;
 +}
 +
++/*
++ * Torch: GCC's atomic builtins and bit counts, which QBE has no
++ * instructions for, are calls of the functions GCC itself calls where it
++ * has none: libatomic's, named for the object's size (__atomic_load_8),
++ * which take and give its bits as an unsigned integer of that size and
++ * the memory order an int; and libgcc's __clzsi2, __ctzdi2,
++ * __popcountsi2, __ffsdi2 and the rest. What cproc makes is linked with
++ * whatever defines those it calls: Torch's kernel does, in assembly
++ * (atomic.S) and in C (rt.c).
++ */
++static const struct {
++	enum builtinkind kind;
++	char *name;
++} rtcalls[] = {
++	{BUILTINATOMICLOAD,     "__atomic_load"},
++	{BUILTINATOMICSTORE,    "__atomic_store"},
++	{BUILTINATOMICEXCHANGE, "__atomic_exchange"},
++	{BUILTINATOMICCMPXCHG,  "__atomic_compare_exchange"},
++	{BUILTINATOMICFENCE,    "__atomic_thread_fence"},
++	{BUILTINATOMICFETCHADD, "__atomic_fetch_add"},
++	{BUILTINATOMICFETCHSUB, "__atomic_fetch_sub"},
++	{BUILTINATOMICFETCHAND, "__atomic_fetch_and"},
++	{BUILTINATOMICFETCHOR,  "__atomic_fetch_or"},
++	{BUILTINATOMICFETCHXOR, "__atomic_fetch_xor"},
++	{BUILTINATOMICADDFETCH, "__atomic_add_fetch"},
++	{BUILTINATOMICSUBFETCH, "__atomic_sub_fetch"},
++	{BUILTINATOMICANDFETCH, "__atomic_and_fetch"},
++	{BUILTINATOMICORFETCH,  "__atomic_or_fetch"},
++	{BUILTINATOMICXORFETCH, "__atomic_xor_fetch"},
++	{BUILTINCLZ,            "__clzsi2"},
++	{BUILTINCLZL,           "__clzdi2"},
++	{BUILTINCTZ,            "__ctzsi2"},
++	{BUILTINCTZL,           "__ctzdi2"},
++	{BUILTINPOPCOUNT,       "__popcountsi2"},
++	{BUILTINPOPCOUNTL,      "__popcountdi2"},
++	{BUILTINFFS,            "__ffssi2"},
++	{BUILTINFFSL,           "__ffsdi2"},
++};
++
++/* the function's name, with _N for an atomic object of N bytes */
++static char *
++rtname(enum builtinkind kind, struct type *t)
++{
++	size_t i, n;
++	char *s;
++
++	for (i = 0; i < countof(rtcalls) && rtcalls[i].kind != kind; ++i)
++		;
++	if (i == countof(rtcalls))
++		fatal("internal error; no function for builtin %d", kind);
++	if (!t)
++		return rtcalls[i].name;
++	n = strlen(rtcalls[i].name);
++	s = xmalloc(n + 3);
++	memcpy(s, rtcalls[i].name, n);
++	s[n] = '_';
++	s[n + 1] = '0' + t->size;
++	s[n + 2] = '\0';
++	return s;
++}
++
++/* a call of an external function returning t, of the arguments given, each of the type it's to have */
++static struct expr *
++rtcall(char *name, struct type *t, struct expr *args)
++{
++	struct type *ft;
++	struct decl *d;
++	struct expr *e, *a;
++
++	ft = mktype(TYPEFUNC, 0);
++	ft->base = t;
++	ft->qual = QUALNONE;
++	ft->u.func.isvararg = false;
++	ft->u.func.params = NULL;
++	ft->u.func.nparam = 0;
++	d = mkdecl(name, DECLFUNC, ft, QUALNONE, LINKEXTERN);
++	d->value = mkglobal(d);
++	e = mkexpr(EXPRIDENT, ft, NULL);
++	e->u.ident.decl = d;
++	e = mkexpr(EXPRCALL, t, decay(e));
++	e->u.call.args = args;
++	e->u.call.nargs = 0;
++	for (a = args; a; a = a->next)
++		++e->u.call.nargs;
++	return e;
++}
++
++/* an atomic builtin's object: its pointer, and the unsigned type of its size, which the function takes */
++static struct expr *
++atomicptr(struct scope *s, struct type **obj, struct type **bits)
++{
++	struct expr *e;
++	struct type *t;
++
++	e = assignexpr(s);
++	if (e->type->kind != TYPEPOINTER)
++		error(&tok.loc, "an atomic builtin's first argument must be a pointer");
++	t = e->type->base;
++	if (!(t->prop & PROPSCALAR) || t->prop & PROPFLOAT)
++		error(&tok.loc, "an atomic builtin's object must be an integer or a pointer");
++	switch (t->size) {
++	case 1: *bits = &typeuchar; break;
++	case 2: *bits = &typeushort; break;
++	case 4: *bits = &typeuint; break;
++	case 8: *bits = &typeulong; break;
++	default:
++		error(&tok.loc, "an atomic builtin's object of %llu bytes", (unsigned long long)t->size);
++	}
++	*obj = t;
++	return e;
++}
++
++static struct expr *
++memorder(struct scope *s)
++{
++	expect(TCOMMA, "before memory order");
++	return exprassign(assignexpr(s), &typeint);
++}
++
++static struct expr *
++atomicfunc(struct scope *s, enum builtinkind kind)
++{
++	struct expr *p, *v, *e, *w;
++	struct type *t, *u;
++
++	if (kind == BUILTINATOMICFENCE)
++		return rtcall(rtname(kind, NULL), &typevoid, exprassign(assignexpr(s), &typeint));
++	p = atomicptr(s, &t, &u);
++	switch (kind) {
++	case BUILTINATOMICLOAD:
++		p->next = memorder(s);
++		return exprconvert(rtcall(rtname(kind, t), u, p), t);
++	case BUILTINATOMICSTORE:
++		expect(TCOMMA, "after pointer");
++		p->next = v = exprconvert(assignexpr(s), u);
++		v->next = memorder(s);
++		return rtcall(rtname(kind, t), &typevoid, p);
++	case BUILTINATOMICCMPXCHG:
++		/* (p, expected, desired, weak, success, failure): libatomic's is always strong, as weak may be */
++		expect(TCOMMA, "after pointer");
++		p->next = e = assignexpr(s);
++		if (e->type->kind != TYPEPOINTER || e->type->base->size != t->size)
++			error(&tok.loc, "__atomic_compare_exchange_n's expected value must be a pointer to the object's type");
++		expect(TCOMMA, "after expected value");
++		e->next = v = exprconvert(assignexpr(s), u);
++		expect(TCOMMA, "after desired value");
++		intconstexpr(s, false);
++		v->next = w = memorder(s);
++		w->next = memorder(s);
++		return rtcall(rtname(kind, t), &typebool, p);
++	default:
++		/* exchange and the arithmetic: (p, value, order), the object's old or new value */
++		expect(TCOMMA, "after pointer");
++		p->next = v = exprconvert(assignexpr(s), u);
++		v->next = memorder(s);
++		return exprconvert(rtcall(rtname(kind, t), u, p), t);
++	}
++}
++
++static struct expr *
++bitfunc(struct scope *s, enum builtinkind kind)
++{
++	struct type *t;
++
++	switch (kind) {
++	case BUILTINFFS:	t = &typeint; break;
++	case BUILTINFFSL:	t = &typelong; break;
++	case BUILTINCLZL:
++	case BUILTINCTZL:
++	case BUILTINPOPCOUNTL:	t = &typeulong; break;
++	default:		t = &typeuint; break;
++	}
++	return rtcall(rtname(kind, NULL), &typeint, exprassign(assignexpr(s), t));
++}
++
  static struct expr *
  builtinfunc(struct scope *s, enum builtinkind kind)
  {
-@@ -953,6 +1077,45 @@
+@@ -953,6 +1252,72 @@
  			e->base = mkunaryexpr(TBAND, e->base);
  		if (consume(TCOMMA))
  			delexpr(assignexpr(s));
@@ -247,6 +666,33 @@ answers its authors recorded, with or without the changes (cc_suites).
 +	case BUILTINTRAP:
 +		e = mkexpr(EXPRBUILTIN, &typevoid, NULL);
 +		e->u.builtin.kind = BUILTINTRAP;
++		break;
++	case BUILTINATOMICLOAD:
++	case BUILTINATOMICSTORE:
++	case BUILTINATOMICEXCHANGE:
++	case BUILTINATOMICCMPXCHG:
++	case BUILTINATOMICFENCE:
++	case BUILTINATOMICFETCHADD:
++	case BUILTINATOMICFETCHSUB:
++	case BUILTINATOMICFETCHAND:
++	case BUILTINATOMICFETCHOR:
++	case BUILTINATOMICFETCHXOR:
++	case BUILTINATOMICADDFETCH:
++	case BUILTINATOMICSUBFETCH:
++	case BUILTINATOMICANDFETCH:
++	case BUILTINATOMICORFETCH:
++	case BUILTINATOMICXORFETCH:
++		e = atomicfunc(s, kind);
++		break;
++	case BUILTINCLZ:
++	case BUILTINCLZL:
++	case BUILTINCTZ:
++	case BUILTINCTZL:
++	case BUILTINPOPCOUNT:
++	case BUILTINPOPCOUNTL:
++	case BUILTINFFS:
++	case BUILTINFFSL:
++		e = bitfunc(s, kind);
  		break;
  	default:
  		fatal("internal error; unknown builtin");
@@ -371,7 +817,28 @@ answers its authors recorded, with or without the changes (cc_suites).
  	if (tq & QUALCONST)
  		error(&tok.loc, "cannot store to 'const' object");
  	tp = t->prop;
-@@ -700,6 +750,44 @@
+@@ -546,6 +596,11 @@
+ 	d->value = mkglobal(d);
+ 	scopeputdecl(s, d);
+ 	f->namedecl = d;
++	/* Torch: GCC's and clang's __FUNCTION__, __func__ by another name */
++	d = mkdecl("__FUNCTION__", DECLOBJECT, t, QUALNONE, LINKNONE);
++	d->u.obj.storage = SDSTATIC;
++	d->value = f->namedecl->value;
++	scopeputdecl(s, d);
+ 
+ 	funclabel(f, mkblock("body"));
+ 
+@@ -670,7 +725,7 @@
+ 		d = e->u.ident.decl;
+ 		if (d->kind != DECLOBJECT && d->kind != DECLFUNC)
+ 			error(&tok.loc, "identifier '%s' is not an object or function", d->name);
+-		if (d == f->namedecl) {
++		if (f->namedecl && d->value == f->namedecl->value) {
+ 			fputs("data ", stdout);
+ 			emitname(d->value);
+ 			printf(" = { b \"%s\", b 0 }\n", f->name);
+@@ -700,6 +755,44 @@
  		lval.addr = funcexpr(f, e);
  	}
  	return lval;
@@ -416,7 +883,7 @@ answers its authors recorded, with or without the changes (cc_suites).
  }
  
  /* returns the expression value in the true branch */
-@@ -1002,13 +1090,22 @@
+@@ -1002,13 +1095,22 @@
  			l = funcexpr(f, e->base);
  			return funcinst(f, IALLOC16, ptrclass, l, NULL);
  		case BUILTINUNREACHABLE:
@@ -439,9 +906,19 @@ answers its authors recorded, with or without the changes (cc_suites).
  		assert(e->u.temp);
  		return e->u.temp;
  	case EXPRSIZEOF:
+@@ -1478,6 +1580,9 @@
+ 		fputs("thread ", stdout);
+ 	if (d->linkage == LINKEXTERN)
+ 		fputs("export ", stdout);
++	/* Torch: a section of its own, written to as QBE's data is */
++	if (d->u.obj.section)
++		printf("section %s \"aw\" ", d->u.obj.section);
+ 	fputs("data ", stdout);
+ 	emitname(d->value);
+ 	printf(" = align %d { ", align);
 --- a/scope.c
 +++ b/scope.c
-@@ -23,6 +23,23 @@
+@@ -23,6 +23,51 @@
  		{.name = "__builtin_va_end",      .kind = DECLBUILTIN, .u.builtin = BUILTINVAEND},
  		{.name = "__builtin_va_start",    .kind = DECLBUILTIN, .u.builtin = BUILTINVASTART},
  		{.name = "__builtin_c23_va_start", .kind = DECLBUILTIN, .u.builtin = BUILTINVASTART},
@@ -462,6 +939,34 @@ answers its authors recorded, with or without the changes (cc_suites).
 +		{.name = "__builtin_isunordered", .kind = DECLBUILTIN, .u.builtin = BUILTINISUNORDERED},
 +		{.name = "__builtin_signbit",     .kind = DECLBUILTIN, .u.builtin = BUILTINSIGNBIT},
 +		{.name = "__builtin_trap",        .kind = DECLBUILTIN, .u.builtin = BUILTINTRAP},
++		/* Torch: GCC's, which Torch's kernel and uACPI use: calls (expr.c's rtcall) */
++		{.name = "__atomic_load_n",       .kind = DECLBUILTIN, .u.builtin = BUILTINATOMICLOAD},
++		{.name = "__atomic_store_n",      .kind = DECLBUILTIN, .u.builtin = BUILTINATOMICSTORE},
++		{.name = "__atomic_exchange_n",   .kind = DECLBUILTIN, .u.builtin = BUILTINATOMICEXCHANGE},
++		{.name = "__atomic_compare_exchange_n", .kind = DECLBUILTIN, .u.builtin = BUILTINATOMICCMPXCHG},
++		{.name = "__atomic_thread_fence", .kind = DECLBUILTIN, .u.builtin = BUILTINATOMICFENCE},
++		{.name = "__atomic_fetch_add",    .kind = DECLBUILTIN, .u.builtin = BUILTINATOMICFETCHADD},
++		{.name = "__atomic_fetch_sub",    .kind = DECLBUILTIN, .u.builtin = BUILTINATOMICFETCHSUB},
++		{.name = "__atomic_fetch_and",    .kind = DECLBUILTIN, .u.builtin = BUILTINATOMICFETCHAND},
++		{.name = "__atomic_fetch_or",     .kind = DECLBUILTIN, .u.builtin = BUILTINATOMICFETCHOR},
++		{.name = "__atomic_fetch_xor",    .kind = DECLBUILTIN, .u.builtin = BUILTINATOMICFETCHXOR},
++		{.name = "__atomic_add_fetch",    .kind = DECLBUILTIN, .u.builtin = BUILTINATOMICADDFETCH},
++		{.name = "__atomic_sub_fetch",    .kind = DECLBUILTIN, .u.builtin = BUILTINATOMICSUBFETCH},
++		{.name = "__atomic_and_fetch",    .kind = DECLBUILTIN, .u.builtin = BUILTINATOMICANDFETCH},
++		{.name = "__atomic_or_fetch",     .kind = DECLBUILTIN, .u.builtin = BUILTINATOMICORFETCH},
++		{.name = "__atomic_xor_fetch",    .kind = DECLBUILTIN, .u.builtin = BUILTINATOMICXORFETCH},
++		{.name = "__builtin_clz",         .kind = DECLBUILTIN, .u.builtin = BUILTINCLZ},
++		{.name = "__builtin_clzl",        .kind = DECLBUILTIN, .u.builtin = BUILTINCLZL},
++		{.name = "__builtin_clzll",       .kind = DECLBUILTIN, .u.builtin = BUILTINCLZL},
++		{.name = "__builtin_ctz",         .kind = DECLBUILTIN, .u.builtin = BUILTINCTZ},
++		{.name = "__builtin_ctzl",        .kind = DECLBUILTIN, .u.builtin = BUILTINCTZL},
++		{.name = "__builtin_ctzll",       .kind = DECLBUILTIN, .u.builtin = BUILTINCTZL},
++		{.name = "__builtin_popcount",    .kind = DECLBUILTIN, .u.builtin = BUILTINPOPCOUNT},
++		{.name = "__builtin_popcountl",   .kind = DECLBUILTIN, .u.builtin = BUILTINPOPCOUNTL},
++		{.name = "__builtin_popcountll",  .kind = DECLBUILTIN, .u.builtin = BUILTINPOPCOUNTL},
++		{.name = "__builtin_ffs",         .kind = DECLBUILTIN, .u.builtin = BUILTINFFS},
++		{.name = "__builtin_ffsl",        .kind = DECLBUILTIN, .u.builtin = BUILTINFFSL},
++		{.name = "__builtin_ffsll",       .kind = DECLBUILTIN, .u.builtin = BUILTINFFSL},
  	};
  	static struct decl valist;
  	struct decl *d;

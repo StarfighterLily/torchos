@@ -478,8 +478,8 @@ enum {
 };
 
 struct Proc {
-	uchar	fpstate[Fpsize] __attribute__((aligned(16)));	/* the user's FP/SIMD registers while off the CPU */
-	uchar	fpnote[Fpsize] __attribute__((aligned(16)));	/* and while a note handler runs */
+	_Alignas(16) uchar fpstate[Fpsize];	/* the user's FP/SIMD registers while off the CPU */
+	_Alignas(16) uchar fpnote[Fpsize];	/* and while a note handler runs */
 	Label	sched;		/* where it carries on when switched back in */
 	void	*kstack;	/* the top of its kernel stack */
 	Mach	*mach;		/* the CPU it's on; nil once it's off every one */

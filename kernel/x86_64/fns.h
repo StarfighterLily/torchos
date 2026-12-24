@@ -90,6 +90,22 @@ void	uacpikick(void);
 int	ecdue(void);
 void	amlinit(void);
 
+/*
+ * a*b >> 32, in 64 bits, from the 32-bit halves: the clocks' fixed-point
+ * scale (hpet.c, tsc.c), without a 128-bit product, which QBE hasn't (D18)
+ */
+static inline u64
+mulshr32(u64 a, u64 b)
+{
+	u64 ah, al, bh, bl;
+
+	ah = a >> 32;
+	al = a & 0xffffffff;
+	bh = b >> 32;
+	bl = b & 0xffffffff;
+	return (ah*bh << 32) + ah*bl + al*bh + (al*bl >> 32);
+}
+
 /* hpet.c */
 int	hpetinit(void);			/* 1 if there is one and it counts */
 u64	hpetns(void);

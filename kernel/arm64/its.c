@@ -136,7 +136,7 @@ clean(void *va, usize n, int nc)
 	if(nc){
 		line = 4 << (sysrd(ctr_el0) >> 16 & 0xf);
 		for(a = (uintptr)va & ~(line-1); a < (uintptr)va + n; a += line)
-			__asm__ volatile("dc civac, %0" : : "r"(a) : "memory");
+			dccivac(a);
 	}
 	dsb(sy);
 }

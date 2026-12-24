@@ -373,7 +373,7 @@ elfwrite(vlong *np)
 		for(y = syms; y != nil; y = y->link){
 			if(!insymtab(y))
 				continue;
-			if(y->sect == nil && !y->common && y->bind == STB_LOCAL)
+			if(y->sect == nil && !y->common && !y->abs && y->bind == STB_LOCAL)
 				y->bind = STB_GLOBAL;
 			if((y->bind == STB_LOCAL) != (pass == 0))
 				continue;
@@ -435,6 +435,10 @@ elfwrite(vlong *np)
 			put(&o, SHN_COMMON, 2);
 			put(&o, y->calign, 8);
 			put(&o, y->csize, 8);
+		}else if(y->abs){
+			put(&o, SHN_ABS, 2);	/* the value it was last set to, as LLVM's */
+			put(&o, y->absval, 8);
+			put(&o, 0, 8);
 		}else{
 			put(&o, y->sect != nil ? y->sect->index : 0, 2);
 			put(&o, y->sect != nil && y->secsym == nil ? symaddr(y) : 0, 8);

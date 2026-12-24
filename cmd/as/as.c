@@ -16,6 +16,28 @@ enum {
 	Maxerr	= 20,
 	Nnum	= 100,		/* numeric labels 0: to 99: */
 	Nline	= 4096,
+	Nif	= 32,		/* .if within .if */
+	Nexpand	= 20,		/* a macro within a macro (LLVM stops at 20 too) */
+	Nparam	= 16,
+};
+
+/* the lines of a .rept or .macro, kept as they came until its .endr or .endm */
+typedef struct Body Body;
+struct Body {
+	char	**line;
+	int	nline;
+	int	cap;
+};
+
+/* .macro NAME a, b=1: its parameters, their defaults and its body */
+typedef struct Macro Macro;
+struct Macro {
+	char	*name;
+	char	*param[Nparam];
+	char	*dflt[Nparam];
+	int	nparam;
+	Body	body;
+	Macro	*next;
 };
 
 #ifdef __aarch64__
@@ -45,7 +67,54 @@ static struct {
 static int	nfwd;
 static int	capfwd;
 
+/* the constant pools: pooled's */
+typedef struct Lit Lit;
+typedef struct Pool Pool;
+struct Lit {
+	Expr	e;
+	int	size;
+	Sym	*label;
+	int	line;
+};
+struct Pool {
+	Sect	*sect;
+	Lit	*lit;
+	int	nlit;
+	int	caplit;
+	int	put;		/* the entries before this are in the section already: .ltorg's */
+	Pool	*next;
+};
+static Pool	*pools;
+static Pool	**lastpool = &pools;
+static int	inpool;		/* poolexpr's: a name met isn't used yet */
+
 static void	directive(char*, char*);
+static void	endstmt(char*);
+static void	tolast(Sym*);
+static void	feed(char*);
+static void	line(char*);
+
+/*
+ * .if's: one level for each open .if, whether its lines are assembled,
+ * and whether one of its branches has been; the lines of a level whose
+ * enclosing level is skipped are skipped whatever they say
+ */
+static struct {
+	int	on;
+	int	done;
+	int	sawelse;
+}	ifs[Nif];
+static int	nif;
+
+/* what is being gathered: a .rept's or a .macro's body, until the .endr or .endm that matches */
+static int	gathering;	/* 'r' or 'm' */
+static int	depth;		/* .rept and .macro inside it */
+static Body	gathered;
+static vlong	repeat;
+static Macro	*macros;
+static Macro	*defining;
+static int	nexpand;
+static int	ninstance;	/* \@: each macro expanded, counted */
 
 void
 fatal(char *fmt, ...)
@@ -144,20 +213,43 @@ newsym(char *name)
 	return s;
 }
 
+static uint
+hashof(char *name)
+{
+	uint h;
+
+	h = 0;
+	for(; *name; name++)
+		h = h*31 + (uchar)*name;
+	return h % Nhash;
+}
+
+/* the symbol of that name if there is one, made by no asking (.ifdef) */
+static Sym*
+findsym(char *name)
+{
+	Sym *s;
+
+	for(s = hash[hashof(name)]; s != nil; s = s->hash)
+		if(strcmp(s->name, name) == 0)
+			return s;
+	return nil;
+}
+
 Sym*
 lookup(char *name)
 {
 	Sym *s;
 	uint h;
-	char *p;
 
-	h = 0;
-	for(p = name; *p; p++)
-		h = h*31 + (uchar)*p;
-	h %= Nhash;
-	for(s = hash[h]; s != nil; s = s->hash)
-		if(strcmp(s->name, name) == 0)
-			return s;
+	if((s = findsym(name)) != nil){
+		if(s->late && !inpool){
+			s->late = 0;
+			tolast(s);
+		}
+		return s;
+	}
+	h = hashof(name);
 	s = newsym(estrdup(name));
 	s->hash = hash[h];
 	hash[h] = s;
@@ -291,7 +383,7 @@ define(Sym *s)
 {
 	Frag *f;
 
-	if(s->sect != nil || s->common){
+	if(s->sect != nil || s->common || s->abs){
 		error("%s is already defined", s->name);
 		return;
 	}
@@ -316,6 +408,137 @@ symdot(void)
 	s->temp = 1;
 	define(s);
 	return s;
+}
+
+/*
+ * a constant pool: what AArch64's ldr x, =value loads, put at the end of
+ * the section that loads it, a label for each, as LLVM's ConstantPool
+ * does: one pool a section, in the order each was first used; a
+ * number or a symbol alone met again at the same size loads what's
+ * there already, even once an .ltorg has put it out (a symbol and a
+ * number added to it is a new entry)
+ */
+Sym*
+pooled(Expr *e, int size)
+{
+	Pool *p;
+	Lit *l;
+	vlong v, w;
+	int i;
+
+	for(p = pools; p != nil; p = p->next)
+		if(p->sect == cursect)
+			break;
+	if(p == nil){
+		p = emalloc(sizeof *p);
+		p->sect = cursect;
+		*lastpool = p;
+		lastpool = &p->next;
+	}
+	for(i = 0; i < p->nlit; i++){
+		l = &p->lit[i];
+		if(e->spec != Snone || l->e.spec != Snone || l->size != size)
+			continue;
+		if(isconst(e, &v) && isconst(&l->e, &w) && v == w)
+			return l->label;
+		if(e->add != nil && e->sub == nil && e->off == 0 && l->e.add == e->add && l->e.sub == nil && l->e.off == 0)
+			return l->label;
+	}
+	if(p->nlit == p->caplit){
+		p->caplit = p->caplit*2 + 8;
+		p->lit = erealloc(p->lit, p->caplit * sizeof p->lit[0]);
+	}
+	l = &p->lit[p->nlit++];
+	l->e = *e;
+	l->size = size;
+	l->line = lineno;
+	l->label = emalloc(sizeof *l->label);
+	l->label->name = ".Ltmp";
+	l->label->temp = 1;
+	return l->label;
+}
+
+/*
+ * a value for the pool: LLVM's streamer sees the symbols it names only
+ * when the pool is put out, or when something else names them first,
+ * and that's where they come in the symbol table's order
+ */
+char*
+poolexpr(char *s, Expr *e)
+{
+	Sym **mark, *y;
+
+	mark = lastsym;
+	inpool = 1;
+	s = expr(s, e);
+	inpool = 0;
+	for(y = *mark; y != nil; y = y->link)
+		y->late = 1;
+	return s;
+}
+
+static void
+used(Sym *y)
+{
+	if(y != nil && y->late){
+		y->late = 0;
+		tolast(y);
+	}
+}
+
+/* a pool's entries not yet put out, where its section is now: each aligned with zeros, its label, its value */
+static void
+putpool(Pool *p)
+{
+	Lit *l;
+	Frag *f;
+	vlong v;
+	int i;
+
+	for(i = p->put; i < p->nlit; i++){
+		l = &p->lit[i];
+		if(l->size > cursect->align)
+			cursect->align = l->size;
+		f = newfrag(Falign);
+		f->align = l->size;
+		f->fill = 0;
+		mapsym(Mdata);
+		define(l->label);
+		used(l->e.add);
+		used(l->e.sub);
+		if(isconst(&l->e, &v) && l->e.spec == Snone)
+			emitle(v, l->size);
+		else{
+			f = datafrag();
+			addfix(f, f->len, Kdata, l->size, 0, &l->e);
+			emitle(0, l->size);
+		}
+	}
+	p->put = p->nlit;
+}
+
+/* .ltorg, .pool: the section's pool here (AArch64's) */
+static void
+dltorg(char *s)
+{
+	Pool *p;
+
+	endstmt(s);
+	for(p = pools; p != nil; p = p->next)
+		if(p->sect == cursect)
+			putpool(p);
+}
+
+/* what's left of each pool, at its section's end */
+static void
+putpools(void)
+{
+	Pool *p;
+
+	for(p = pools; p != nil; p = p->next){
+		cursect = p->sect;
+		putpool(p);
+	}
 }
 
 /*
@@ -541,16 +764,17 @@ primary(char *s, Expr *e)
 	case '-':
 	case '+':
 	case '~':
+	case '!':
 		i = *s;
 		s = primary(s+1, e);
 		if(i == '-'){
 			t = *e;
 			memset(e, 0, sizeof *e);
 			combine(e, &t, 1);
-		}else if(i == '~'){
+		}else if(i == '~' || i == '!'){
 			if(!isconst(e, &v))
-				error("~ of a symbol");
-			e->off = ~e->off;
+				error("%c of a symbol", i);
+			e->off = i == '~' ? ~e->off : !e->off;
 		}
 		return s;
 	case '(':
@@ -579,6 +803,10 @@ primary(char *s, Expr *e)
 	if(*s == '"' || issymc(*s, 1)){
 		s = symname(s, buf, sizeof buf);
 		e->add = lookup(buf);
+		if(e->add->abs){
+			e->off = e->add->absval;
+			e->add = nil;
+		}
 		if(*s == '@'){
 			s = symname(s+1, buf, sizeof buf);
 			for(i = 0; i < nelem(specs); i++)
@@ -595,41 +823,82 @@ primary(char *s, Expr *e)
 	return s;
 }
 
-/* GNU's precedence: * / % << >> bind tighter than | & ^, which bind tighter than + - */
+/* the operator at s of precedence prec, its length in *n, or 0 */
+static int
+opat(char *s, int prec, int *n)
+{
+	*n = 2;
+	switch(prec){
+	case 1:
+		if(s[0] == '|' && s[1] == '|')
+			return 'O';
+		break;
+	case 2:
+		if(s[0] == '&' && s[1] == '&')
+			return 'A';
+		break;
+	case 3:
+		if(s[0] == '=' && s[1] == '=')
+			return 'E';
+		if(s[0] == '!' && s[1] == '=')
+			return 'N';
+		if(s[0] == '<' && s[1] == '=')
+			return 'l';
+		if(s[0] == '>' && s[1] == '=')
+			return 'g';
+		*n = 1;
+		if(s[0] == '<' && s[1] != '<')
+			return '<';
+		if(s[0] == '>' && s[1] != '>')
+			return '>';
+		break;
+	case 4:
+		*n = 1;
+		if(*s == '+' || *s == '-')
+			return *s;
+		break;
+	case 5:
+		*n = 1;
+		if((*s == '|' || *s == '&') && s[1] != *s)
+			return *s;
+		if(*s == '^')
+			return *s;
+		break;
+	case 6:
+		*n = 1;
+		if(*s == '*' || *s == '/')
+			return *s;
+		*n = 2;
+		if(s[0] == '<' && s[1] == '<')
+			return 'L';
+		if(s[0] == '>' && s[1] == '>')
+			return 'R';
+		break;
+	}
+	return 0;
+}
+
+/*
+ * LLVM's precedence, GNU's but for its comparisons: || then &&, then
+ * == != < <= > >=, then + -, then | & ^, then * / << >>, each binding
+ * tighter than the one before. A comparison is -1 when true, && and || 1.
+ */
 static char*
 binop(char *s, Expr *e, int prec)
 {
 	Expr r;
 	vlong a, b;
-	int op;
+	int op, n;
 
-	if(prec > 3)
+	if(prec > 6)
 		return primary(s, e);
 	s = binop(s, e, prec+1);
 	for(;;){
 		s = skipsp(s);
-		op = 0;
-		switch(prec){
-		case 1:
-			if(*s == '+' || *s == '-')
-				op = *s;
-			break;
-		case 2:
-			if(*s == '|' || *s == '&' || *s == '^')
-				op = *s;
-			break;
-		case 3:
-			if(*s == '*' || *s == '/')
-				op = *s;
-			else if(s[0] == '<' && s[1] == '<')
-				op = 'L';
-			else if(s[0] == '>' && s[1] == '>')
-				op = 'R';
-			break;
-		}
+		op = opat(s, prec, &n);
 		if(op == 0)
 			return s;
-		s = binop(s + (op == 'L' || op == 'R' ? 2 : 1), &r, prec+1);
+		s = binop(s + n, &r, prec+1);
 		if(op == '+' || op == '-'){
 			combine(e, &r, op == '-');
 			continue;
@@ -639,6 +908,14 @@ binop(char *s, Expr *e, int prec)
 			continue;
 		}
 		switch(op){
+		case 'O':	a = a || b; break;
+		case 'A':	a = a && b; break;
+		case 'E':	a = a == b ? -1 : 0; break;
+		case 'N':	a = a != b ? -1 : 0; break;
+		case '<':	a = a < b ? -1 : 0; break;
+		case 'l':	a = a <= b ? -1 : 0; break;
+		case '>':	a = a > b ? -1 : 0; break;
+		case 'g':	a = a >= b ? -1 : 0; break;
 		case '|':	a |= b; break;
 		case '&':	a &= b; break;
 		case '^':	a ^= b; break;
@@ -1177,6 +1454,361 @@ dcomm(char *s)
 	y->type = STT_OBJECT;
 }
 
+static int
+skipping(void)
+{
+	return nif > 0 && !ifs[nif-1].on;
+}
+
+static void
+dif(int on)
+{
+	if(nif == Nif){
+		error(".if within .if more than %d deep", Nif);
+		return;
+	}
+	ifs[nif].on = on && !skipping();
+	ifs[nif].done = ifs[nif].on || skipping();
+	ifs[nif].sawelse = 0;
+	nif++;
+}
+
+/* .elseif and .else: on if no branch before was, and the .if around is */
+static void
+delse(int on, char *what)
+{
+	if(nif == 0 || ifs[nif-1].sawelse){
+		error(".%s with no .if", what);
+		return;
+	}
+	ifs[nif-1].on = on && !ifs[nif-1].done;
+	ifs[nif-1].done |= ifs[nif-1].on;
+}
+
+static int
+condition(char *d, char *s)
+{
+	char buf[256];
+	vlong v;
+	Sym *y;
+
+	if(strcmp(d, "if") == 0){
+		s = constant(s, &v);
+		endstmt(s);
+		return v != 0;
+	}
+	s = symname(skipsp(s), buf, sizeof buf);
+	endstmt(s);
+	y = findsym(buf);
+	return (y != nil && (y->sect != nil || y->common || y->abs)) == (strcmp(d, "ifdef") == 0);
+}
+
+/* the directives of conditional assembly: they're seen in skipped lines too, to keep count */
+static int
+conditional(char *d, char *s)
+{
+	if(strcmp(d, "if") == 0 || strcmp(d, "ifdef") == 0 || strcmp(d, "ifndef") == 0)
+		dif(skipping() ? 0 : condition(d, s));
+	else if(strcmp(d, "elseif") == 0)
+		delse(nif > 0 && !ifs[nif-1].done && (nif < 2 || ifs[nif-2].on) ? condition("if", s) : 0, d);
+	else if(strcmp(d, "else") == 0){
+		endstmt(s);
+		delse(nif < 2 || ifs[nif-2].on, d);
+		if(nif > 0)
+			ifs[nif-1].sawelse = 1;
+	}else if(strcmp(d, "endif") == 0){
+		endstmt(s);
+		if(nif == 0)
+			error(".endif with no .if");
+		else
+			nif--;
+	}else
+		return 0;
+	return 1;
+}
+
+static void
+addline(Body *b, char *s)
+{
+	if(b->nline == b->cap){
+		b->cap = b->cap ? 2*b->cap : 16;
+		b->line = erealloc(b->line, b->cap * sizeof b->line[0]);
+	}
+	b->line[b->nline++] = estrdup(s);
+}
+
+/* the directive a line starts with, labels and space before it, as one that opens or closes a body is looked for */
+static int
+isdirective(char *s, char *d)
+{
+	int n;
+
+	s = skipsp(s);
+	n = strlen(d);
+	return *s == '.' && strncmp(s+1, d, n) == 0 && (s[n+1] == 0 || s[n+1] == ' ' || s[n+1] == '\t');
+}
+
+static Macro*
+findmacro(char *name)
+{
+	Macro *m;
+
+	for(m = macros; m != nil; m = m->next)
+		if(strcmp(m->name, name) == 0)
+			return m;
+	return nil;
+}
+
+/* .macro NAME [param[=default]][, ...] */
+static void
+dmacro(char *s)
+{
+	char buf[256], *p;
+	Macro *m;
+
+	s = symname(skipsp(s), buf, sizeof buf);
+	if(buf[0] == 0){
+		error(".macro with no name");
+		return;
+	}
+	if(findmacro(buf) != nil)
+		error("macro %s is already defined", buf);
+	m = emalloc(sizeof *m);
+	m->name = estrdup(buf);
+	for(;;){
+		s = skipsp(s);
+		if(*s == ',')
+			s = skipsp(s+1);
+		if(*s == 0)
+			break;
+		p = symname(s, buf, sizeof buf);
+		if(p == s || buf[0] == 0){
+			error(".macro %s: '%s' isn't a parameter", m->name, s);
+			break;
+		}
+		if(m->nparam == Nparam){
+			error(".macro %s: more than %d parameters", m->name, Nparam);
+			break;
+		}
+		m->param[m->nparam] = estrdup(buf);
+		s = skipsp(p);
+		if(*s == '='){
+			s = skipsp(s+1);
+			for(p = s; *p && *p != ',' && *p != ' ' && *p != '\t'; p++)
+				;
+			m->dflt[m->nparam] = emalloc(p-s+1);
+			memmove(m->dflt[m->nparam], s, p-s);
+			s = p;
+		}
+		m->nparam++;
+	}
+	defining = m;
+	gathering = 'm';
+	depth = 0;
+	memset(&gathered, 0, sizeof gathered);
+}
+
+/* a line of a macro's body with its arguments in place of \param, \() taken out, \@ the count of expansions */
+static char*
+substitute(Macro *m, char *s, char **arg, int inst)
+{
+	char *out, buf[256], *t, num[24];
+	int n, cap, i, len;
+
+	cap = strlen(s) + 64;
+	out = emalloc(cap);
+	n = 0;
+	while(*s){
+		t = nil;
+		len = 1;
+		if(s[0] == '\\' && s[1] == '(' && s[2] == ')'){
+			t = "";
+			len = 3;
+		}else if(s[0] == '\\' && s[1] == '@'){
+			snprint(num, sizeof num, "%d", inst);
+			t = num;
+			len = 2;
+		}else if(s[0] == '\\' && issymc(s[1], 1)){
+			symname(s+1, buf, sizeof buf);
+			for(i = 0; i < m->nparam; i++)
+				if(strcmp(m->param[i], buf) == 0)
+					break;
+			if(i < m->nparam){
+				t = arg[i] != nil ? arg[i] : m->dflt[i] != nil ? m->dflt[i] : "";
+				len = 1 + strlen(buf);
+			}
+		}
+		if(t == nil){
+			t = s;
+			i = 1;
+		}else
+			i = strlen(t);
+		if(n + i + 1 > cap){
+			cap = 2*(n + i + 1);
+			out = erealloc(out, cap);
+		}
+		memmove(out+n, t, i);
+		n += i;
+		s += len;
+	}
+	out[n] = 0;
+	return out;
+}
+
+/* NAME arg, arg...: its body again, the arguments in their places; the arguments are cut at commas outside ( ) and strings */
+static void
+expand(Macro *m, char *s)
+{
+	char *arg[Nparam], *p, *e, *line;
+	int n, paren, quote, i, inst;
+
+	if(nexpand == Nexpand){
+		error("macro %s within macros %d deep", m->name, Nexpand);
+		return;
+	}
+	memset(arg, 0, sizeof arg);
+	n = 0;
+	s = skipsp(s);
+	while(*s && n < Nparam){
+		paren = quote = 0;
+		for(p = s; *p; p++){
+			if(quote){
+				if(*p == '\\' && p[1] != 0)
+					p++;
+				else if(*p == '"')
+					quote = 0;
+			}else if(*p == '"')
+				quote = 1;
+			else if(*p == '(')
+				paren++;
+			else if(*p == ')')
+				paren--;
+			else if(*p == ',' && paren == 0)
+				break;
+		}
+		for(e = p; e > s && (e[-1] == ' ' || e[-1] == '\t'); e--)
+			;
+		arg[n] = emalloc(e-s+1);
+		memmove(arg[n], s, e-s);
+		if(e > s)
+			n++;
+		else
+			free(arg[n]), arg[n] = nil, n++;
+		s = *p == ',' ? skipsp(p+1) : p;
+	}
+	if(*s || n > m->nparam)
+		error("macro %s: more than its %d arguments", m->name, m->nparam);
+	nexpand++;
+	inst = ninstance++;	/* LLVM's first is 0, and a macro expanded within this one counts after it */
+	for(i = 0; i < m->body.nline; i++){
+		line = substitute(m, m->body.line[i], arg, inst);
+		feed(line);
+		free(line);
+	}
+	nexpand--;
+	for(i = 0; i < Nparam; i++)
+		free(arg[i]);
+}
+
+/* a .rept's or .macro's line, until the .endr or .endm that ends it: then the .rept's body, repeated */
+static void
+gather(char *s)
+{
+	Body b;
+	vlong n, times;
+	int i;
+
+	if(isdirective(s, "rept") || isdirective(s, "irp") || isdirective(s, "macro"))
+		depth++;
+	else if(isdirective(s, gathering == 'r' ? "endr" : "endm") || (depth > 0 && (isdirective(s, "endr") || isdirective(s, "endm")))){
+		if(depth-- == 0){
+			b = gathered;
+			memset(&gathered, 0, sizeof gathered);
+			if(gathering == 'm'){
+				gathering = 0;
+				defining->body = b;
+				defining->next = macros;
+				macros = defining;
+				defining = nil;
+				return;
+			}
+			gathering = 0;
+			times = repeat;		/* a .rept within sets repeat again */
+			for(n = 0; n < times; n++)
+				for(i = 0; i < b.nline; i++)
+					feed(b.line[i]);
+			for(i = 0; i < b.nline; i++)
+				free(b.line[i]);
+			free(b.line);
+			return;
+		}
+	}
+	addline(&gathered, s);
+}
+
+/* a line as it comes: into a body being gathered, or assembled */
+static void
+feed(char *s)
+{
+	if(gathering)
+		gather(s);
+	else
+		line(s);
+}
+
+/*
+ * a symbol set again is a new one to LLVM (it clones it), so it's where
+ * it was last set in the order symbols were first seen
+ */
+static void
+tolast(Sym *y)
+{
+	Sym **l;
+
+	for(l = &syms; *l != y; l = &(*l)->link)
+		;
+	*l = y->link;
+	if(lastsym == &y->link)
+		lastsym = l;
+	y->link = nil;
+	*lastsym = y;
+	lastsym = &y->link;
+}
+
+/* NAME = expression: a number LLVM keeps in the symbol table as it was last set (SHN_ABS); only a number here */
+static void
+assign(char *name, char *s)
+{
+	Sym *y;
+	vlong v;
+
+	y = lookup(name);
+	s = constant(s, &v);
+	endstmt(s);
+	if(y->sect != nil || y->common){
+		error("%s is already defined", name);
+		return;
+	}
+	if(y->abs)
+		tolast(y);
+	y->abs = 1;
+	y->absval = v;
+}
+
+static void
+dset(char *s)
+{
+	char buf[256];
+
+	s = symname(skipsp(s), buf, sizeof buf);
+	s = skipsp(s);
+	if(buf[0] == 0 || *s != ','){
+		error(".set NAME, value");
+		return;
+	}
+	assign(buf, s+1);
+}
+
 static void
 directive(char *d, char *s)
 {
@@ -1229,6 +1861,23 @@ directive(char *d, char *s)
 		dsize(s);
 	else if(strcmp(d, "comm") == 0)
 		dcomm(s);
+	else if(strcmp(d, "set") == 0 || strcmp(d, "equ") == 0)
+		dset(s);
+	else if(arch == &arm64 && (strcmp(d, "ltorg") == 0 || strcmp(d, "pool") == 0))
+		dltorg(s);
+	else if(strcmp(d, "rept") == 0){
+		s = constant(s, &repeat);
+		endstmt(s);
+		if(repeat < 0){
+			error(".rept %lld: a count below 0", repeat);
+			repeat = 0;
+		}
+		gathering = 'r';
+		depth = 0;
+	}else if(strcmp(d, "macro") == 0)
+		dmacro(s);
+	else if(strcmp(d, "endr") == 0 || strcmp(d, "endm") == 0)
+		error(".%s with no .%s", d, d[3] == 'r' ? "rept" : "macro");
 	else
 		error(".%s: not a directive this knows", d);
 }
@@ -1258,6 +1907,7 @@ static void
 statement(char *s)
 {
 	char buf[256], *t;
+	Macro *m;
 	int i;
 
 	for(;;){
@@ -1274,34 +1924,41 @@ statement(char *s)
 		else
 			break;
 		t = skipsp(t);
+		if(buf[0] != 0 && !isdigitc(buf[0]) && t[0] == '=' && t[1] != '='){
+			if(!skipping())
+				assign(buf, t+1);
+			return;
+		}
 		if(*t != ':' || buf[0] == 0)
 			break;
-		label(buf);
+		if(!skipping())
+			label(buf);
 		s = t+1;
 	}
 	for(i = 0; s[i] && s[i] != ' ' && s[i] != '\t' && i < (int)sizeof buf-1; i++)
 		buf[i] = s[i];
 	buf[i] = 0;
 	t = skipsp(s+i);
+	if(buf[0] == '.' && conditional(buf+1, t))
+		return;
+	if(skipping())
+		return;
 	if(buf[0] == '.')
 		directive(buf+1, t);
+	else if((m = findmacro(buf)) != nil)
+		expand(m, t);
 	else
 		arch->ins(buf, t);
 }
 
-/* one line: its comments out, cut at ; into statements */
+/* one line: its comments out, cut at ; into statements; a buffer of its own, since a macro's lines are assembled within one */
 static void
 line(char *s)
 {
-	static char *buf;
-	static int nbuf;
-	int n, quote, i;
+	char *buf;
+	int quote, i;
 
-	n = strlen(s);
-	if(n+1 > nbuf){
-		nbuf = n+1;
-		buf = erealloc(buf, nbuf);
-	}
+	buf = emalloc(strlen(s)+1);
 	i = 0;
 	quote = 0;
 	for(; *s; s++){
@@ -1340,6 +1997,7 @@ line(char *s)
 	}
 	buf[i] = 0;
 	statement(buf);
+	free(buf);
 }
 
 static char*
@@ -1397,10 +2055,14 @@ assemble(char *name)
 		if(n > 0 && s[n-1] == '\r')
 			s[n-1] = 0;
 		lineno++;
-		line(s);
+		feed(s);
 	}
 	if(incomment)
 		error("a /* with no */");
+	if(gathering)
+		error("a .%s with no .%s", gathering == 'r' ? "rept" : "macro", gathering == 'r' ? "endr" : "endm");
+	if(nif > 0)
+		error("a .if with no .endif");
 	free(buf);
 	lineno = 0;
 }
@@ -1523,6 +2185,7 @@ main(int argc, char *argv[])
 		assemble("-");
 	for(i = 0; i < argc; i++)
 		assemble(argv[i]);
+	putpools();
 	for(i = 0; i < nfwd; i++)
 		if(fwd[i].sym->sect == nil){
 			filename = fwd[i].file;

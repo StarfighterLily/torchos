@@ -1,0 +1,29 @@
+# cc_kernel: N14's proof, its second part run. The kernel as Torch's own compiler builds it: the host's cproc build of
+# the kernel's sources (tools/ccbuild.py: cproc's passes built for the host, then LLVM's assembler and ld.lld, whose
+# bytes Torch's as and ld -k make), with no UBSan, booted on every CPU. spin's sums agree on all of them (the scheduler
+# and the locks, whose atomics are libatomic's calls here: kernel/ARCH/atomic.S), a fault, ^C and kill reach processes
+# that may be on any of them, and files go into /tmp, through a pipe and out again.
+kernel@x86_64: build/x86_64/ccshare/cc/host/torch
+kernel@arm64: build/arm64/ccshare/cc/host/torch
+cmdline: root=rom
+cpus: 4
+timeout: 120
+expect: torch: cpus 4 running of 4
+---
+spin 1 20
+spin 4 20
+spin -f 4 20
+spin -c 64; echo $status
+fault write
+count > /dev/null &
+a=$apid
+spin 4 100000
+\w500;
+^C
+echo 'after ^C:' $status
+kill $a; wait $a; echo $status
+for(i in 1 2 3 4) { echo file $i > /tmp/f$i }
+cat /tmp/f* | wc -l
+ls /bin/rc
+echo hello | wc -c
+exit

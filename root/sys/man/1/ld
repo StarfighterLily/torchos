@@ -4,7 +4,7 @@ ld \- the linker
 .SH SYNOPSIS
 .B ld
 [
-.B -s
+.B -ks
 ] [
 .B -o
 .I ofile
@@ -66,6 +66,35 @@ two segments, the first read and executed, the second read and written
 Strings and constants in sections marked mergeable are each kept once.
 A symbol defined in more than one object is an error, unless all but
 one of them are weak; a weak reference to a symbol nowhere defined is 0.
+.TP
+.B -k
+The kernel's layout instead, as
+.B ld.lld
+makes it with
+.RB kernel/ machine /kernel.ld
+in Torch's source: everything kept, nothing left out for being
+unreached; from 0xffffffff80000000 the code
+.RB ( text
+first,
+.B etext
+after; on AArch64, the Linux Image's header first of all), then on
+pages of their own the constants (then
+.BR erodata ),
+the data with Limine's requests last (then
+.BR edata ),
+the BSS (then
+.BR end ),
+and the kernel's own symbol table
+.RB ( .syms ,
+then
+.BR esyms ;
+on AArch64,
+.B imagesize
+is
+.B esyms
+less
+.BR text ):
+four segments, read and executed, read, read and written, and read.
 .TP
 .B -s
 No debugging sections and no symbol table.
@@ -155,4 +184,4 @@ defined.
 What Torch's programs don't have, it refuses, by name: shared objects,
 thread-local storage, common symbols, section groups (C++'s COMDAT) and
 a section its layout has no place for.
-A linker script can't be given: the layout is built in.
+A linker script can't be given: the two layouts are built in.

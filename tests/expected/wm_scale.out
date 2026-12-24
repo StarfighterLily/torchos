@@ -5,6 +5,7 @@ Torch: light it and see.
 % { echo 'window -dock top bar -t 1797329400'; echo window } >/tmp/start
 % lantern -s 2 -i /tmp/start &
 % while(! test -e /n/lantern/2/text) sleep 0.1; upto 2 '%'
+% l=`{cat /n/lantern/1/label}; while(! ~ $"l bar){ sleep 0.1; l=`{cat /n/lantern/1/label} }
 % cat /n/lantern/ctl /n/lantern/1/ctl /n/lantern/2/ctl
 # screen 1024 768
 # free 0 48 1024 720

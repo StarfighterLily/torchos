@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """ldcheck.py: ld (cmd/ld, built for the host with the sanitizers) against lld, for tools/hosttest.py.
 
-    python tools/ldcheck.py --ld build/hearth/ld.exe [--ar build/hearth/ar.exe] [--make mingw32-make] [--machine M] [--keep DIR] [--only NAME|cases]
+    python tools/ldcheck.py --ld build/hearth/ld.exe [--ar build/hearth/ar.exe] [--make mingw32-make] [--machine M] [--keep DIR] [--only NAME|cases|kernel]
     python tools/ldcheck.py --share build/x86_64/ldshare --machine x86_64
 
 What ld makes of a program's objects and archives must be what ld.lld makes
-of them with lib/libc/MACHINE/user.ld and --gc-sections, byte for byte
+of them with lib/libc/MACHINE/user.ld and --gc-sections, byte for byte, and
+what ld -k makes of the kernel's what lld makes with kernel/MACHINE/kernel.ld
+(its two links, before the symbol table and with it)
 (design.md D18): the whole executable, its headers, its sections with their
 merged strings and settled relocations, DWARF's sections with their
 tombstones, and its symbol table. With --ar, every library the
@@ -163,12 +165,12 @@ def run(cmd, cwd=ROOT):
     return subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, env=ENV)
 
 
-def linkboth(lld, ld, args, name, dirn, lldargs):
+def linkboth(lld, ld, args, name, dirn, lldargs, ldargs=()):
     """Both linkers on the same inputs: (None, None) if the same, else what differs."""
     a = os.path.join(dirn, name + ".lld")
     b = os.path.join(dirn, name + ".ld")
     r1 = run([lld] + lldargs + ["-o", a] + args)
-    r2 = run([ld, "-o", b] + args)
+    r2 = run([ld] + list(ldargs) + ["-o", b] + args)
     if r1.returncode != 0 or r2.returncode != 0:
         if r1.returncode != 0 and r2.returncode != 0:
             return "refused", "%s: both refused it\n%s" % (name, r1.stderr[-400:])
@@ -215,6 +217,35 @@ def programs(lld, ld, make, machine, tmp, only):
             else:
                 bad.append("%s: %s" % (machine, why or r))
     return same, len(jobs), bad
+
+
+def kernels(ld, make, machine, tmp):
+    """The kernel's two links (without its symbol table, then with it) of the build's objects: lld's with
+    kernel/MACHINE/kernel.ld, and ld -k's."""
+    env = {k: v for k, v in os.environ.items() if k not in ("MAKEFLAGS", "MAKELEVEL", "MFLAGS", "MAKEOVERRIDES")}
+    out = subprocess.run([make, "-n", "-B", "--no-print-directory", "ARCH=" + machine, "build/%s/torch" % machine],
+                         cwd=ROOT, env=env, capture_output=True, text=True)
+    same, n, bad = 0, 0, []
+    for line in out.stdout.splitlines():
+        w = line.split()
+        if not w or not w[0].endswith("ld.lld") or "kernel/%s/kernel.ld" % machine not in w:
+            continue
+        n += 1
+        o = w.index("-o")
+        name = "kernel-" + os.path.basename(w[o + 1])
+        objs = [x for x in w[1:] if x.endswith(".o")]
+        if not all(os.path.exists(os.path.join(ROOT, x)) for x in objs):
+            bad.append("%s: %s: the kernel isn't built" % (machine, name))
+            continue
+        opts = [x for x in w[1:o] + w[o + 2:] if not x.endswith(".o")]
+        r, why = linkboth(w[0], ld, objs, name, tmp, opts, ["-k"])
+        if r == "same":
+            same += 1
+        else:
+            bad.append("%s: %s" % (machine, why or r))
+    if n == 0:
+        bad.append("%s: no kernel link lines from make -n: %s" % (machine, out.stderr[-1000:]))
+    return same, n, bad
 
 
 # the cases: (name, sources by file name, files linked in order, refused)
@@ -350,10 +381,14 @@ def check(ld, cc, env, keep=None, machines=("x86_64", "arm64"), only=None, make=
             sub = os.path.join(tmp, m)
             os.makedirs(sub, exist_ok=True)
             lld = linklines(make, m)[0][0]
-            if only != "cases":
+            if only not in ("cases", "kernel"):
                 s, n, b = programs(lld, os.path.abspath(ld), make, m, sub, only)
                 bad += b
                 report.append("%s: %d of %d programs the same" % (m, s, n))
+            if not only or only == "kernel":
+                s, n, b = kernels(os.path.abspath(ld), make, m, sub)
+                bad += b
+                report.append("%s: %d of %d kernel links the same" % (m, s, n))
             if not only and arexe:
                 s, n, b = archives(os.path.abspath(arexe), make, m, sub)
                 bad += b
@@ -434,7 +469,7 @@ def main():
     a.add_argument("--cc", default=None, help="the clang to assemble the cases (LLVM-MinGW's, as hosttest.py's)")
     a.add_argument("--keep", help="a directory to leave the executables in")
     a.add_argument("--machine", choices=["x86_64", "arm64"], help="only this machine's")
-    a.add_argument("--only", help="only this program, or only the cases")
+    a.add_argument("--only", help="only this program, or only the cases, or only the kernel")
     args = a.parse_args()
     if args.share:
         if not args.machine:

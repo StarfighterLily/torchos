@@ -52,6 +52,7 @@ linuxentry:
 linuxhigh:
 	ldr	x9, =bootstack + 16384
 	mov	sp, x9
+	bl	fpuon			/* before any C: cpu.S */
 	mov	x29, #0
 	mov	x30, #0
 	mov	x0, x21
@@ -68,6 +69,7 @@ linuxapentry:
 linuxaphigh:
 	ldr	x9, =apstack + 16384
 	mov	sp, x9
+	bl	fpuon
 	mov	x29, #0
 	mov	x30, #0
 	b	linuxapstart

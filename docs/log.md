@@ -4170,3 +4170,81 @@ section groups and thread-local storage, none of which the userland has.
   (and uACPI is third-party, its own C). Then the kernel's link (`kernel.ld`, not `user.ld`: `ld` has only the
   user layout built in). User decided: Call to a .`S` function until cproc is taught inline assembly.
 - Then `ec`, Ember's compiler, and a program written in it on Torch, in Lantern.
+
+## 2026-12-24: N14, the kernel rebuilt on Torch
+
+### Done
+
+- **The kernel through cproc** (D18, the owner's choices: inline assembly becomes calls; cproc lowers atomics to
+  calls; the proof is the same bytes and a boot; `ld -k`): every `__asm__` is a function in each architecture's
+  `cpu.S` (clang's kernel calls them too); `atomic.S` has libatomic's sized functions, which cproc's `__atomic`
+  builtins call (clang's kernel keeps them inline); `kernel/port/rt.c` libgcc's bit counts; `mulshr32` for an
+  `__int128`; `_Alignas` and page-larger arrays where QBE won't align; `UACPI_POINTER_SIZE`. `fpuon` (each `cpu.S`)
+  is each CPU's first call, `park` too, since QBE's variadic prologues store the FP argument registers.
+- **cproc, QBE and cpp patched** (`ports/*/torch.diff`, applied into `build/src/` by `tools/patch.py`): cproc's
+  atomics, bit counts, `section`, `packed`/`aligned` after the brace, `__FUNCTION__`; QBE's amd64 address folding
+  kept to 32-bit displacements; cpp's `#pragma once`, `, ## __VA_ARGS__`, `##` in a nested argument, `_` in a
+  pp-number (the owner's choices). The userland's cproc build is the same bytes before and after.
+- **`ld -k`**: the kernel's layout built in beside a program's, `ld.lld` with `kernel.ld`'s bytes, checked by
+  `ldcheck.py` for clang's kernel and cproc's.
+- **`as` for the kernel's assembly**: `.rept`, `.macro` (`\param`, `\()`, `\@`), `.if`/`.ifdef`/`.elseif`/`.else`,
+  `NAME = expr`, `.set`, `.equ`, `!`, comparisons, `&&`, `||` at LLVM's precedences; x86-64's control and segment
+  registers, `in`/`out`, `lgdt`, `lidt`, `ltr`, `invlpg`, `fxsave64`, `iretq`, `swapgs`, `rdmsr`, `rdrand` and the
+  rest; AArch64's system registers (read or written only as they may be), `msr` of PSTATE's fields, every Armv8.0
+  `tlbi`, `dc`, `ic` and `at`, `eret`, `hlt`, and `ldr x0, =value` with LLVM's literal pools (`.ltorg`, `.pool`).
+  Every kernel `.S`, both machines, the same bytes as clang's; `ascheck.py` has the new forms and sources.
+- **`/bin/nm`** (`cmd/nm.c`, nm(1)): llvm-nm's lines for objects, programs and libraries (`-a -g -n -u`);
+  `ccbuild.py --check` compares it with llvm-nm on every library and both kernel links.
+- **The proof's second part**: `ccbuild.py` builds the kernel with cproc on the host too, and its script has Torch
+  compile the kernel's objects, `ld -k` them, make the symbol table with `nm -n | awk -f tools/mksyms.awk` (the
+  host's syms.c and nosyms.c are left out of `src.tar`; `mksyms.py` and the awk write the same bytes), and link
+  again. `cc_rebuild`: both links the host's, byte for byte, on x86-64 and AArch64. `cc_kernel` boots the host's
+  cproc kernel on four CPUs (`spin`, faults, `^C`, `kill`, files): the same transcript on both machines.
+  `torchrun.py`'s `kernel:` header boots a case on another kernel.
+- The reviewer's findings, fixed: `cpu.S`'s functions that can trap keep a frame, since the backtrace lost the
+  function that called them (`trap_illegal` now expects `kerneltest`); `axread8`/`axread16` are plain `mov`s
+  (AMD's ECAM rule); `park` calls `fpuon`; the unused CPACR functions are gone.
+- Also: `wm_scale` waits for the bar's label, the race `guide_lantern` had; `sectest.c` renamed its `handshake`,
+  which `sec.h` has declared since N13 (hosttest hadn't rebuilt it since); `devenv.c` and `devproc.c` end in a
+  newline (Plan 9's cpp says so).
+
+### Found
+
+- **QBE's variadic functions store `xmm0`-`xmm7` (`q0`-`q7`) whatever the call**: the cproc kernel faulted (`#UD`)
+  in `print` before CR4.OSFXSR was set. FP must be on before any C on every CPU.
+- **`fpuon` on AArch64 clobbered x0**, apentry's argument: "the one with mpidr 0x1 didn't start", for clang's
+  kernel too. It uses x9 alone.
+- **LLVM's assembler, as measured**: a comparison is -1 when true, `!`, `&&` and `||` give 1; precedences `||` 1,
+  `&&` 2, comparisons 3, `+ -` 4, `| & ^` 5, `* / << >>` 6. An assigned name is a local absolute symbol with its
+  last value, placed in the symbol order where it was last set, and substituted where it's used. `\@` starts at 0.
+  Macro names are case-sensitive in LLVM 23. `.ifdef` doesn't make the symbol.
+- **LLVM's literal pools**: `ldr =n` is a `movz` if sixteen bits shifted by zeros sixteen at a time make it (no
+  `movn`); a `w`'s number must fit 32 bits signed or unsigned; entries are 8 bytes for `x`, 4 for `w` (and 4 for
+  `s`, `d`, `q`, which take what a `w` would pool and refuse what it would `mov`), each aligned with zeros, a pool
+  per section at its end in first-use order, `$d` first; a number or a lone symbol at the same size is reused, even
+  after `.ltorg` put it out; a symbol a pooled value names first enters the symbol order where it's next named or
+  the pool goes out; `.` in a pooled value is the `ldr`'s place.
+- **llvm-nm's order**: by name, then size, then address; `-n` undefined first, then address, name, size. With `-a`,
+  ties of name and size (AArch64's `$d`) are std::sort's; "no symbols" is a warning, status 0.
+- Plan 9's cpp pastes `##` only at the outermost expansion, and lexes `8_1` as two tokens; uACPI has both.
+- QBE folds `p - 0xffff800000000000` into an address's displacement, which no assembler takes.
+
+### Results
+
+- Before: `test-all` 317 passed, 5 failed, 14 skipped (`cc_kernel` unrecorded, `ld_link`'s usage with `-k`, and
+  `wm_scale` on UEFI, the label race).
+- `cc_rebuild`: x86-64 nothing differs, the kernel included (20 minutes, hosttest running beside it); AArch64 libm's
+  nine, as before, and nothing of the kernel (30 minutes). `cc_kernel` passes on x86-64 BIOS and UEFI and AArch64.
+  `ccbuild --check`: 900 of 900 objects (x86-64) and 877 of 877 (AArch64) by Torch's `as` as LLVM's; 2 of 2 kernel
+  links by `ld -k`; 32 of 32 `nm` listings each. `ldcheck`: 108 of 108 programs and 2 of 2 kernel links, each
+  machine. `ascheck`: x86-64 344 sources and 46,713 forms the same as clang's, AArch64 295 and 13,561, nothing
+  accepted by one and refused by the other. `guide`: 66 blocks, 0 problems.
+- After: `test-all` 321 passed, 1 failed, 14 skipped; the one was `mem_gbpages` on UEFI, out of time beside the other
+  QEMUs (3 GB), and it passes alone in 38 s. `test ARCH=arm64` 150 passed, 18 skipped (`guide_cc`'s `nm` and
+  `ld_link`'s usage recorded); `test-smp` 161 passed, 7 skipped; `test-vbox` 208 passed, 0 failed, 128 skipped.
+- `kernel/port/` 28,437 of 30,000; x86_64 4,555; arm64 4,164 (the frames in `cpu.S`).
+
+### Next
+
+- `cc_kernel` boots the cproc kernel only by Limine: its Linux Image entry (`head.S`'s `fpuon`) runs only in clang's.
+- Then `ec`, Ember's compiler, and a program written in it on Torch, in Lantern.

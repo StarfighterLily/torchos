@@ -87,9 +87,21 @@ no
 % ar t libsum.a
 twice.o
 half.o
+% nm libsum.a
+
+twice.o:
+0000000000000000 T twice
+
+half.o:
+0000000000000000 T half
 % echo '#include <stdio.h>' >sum.c
 % echo 'int twice(int); int half(int);' >>sum.c
 % echo 'int main(void) { printf("%d %d\n", twice(21), half(21)); return 0; }' >>sum.c
+% cproc -c sum.c
+% nm -u sum.o
+                 U half
+                 U printf
+                 U twice
 % cproc -o sum sum.c libsum.a
 % ./sum
 42 10

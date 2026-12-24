@@ -154,7 +154,7 @@ panic(const char *fmt, ...)
 	uintptr *f;
 
 	/* start from the caller: its pc is our return address, its frame the one saved in ours */
-	f = __builtin_frame_address(0);
+	f = getfp();
 	va_start(ap, fmt);
 	dopanic(nil, f[1], f[0], fmt, ap);
 }

@@ -14,7 +14,7 @@ rc: null list in concatenation
 % echo /lib/* /bin/[e-k]*
 /lib/cron /lib/export /lib/font /lib/lantern /lib/limine /lib/motd /lib/namespace /lib/ndb /lib/sound /lib/startup /lib/tls /lib/usbdb /lib/usbdb.root /lib/usbether /bin/echo /bin/ed /bin/export /bin/fatfs /bin/fault /bin/fcalls /bin/gunzip /bin/gzip /bin/heap /bin/hearthck /bin/hello /bin/hget /bin/img /bin/import /bin/init /bin/inst /bin/ipconfig /bin/keys /bin/kill
 % echo /nothing/* 'quoted*' /bin/[^a-r]?
-/nothing/* quoted* /bin/ar /bin/as /bin/cp /bin/cs /bin/df /bin/du /bin/ed /bin/ld /bin/ls /bin/mv /bin/ns /bin/ps /bin/rc /bin/rm
+/nothing/* quoted* /bin/ar /bin/as /bin/cp /bin/cs /bin/df /bin/du /bin/ed /bin/ld /bin/ls /bin/mv /bin/nm /bin/ns /bin/ps /bin/rc /bin/rm
 % echo `{echo one two; echo three}
 one two three
 % for(i in `{echo 1 2 3}) echo item $i

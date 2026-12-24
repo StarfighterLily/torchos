@@ -5,8 +5,9 @@ TARGET		:= x86_64-unknown-elf
 # -mcmodel=kernel: the kernel lives in the top 2 GB.
 # -mno-red-zone: interrupts push onto the stack the kernel is using.
 # -mgeneral-regs-only: no FPU or SSE in the kernel outside marked sections.
+# UACPI_POINTER_SIZE: uACPI asks the compiler, but only GCC's and clang's say (cproc, D18).
 ARCHCFLAGS	:= -mcmodel=kernel -mno-red-zone -mgeneral-regs-only -isystem third_party/uacpi/include -DUACPI_DEFAULT_LOG_LEVEL=UACPI_LOG_WARN \
-	-DUACPI_DEFAULT_LOOP_TIMEOUT_SECONDS=10 -DUACPI_NATIVE_MMIO
+	-DUACPI_DEFAULT_LOOP_TIMEOUT_SECONDS=10 -DUACPI_NATIVE_MMIO -DUACPI_POINTER_SIZE=8
 
 # Others' code in this architecture's kernel, built without UBSan or our warnings (third_party/README).
 THIRDSRC	:= $(wildcard third_party/uacpi/source/*.c)

@@ -151,22 +151,12 @@ cycles(void)
  * fninit's x87 control word, 0x37f, and SSE's MXCSR, 0x1f80: every
  * exception masked, round to nearest.
  */
-enum {
-	Cr0mp	= 1<<1,		/* wait/fwait honour TS */
-	Cr0em	= 1<<2,		/* x87 emulated: off */
-	Cr0ts	= 1<<3,
-	Cr4osfxsr = 1<<9,	/* fxsave and SSE */
-	Cr4osxmmexcpt = 1<<10,	/* SIMD exceptions as #XM */
-};
-
-static uchar fpdefault[Fpsize] __attribute__((aligned(16)));
+static _Alignas(16) uchar fpdefault[Fpsize];
 
 static void
 fpuarchinit(void)
 {
-	putcr0((getcr0() | Cr0mp) & ~(Cr0em | Cr0ts));
-	putcr4(getcr4() | Cr4osfxsr | Cr4osxmmexcpt);
-	__asm__ volatile("fninit");
+	fninit();	/* fpuon made them usable, the CPU's first thing (boot-limine.c) */
 	fpdefault[0] = 0x7f;			/* FCW 0x037f */
 	fpdefault[1] = 0x03;
 	fpdefault[24] = 0x80;			/* MXCSR 0x1f80 */
@@ -179,18 +169,6 @@ void
 fpuinit(Proc *p)
 {
 	memmove(p->fpstate, fpdefault, Fpsize);
-}
-
-void
-fpusave(uchar *s)
-{
-	__asm__ volatile("fxsave64 %0" : "=m"(*(uchar(*)[512])s));
-}
-
-void
-fpurestore(uchar *s)
-{
-	__asm__ volatile("fxrstor64 %0" : : "m"(*(uchar(*)[512])s));
 }
 
 void
@@ -314,7 +292,6 @@ archrandom(u64 *v)
 {
 	static int has;		/* 1 no, 2 yes: cpuid is slow in a virtual machine */
 	u32 ax, bx, cx, dx;
-	u8 ok;
 
 	if(has == 0){
 		cpuid(1, 0, &ax, &bx, &cx, &dx);
@@ -322,61 +299,10 @@ archrandom(u64 *v)
 	}
 	if(has == 1)
 		return 0;
-	for(int i = 0; i < 10; i++){
-		__asm__ volatile("rdrand %0; setc %1" : "=r"(*v), "=qm"(ok) : : "cc");
-		if(ok)
+	for(int i = 0; i < 10; i++)
+		if(rdrand64(v))
 			return 1;
-	}
 	return 0;
-}
-
-int
-splhi(void)
-{
-	u64 flags;
-
-	__asm__ volatile("pushfq; popq %0; cli" : "=r"(flags));
-	return (flags & Flagsif) != 0;
-}
-
-void
-spllo(void)
-{
-	__asm__ volatile("sti");
-}
-
-void
-splx(int on)
-{
-	if(on)
-		__asm__ volatile("sti");
-	else
-		__asm__ volatile("cli");
-}
-
-void
-archbreak(void)
-{
-	__asm__ volatile("int3");
-}
-
-void
-archillegal(void)
-{
-	__asm__ volatile("ud2");
-}
-
-void
-archidle(void)
-{
-	__asm__ volatile("sti; hlt");
-}
-
-noreturn void
-archhalt(void)
-{
-	for(;;)
-		__asm__ volatile("cli; hlt");
 }
 
 void
@@ -401,8 +327,6 @@ archexit(int code)
 noreturn void
 archreset(void)
 {
-	static struct { u16 limit; u64 base; } __attribute__((packed)) noidt;
-
 	splhi();
 	if(acpi.hasreset){
 		print("torch: reset through the FADT's register\n");
@@ -411,7 +335,6 @@ archreset(void)
 	outb(Kbdcmd, Kbdreset);
 	for(int i = 0; i < 100000; i++)
 		pause();
-	/* no keyboard controller: a trap with no IDT is a triple fault, which resets the CPU */
-	__asm__ volatile("lidt %0; int3" : : "m"(noidt));
-	archhalt();
+	/* no keyboard controller */
+	triplefault();
 }

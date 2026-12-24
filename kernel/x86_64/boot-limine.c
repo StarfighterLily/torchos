@@ -2,6 +2,7 @@
 #include "lib.h"
 #include "port.h"
 #include "archfns.h"
+#include "io.h"
 
 #define LIMINE_API_REVISION 3
 #include <limine.h>
@@ -24,9 +25,9 @@
 #define REQ __attribute__((used, section(".limine_requests")))
 
 __attribute__((used, section(".limine_requests_start")))
-static volatile LIMINE_REQUESTS_START_MARKER;
+static volatile LIMINE_REQUESTS_START_MARKER	/* Limine's macros end with their ; */
 
-REQ static volatile LIMINE_BASE_REVISION(3);
+REQ static volatile LIMINE_BASE_REVISION(3)
 
 REQ static volatile struct limine_stack_size_request stackreq = {
 	.id = LIMINE_STACK_SIZE_REQUEST,
@@ -45,7 +46,7 @@ REQ static volatile struct limine_mp_request mpreq = { .id = LIMINE_MP_REQUEST }
 REQ static volatile struct limine_executable_file_request filereq = { .id = LIMINE_EXECUTABLE_FILE_REQUEST };
 
 __attribute__((used, section(".limine_requests_end")))
-static volatile LIMINE_REQUESTS_END_MARKER;
+static volatile LIMINE_REQUESTS_END_MARKER
 
 enum {
 	Maxmem	= 256,
@@ -158,6 +159,7 @@ started(struct limine_mp_info *info)
 {
 	u64 i;
 
+	fpuon();	/* before any other C: cpu.S */
 	i = info->extra_argument;
 	start[i].fn(start[i].arg);
 	archhalt();
@@ -167,6 +169,7 @@ static void
 park(struct limine_mp_info *info)
 {
 	USED(info);
+	fpuon();	/* before any other C, as each CPU's entry has it: cpu.S */
 	archhalt();
 }
 
@@ -208,6 +211,7 @@ processors(void)
 void
 _start(void)
 {
+	fpuon();	/* before any other C: cpu.S */
 	/*
 	 * A loader too old for base revision 3 leaves the marker alone.
 	 * There's no console yet to say so; stopping here beats running on

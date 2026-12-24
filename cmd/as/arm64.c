@@ -1484,9 +1484,54 @@ overlaps(Opd *r, int base)
 }
 
 /*
+ * ldr w or x, =value: a number a movz makes is that mov (LLVM's
+ * AArch64AsmParser: sixteen bits, shifted past what's zeros sixteen at
+ * a time, by no more than the register has); anything else is loaded
+ * from its section's constant pool (as.c's pooled), 4 bytes for w, 8 for
+ * x. ldr s, d or q (fp, its literal load), =value: as a w register's,
+ * 4 bytes whatever the register's size, and refused where a w's would be
+ * a mov, as LLVM has it
+ */
+static void
+ldrpool(Opd *r, u32 fp, char *s)
+{
+	Expr e, at;
+	vlong v;
+	uvlong u;
+	int x, sh;
+	char *t;
+
+	t = skipsp(poolexpr(s, &e));
+	if(*t != 0){
+		error("'%s' after a value", t);
+		return;
+	}
+	x = r->cls == Cx;
+	if(isconst(&e, &v) && e.spec == Snone){
+		if(!x && (v < -0x80000000LL || v > 0xffffffffLL)){
+			error("%s: %lld is too large for the register", typed, v);
+			return;
+		}
+		u = v;
+		for(sh = 0; u > 0xffff && (u & 0xffff) == 0; sh += 16)
+			u >>= 16;
+		if(sh <= (x ? 48 : 16) && u <= 0xffff){
+			if(fp)
+				bad();
+			else
+				put32((x ? 0xd2800000 : 0x52800000) | (u32)(sh/16)<<21 | (u32)u<<5 | r->reg);
+			return;
+		}
+	}
+	memset(&at, 0, sizeof at);
+	at.add = pooled(&e, x ? 8 : 4);
+	putfix(fp ? fp | r->reg : (x ? 0x58000000 : 0x18000000) | r->reg, Klit19, 1, &at);
+}
+
+/*
  * ldr, str and the rest (in->a), the unscaled ones (in->b 1: ldur...):
  * [base, #n] scaled if it fits, else unscaled; [base, #n]!; [base], #n;
- * [base, index...]; and ldr's literal, a label within a megabyte
+ * [base, index...]; ldr's literal, a label within a megabyte; and ldr's =value
  */
 static void
 ldst(Ins *in, Opd *o, int n)
@@ -1500,6 +1545,12 @@ ldst(Ins *in, Opd *o, int n)
 
 	if(n < 2 || n > 3 || ldstbits(in->a, &o[0], &size, &v, &opc) < 0)
 		goto bad;
+	if(o[1].kind == Oimm && o[1].text[0] == '='){
+		if(n != 2 || in->b || in->a != Ldr || (!v && o[0].cls != Cw && o[0].cls != Cx) || (v && size < 2))
+			goto bad;
+		ldrpool(&o[0], v ? 0x1c000000 | (u32)(size - 2)<<30 : 0, skipsp(o[1].text+1));
+		return;
+	}
 	if(o[1].kind == Oimm){
 		/* the literal: ldr of w, x, s, d, q, and ldrsw */
 		if(n != 2 || in->b || (in->a != Ldr && in->a != Ldrsw) || size == 0 || size == 1)
@@ -2025,25 +2076,77 @@ barrier(Ins *in, Opd *o, int n)
 	put32(in->a | v<<8);
 }
 
-/* the system registers a program may name, by op0, op1, CRn, CRm and op2 */
+/* the system registers a program may name, by op0, op1, CRn, CRm and op2: the kernel's and a program's,
+ * their encodings and whether each may be read (mrs) or written (msr) as clang has them */
+enum {
+	Rd = 1,
+	Wr = 2,
+};
+
 static struct {
 	char	*name;
 	u32	enc;
+	int	how;
 } sysregs[] = {
-	{"tpidr_el0", 3<<14 | 3<<11 | 13<<7 | 0<<3 | 2},
-	{"tpidrro_el0", 3<<14 | 3<<11 | 13<<7 | 0<<3 | 3},
-	{"nzcv", 3<<14 | 3<<11 | 4<<7 | 2<<3 | 0},
-	{"fpcr", 3<<14 | 3<<11 | 4<<7 | 4<<3 | 0},
-	{"fpsr", 3<<14 | 3<<11 | 4<<7 | 4<<3 | 1},
-	{"cntvct_el0", 3<<14 | 3<<11 | 14<<7 | 0<<3 | 2},
-	{"cntfrq_el0", 3<<14 | 3<<11 | 14<<7 | 0<<3 | 0},
-	{"ctr_el0", 3<<14 | 3<<11 | 0<<7 | 0<<3 | 1},
-	{"dczid_el0", 3<<14 | 3<<11 | 0<<7 | 0<<3 | 7},
+	{"cntfrq_el0", 3<<14 | 3<<11 | 14<<7 | 0<<3 | 0, Rd|Wr},
+	{"cnthctl_el2", 3<<14 | 4<<11 | 14<<7 | 1<<3 | 0, Rd|Wr},
+	{"cntkctl_el1", 3<<14 | 0<<11 | 14<<7 | 1<<3 | 0, Rd|Wr},
+	{"cntv_ctl_el0", 3<<14 | 3<<11 | 14<<7 | 3<<3 | 1, Rd|Wr},
+	{"cntv_cval_el0", 3<<14 | 3<<11 | 14<<7 | 3<<3 | 2, Rd|Wr},
+	{"cntvct_el0", 3<<14 | 3<<11 | 14<<7 | 0<<3 | 2, Rd},
+	{"cntvoff_el2", 3<<14 | 4<<11 | 14<<7 | 0<<3 | 3, Rd|Wr},
+	{"cpacr_el1", 3<<14 | 0<<11 | 1<<7 | 0<<3 | 2, Rd|Wr},
+	{"cptr_el2", 3<<14 | 4<<11 | 1<<7 | 1<<3 | 2, Rd|Wr},
+	{"ctr_el0", 3<<14 | 3<<11 | 0<<7 | 0<<3 | 1, Rd},
+	{"currentel", 3<<14 | 0<<11 | 4<<7 | 2<<3 | 2, Rd},
+	{"daif", 3<<14 | 3<<11 | 4<<7 | 2<<3 | 1, Rd|Wr},
+	{"dczid_el0", 3<<14 | 3<<11 | 0<<7 | 0<<3 | 7, Rd},
+	{"elr_el1", 3<<14 | 0<<11 | 4<<7 | 0<<3 | 1, Rd|Wr},
+	{"elr_el2", 3<<14 | 4<<11 | 4<<7 | 0<<3 | 1, Rd|Wr},
+	{"esr_el1", 3<<14 | 0<<11 | 5<<7 | 2<<3 | 0, Rd|Wr},
+	{"far_el1", 3<<14 | 0<<11 | 6<<7 | 0<<3 | 0, Rd|Wr},
+	{"fpcr", 3<<14 | 3<<11 | 4<<7 | 4<<3 | 0, Rd|Wr},
+	{"fpsr", 3<<14 | 3<<11 | 4<<7 | 4<<3 | 1, Rd|Wr},
+	{"hcr_el2", 3<<14 | 4<<11 | 1<<7 | 1<<3 | 0, Rd|Wr},
+	{"hstr_el2", 3<<14 | 4<<11 | 1<<7 | 1<<3 | 3, Rd|Wr},
+	{"icc_bpr1_el1", 3<<14 | 0<<11 | 12<<7 | 12<<3 | 3, Rd|Wr},
+	{"icc_ctlr_el1", 3<<14 | 0<<11 | 12<<7 | 12<<3 | 4, Rd|Wr},
+	{"icc_eoir1_el1", 3<<14 | 0<<11 | 12<<7 | 12<<3 | 1, Wr},
+	{"icc_iar1_el1", 3<<14 | 0<<11 | 12<<7 | 12<<3 | 0, Rd},
+	{"icc_igrpen1_el1", 3<<14 | 0<<11 | 12<<7 | 12<<3 | 7, Rd|Wr},
+	{"icc_pmr_el1", 3<<14 | 0<<11 | 4<<7 | 6<<3 | 0, Rd|Wr},
+	{"icc_sgi1r_el1", 3<<14 | 0<<11 | 12<<7 | 11<<3 | 5, Wr},
+	{"icc_sre_el1", 3<<14 | 0<<11 | 12<<7 | 12<<3 | 5, Rd|Wr},
+	{"icc_sre_el2", 3<<14 | 4<<11 | 12<<7 | 9<<3 | 5, Rd|Wr},
+	{"id_aa64isar0_el1", 3<<14 | 0<<11 | 0<<7 | 6<<3 | 0, Rd},
+	{"id_aa64mmfr0_el1", 3<<14 | 0<<11 | 0<<7 | 7<<3 | 0, Rd},
+	{"id_aa64pfr0_el1", 3<<14 | 0<<11 | 0<<7 | 4<<3 | 0, Rd},
+	{"mair_el1", 3<<14 | 0<<11 | 10<<7 | 2<<3 | 0, Rd|Wr},
+	{"mdcr_el2", 3<<14 | 4<<11 | 1<<7 | 1<<3 | 1, Rd|Wr},
+	{"midr_el1", 3<<14 | 0<<11 | 0<<7 | 0<<3 | 0, Rd},
+	{"mpidr_el1", 3<<14 | 0<<11 | 0<<7 | 0<<3 | 5, Rd},
+	{"nzcv", 3<<14 | 3<<11 | 4<<7 | 2<<3 | 0, Rd|Wr},
+	{"par_el1", 3<<14 | 0<<11 | 7<<7 | 4<<3 | 0, Rd|Wr},
+	{"pmcr_el0", 3<<14 | 3<<11 | 9<<7 | 12<<3 | 0, Rd|Wr},
+	{"sctlr_el1", 3<<14 | 0<<11 | 1<<7 | 0<<3 | 0, Rd|Wr},
+	{"sp_el0", 3<<14 | 0<<11 | 4<<7 | 1<<3 | 0, Rd|Wr},
+	{"spsel", 3<<14 | 0<<11 | 4<<7 | 2<<3 | 0, Rd|Wr},
+	{"spsr_el1", 3<<14 | 0<<11 | 4<<7 | 0<<3 | 0, Rd|Wr},
+	{"spsr_el2", 3<<14 | 4<<11 | 4<<7 | 0<<3 | 0, Rd|Wr},
+	{"tcr_el1", 3<<14 | 0<<11 | 2<<7 | 0<<3 | 2, Rd|Wr},
+	{"tpidr_el0", 3<<14 | 3<<11 | 13<<7 | 0<<3 | 2, Rd|Wr},
+	{"tpidr_el1", 3<<14 | 0<<11 | 13<<7 | 0<<3 | 4, Rd|Wr},
+	{"tpidrro_el0", 3<<14 | 3<<11 | 13<<7 | 0<<3 | 3, Rd|Wr},
+	{"ttbr0_el1", 3<<14 | 0<<11 | 2<<7 | 0<<3 | 0, Rd|Wr},
+	{"ttbr1_el1", 3<<14 | 0<<11 | 2<<7 | 0<<3 | 1, Rd|Wr},
+	{"vbar_el1", 3<<14 | 0<<11 | 12<<7 | 0<<3 | 0, Rd|Wr},
+	{"vmpidr_el2", 3<<14 | 4<<11 | 0<<7 | 0<<3 | 5, Rd|Wr},
+	{"vpidr_el2", 3<<14 | 4<<11 | 0<<7 | 0<<3 | 0, Rd|Wr},
 };
 
-/* a system register's 16 bits: op0, op1, CRn, CRm and op2, or -1 */
+/* a system register's 16 bits: op0, op1, CRn, CRm and op2, or -1; how is Rd or Wr, what's to be done to it */
 static int
-sysreg(Opd *o)
+sysreg(Opd *o, int how)
 {
 	char buf[32];
 	uint i;
@@ -2054,7 +2157,7 @@ sysreg(Opd *o)
 		return -1;
 	for(i = 0; i < nelem(sysregs); i++)
 		if(strcmp(buf, sysregs[i].name) == 0)
-			return sysregs[i].enc;
+			return sysregs[i].how & how ? (int)sysregs[i].enc : -1;
 	/* s3_3_c13_c0_2 */
 	s = buf;
 	if(*s++ != 's')
@@ -2076,7 +2179,43 @@ sysreg(Opd *o)
 	return f[0]<<14 | f[1]<<11 | f[2]<<7 | f[3]<<3 | f[4];
 }
 
-/* mrs x, reg; msr reg, x */
+/* the fields of PSTATE msr sets from a number (Arm ARM C5.2: MSR (immediate)), by op1 and op2 */
+static struct {
+	char	*name;
+	u32	op1;
+	u32	op2;
+} pstate[] = {
+	{"spsel", 0, 5},
+	{"daifset", 3, 6},
+	{"daifclr", 3, 7},
+};
+
+/* msr field, #n: n's four bits in CRm */
+static int
+msrimm(Opd *o)
+{
+	char buf[16];
+	uint i;
+	vlong v;
+
+	if(name(&o[0], buf, sizeof buf) == nil)
+		return 0;
+	for(i = 0; i < nelem(pstate); i++)
+		if(strcmp(buf, pstate[i].name) == 0)
+			break;
+	if(i == nelem(pstate))
+		return 0;
+	if(!number(&o[1], &v))
+		return 1;
+	if(v < 0 || v > 15){
+		error("%s: %lld doesn't fit in 4 bits", typed, v);
+		return 1;
+	}
+	put32(0xd500401f | pstate[i].op1<<16 | v<<8 | pstate[i].op2<<5);
+	return 1;
+}
+
+/* mrs x, reg; msr reg, x; msr field, #n */
 static void
 mrs(Ins *in, Opd *o, int n)
 {
@@ -2087,13 +2226,100 @@ mrs(Ins *in, Opd *o, int n)
 		bad();
 		return;
 	}
+	if(in->b && o[1].kind == Oimm && msrimm(o))
+		return;
 	r = in->b ? &o[1] : &o[0];
 	s = in->b ? &o[0] : &o[1];
-	if(!isr(r) || r->cls != Cx || (enc = sysreg(s)) < 0){
+	if(!isr(r) || r->cls != Cx || (enc = sysreg(s, in->b ? Wr : Rd)) < 0){
 		bad();
 		return;
 	}
 	put32(in->a | enc<<5 | r->reg);
+}
+
+/* the SYS instruction's aliases (Arm ARM C5.3), those of Armv8.0: an operation by op1, CRn, CRm and op2, and whether it takes a register */
+static struct {
+	char	*ins;
+	char	*name;
+	u32	enc;
+	int	reg;
+} sysops[] = {
+	{"at", "s1e1r", 0<<11 | 7<<7 | 8<<3 | 0, 1},
+	{"at", "s1e2r", 4<<11 | 7<<7 | 8<<3 | 0, 1},
+	{"at", "s1e3r", 6<<11 | 7<<7 | 8<<3 | 0, 1},
+	{"at", "s1e1w", 0<<11 | 7<<7 | 8<<3 | 1, 1},
+	{"at", "s1e2w", 4<<11 | 7<<7 | 8<<3 | 1, 1},
+	{"at", "s1e3w", 6<<11 | 7<<7 | 8<<3 | 1, 1},
+	{"at", "s1e0r", 0<<11 | 7<<7 | 8<<3 | 2, 1},
+	{"at", "s1e0w", 0<<11 | 7<<7 | 8<<3 | 3, 1},
+	{"at", "s12e1r", 4<<11 | 7<<7 | 8<<3 | 4, 1},
+	{"at", "s12e1w", 4<<11 | 7<<7 | 8<<3 | 5, 1},
+	{"at", "s12e0r", 4<<11 | 7<<7 | 8<<3 | 6, 1},
+	{"at", "s12e0w", 4<<11 | 7<<7 | 8<<3 | 7, 1},
+	{"dc", "zva", 3<<11 | 7<<7 | 4<<3 | 1, 1},
+	{"dc", "ivac", 0<<11 | 7<<7 | 6<<3 | 1, 1},
+	{"dc", "isw", 0<<11 | 7<<7 | 6<<3 | 2, 1},
+	{"dc", "cvac", 3<<11 | 7<<7 | 10<<3 | 1, 1},
+	{"dc", "csw", 0<<11 | 7<<7 | 10<<3 | 2, 1},
+	{"dc", "cvau", 3<<11 | 7<<7 | 11<<3 | 1, 1},
+	{"dc", "civac", 3<<11 | 7<<7 | 14<<3 | 1, 1},
+	{"dc", "cisw", 0<<11 | 7<<7 | 14<<3 | 2, 1},
+	{"ic", "ialluis", 0<<11 | 7<<7 | 1<<3 | 0, 0},
+	{"ic", "iallu", 0<<11 | 7<<7 | 5<<3 | 0, 0},
+	{"ic", "ivau", 3<<11 | 7<<7 | 5<<3 | 1, 1},
+	{"tlbi", "ipas2e1is", 4<<11 | 8<<7 | 0<<3 | 1, 1},
+	{"tlbi", "ipas2le1is", 4<<11 | 8<<7 | 0<<3 | 5, 1},
+	{"tlbi", "vmalle1is", 0<<11 | 8<<7 | 3<<3 | 0, 0},
+	{"tlbi", "alle2is", 4<<11 | 8<<7 | 3<<3 | 0, 0},
+	{"tlbi", "alle3is", 6<<11 | 8<<7 | 3<<3 | 0, 0},
+	{"tlbi", "vae1is", 0<<11 | 8<<7 | 3<<3 | 1, 1},
+	{"tlbi", "vae2is", 4<<11 | 8<<7 | 3<<3 | 1, 1},
+	{"tlbi", "vae3is", 6<<11 | 8<<7 | 3<<3 | 1, 1},
+	{"tlbi", "aside1is", 0<<11 | 8<<7 | 3<<3 | 2, 1},
+	{"tlbi", "vaae1is", 0<<11 | 8<<7 | 3<<3 | 3, 1},
+	{"tlbi", "alle1is", 4<<11 | 8<<7 | 3<<3 | 4, 0},
+	{"tlbi", "vale1is", 0<<11 | 8<<7 | 3<<3 | 5, 1},
+	{"tlbi", "vale2is", 4<<11 | 8<<7 | 3<<3 | 5, 1},
+	{"tlbi", "vale3is", 6<<11 | 8<<7 | 3<<3 | 5, 1},
+	{"tlbi", "vmalls12e1is", 4<<11 | 8<<7 | 3<<3 | 6, 0},
+	{"tlbi", "vaale1is", 0<<11 | 8<<7 | 3<<3 | 7, 1},
+	{"tlbi", "ipas2e1", 4<<11 | 8<<7 | 4<<3 | 1, 1},
+	{"tlbi", "ipas2le1", 4<<11 | 8<<7 | 4<<3 | 5, 1},
+	{"tlbi", "vmalle1", 0<<11 | 8<<7 | 7<<3 | 0, 0},
+	{"tlbi", "alle2", 4<<11 | 8<<7 | 7<<3 | 0, 0},
+	{"tlbi", "alle3", 6<<11 | 8<<7 | 7<<3 | 0, 0},
+	{"tlbi", "vae1", 0<<11 | 8<<7 | 7<<3 | 1, 1},
+	{"tlbi", "vae2", 4<<11 | 8<<7 | 7<<3 | 1, 1},
+	{"tlbi", "vae3", 6<<11 | 8<<7 | 7<<3 | 1, 1},
+	{"tlbi", "aside1", 0<<11 | 8<<7 | 7<<3 | 2, 1},
+	{"tlbi", "vaae1", 0<<11 | 8<<7 | 7<<3 | 3, 1},
+	{"tlbi", "alle1", 4<<11 | 8<<7 | 7<<3 | 4, 0},
+	{"tlbi", "vale1", 0<<11 | 8<<7 | 7<<3 | 5, 1},
+	{"tlbi", "vale2", 4<<11 | 8<<7 | 7<<3 | 5, 1},
+	{"tlbi", "vale3", 6<<11 | 8<<7 | 7<<3 | 5, 1},
+	{"tlbi", "vmalls12e1", 4<<11 | 8<<7 | 7<<3 | 6, 0},
+	{"tlbi", "vaale1", 0<<11 | 8<<7 | 7<<3 | 7, 1},
+};
+
+/* at, dc, ic, tlbi: an operation, then a register if it takes one (31 if not) */
+static void
+sysop(Ins *in, Opd *o, int n)
+{
+	char buf[16];
+	uint i;
+
+	if(n < 1 || name(&o[0], buf, sizeof buf) == nil){
+		bad();
+		return;
+	}
+	for(i = 0; i < nelem(sysops); i++)
+		if(strcmp(in->name, sysops[i].ins) == 0 && strcmp(buf, sysops[i].name) == 0)
+			break;
+	if(i == nelem(sysops) || n != 1 + sysops[i].reg || (n == 2 && (!isr(&o[1]) || o[1].cls != Cx))){
+		bad();
+		return;
+	}
+	put32(0xd5080000 | sysops[i].enc<<5 | (n == 2 ? o[1].reg : 31));
 }
 
 static Ins tab[] = {
@@ -2293,6 +2519,12 @@ static Ins tab[] = {
 	{"isb", barrier, 0xd50330df, 1, 0},
 	{"mrs", mrs, 0xd5200000, 0, 0},
 	{"msr", mrs, 0xd5000000, 1, 0},
+	{"at", sysop, 0, 0, 0},
+	{"dc", sysop, 0, 0, 0},
+	{"ic", sysop, 0, 0, 0},
+	{"tlbi", sysop, 0, 0, 0},
+	{"eret", bare, 0xd69f03e0, 0, 0},
+	{"hlt", immins, 0xd4400000, 16, 5},
 };
 
 static short hash[Nhash];	/* the first entry of tab with the hash, +1 */

@@ -23,6 +23,8 @@ enum {
 	C64,
 	Cxmm,
 	Crip,
+	Ccr,		/* %cr0... %cr15: mov's to and from a general register */
+	Cseg,		/* %es %cs %ss %ds %fs %gs, alone: mov's */
 
 	/* operand kinds */
 	Oreg	= 1,
@@ -142,6 +144,9 @@ static Reg regs[] = {
 	{"xmm8", Cxmm, 8}, {"xmm9", Cxmm, 9}, {"xmm10", Cxmm, 10}, {"xmm11", Cxmm, 11},
 	{"xmm12", Cxmm, 12}, {"xmm13", Cxmm, 13}, {"xmm14", Cxmm, 14}, {"xmm15", Cxmm, 15},
 	{"rip", Crip, Rrip},
+	{"cr0", Ccr, 0}, {"cr1", Ccr, 1}, {"cr2", Ccr, 2}, {"cr3", Ccr, 3}, {"cr4", Ccr, 4}, {"cr5", Ccr, 5},
+	{"cr6", Ccr, 6}, {"cr7", Ccr, 7}, {"cr8", Ccr, 8}, {"cr9", Ccr, 9}, {"cr10", Ccr, 10}, {"cr11", Ccr, 11},
+	{"cr12", Ccr, 12}, {"cr13", Ccr, 13}, {"cr14", Ccr, 14}, {"cr15", Ccr, 15},
 };
 
 /* the conditions' names, each its number (Intel's tttn) */
@@ -519,6 +524,44 @@ alu(Ins *in, int size, Opd *o, int n)
 	commit(&c);
 }
 
+/*
+ * mov to or from a control register (0F 22, 0F 20: a 64-bit register,
+ * no REX.W) or a segment register (8E, 8C): into one, LLVM gives no 66
+ * whatever the source's size, out of one into a 16-bit register it does,
+ * and REX.W for a 64-bit one; in memory a segment register is 16 bits
+ */
+static void
+movsys(int size, Opd *o)
+{
+	Code c;
+	int s;
+
+	memset(&c, 0, sizeof c);
+	if(o[1].cls == Ccr && isgpr(&o[0]) && sizeof_(o[0].cls) == 8 && (size == 0 || size == 8))
+		encode(&c, 0, 0, 0x0f22, o[1].reg, &o[1], &o[0]);
+	else if(o[0].cls == Ccr && isgpr(&o[1]) && sizeof_(o[1].cls) == 8 && (size == 0 || size == 8))
+		encode(&c, 0, 0, 0x0f20, o[0].reg, &o[0], &o[1]);
+	else if(o[1].cls == Cseg && (o[0].kind == Omem || (isgpr(&o[0]) && sizeof_(o[0].cls) >= 2))){
+		s = o[0].kind == Omem ? 2 : sizeof_(o[0].cls);
+		if(o[0].kind == Omem ? size != 0 && size != 2 : size != 0 && size != s){
+			bad();
+			return;
+		}
+		encode(&c, 0, s == 8, 0x8e, o[1].reg, nil, &o[0]);
+	}else if(o[0].cls == Cseg && (o[1].kind == Omem || (isgpr(&o[1]) && sizeof_(o[1].cls) >= 2))){
+		s = o[1].kind == Omem ? 4 : sizeof_(o[1].cls);	/* memory: 16 bits, written with no 66 */
+		if(o[1].kind == Omem ? size != 0 && size != 2 : size != 0 && size != s){
+			bad();
+			return;
+		}
+		encode(&c, pfxof(s), s == 8, 0x8c, o[0].reg, nil, &o[1]);
+	}else{
+		bad();
+		return;
+	}
+	commit(&c);
+}
+
 static void
 mov(Ins *in, int size, Opd *o, int n)
 {
@@ -532,6 +575,10 @@ mov(Ins *in, int size, Opd *o, int n)
 	}
 	if(isxmm(&o[0]) || isxmm(&o[1])){
 		bad();
+		return;
+	}
+	if(o[0].cls == Ccr || o[1].cls == Ccr || o[0].cls == Cseg || o[1].cls == Cseg){
+		movsys(size, o);
 		return;
 	}
 	size = opsize(size, o, n);
@@ -996,6 +1043,91 @@ memonly(Ins *in, int size, Opd *o, int n)
 	commit(&c);
 }
 
+/* fxsave64 fxrstor64: memonly's with REX.W */
+static void
+memonlyw(Ins *in, int size, Opd *o, int n)
+{
+	Code c;
+
+	memset(&c, 0, sizeof c);
+	USED(size);
+	if(n != 1 || o[0].kind != Omem){
+		bad();
+		return;
+	}
+	encode(&c, 0, 1, in->a, in->b, nil, &o[0]);
+	commit(&c);
+}
+
+/* ltr: a 16-bit register or memory, a the opcode, b the /digit; LLVM gives no 66 */
+static void
+rm16(Ins *in, int size, Opd *o, int n)
+{
+	Code c;
+
+	memset(&c, 0, sizeof c);
+	if(n != 1 || !(o[0].kind == Omem || (isgpr(&o[0]) && sizeof_(o[0].cls) == 2)) || (size != 0 && size != 2)){
+		bad();
+		return;
+	}
+	encode(&c, 0, 0, in->a, in->b, nil, &o[0]);
+	commit(&c);
+}
+
+/* rdrand rdseed: a 16, 32 or 64-bit register, b the /digit */
+static void
+rdrand(Ins *in, int size, Opd *o, int n)
+{
+	Code c;
+
+	memset(&c, 0, sizeof c);
+	if(n != 1 || !isgpr(&o[0]) || sizeof_(o[0].cls) < 2){
+		bad();
+		return;
+	}
+	size = opsize(size, o, n);
+	encode(&c, pfxof(size), size == 8, 0x0fc7, in->b, nil, &o[0]);
+	commit(&c);
+}
+
+/*
+ * in and out: the port %dx or a number below 256, the value in %al, %ax
+ * or %eax; a is in's opcode for a byte by %dx (EC), out's (EE): an
+ * immediate's is 8 below, a wider value's 1 above
+ */
+static void
+inout(Ins *in, int size, Opd *o, int n)
+{
+	Code c;
+	Opd *port, *acc;
+	vlong v;
+
+	memset(&c, 0, sizeof c);
+	if(n != 2){
+		bad();
+		return;
+	}
+	port = in->a == 0xec ? &o[0] : &o[1];
+	acc = in->a == 0xec ? &o[1] : &o[0];
+	if(!isaccum(acc) || sizeof_(acc->cls) > 4){
+		bad();
+		return;
+	}
+	size = opsize(size, acc, 1);
+	if(size == 2)
+		put(&c, 0x66);
+	if(port->kind == Oreg && port->cls == C16 && port->reg == 2)
+		put(&c, in->a + (size != 1));
+	else if(port->kind == Oimm && isconst(&port->e, &v) && port->e.spec == Snone && v >= 0 && v <= 255){
+		put(&c, in->a - 8 + (size != 1));
+		put(&c, v);
+	}else{
+		bad();
+		return;
+	}
+	commit(&c);
+}
+
 /* no operands: a is the bytes, b how many */
 static void
 bare(Ins *in, int size, Opd *o, int n)
@@ -1271,6 +1403,35 @@ static Ins tab[] = {
 	{"cpuid", bare, 0x0fa2, 2, 0, 0},
 	{"rdtsc", bare, 0x0f31, 2, 0, 0},
 	{"syscall", bare, 0x0f05, 2, 0, 0},
+	/* the kernel's, in kernel/x86_64's assembly */
+	{"cli", bare, 0xfa, 1, 0, 0},
+	{"sti", bare, 0xfb, 1, 0, 0},
+	{"cld", bare, 0xfc, 1, 0, 0},
+	{"fninit", bare, 0xdbe3, 2, 0, 0},
+	{"iretq", bare, 0x48cf, 2, 0, 0},
+	{"iretl", bare, 0xcf, 1, 0, 0},
+	{"iret", bare, 0xcf, 1, 0, 0},
+	{"lretq", bare, 0x48cb, 2, 0, 0},
+	{"pushfq", bare, 0x9c, 1, 0, 0},
+	{"popfq", bare, 0x9d, 1, 0, 0},
+	{"rdmsr", bare, 0x0f32, 2, 0, 0},
+	{"wrmsr", bare, 0x0f30, 2, 0, 0},
+	{"wbinvd", bare, 0x0f09, 2, 0, 0},
+	{"swapgs", bare, 0x0f01f8, 3, 0, 0},
+	{"sysretq", bare, 0x480f07, 3, 0, 0},
+	{"rdtscp", bare, 0x0f01f9, 3, 0, 0},
+	{"lgdt", memonly, 0x0f01, 2, 0, Q},
+	{"lidt", memonly, 0x0f01, 3, 0, Q},
+	{"invlpg", memonly, 0x0f01, 7, 0, 0},
+	{"fxsave", memonly, 0x0fae, 0, 0, 0},
+	{"fxrstor", memonly, 0x0fae, 1, 0, 0},
+	{"fxsave64", memonlyw, 0x0fae, 0, 0, 0},
+	{"fxrstor64", memonlyw, 0x0fae, 1, 0, 0},
+	{"ltr", rm16, 0x0f00, 3, 0, W},
+	{"rdrand", rdrand, 0, 6, 0, WLQ},
+	{"rdseed", rdrand, 0, 7, 0, WLQ},
+	{"in", inout, 0xec, 0, 0, B|W|L},
+	{"out", inout, 0xee, 0, 0, B|W|L},
 	{"movss", ssemov, 0x0f10, PF3, 0x0f11, 0},
 	{"movsd", ssemov, 0x0f10, PF2, 0x0f11, 0},
 	{"movaps", ssemov, 0x0f28, 0, 0x0f29, 0},
@@ -1465,9 +1626,9 @@ memref(char *s, Opd *o)
 	return s;
 }
 
-/* %es: %cs: %ss: %ds: %fs: %gs:, their prefixes */
+/* %es: %cs: %ss: %ds: %fs: %gs:, their prefixes; *num the register's number (Intel's Sreg) */
 static int
-segment(char *s, char **end)
+segment(char *s, char **end, int *num)
 {
 	static char *names[] = {"es", "cs", "ss", "ds", "fs", "gs"};
 	static int pfx[] = {0x26, 0x2e, 0x36, 0x3e, 0x64, 0x65};
@@ -1476,6 +1637,7 @@ segment(char *s, char **end)
 	for(i = 0; i < nelem(names); i++)
 		if(strncmp(s+1, names[i], 2) == 0 && !(s[3] >= 'a' && s[3] <= 'z') && !(s[3] >= '0' && s[3] <= '9')){
 			*end = s+3;
+			*num = i;
 			return pfx[i];
 		}
 	return 0;
@@ -1485,7 +1647,7 @@ static char*
 operand(char *s, Opd *o)
 {
 	char *t;
-	int seg;
+	int seg, num;
 
 	seg = 0;
 	memset(o, 0, sizeof *o);
@@ -1501,12 +1663,14 @@ operand(char *s, Opd *o)
 		return expr(s+1, &o->e);
 	}
 	if(*s == '%'){
-		seg = segment(s, &t);
+		seg = segment(s, &t, &num);
 		if(seg == 0)
 			return reg(s, o);
 		s = skipsp(t);
 		if(*s != ':'){
-			error("a segment register alone");
+			o->kind = Oreg;
+			o->cls = Cseg;
+			o->reg = num;
 			return s;
 		}
 		s++;

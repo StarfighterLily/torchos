@@ -68,7 +68,7 @@ count(void)
 u64
 hpetns(void)
 {
-	return (unsigned __int128)count() * mult >> 32;
+	return mulshr32(count(), mult);
 }
 
 int

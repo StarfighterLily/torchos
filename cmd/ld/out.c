@@ -5,8 +5,8 @@
  * order first seen, those of hidden visibility moved to the end of
  * their object's locals), .shstrtab (the sections' names, in order) and
  * .strtab (each symbol's name as it was added, none shared). The file
- * is the ELF header, the two program headers (text and read-only data;
- * data and BSS), each loaded section at an offset congruent to its
+ * is the ELF header, the layout's program headers (a program's text and
+ * read-only data, then data and BSS; the kernel's four), each loaded section at an offset congruent to its
  * address, the rest after, and the section headers last. Relocations
  * are settled as they're written: the machine's (amd64.c, arm64.c) in
  * what's loaded; in DWARF's sections, an address, or 0 for what wasn't
@@ -336,7 +336,7 @@ uchar*
 output(vlong *np)
 {
 	Osec *x;
-	Seg seg[2];
+	Seg seg[Maxseg];
 	int i, nsec, nloc, nph;
 	u64 off, shoff, size;
 	uchar *buf, *h, *p, *shstr;
@@ -387,12 +387,12 @@ output(vlong *np)
 	for(x = osecs; x != nil; x = x->next)
 		memmove(shstr + x->shname, x->name, strlen(x->name)+1);
 
-	/* the program headers: text's and data's, each only if it has something */
+	/* the program headers, each only if it has something */
 	memset(seg, 0, sizeof seg);
-	seg[Stext].flags = PF_R|PF_X;
-	seg[Sdata].flags = PF_R|PF_W;
-	for(i = 0; i < 2; i++)
+	for(i = 0; i < nseg; i++){
+		seg[i].flags = segflags[i];
 		seg[i].align = Pagesize;
+	}
 	for(x = osecs; x != nil; x = x->next){
 		if(x->seg == Snone)
 			continue;
@@ -402,7 +402,9 @@ output(vlong *np)
 		if(x->align > seg[x->seg].align)
 			seg[x->seg].align = x->align;
 	}
-	nph = (seg[Stext].first != nil) + (seg[Sdata].first != nil);
+	nph = 0;
+	for(i = 0; i < nseg; i++)
+		nph += seg[i].first != nil;
 
 	/* file offsets (lld's assignFileOffsets) */
 	off = Ehdrsize + nph*Phdrsize;
@@ -449,7 +451,7 @@ output(vlong *np)
 	put16(h+62, shstrsec->index);
 
 	p = buf + Ehdrsize;
-	for(i = 0; i < 2; i++){
+	for(i = 0; i < nseg; i++){
 		Osec *f, *l;
 
 		f = seg[i].first;

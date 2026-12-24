@@ -34,7 +34,7 @@ ld: can't find -lnone
 % ld -o v none.o
 ld: can't open none.o: file does not exist
 % ld -q v.o
-usage: ld [-s] [-o out] [-e entry] [-L dir] [--wrap=name] file... [-l name]
+usage: ld [-ks] [-o out] [-e entry] [-L dir] [--wrap=name] file... [-l name]
 % ld
-usage: ld [-s] [-o out] [-e entry] [-L dir] [--wrap=name] file... [-l name]
+usage: ld [-ks] [-o out] [-e entry] [-L dir] [--wrap=name] file... [-l name]
 % exit

@@ -28,6 +28,7 @@ Sym	**symtab;
 int	nsymtab;
 char	*entry = "_start";
 int	strip;		/* -s: no debugging sections, no symbol table (lld's --strip-all) */
+int	kernel;		/* -k: the kernel's layout (kernel/ARCH/kernel.ld), everything kept */
 
 static Obj	**lastobj = &objs;
 static int	capsymtab;
@@ -845,7 +846,7 @@ wrapsyms(void)
 static void
 usage(void)
 {
-	fprint(2, "usage: ld [-s] [-o out] [-e entry] [-L dir] [--wrap=name] file... [-l name]\n");
+	fprint(2, "usage: ld [-ks] [-o out] [-e entry] [-L dir] [--wrap=name] file... [-l name]\n");
 	exits("usage");
 }
 
@@ -866,6 +867,8 @@ main(int argc, char *argv[])
 			i++;
 		else if(strcmp(a, "-s") == 0)
 			strip = 1;
+		else if(strcmp(a, "-k") == 0)
+			kernel = 1;
 		else if(strncmp(a, "-L", 2) == 0){
 			if(nlibdir == Maxlib)
 				fatal("too many -L");
@@ -896,8 +899,8 @@ main(int argc, char *argv[])
 			if(nwrap == Maxwrap)
 				fatal("too many --wrap");
 			wrap[nwrap++] = a+7;
-		}else if(strcmp(a, "-static") == 0 || strcmp(a, "-s") == 0)
-			;	/* every program is (D6); -s was seen */
+		}else if(strcmp(a, "-static") == 0 || strcmp(a, "-s") == 0 || strcmp(a, "-k") == 0)
+			;	/* every program is (D6); -s and -k were seen */
 		else if(a[0] == '-' && a[1] != 0)
 			usage();
 		else

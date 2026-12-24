@@ -1,47 +1,148 @@
 /*
- * lay.c: what's kept and where it goes (ld.h). A section is kept if
- * _start's reaches it through relocations; in a mergeable one, only the
- * strings or constants something names (lld's --gc-sections). Kept
- * sections go to the output sections of Torch's layout (abi.md,
- * "Executables"; lib/libc/ARCH/user.ld, which the host's build gives
- * lld): code, then read-only data, from 0x400000, then on a new page the
- * data and the BSS, with etext, edata and end where the script puts
- * them. A section the layout doesn't name is kept as itself after them
- * if it isn't loaded (DWARF's), and refused if it is. In each output
- * section the mergeable inputs alike in flags, entsize and alignment
- * become one section where their first was, each piece once, in 32
- * tables chosen by the top bits of its xxh3, as lld's MergeNoTailSection
- * makes them.
+ * lay.c: what's kept and where it goes (ld.h). A program's section is
+ * kept if _start's reaches it through relocations; in a mergeable one,
+ * only the strings or constants something names (lld's --gc-sections).
+ * The kernel (-k) keeps everything, as its link has no --gc-sections.
+ * Kept sections go to the output sections of the layout, a program's
+ * (abi.md, "Executables"; lib/libc/ARCH/user.ld, which the host's build
+ * gives lld): code, then read-only data, from 0x400000, then on a new
+ * page the data and the BSS, with etext, edata and end where the script
+ * puts them; or the kernel's (kernel/ARCH/kernel.ld): code, read-only
+ * data, data and BSS, and the symbol table, each part on its own page
+ * and in its own segment, from 0xffffffff80000000. A section the layout
+ * doesn't name is kept as itself after them if it isn't loaded (DWARF's),
+ * and refused if it is. In each output section the mergeable inputs
+ * alike in flags, entsize and alignment become one section where their
+ * first was, each piece once, in 32 tables chosen by the top bits of its
+ * xxh3, as lld's MergeNoTailSection makes them.
  */
 
 #include "ld.h"
 
 Osec	*osecs;
+int	nseg;
+int	segflags[Maxseg];
 
 static Osec	**lastosec = &osecs;
 
 enum {
 	Maxpat	= 4,
-	Nlayout	= 4,
-	Ndiscard = 5,
+	Maxdesc	= 4,
+	Maxdiscard = 5,
 };
 
-/* user.ld's SECTIONS, in order */
-static struct {
-	char	*name;
-	char	*pat[Maxpat];
-	int	seg;
+/* a step of a layout's SECTIONS, in order */
+enum {
+	Lend,
+	Lsec,		/* an output section */
+	Lsym,		/* name = . */
+	Lalign,		/* . = ALIGN(4096) */
+	Lsize,		/* name = a - b */
+};
+
+typedef struct Step Step;
+struct Step {
+	int	op;
+	char	*name;		/* the output section's, or the symbol's */
+	char	*desc[Maxdesc][Maxpat];	/* Lsec: its input section descriptions, in order */
+	int	seg;		/* Lsec: its segment, in PHDRS's order */
+	char	*a;		/* Lsize */
+	char	*b;
 	Osec	*o;
-} layout[] = {
-	{".text", {".text", ".text.*"}, Stext, nil},
-	{".rodata", {".rodata", ".rodata.*"}, Stext, nil},
-	{".data", {".data", ".data.*"}, Sdata, nil},
-	{".bss", {".bss", ".bss.*", "COMMON"}, Sdata, nil},
+	Sym	*sym;
 };
 
-static char	*discard[] = {".comment", ".note", ".note.*", ".eh_frame", ".eh_frame_hdr"};
+typedef struct Layout Layout;
+struct Layout {
+	u64	base;
+	int	gc;		/* only what _start reaches is kept */
+	int	nseg;
+	int	segflags[Maxseg];
+	char	*discard[Maxdiscard];
+	Step	*step;
+};
 
-static Sym	*etext, *edata, *end;
+/* lib/libc/ARCH/user.ld */
+static Step userstep[] = {
+	{.op = Lsec, .name = ".text", .desc = {{".text", ".text.*"}}, .seg = 0},
+	{.op = Lsec, .name = ".rodata", .desc = {{".rodata", ".rodata.*"}}, .seg = 0},
+	{.op = Lsym, .name = "etext"},
+	{.op = Lalign},
+	{.op = Lsec, .name = ".data", .desc = {{".data", ".data.*"}}, .seg = 1},
+	{.op = Lsym, .name = "edata"},
+	{.op = Lsec, .name = ".bss", .desc = {{".bss", ".bss.*", "COMMON"}}, .seg = 1},
+	{.op = Lsym, .name = "end"},
+	{.op = Lend},
+};
+
+static Layout user = {
+	.base = Textbase,
+	.gc = 1,
+	.nseg = 2,
+	.segflags = {PF_R|PF_X, PF_R|PF_W},
+	.discard = {".comment", ".note", ".note.*", ".eh_frame", ".eh_frame_hdr"},
+	.step = userstep,
+};
+
+/*
+ * kernel/ARCH/kernel.ld: the same on both machines, but that AArch64's
+ * code starts with the Linux Image's header (head.S's .text.head) and
+ * its size is a symbol, which the header holds.
+ */
+static Step kamd64step[] = {
+	{.op = Lsym, .name = "text"},
+	{.op = Lsec, .name = ".text", .desc = {{".text", ".text.*"}}, .seg = 0},
+	{.op = Lsym, .name = "etext"},
+	{.op = Lalign},
+	{.op = Lsec, .name = ".rodata", .desc = {{".rodata", ".rodata.*"}}, .seg = 1},
+	{.op = Lsym, .name = "erodata"},
+	{.op = Lalign},
+	{.op = Lsec, .name = ".data", .desc = {{".data", ".data.*"}, {".limine_requests_start"}, {".limine_requests"}, {".limine_requests_end"}}, .seg = 2},
+	{.op = Lsym, .name = "edata"},
+	{.op = Lsec, .name = ".bss", .desc = {{".bss", ".bss.*", "COMMON"}}, .seg = 2},
+	{.op = Lsym, .name = "end"},
+	{.op = Lalign},
+	{.op = Lsec, .name = ".syms", .desc = {{".syms"}}, .seg = 3},
+	{.op = Lsym, .name = "esyms"},
+	{.op = Lend},
+};
+
+static Step karm64step[] = {
+	{.op = Lsym, .name = "text"},
+	{.op = Lsec, .name = ".text", .desc = {{".text.head"}, {".text", ".text.*"}}, .seg = 0},
+	{.op = Lsym, .name = "etext"},
+	{.op = Lalign},
+	{.op = Lsec, .name = ".rodata", .desc = {{".rodata", ".rodata.*"}}, .seg = 1},
+	{.op = Lsym, .name = "erodata"},
+	{.op = Lalign},
+	{.op = Lsec, .name = ".data", .desc = {{".data", ".data.*"}, {".limine_requests_start"}, {".limine_requests"}, {".limine_requests_end"}}, .seg = 2},
+	{.op = Lsym, .name = "edata"},
+	{.op = Lsec, .name = ".bss", .desc = {{".bss", ".bss.*", "COMMON"}}, .seg = 2},
+	{.op = Lsym, .name = "end"},
+	{.op = Lalign},
+	{.op = Lsec, .name = ".syms", .desc = {{".syms"}}, .seg = 3},
+	{.op = Lsym, .name = "esyms"},
+	{.op = Lsize, .name = "imagesize", .a = "esyms", .b = "text"},
+	{.op = Lend},
+};
+
+static Layout kamd64 = {
+	.base = Kernelbase,
+	.nseg = 4,
+	.segflags = {PF_R|PF_X, PF_R, PF_R|PF_W, PF_R},
+	.discard = {".eh_frame*", ".note*", ".comment"},
+	.step = kamd64step,
+};
+
+static Layout karm64 = {
+	.base = Kernelbase,
+	.nseg = 4,
+	.segflags = {PF_R|PF_X, PF_R, PF_R|PF_W, PF_R},
+	.discard = {".eh_frame*", ".note*", ".comment"},
+	.step = karm64step,
+};
+
+static Layout	*layout;
 
 static Isec	**queue;
 static int	nqueue;
@@ -126,17 +227,24 @@ mark(void)
 	Obj *o;
 	Isec *s;
 	Sym *sym;
-	int i;
+	int i, j;
 
 	for(o = objs; o != nil; o = o->next)
 		for(i = 0; i < o->nsect; i++)
 			if((s = o->sect[i]) != nil)
-				s->live = !(s->flags & SHF_ALLOC);
+				s->live = !layout->gc || !(s->flags & SHF_ALLOC);
 	sym = lookup(entry);
 	if(sym == nil || sym->kind != Kdef)
 		error("%s: undefined (the entry point)", entry);
 	else if(sym->sec != nil)
 		enqueue(sym->sec, sym->value);
+	/* everything is kept: what any of it names is used */
+	if(!layout->gc)
+		for(o = objs; o != nil; o = o->next)
+			for(i = 0; i < o->nsect; i++)
+				if((s = o->sect[i]) != nil && (s->flags & SHF_ALLOC))
+					for(j = 0; j < s->nrel; j++)
+						reach(s, &s->rel[j]);
 	while(nqueue > 0){
 		s = queue[--nqueue];
 		for(i = 0; i < s->nrel; i++)
@@ -190,7 +298,7 @@ split(Isec *s)
 		pc->inoff = off;
 		pc->hash = (u32)h >> 1;
 		pc->full = h;
-		pc->live = !(s->flags & SHF_ALLOC);
+		pc->live = !layout->gc || !(s->flags & SHF_ALLOC);
 	}
 }
 
@@ -381,52 +489,83 @@ finalize(Osec *o)
 	free(in);
 }
 
-/* each kept section to its output section, by the layout's patterns, then the rest as themselves */
+/* the layout's input section description a section is for: the first whose pattern it matches; -1 if none */
+static int
+descof(Isec *s)
+{
+	Step *st;
+	int k, d, p;
+
+	for(k = 0; layout->step[k].op != Lend; k++){
+		st = &layout->step[k];
+		if(st->op != Lsec)
+			continue;
+		for(d = 0; d < Maxdesc && st->desc[d][0] != nil; d++)
+			for(p = 0; p < Maxpat && st->desc[d][p] != nil; p++)
+				if(match(st->desc[d][p], s->name))
+					return k*Maxdesc + d;
+	}
+	return -1;
+}
+
+/* each kept section to its output section, by the layout's descriptions in order, then the rest as themselves */
 static void
 assign(void)
 {
 	Obj *o;
 	Isec *s;
 	Osec *x;
-	int i, k, p, d;
+	Step *st;
+	int i, k, d, n;
 
-	for(k = 0; k < Nlayout; k++)
-		layout[k].o = newosec(layout[k].name, layout[k].seg);
+	for(st = layout->step; st->op != Lend; st++)
+		if(st->op == Lsec)
+			st->o = newosec(st->name, st->seg);
 	for(o = objs; o != nil; o = o->next)
 		for(i = 0; i < o->nsect; i++){
 			s = o->sect[i];
 			if(s == nil || !s->live)
 				continue;
-			/* /DISCARD/'s: not kept, so its symbols are dropped too (lld's discard) */
-			for(d = 0; d < Ndiscard; d++)
-				if(match(discard[d], s->name)){
+			/*
+			 * /DISCARD/'s: not kept, so its symbols are dropped too (lld's
+			 * discard); but lld takes .eh_frame aside before the script is
+			 * read, so its symbols stay, absolute and 0
+			 */
+			for(d = 0; d < Maxdiscard && layout->discard[d] != nil; d++)
+				if(match(layout->discard[d], s->name)){
 					s->discard = 1;
 					s->live = 0;
+					s->eh = strcmp(s->name, ".eh_frame") == 0;
 					break;
 				}
 			if(s->discard)
 				continue;
-			for(k = 0; k < Nlayout; k++){
-				for(p = 0; p < Maxpat && layout[k].pat[p] != nil; p++)
-					if(match(layout[k].pat[p], s->name))
-						break;
-				if(p < Maxpat && layout[k].pat[p] != nil)
-					break;
-			}
-			if(k < Nlayout){
-				addisec(layout[k].o, s);
-				continue;
-			}
-			if(s->flags & SHF_ALLOC){
+			s->desc = descof(s);
+			if(s->desc < 0 && (s->flags & SHF_ALLOC))
 				error("%s: %s: a section Torch's layout has no place for", o->name, s->name);
-				continue;
-			}
 		}
+	/* in an output section, each description's sections in turn, each in the order read */
+	for(k = 0; layout->step[k].op != Lend; k++){
+		st = &layout->step[k];
+		if(st->op != Lsec)
+			continue;
+		for(d = 0; d < Maxdesc && st->desc[d][0] != nil; d++){
+			n = k*Maxdesc + d;
+			for(o = objs; o != nil; o = o->next)
+				for(i = 0; i < o->nsect; i++){
+					s = o->sect[i];
+					if(s != nil && s->live && s->desc == n)
+						addisec(st->o, s);
+				}
+		}
+	}
 	/* the script's sections in order, each kept only if something went in it */
-	for(k = 0; k < Nlayout; k++){
-		x = layout[k].o;
+	for(st = layout->step; st->op != Lend; st++){
+		if(st->op != Lsec)
+			continue;
+		x = st->o;
 		if(x->nisec == 0){
-			layout[k].o = nil;
+			st->o = nil;
 			continue;
 		}
 		*lastosec = x;
@@ -498,6 +637,7 @@ scriptsym(char *name)
 	return s;
 }
 
+/* name = .: in the last output section; before the first, absolute until the first is placed (lay) */
 static void
 setsym(Sym *s, Osec *last, u64 dot)
 {
@@ -516,12 +656,12 @@ demote(void)
 	for(o = objs; o != nil; o = o->next)
 		for(i = 0; i < o->firstglobal; i++){
 			s = o->sym[i];
-			if(s->kind == Kdef && s->sec != nil && !s->sec->live)
+			if(s->kind == Kdef && s->sec != nil && !s->sec->live && !s->sec->eh)
 				s->discarded = 1;
 		}
 	for(i = 0; i < nsymtab; i++){
 		s = symtab[i];
-		if(s->kind == Kdef && s->sec != nil && !s->sec->live)
+		if(s->kind == Kdef && s->sec != nil && !s->sec->live && !s->sec->eh)
 			s->discarded = 1;
 	}
 }
@@ -531,16 +671,23 @@ lay(void)
 {
 	Obj *o;
 	Osec *x, *last;
+	Step *st;
 	u64 dot;
-	int i, k;
+	int i;
 
+	layout = &user;
+	if(kernel)
+		layout = arch == &arm64 ? &karm64 : &kamd64;
+	nseg = layout->nseg;
+	for(i = 0; i < nseg; i++)
+		segflags[i] = layout->segflags[i];
 	for(o = objs; o != nil; o = o->next)
 		for(i = 0; i < o->nsect; i++)
 			if(o->sect[i] != nil && o->sect[i]->kind == Imerge)
 				split(o->sect[i]);
-	etext = scriptsym("etext");
-	edata = scriptsym("edata");
-	end = scriptsym("end");
+	for(st = layout->step; st->op != Lend; st++)
+		if(st->op == Lsym || st->op == Lsize)
+			st->sym = scriptsym(st->name);
 	mark();
 	if(nerrors())
 		return;
@@ -548,22 +695,35 @@ lay(void)
 	if(nerrors())
 		return;
 	demote();
-	/* . = 0x400000; .text; .rodata; etext = .; . = ALIGN(4096); .data; edata = .; .bss; end = . */
-	dot = Textbase;
+	/* the script, from its first address */
+	dot = layout->base;
 	last = nil;
-	for(k = 0; k < Nlayout; k++){
-		if(k == 2){
-			setsym(etext, last, dot);
+	for(st = layout->step; st->op != Lend; st++)
+		switch(st->op){
+		case Lsec:
+			if(st->o != nil){
+				dot = place(st->o, dot);
+				last = st->o;
+			}
+			break;
+		case Lsym:
+			setsym(st->sym, last, dot);
+			break;
+		case Lalign:
 			dot = alignup(dot, Pagesize);
+			break;
+		case Lsize:
+			/* absolute, as lld makes the difference of two sections' addresses */
+			st->sym->osec = nil;
+			st->sym->value = symva(lookup(st->a), 0) - symva(lookup(st->b), 0);
+			break;
 		}
-		if(layout[k].o != nil){
-			dot = place(layout[k].o, dot);
-			last = layout[k].o;
+	/* what was assigned before the first output section is in it (lld's aether is section 1) */
+	for(st = layout->step; st->op != Lend; st++)
+		if(st->op == Lsym && st->sym->osec == nil && osecs != nil){
+			st->sym->osec = osecs;
+			st->sym->value -= osecs->addr;
 		}
-		if(k == 2)
-			setsym(edata, last, dot);
-	}
-	setsym(end, last, dot);
 	for(x = osecs; x != nil; x = x->next)
 		if(x->seg == Snone)
 			place(x, 0);
@@ -596,6 +756,8 @@ symva(Sym *s, vlong addend)
 		return s->osec->addr + s->value;
 	if(s->sec == nil)
 		return s->value;
+	if(s->sec->eh)
+		return 0;
 	off = s->value;
 	if(s->local && s->type == STT_SECTION){
 		off += addend;
@@ -617,7 +779,7 @@ symosec(Sym *s)
 {
 	if(s->osec != nil)
 		return s->osec;
-	if(s->sec == nil)
+	if(s->sec == nil || s->sec->eh)
 		return nil;
 	return s->sec->out;
 }

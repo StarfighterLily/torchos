@@ -276,6 +276,19 @@ chanlen(Chan *c)
 	return statlen(buf);
 }
 
+/* *r = a+b, unless that's beyond a vlong: then 1 */
+static int
+addover(vlong a, vlong b, vlong *r)
+{
+	vlong max;
+
+	max = ~0ULL >> 1;
+	if(b > 0 ? a > max - b : a < -max - 1 - b)
+		return 1;
+	*r = a + b;
+	return 0;
+}
+
 vlong
 kseek(int fd, vlong off, int type)
 {
@@ -294,11 +307,11 @@ kseek(int fd, vlong off, int type)
 		o = off;
 		break;
 	case 1:
-		if(__builtin_add_overflow(c->offset, off, &o))
+		if(addover(c->offset, off, &o))
 			error(Ebadarg);
 		break;
 	case 2:
-		if(__builtin_add_overflow(chanlen(c), off, &o))
+		if(addover(chanlen(c), off, &o))
 			error(Ebadarg);
 		break;
 	default:

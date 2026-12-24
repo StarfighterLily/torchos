@@ -1,0 +1,240 @@
+ports/cpp/torch.diff: Torch's changes to Plan 9's cpp (D18), applied to a
+copy of third_party/cpp by tools/patch.py, which the build compiles both for
+Torch and for the host. What GCC's and clang's preprocessors do that uACPI,
+built into the kernel, wants:
+
+- #pragma once (cpp.c, include.c): a file that says it is not read again
+  when it is included again, the file known by its name with . and x/..
+  taken out (include.c's plainname); the line is still passed on.
+- GNU's , ## __VA_ARGS__ (macro.c): with no variable arguments the comma
+  before the ## goes, with some the ## does. And a variadic macro's ... may
+  be left out of a call altogether, F(a) for F(x, ...), as GCC, clang and
+  C23 allow; it is then empty.
+- A macro's own ## is pasted wherever the macro is expanded, within
+  another's argument too (macro.c's expand gives doconcat whether it is
+  outside every macro): only an argument's own ## waits, as it did. uACPI's
+  OP(..., AML_F(irq, mask)) kept AML_O's acpi_resource_ ## irq unpasted.
+- A number goes on through _, as C's pp-number does (lex.c): 8_1 was 8
+  then _1, which WINDOWS_ ## 8_1 made two tokens.
+
+Every change is marked "Torch:" in the source.
+
+--- a/cpp.c
++++ b/cpp.c
+@@ -149,6 +149,11 @@
+ 		break;
+ 
+ 	case KPRAGMA:
++		/* Torch: #pragma once, as GCC's and clang's cpp have it */
++		tp += 1;
++		if (tp<trp->lp && tp->type==NAME && tp->len==4
++		 && strncmp((char*)tp->t, "once", 4)==0)
++			pragmaonce(cursource->filename);
+ 		return;
+ 
+ 	case KIFDEF:
+--- a/cpp.h
++++ b/cpp.h
+@@ -110,6 +110,7 @@
+ void	dodefine(Tokenrow *);
+ void	doadefine(Tokenrow *, int);
+ void	doinclude(Tokenrow *);
++void	pragmaonce(char *);
+ void	doif(Tokenrow *, enum kwtype);
+ void	expand(Tokenrow *, Nlist *, int);
+ void	builtin(Tokenrow *, int);
+@@ -124,7 +125,7 @@
+ void	movetokenrow(Tokenrow *, Tokenrow *);
+ void	insertrow(Tokenrow *, int, Tokenrow *);
+ void	peektokens(Tokenrow *, char *);
+-void	doconcat(Tokenrow *);
++void	doconcat(Tokenrow *, int);
+ Tokenrow *stringify(Tokenrow *);
+ int	lookuparg(Nlist *, Token *);
+ long	eval(Tokenrow *, int);
+--- a/include.c
++++ b/include.c
+@@ -5,6 +5,73 @@
+ Includelist	includelist[NINCLUDE];
+ 
+ char	*objname;
++
++/*
++ * Torch: the files that said #pragma once, by their names made plain,
++ * so that a/b/../c.h and a/c.h are one file; one included again is not read
++ */
++static char **oncefile;
++static int nonce;
++
++static void
++plainname(char *name)
++{
++	char buf[256], *part[64], *p, *s;
++	int n, i;
++
++	n = 0;
++	strncpy(buf, name, sizeof buf - 1);
++	buf[sizeof buf - 1] = '\0';
++	for (p = buf; ; p = s+1) {
++		s = strchr(p, '/');
++		if (s != NULL)
++			*s = '\0';
++		if (*p == '\0' && p != buf || strcmp(p, ".") == 0)
++			;
++		else if (strcmp(p, "..") == 0 && n > 0 && strcmp(part[n-1], "..") != 0
++		 && *part[n-1] != '\0')
++			n--;
++		else if (n < 64)
++			part[n++] = p;
++		if (s == NULL)
++			break;
++	}
++	*name = '\0';
++	for (i = 0; i < n; i++) {
++		if (i > 0)
++			strcat(name, "/");
++		strcat(name, part[i]);
++	}
++	if (n == 1 && *part[0] == '\0')
++		strcpy(name, "/");
++}
++
++void
++pragmaonce(char *file)
++{
++	char name[256];
++
++	strncpy(name, file, sizeof name - 1);
++	name[sizeof name - 1] = '\0';
++	plainname(name);
++	oncefile = dorealloc(oncefile, (nonce+1)*sizeof(char *));
++	oncefile[nonce++] = (char*)newstring((uchar*)name, strlen(name), 0);
++}
++
++static int
++isonce(char *file)
++{
++	char name[256];
++	int i;
++
++	strncpy(name, file, sizeof name - 1);
++	name[sizeof name - 1] = '\0';
++	plainname(name);
++	for (i = 0; i < nonce; i++)
++		if (strcmp(oncefile[i], name) == 0)
++			return 1;
++	return 0;
++}
+ 
+ void
+ doinclude(Tokenrow *trp)
+@@ -74,6 +141,10 @@
+ 		write(1,iname,strlen(iname));
+ 		write(1,"\n",1);
+ 	}
++	if (fd >= 0 && isonce(iname)) {
++		close(fd);
++		return;
++	}
+ 	if (fd >= 0) {
+ 		if (++incdepth > 20)
+ 			error(FATAL, "#include too deeply nested");
+--- a/lex.c
++++ b/lex.c
+@@ -92,13 +92,12 @@
+ 	NUM1,	{ C_XX },	ACT(NUMBER,S_SELFB),
+ 	NUM1,	{ C_NUM, C_ALPH, '.' },	NUM1,
+ 	NUM1,	{ 'E', 'e' },	NUM2,
+-	NUM1,	{ '_' },	ACT(NUMBER,S_SELFB),
++	/* Torch: _ goes on as C's pp-number does (8_1 was 8 then _1, which ## made two tokens) */
+ 
+ 	/* saw possible start of exponent, digits-e */
+ 	NUM2,	{ C_XX },	ACT(NUMBER,S_SELFB),
+ 	NUM2,	{ '+', '-' },	NUM1,
+ 	NUM2,	{ C_NUM, C_ALPH },	NUM1,
+-	NUM2,	{ '_' },	ACT(NUMBER,S_SELFB),
+ 
+ 	/* saw a '.', which could be a number or an operator */
+ 	NUM3,	{ C_XX },	ACT(DOT,S_SELFB),
+--- a/macro.c
++++ b/macro.c
+@@ -202,6 +202,11 @@
+ 			/* gatherargs has already pushed trp->tr to the next token */
+ 			return;
+ 		}
++		/* Torch: F(a) for F(x, ...), as GCC, clang and C23 allow: the ... is empty */
++		if (np->flag&ISVARMAC && narg == rowlen(np->ap)-1) {
++			atr[narg] = new(Tokenrow);
++			maketokenrow(1, atr[narg++]);
++		}
+ 		if (narg != rowlen(np->ap)) {
+ 			error(ERROR, "Disagreement in number of macro arguments");
+ 			trp->tp->hideset = newhideset(trp->tp->hideset, np);
+@@ -214,8 +219,12 @@
+ 			dofree(atr[i]);
+ 		}
+ 	}
+-	if(!inmacro)
+-		doconcat(&ntr);				/* execute ## operators */
++	/*
++	 * Torch: the macro's own ## are pasted wherever it is expanded, in another's
++	 * argument too (uACPI's OP(..., AML_F(irq, mask)) kept AML_O's ##); an
++	 * argument's ## (DSHARP1) is a ## again only outside every macro
++	 */
++	doconcat(&ntr, !inmacro);		/* execute ## operators */
+ 	hs = newhideset(trp->tp->hideset, np);
+ 	for (tp=ntr.bp; tp<ntr.lp; tp++) {	/* distribute hidesets */
+ 		if (tp->type==NAME) {
+@@ -334,6 +343,8 @@
+ void
+ substargs(Nlist *np, Tokenrow *rtr, Tokenrow **atr)
+ {
++	static Token none[1];
++	static Tokenrow noargs = { none, none, none, 0 };
+ 	Tokenrow tatr;
+ 	Token *tp;
+ 	int ntok, argno;
+@@ -353,6 +364,22 @@
+ 		}
+ 		if (rtr->tp->type==NAME
+ 		 && (argno = lookuparg(np, rtr->tp)) >= 0) {
++			/*
++			 * Torch: GNU's , ## __VA_ARGS__, as GCC and clang have it:
++			 * with no variable arguments the comma goes, with some the ## does
++			 */
++			if (np->flag&ISVARMAC && argno == rowlen(np->ap)-1
++			 && rtr->tp-2 >= rtr->bp && (rtr->tp-1)->type==DSHARP
++			 && (rtr->tp-2)->type==COMMA) {
++				if (rowlen(atr[argno]) == 0) {
++					rtr->tp -= 2;
++					insertrow(rtr, 3, atr[argno]);
++				} else {
++					rtr->tp -= 1;
++					insertrow(rtr, 1, &noargs);
++				}
++				continue;
++			}
+ 			if (rtr->tp < rtr->bp)
+ 				error(ERROR, "access out of bounds");
+ 			if ((rtr->tp+1)->type==DSHARP
+@@ -374,15 +401,17 @@
+  * Evaluate the ## operators in a tokenrow
+  */
+ void
+-doconcat(Tokenrow *trp)
++doconcat(Tokenrow *trp, int outside)
+ {
+ 	Token *ltp, *ntp;
+ 	Tokenrow ntr;
+ 	int len;
+ 
+ 	for (trp->tp=trp->bp; trp->tp<trp->lp; trp->tp++) {
+-		if (trp->tp->type==DSHARP1)
+-			trp->tp->type = DSHARP;
++		if (trp->tp->type==DSHARP1) {
++			if (outside)
++				trp->tp->type = DSHARP;
++		}
+ 		else if (trp->tp->type==DSHARP) {
+ 			char tt[128];
+ 			ltp = trp->tp-1;

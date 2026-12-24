@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""ccbuild.py: Torch's userland built on the host by Torch's own compiler, and the same build for Torch to do.
+"""ccbuild.py: Torch's userland and kernel built on the host by Torch's own compiler, and the same build for Torch to do.
 
     python tools/ccbuild.py --machine x86_64 --cpp build/hearth/cpp.exe --cproc build/hearth/cproc-qbe.exe
         --qbe build/hearth/qbe.exe --cc E:/LLVM/bin/clang --ar E:/LLVM/bin/llvm-ar --lld E:/LLVM/bin/ld.lld
@@ -15,8 +15,9 @@ which Torch's as, ar and ld are each the same bytes as. Torch does the same
 with its own cpp, cproc-qbe, qbe, as, ar and ld.
 
 What is built is what the build builds: the libraries (tools/mkar.py's
-lines) and the programs (ld.lld's with user.ld), as `make -n -B` prints
-them, every object they're made of compiled again from the source the line
+lines), the programs (ld.lld's with user.ld) and the kernel (its two
+links by kernel.ld, the second with tools/mksyms.py's table of the
+first's functions), as `make -n -B` prints them, every object they're made of compiled again from the source the line
 compiles, with the -D, -U and -I it gives and the definitions cproc's
 driver gives cpp (ports/cproc/config.h), ape's headers last, where clang
 finds its own stddef.h and stdint.h. A C file is
@@ -45,12 +46,15 @@ The share (OUT) is what the case cc_rebuild finds at /n/host:
             generated awk's too); inc/ the -include stand-ins. src.tar is
             the same, which the build takes out into /tmp/cc/src to read
             there (cpp reading headers over 9P was most of its time)
-  host/     the host's libraries (lib/) and programs (bin/)
+  host/     the host's libraries (lib/), programs (bin/) and kernel (torch.nosyms, torch)
   build     an rc script: src.tar into /tmp, then everything again with Torch's tools
             into /tmp/cc (objects in four lists at once, c0 to c3, then
-            the libraries, then the programs four at a time), then each
-            library and program compared with host/'s, the ones that
-            differ named
+            the libraries, then the programs four at a time, then the
+            kernel: ld -k, its functions' table by nm -n and
+            tools/mksyms.awk, which src.tar has in place of the host's
+            syms.c and nosyms.c, and ld -k again), then each library and
+            program and the kernel's two links compared with host/'s, the
+            ones that differ named
   stamp     written last
 """
 import argparse
@@ -99,7 +103,8 @@ def defines(machine):
 
 def makelines(make, machine):
     env = {k: v for k, v in os.environ.items() if k not in ("MAKEFLAGS", "MAKELEVEL", "MFLAGS", "MAKEOVERRIDES")}
-    r = subprocess.run([make, "-n", "-B", "--no-print-directory", "ARCH=" + machine, "build/%s/root.tar" % machine],
+    r = subprocess.run([make, "-n", "-B", "--no-print-directory", "ARCH=" + machine, "build/%s/root.tar" % machine,
+                        "build/%s/torch" % machine],
                        cwd=ROOT, env=env, capture_output=True, text=True)
     if r.returncode != 0:
         die("make -n: " + r.stderr[-2000:])
@@ -123,14 +128,18 @@ def objects(lines, machine):
             continue
         out = w[w.index("-o") + 1]
         src = w[-1]
-        if not out.startswith("build/%s/" % machine) or "/kernel/" in out:
+        if not out.startswith("build/%s/" % machine):
             continue
-        flags, include = [], None
+        flags, system, include = [], [], None
         i = 1
         while i < len(w) - 1:
             a = w[i]
             if a == "-include":
                 include = w[i + 1]
+                i += 2
+                continue
+            if a == "-isystem":     # searched after every -I, as clang searches them
+                system.append("-I" + w[i + 1])
                 i += 2
                 continue
             if a in ("-I", "-D", "-U"):
@@ -140,7 +149,7 @@ def objects(lines, machine):
             if a.startswith(("-I", "-D", "-U")):
                 flags.append(a)
             i += 1
-        objs[out] = Obj(out, src, flags, include)
+        objs[out] = Obj(out, src, flags + system, include)
     return objs
 
 
@@ -160,8 +169,36 @@ def substitute(objs, machine, o):
     return o
 
 
+def kernel(lines, machine, objs):
+    """The kernel's two links (kernel/MACHINE/kernel.ld), [(output, options, objects)]: the first with an empty
+    symbol table (gen/nosyms.o), the second with the table mksyms.py makes from the first's (gen/syms.o)."""
+    script = "kernel/%s/kernel.ld" % machine
+    links = []
+    for w in lines:
+        if not (w[0].endswith("ld.lld") and script in w):
+            continue
+        out = w[w.index("-o") + 1]
+        opts, args = [], []
+        i = 1
+        while i < len(w):
+            a = w[i]
+            if a in ("-m", "-z", "-T", "-o"):
+                if a != "-o":
+                    opts += w[i:i + 2]
+                i += 2
+                continue
+            (opts if a.startswith("-") else args).append(a)
+            if a.endswith(".o") and a not in objs:
+                die("%s: the kernel uses it, but no line of make's compiles it" % a)
+            i += 1
+        links.append((os.path.basename(out), opts, args))
+    if [l[0] for l in links] != ["torch.nosyms", "torch"]:
+        die("the kernel's links aren't the two the Makefile had: %s" % [l[0] for l in links])
+    return links
+
+
 def jobs(lines, machine):
-    """(objects, libraries, programs): what to compile, and what to make of it."""
+    """(objects, libraries, programs, kernel objects, the kernel's links): what to compile, and what to make of it."""
     objs = objects(lines, machine)
     libs, progs = [], []
     used = {}
@@ -205,7 +242,10 @@ def jobs(lines, machine):
             i += 1
         if ok:
             progs.append((os.path.basename(out), opts, args))
-    return used, libs, progs
+    links = kernel(lines, machine, objs)
+    syms = "build/%s/gen/syms.o" % machine
+    kobjs = {o: objs[o] for _, _, args in links for o in args if o.endswith(".o") and o != syms}
+    return used, libs, progs, kobjs, (links, objs[syms])
 
 
 def lf(src, dst):
@@ -294,8 +334,36 @@ def compile1(o, a, machine, srcdir, hostdir):
         os.remove(asm)
 
 
+def kernellink(a, machine, links, symsobj, ccpath, nm, srcdir, hostdir):
+    """The kernel, linked as the build links it: torch.nosyms, its functions' table (mksyms.py's syms.c, compiled
+    as the build compiles its own), then torch with it. --check: Torch's ld -k makes each as lld does."""
+    def link(name, opts, args):
+        opts = [os.path.join(ROOT, o) if o.endswith("kernel.ld") else o for o in opts]
+        files = [ccpath[x] for x in args]
+        run([a.lld] + opts + ["-o", name] + files, hostdir, what=name)
+        if a.check:
+            same(a, [exe(a.check, "ld"), "-k", "-o", name + ".t"] + files, name, hostdir, "ld")
+            samenm(a, nm, name, hostdir)
+    (first, fopts, fargs), (second, sopts, sargs) = links
+    link(first, fopts, fargs)
+    syms = os.path.join(srcdir, symsobj.src)
+    os.makedirs(os.path.dirname(syms), exist_ok=True)
+    run([sys.executable, os.path.join(ROOT, "tools", "mksyms.py"), "--nm", nm, os.path.join(hostdir, first), syms], ROOT)
+    compile1(symsobj, a, machine, srcdir, hostdir)
+    link(second, sopts, sargs)
+
+
 def exe(d, name):
     return os.path.join(os.path.abspath(d), name + (".exe" if os.name == "nt" else ""))
+
+
+def samenm(a, nm, what, cwd):
+    """--check: Torch's nm, built for the host, says what llvm-nm does of what, by name and by address?"""
+    for flags in ([], ["-n"]):
+        got = subprocess.run([exe(a.check, "nm")] + flags + [what], cwd=cwd, capture_output=True)
+        want = subprocess.run([nm] + flags + [what], cwd=cwd, capture_output=True)
+        ok = got.returncode == 0 and got.stdout.replace(b"\r\n", b"\n") == want.stdout.replace(b"\r\n", b"\n")
+        a.checked.append(("nm", " ".join(flags + [what]), ok, got.stderr.decode(errors="replace").strip()))
 
 
 def same(a, cmd, want, cwd, tool):
@@ -308,10 +376,10 @@ def same(a, cmd, want, cwd, tool):
         os.remove(got)
 
 
-def script(objs, libs, progs, machine, ccpath, where):
-    """The rc that does it all on Torch."""
+def script(objs, libs, progs, machine, ccpath, where, kern=None):
+    """The rc that does it all on Torch. kern: the kernel's (objects, its two links, syms.c's object), or None."""
     ctarget, qtarget = TARGET[machine]
-    out = ["# made by tools/ccbuild.py: Torch's userland by Torch's compiler, compared with the host's\n",
+    out = ["# made by tools/ccbuild.py: Torch's userland and kernel by Torch's compiler, compared with the host's\n",
            # the sources in /tmp, read there: from the share, cpp's every header was a walk to the host
            "mkdir -p /tmp/cc/src\n",
            "cd /tmp/cc/src\n",
@@ -319,10 +387,17 @@ def script(objs, libs, progs, machine, ccpath, where):
            "fn c { o=$1; shift; cpp $* | cproc-qbe -s -t %s | qbe -t %s | as -o /tmp/cc/$o || echo failed: $o }\n" % (ctarget, qtarget),
            "fn S { o=$1; shift; cpp -P $* | as -o /tmp/cc/$o || echo failed: $o }\n",
            "fn s { as -o /tmp/cc/$1 $2 || echo failed: $1 }\n"]
-    dirs = sorted({os.path.dirname(ccout(o)) for o in objs.values()} | {"lib", "bin"})
+    every = dict(objs)
+    if kern:
+        kobjs, links, symsobj = kern
+        every.update(kobjs)
+        # the empty table the first link has, made here as the second's is (tools/mksyms.awk)
+        nosyms = next(o for o in kobjs.values() if o.src.endswith("/gen/nosyms.c"))
+        out.append("mkdir -p %s\nawk -f tools/mksyms.awk /dev/null >%s\n" % (os.path.dirname(nosyms.src), nosyms.src))
+    dirs = sorted({os.path.dirname(ccout(o)) for o in every.values()} | {"lib", "bin"})
     out.append("mkdir -p " + " ".join("/tmp/cc/" + d for d in dirs) + "\n")
     lists = [[] for _ in range(NPAR)]
-    for n, o in enumerate(sorted(objs.values(), key=lambda o: o.out)):
+    for n, o in enumerate(sorted(every.values(), key=lambda o: o.out)):
         if o.kind == ".s":
             line = "s %s %s\n" % (ccout(o), o.src)
         else:
@@ -340,6 +415,14 @@ def script(objs, libs, progs, machine, ccpath, where):
     for n, g in enumerate(groups):
         out.append("{\n" + "".join(g) + "} >/tmp/cc/l%d.log >[2=1] &\n" % n)
     out.append("wait\ncat /tmp/cc/l*.log\n")
+    if kern:
+        # linked twice by ld -k (its built-in layout, kernel.ld's): the second with the table of the first's
+        # functions, which Torch's nm and awk make as the host's mksyms.py does
+        (first, _, fargs), (second, _, sargs) = links
+        out.append("ld -k -o /tmp/cc/%s %s || echo failed: ld %s\n" % (first, " ".join("/tmp/cc/" + ccpath[x] for x in fargs), first))
+        out.append("nm -n /tmp/cc/%s | awk -f tools/mksyms.awk >%s\n" % (first, symsobj.src))
+        out.append("c %s %s\n" % (ccout(symsobj), " ".join(quote(x) for x in symsobj.cpp)))
+        out.append("ld -k -o /tmp/cc/%s %s || echo failed: ld %s\n" % (second, " ".join("/tmp/cc/" + ccpath[x] for x in sargs), second))
     # each library and program compared; where one differs, the objects it's made of too
     out.append("fn same { x=$1; shift; if(! cmp -s /tmp/cc/$x /n/host/cc/host/$x){ echo differs: $x; "
                "for(o in $*) cmp -s /tmp/cc/$o /n/host/cc/host/$o || echo '  differs:' $o } }\n")
@@ -348,7 +431,12 @@ def script(objs, libs, progs, machine, ccpath, where):
     for name, opts, args in progs:
         own = [ccpath[x] for x in args if x in ccpath]
         out.append("same bin/%s %s\n" % (name, " ".join(own)))
-    out.append("echo %d libraries and %d programs compared with the host build\n" % (len(libs), len(progs)))
+    if kern:
+        out.append("same %s %s\n" % (first, " ".join(ccpath[x] for x in fargs)))
+        out.append("same %s %s\n" % (second, ccout(symsobj)))
+        out.append("echo %d libraries, %d programs and the kernel compared with the host build\n" % (len(libs), len(progs)))
+    else:
+        out.append("echo %d libraries and %d programs compared with the host build\n" % (len(libs), len(progs)))
     return out
 
 
@@ -382,7 +470,7 @@ def check(hearth, machines=("x86_64", "arm64"), make="mingw32-make", keep=None):
             except SystemExit as e:
                 bad.append("%s: %s" % (m, e))
                 continue
-            for tool in ("as", "ar", "ld"):
+            for tool in ("as", "ar", "ld", "nm"):
                 n = [c for c in a.checked if c[0] == tool]
                 report.append("%s: %d of %d %s" % (m, sum(c[2] for c in n), len(n), tool))
             bad += ["%s: %s's %s differs from LLVM's %s" % (m, c[0], c[1], c[3][:200]) for c in a.checked if not c[2]]
@@ -417,29 +505,33 @@ def build(a, quiet=False):
     lines = makelines(a.make, machine)
     cc, ar, lld = llvm(lines, machine)
     a.cc, a.ar, a.lld = a.cc or cc, a.ar or ar, a.lld or lld
-    objs, libs, progs = jobs(lines, machine)
+    nm = next(w[w.index("--nm") + 1] for w in lines if len(w) > 2 and w[1].endswith("mksyms.py") and "--nm" in w)
+    objs, libs, progs, kobjs, (links, symsobj) = jobs(lines, machine)
+    withkernel = a.only in (None, "torch")
     if a.only:
         progs = [x for x in progs if x[0] == a.only]
+    everything = dict(objs, **kobjs) if withkernel else objs
     out = os.path.abspath(a.out)
     shutil.rmtree(out, True)
     srcdir = os.path.join(out, "cc", "src")
     hostdir = os.path.join(out, "cc", "host")
-    tree(objs, srcdir)
-    for o in objs.values():
+    tree(everything, srcdir)
+    for o in list(everything.values()) + [symsobj]:
         o.machine = machine
         stand_in(o, srcdir)
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=os.cpu_count() or 4) as ex:
-        for f in [ex.submit(compile1, o, a, machine, srcdir, hostdir) for o in objs.values()]:
+        for f in [ex.submit(compile1, o, a, machine, srcdir, hostdir) for o in everything.values()]:
             f.result()
     os.makedirs(os.path.join(hostdir, "lib"), exist_ok=True)
     os.makedirs(os.path.join(hostdir, "bin"), exist_ok=True)
-    ccpath = {o.out: ccout(o) for o in objs.values()}
+    ccpath = {o.out: ccout(o) for o in list(everything.values()) + [symsobj]}
     for lib, members in libs:
         dst = os.path.join(hostdir, "lib", os.path.basename(lib))
         run([a.ar, "rcs", dst] + [ccpath[m] for m in members], hostdir)
         if a.check:
             same(a, [exe(a.check, "ar"), "rcs", dst + ".t"] + [ccpath[m] for m in members], "lib/" + os.path.basename(lib), hostdir, "ar")
+            samenm(a, nm, "lib/" + os.path.basename(lib), hostdir)
     libpath = {lib: "lib/" + os.path.basename(lib) for lib, _ in libs}
 
     def where(x):
@@ -453,12 +545,19 @@ def build(a, quiet=False):
     with concurrent.futures.ThreadPoolExecutor(max_workers=os.cpu_count() or 4) as ex:
         for f in [ex.submit(link, *x) for x in progs]:
             f.result()
+    if withkernel:
+        kernellink(a, machine, links, symsobj, ccpath, nm, srcdir, hostdir)
 
+    # the symbol tables Torch makes itself, out of what it's given; mksyms.awk, which makes them, in
+    made = {symsobj.src} | {o.src for o in kobjs.values() if o.src.endswith("/gen/nosyms.c")}
+    lf(os.path.join(ROOT, "tools", "mksyms.awk"), os.path.join(srcdir, "tools", "mksyms.awk"))
     with tarfile.open(os.path.join(out, "cc", "src.tar"), "w") as t:
         for name in sorted(os.listdir(srcdir)):
-            t.add(os.path.join(srcdir, name), name)
+            t.add(os.path.join(srcdir, name), name,
+                  filter=lambda ti: None if withkernel and ti.name in made else ti)
     with open(os.path.join(out, "cc", "build"), "w", newline="\n") as f:
-        f.writelines(script(objs, libs, progs, machine, ccpath, where))
+        f.writelines(script(objs, libs, progs, machine, ccpath, where,
+                            (kobjs, links, symsobj) if withkernel else None))
     with open(os.path.join(out, "cc", "stamp"), "w", newline="\n") as f:
         f.write("ccbuild %s: %d objects, %d libraries, %d programs\n" % (machine, len(objs), len(libs), len(progs)))
     if quiet:
@@ -468,9 +567,10 @@ def build(a, quiet=False):
         bad = [c for c in a.checked if not c[2]]
         for tool, what, _, err in bad[:20]:
             print("ccbuild: %s's %s differs from LLVM's%s" % (tool, what, (": " + err[:300]) if err else ""))
-        for tool in ("as", "ar", "ld"):
+        for tool in ("as", "ar", "ld", "nm"):
             n = [c for c in a.checked if c[0] == tool]
-            print("ccbuild: %d of %d made by Torch's %s as LLVM's" % (sum(c[2] for c in n), len(n), tool))
+            print("ccbuild: %d of %d %s by Torch's %s as LLVM's" % (sum(c[2] for c in n), len(n),
+                                                                   "listed" if tool == "nm" else "made", tool))
 
 
 if __name__ == "__main__":

@@ -19,9 +19,11 @@ kernel/
                devfb.c (#v, the screen) block.c (packets) devether.c (#l) ip/*.c (#I: devip.c ipifc.c arp.c ip.c icmp.c udp.c tcp.c, tcb.c TCP's engine, netlog.c)
                usb/*.c (usb.c what's plugged in, devusb.c #u, desc.c descriptors, shared with libusb)
                lock.c cons.c tty.c (the line discipline) kbd.c mouse.c random.c devkern.c (#k)
-  x86_64/      entry.S trap.c mmu.c apic.c ioapic.c acpi.c pci.c (configuration space) hpet.c tsc.c rtc.c smp.c fpu.c
+               rt.c (libgcc's bit counts, which cproc's builtins call: D18)
+  x86_64/      entry.S cpu.S (what was inline assembly, one function an instruction; fpuon) atomic.S (libatomic's
+               sized functions, which cproc's atomics call: D18) trap.c mmu.c apic.c ioapic.c acpi.c pci.c (configuration space) hpet.c tsc.c rtc.c smp.c fpu.c
                boot-limine.c
-  arm64/       entry.S (vectors, labels, FP registers) arch.c trap.c mmu.c gic.c (v2 and v3) its.c (MSIs: the ITS, GICv2m)
+  arm64/       entry.S (vectors, labels, FP registers) head.S (the Linux Image's entry) cpu.S atomic.S arch.c trap.c mmu.c gic.c (v2 and v3) its.c (MSIs: the ITS, GICv2m)
                timer.c dtb.c pci.c smp.c boot-limine.c boot-linux.c
   drivers/     virtio.c (the PCI transport, virtqueues) virtio-blk.c virtio-net.c ahci.c nvme.c ide.c e1000.c rtl8169.c xhci.c ehci.c i8042.c uart16550.c pl011.c bochsvga.c virtio-gpu.c virtio-input.c
                hda.c ac97.c virtio-sound.c fb.c simplefb.c ...

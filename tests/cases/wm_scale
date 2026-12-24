@@ -1,5 +1,6 @@
 # wm_scale: Lantern at twice the size (docs/graphics.md, "Density"): lantern -s 2's frames, titles, text, menus,
-# cursor and bar, and /n/lantern/ctl saying so. Everything by /n/lantern, so it runs wherever Torch does.
+# cursor and bar, and /n/lantern/ctl saying so. Everything by /n/lantern, so it runs wherever Torch does. Window 1's
+# label is its command until bar's winopen sets it, and window 2's prompt can come first: so the case waits for it.
 qemu@arm64: -device virtio-gpu-pci
 cmdline: root=rom nonet
 timeout: 180
@@ -9,6 +10,7 @@ fn upto { while(! ~ $2 `{cat /n/lantern/$1/text}) sleep 0.1 }
 { echo 'window -dock top bar -t 1797329400'; echo window } >/tmp/start
 lantern -s 2 -i /tmp/start &
 while(! test -e /n/lantern/2/text) sleep 0.1; upto 2 '%'
+l=`{cat /n/lantern/1/label}; while(! ~ $"l bar){ sleep 0.1; l=`{cat /n/lantern/1/label} }
 cat /n/lantern/ctl /n/lantern/1/ctl /n/lantern/2/ctl
 echo new -r 400 300 500 300 'echo twice the size; cat' >/n/lantern/new; upto 3 size
 cat /n/lantern/3/ctl

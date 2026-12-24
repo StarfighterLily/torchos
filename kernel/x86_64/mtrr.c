@@ -61,12 +61,6 @@ static u64 firstsys[2];
 static uchar sysdiffers[Maxmach];	/* CPUs whose SYSCFG or TOP_MEM2 isn't the first's: told of, and left */
 static uchar differed[Maxmach];	/* CPUs whose weren't the first's, and were made so; 2: and then still weren't */
 
-static inline void
-wbinvd(void)
-{
-	__asm__ volatile("wbinvd" : : : "memory");
-}
-
 static void
 get(Mtrrs *t)
 {

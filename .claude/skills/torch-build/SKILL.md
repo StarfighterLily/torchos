@@ -118,6 +118,8 @@ share: build/hearth/ccshare         that directory's contents go in the 9P share
                                     TESTHOST (cc_suites: inputs and the host's answers, compared on Torch with cmp -s);
                                     share@arm64: for one machine's own (ld_link: build/x86_64/ldshare, build/arm64/ldshare;
                                     cc_rebuild: build/ARCH/ccshare, tools/ccbuild.py's sources, rc script and host build)
+kernel@x86_64: build/x86_64/ccshare/cc/host/torch   boot that kernel instead of the build's (cc_kernel: the cproc one
+                                    ccbuild.py links); a missing one is the case's problem, not a skip; not with boot:
 boot: disk                          boot from a disk made as disk.img is (tools/mkdisk.py: GPT, esp, hearth from
                                     root.tar) instead of torch.img; with cmdline: root=hearth:746f7263-6864-6973-6b00-
                                     000000000001 the root is on it (sdC0); hearthck checks it after, and fatck.py

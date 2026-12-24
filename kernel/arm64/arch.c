@@ -30,8 +30,6 @@ enum {
 	Semiexit	= 0x18,
 	Appexit		= 0x20026,
 	Exitbase	= 0x10,		/* as x86-64's isa-debug-exit: 33 all's well, 35 a panic */
-
-	CpacrFpen	= 3<<20,	/* CPACR_EL1: FP and SIMD not trapped, at EL0 or EL1 */
 };
 
 int archelfmachine = 183;	/* EM_AARCH64 */
@@ -57,14 +55,12 @@ archinit(void)
 	cyclefreq = sysrd(cntfrq_el0);
 }
 
-/* this CPU's exception vectors, Mach and FP; it's mp's from here on */
+/* this CPU's exception vectors and Mach (its FP is on: cpu.S's fpuon, at entry); it's mp's from here on */
 void
 cpuinit(Mach *mp)
 {
 	syswr(vbar_el1, (uintptr)vectors);
 	syswr(tpidr_el1, (uintptr)mp);
-	syswr(cpacr_el1, sysrd(cpacr_el1) | CpacrFpen);
-	isb();
 	trapinit(mp);
 }
 
@@ -77,7 +73,7 @@ cycles(void)
 }
 
 /* FP: all zeros is the default, round to nearest with no exception trapped */
-static uchar fpdefault[Fpsize] __attribute__((aligned(16)));
+static _Alignas(16) uchar fpdefault[Fpsize];
 
 void
 fpuinit(Proc *p)
@@ -152,12 +148,6 @@ archdevices(void)
 	uartintr();
 }
 
-void
-archpause(void)
-{
-	__asm__ volatile("yield");
-}
-
 /*
  * A DSB: every access before it, to memory or a device's registers, is
  * complete before any after it begins (ARM ARM B2.3.11). A DMB orders
@@ -173,67 +163,12 @@ coherence(void)
 int
 archrandom(u64 *v)
 {
-	u64 ok;
-
 	if((sysrd(id_aa64isar0_el1) >> 60) == 0)
 		return 0;
-	for(int i = 0; i < 10; i++){
-		/* RNDR is S3_3_C2_C4_0; NZCV.Z clear says it's good */
-		__asm__ volatile("mrs %0, s3_3_c2_c4_0; cset %1, ne" : "=r"(*v), "=r"(ok) : : "cc");
-		if(ok)
+	for(int i = 0; i < 10; i++)
+		if(rndr64(v))
 			return 1;
-	}
 	return 0;
-}
-
-int
-splhi(void)
-{
-	u64 daif;
-
-	__asm__ volatile("mrs %0, daif; msr daifset, #2" : "=r"(daif) : : "memory");
-	return (daif & PsrI) == 0;
-}
-
-void
-spllo(void)
-{
-	__asm__ volatile("msr daifclr, #2" : : : "memory");
-}
-
-void
-splx(int on)
-{
-	if(on)
-		spllo();
-	else
-		__asm__ volatile("msr daifset, #2" : : : "memory");
-}
-
-void
-archbreak(void)
-{
-	__asm__ volatile("brk #0");
-}
-
-void
-archillegal(void)
-{
-	__asm__ volatile("udf #0");
-}
-
-/* wfi wakes for an interrupt pending though masked, which is taken as they're let in */
-void
-archidle(void)
-{
-	__asm__ volatile("msr daifset, #2; wfi; msr daifclr, #2" : : : "memory");
-}
-
-noreturn void
-archhalt(void)
-{
-	for(;;)
-		__asm__ volatile("msr daifset, #0xf; wfi");
 }
 
 /* QEMU's virt machine: the root's compatible says so */
@@ -253,7 +188,7 @@ archexit(int code)
 		return;
 	block[0] = Appexit;
 	block[1] = (Exitbase + code) << 1 | 1;
-	__asm__ volatile("mov w0, %w0; mov x1, %1; hlt #0xf000" : : "r"(Semiexit), "r"(block) : "x0", "x1", "memory");
+	semihost(Semiexit, block);
 	/* without -semihosting QEMU takes it for an undefined instruction, which panics: a moment first */
 	start = cycles();
 	while(cycles() - start < (cyclefreq != 0 ? cyclefreq / 2 : 1000000))
@@ -267,10 +202,6 @@ archexit(int code)
 int
 psci(u32 fn, u64 a0, u64 a1, u64 a2)
 {
-	register u64 x0 __asm__("x0") = fn;
-	register u64 x1 __asm__("x1") = a0;
-	register u64 x2 __asm__("x2") = a1;
-	register u64 x3 __asm__("x3") = a2;
 	char *method;
 	int node;
 
@@ -282,16 +213,11 @@ psci(u32 fn, u64 a0, u64 a1, u64 a2)
 	method = node >= 0 ? dtstr(node, "method") : nil;
 	if(method == nil)
 		return -1;
-	/* SMCCC 1.0 (ARM DEN 0028): x0-x3 hold results, and x4-x17 may be lost */
 	if(strcmp(method, "hvc") == 0)
-		__asm__ volatile("hvc #0" : "+r"(x0), "+r"(x1), "+r"(x2), "+r"(x3) : :
-			"x4", "x5", "x6", "x7", "x8", "x9", "x10", "x11", "x12", "x13", "x14", "x15", "x16", "x17", "memory");
-	else if(strcmp(method, "smc") == 0)
-		__asm__ volatile("smc #0" : "+r"(x0), "+r"(x1), "+r"(x2), "+r"(x3) : :
-			"x4", "x5", "x6", "x7", "x8", "x9", "x10", "x11", "x12", "x13", "x14", "x15", "x16", "x17", "memory");
-	else
-		return -1;
-	return x0;
+		return hvccall(fn, a0, a1, a2);
+	if(strcmp(method, "smc") == 0)
+		return smccall(fn, a0, a1, a2);
+	return -1;
 }
 
 noreturn void

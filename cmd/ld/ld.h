@@ -78,7 +78,11 @@ enum {
 	Nshard		= 32,	/* lld's MergeNoTailSection's */
 	Pagesize	= 0x1000,	/* -z max-page-size, abi.md */
 	Textbase	= 0x400000,
+	Maxseg		= 4,	/* the kernel's: text, read-only data, data, its symbols */
 };
+
+/* where the kernel is linked: the top 2 GB (kernel.md, "The address spaces") */
+#define Kernelbase	0xffffffff80000000ULL
 
 /* the machine ld runs on, whose /$objtype/lib -l looks in when no object has said */
 #ifdef __aarch64__
@@ -170,6 +174,8 @@ struct Isec {
 	int	nrel;
 	int	live;
 	int	discard;	/* /DISCARD/'s */
+	int	eh;		/* and an .eh_frame: its symbols stay, absolute (lay.c) */
+	int	desc;		/* the layout's description it's for (lay.c) */
 	Osec	*out;
 	u64	off;		/* in out */
 	Piece	*piece;		/* Imerge */
@@ -211,7 +217,7 @@ struct Osec {
 	u64	off;
 	u64	size;
 	int	hasin;
-	int	seg;		/* Stext, Sdata or Snone */
+	int	seg;		/* its segment, from 0 in the layout's order, or Snone */
 	Isec	**isec;
 	int	nisec;
 	int	capisec;
@@ -224,8 +230,6 @@ struct Osec {
 
 enum {
 	Snone = -1,
-	Stext,
-	Sdata,
 };
 
 struct Arch {
@@ -245,6 +249,7 @@ extern Sym	**symtab;
 extern int	nsymtab;
 extern char	*entry;
 extern int	strip;
+extern int	kernel;
 void	fatal(char*, ...);
 void	error(char*, ...);
 int	nerrors(void);
@@ -264,6 +269,8 @@ char*	where(Isec*, u64);
 
 /* lay.c */
 extern Osec	*osecs;
+extern int	nseg;		/* the layout's segments, and each one's PF_ flags */
+extern int	segflags[Maxseg];
 void	lay(void);
 u64	symva(Sym*, vlong);
 Osec*	symosec(Sym*);

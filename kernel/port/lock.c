@@ -52,7 +52,7 @@ ilock(Lock *l)
 			if(start == 0)
 				start = cycles();
 			else if(n > Stuckloops && cycles() - start > Stuck)
-				stuck(__builtin_return_address(0), "ilock");
+				stuck((void*)getcallerpc(), "ilock");
 		}
 	}
 	l->spl = s;
@@ -128,7 +128,7 @@ bigacquire(void)
 					since = cycles();
 					n = 0;
 				}else if(n > Stuckloops && cycles() - since > Stuck)
-					stuck(__builtin_return_address(0), "biglock");
+					stuck((void*)getcallerpc(), "biglock");
 			}
 		}while(__atomic_exchange_n(&big.key, 1, __ATOMIC_ACQUIRE));
 		__atomic_sub_fetch(&big.waiting, 1, __ATOMIC_SEQ_CST);

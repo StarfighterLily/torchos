@@ -88,7 +88,7 @@ struct Cpu {
 };
 #define CPU(mp)	((Cpu*)(mp)->arch)
 
-static Cpu cpu0 __attribute__((aligned(16)));
+static _Alignas(16) Cpu cpu0;
 usize cpusize = sizeof(Cpu);
 
 static Gate idt[256];
@@ -162,11 +162,11 @@ trapinit(Mach *mp)
 	p.limit = sizeof CPU(mp)->gdt - 1;
 	p.base = (uintptr)gdt;
 	gdtload(&p, Kcs, Kds);
-	__asm__ volatile("ltr %w0" : : "r"((u16)Tsssel));
+	ltr(Tsssel);
 
 	p.limit = sizeof idt - 1;
 	p.base = (uintptr)idt;
-	__asm__ volatile("lidt %0" : : "m"(p));
+	lidt(&p);
 }
 
 int

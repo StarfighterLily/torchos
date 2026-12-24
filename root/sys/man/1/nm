@@ -1,0 +1,112 @@
+.TH NM 1
+.SH NAME
+nm \- an object's symbols
+.SH SYNOPSIS
+.B nm
+[
+.B -agnu
+]
+.I file ...
+.SH DESCRIPTION
+.I Nm
+prints the symbols of each
+.IR file :
+an ELF object or program, as
+.IR as (1)
+and
+.IR ld (1)
+make them, or a library of them, as
+.IR ar (1)
+makes one, each member's after its name.
+The output is what LLVM's
+.B llvm-nm
+prints, line for line: on each line a symbol's address, in 16 hex digits
+(spaces if the symbol isn't defined there), a letter saying what it is,
+and its name. The letters:
+.TP
+.B T t
+code
+.TP
+.B D d
+data that may be written
+.TP
+.B R r
+data that's only read
+.TP
+.B B b
+data that starts as zeros, which the file holds no bytes of
+.TP
+.B U
+undefined: another file is to define it
+.TP
+.B W w V v
+weak (V and v an object's): capital if it's defined here
+.TP
+.B C
+common
+.TP
+.B A a
+absolute: a number, not a place
+.TP
+.B N n
+debugging information, and anything else
+.PP
+A capital is a global symbol, a small letter one only its file sees.
+The symbols are sorted by name, and those of one name by size, then
+address.
+A section's and a file's own symbols, and AArch64's mapping symbols
+.RB ( $x
+and
+.BR $d ,
+where its code and data start), aren't shown.
+.TP
+.B -a
+All of them: a section's symbol with the section's name.
+.TP
+.B -g
+Only global symbols.
+.TP
+.B -n
+Sorted by address, the undefined first; those at one address by name.
+.TP
+.B -u
+Only undefined symbols.
+.PP
+With more than one file, each file's symbols come after its name.
+.SH EXAMPLES
+The functions a program calls that its own objects don't define:
+.EX
+% nm -u prog.o
+.EE
+The kernel's table of its functions, for a panic's backtrace, made from
+its first link (as
+.B tools/ccbuild.py
+builds it on Torch):
+.EX
+% nm -n torch.nosyms | awk -f mksyms.awk >syms.c
+.EE
+.SH SOURCE
+.B cmd/nm.c
+.SH SEE ALSO
+.IR ar (1),
+.IR as (1),
+.IR ld (1)
+.SH DIAGNOSTICS
+A file that isn't an ELF object or a library is named, and the exit
+status is
+.BR errors .
+One with no symbols to show (but for
+.B -g
+and
+.BR -u )
+is named too, with
+.BR "no symbols" ,
+as llvm-nm says, but isn't an error.
+.SH BUGS
+Only 64-bit little-endian ELF, as Torch's machines have it.
+With
+.BR -a ,
+symbols that have the same name and size (AArch64's many
+.BR $d )
+may come in another order than
+.BR llvm-nm 's.

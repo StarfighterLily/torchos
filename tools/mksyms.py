@@ -13,13 +13,16 @@ the second link includes it. The table lives in the section .syms, which
 kernel.ld places after everything else, so adding it moves nothing and two
 links are enough.
 
+On Torch, where tools/ccbuild.py's build links the kernel with Torch's
+own ld, tools/mksyms.awk makes the same file from Torch's nm -n.
+
 Layout (kernel/port/panic.c reads it): nsym; symaddr[], ascending; symname[],
 each symbol's offset into symnames; symnames, the names, each ending in 0.
 """
 import subprocess
 import sys
 
-HEAD = """/* made by tools/mksyms.py: do not edit */
+HEAD = """/* the kernel's symbol table, made from its first link's functions (tools/mksyms.py; mksyms.awk on Torch): do not edit */
 #include "u.h"
 
 #define SYMS __attribute__((section(".syms"), used))

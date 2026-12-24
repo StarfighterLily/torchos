@@ -24,9 +24,9 @@
 #define REQ __attribute__((used, section(".limine_requests")))
 
 __attribute__((used, section(".limine_requests_start")))
-static volatile LIMINE_REQUESTS_START_MARKER;
+static volatile LIMINE_REQUESTS_START_MARKER	/* Limine's macros end with their ; */
 
-REQ static volatile LIMINE_BASE_REVISION(3);
+REQ static volatile LIMINE_BASE_REVISION(3)
 
 REQ static volatile struct limine_stack_size_request stackreq = {
 	.id = LIMINE_STACK_SIZE_REQUEST,
@@ -44,7 +44,7 @@ REQ static volatile struct limine_mp_request mpreq = { .id = LIMINE_MP_REQUEST }
 REQ static volatile struct limine_executable_file_request filereq = { .id = LIMINE_EXECUTABLE_FILE_REQUEST };
 
 __attribute__((used, section(".limine_requests_end")))
-static volatile LIMINE_REQUESTS_END_MARKER;
+static volatile LIMINE_REQUESTS_END_MARKER
 
 enum {
 	Maxmem	= 256,
@@ -163,6 +163,7 @@ static void
 park(struct limine_mp_info *info)
 {
 	USED(info);
+	fpuon();	/* before any other C, as each CPU's entry has it: cpu.S */
 	archhalt();
 }
 
