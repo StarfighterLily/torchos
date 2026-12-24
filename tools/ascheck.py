@@ -117,6 +117,13 @@ def forms():
         out += [f"{m} {a}, {b}" for a in reg(s) for b in reg(s)]
         out += [f"{m} {a}, {x}" for a in reg(s)[:3] for x in MEM[::3]]
         out += [f"{m} {x}, {a}" for a in reg(s)[:3] for x in MEM[::3]]
+        for op in ["xadd", "cmpxchg"]:
+            m = op + SUF[s]
+            out += [f"{m} {a}, {b}" for a in reg(s)[:3] + reg(s)[-2:] for b in reg(s)[:3] + reg(s)[-2:]]
+            out += [f"{m} {a}, {x}" for a in reg(s)[:3] + reg(s)[-1:] for x in MEM[::2]]
+            out += [f"{op} {a}, {x}" for a in reg(s)[:1] for x in MEM[:2]]
+    for m in ["fnstsw", "fnstcw", "fldcw", "fnstenv", "fldenv", "stmxcsr", "ldmxcsr"]:
+        out += [f"{m} {x}" for x in MEM] + [f"{m} %ax", f"{m} %eax"]
     for m in ["push", "pop"]:
         out += [f"{m}q %{r}" for r in R64] + [f"{m}w %{r}" for r in R16] + [f"{m} %{r}" for r in R64[:3]]
         out += [f"{m}q {x}" for x in MEM] + [f"{m}w {x}" for x in MEM[::4]]
@@ -132,7 +139,7 @@ def forms():
             out += [f"cmov{c}{SUF[s]} {a}, {b}" for a in reg(s)[:2] + MEM[:2] for b in reg(s)[-2:]]
             out += [f"cmov{c} {a}, {b}" for a in reg(s)[:1] for b in reg(s)[-1:]]
     out += ["ret", "retq", "ret $8", "retq $0x1234", "leave", "leaveq", "cbtw", "cwtl", "cltq", "cwtd", "cltd",
-            "cqto", "nop", "hlt", "int3", "pause", "ud2", "endbr64", "mfence", "lfence", "sfence", "cpuid",
+            "cqto", "nop", "hlt", "lock", "fnclex", "fnstsw %ax", "int3", "pause", "ud2", "endbr64", "mfence", "lfence", "sfence", "cpuid",
             "rdtsc", "syscall"]
     for m in ["movss", "movsd", "movaps", "movapd", "movups", "movupd"]:
         out += [f"{m} %{a}, %{b}" for a in XMM for b in XMM]
@@ -428,6 +435,10 @@ A64DATA = [
     ".text\n.globl \"quoted name\"\n\"quoted name\": ret\nbl \"quoted name\"\nadrp x0, \".Lfp0\"\n"
     ".section .rodata\n\".Lfp0\": .word 1 /* comment */\n// a comment\n.data ; .byte 1 ; .byte 2\n",
     ".data\n.quad 4294967296>>32, 3*4+1, (1<<20)|1, 7&3, 6^2, 100/7, ~0, -(-5), 'a'\n",
+    # labels named as registers are (musl's B1): adr's and adrp's take them as labels; and a section's first
+    # instruction naming a label, which comes after its $x in the symbol table
+    ".text\nb fwd\n.data\nfwd: .word 1\n",
+    ".text\nadrp x2, B1\nadd x2, x2, #:lo12:B1\nadr x3, x16\nadrp x4, :got:d1\n.data\nB1: .word 1\nx16: .word 2\n",
     ".text\n.globl w\n.weak w\nbl w\n.hidden hid\n.globl hid\nhid: ret\n.local loc\nloc: ret\nadr x0, loc\n",
     ".text\nnop\n.quad 1\nnop\n.data\n.quad 2\nnop\n.word 3\n.text\n.word 4\nret\n.section .text.empty,\"ax\",@progbits\n"
     ".section .text.d,\"ax\",@progbits\n.byte 1\n.section .text.c,\"ax\",@progbits\nnop\n.bss\n.zero 4\n"

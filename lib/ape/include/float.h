@@ -1,10 +1,11 @@
 /*
  * float.h: C11's 5.2.4.2.2. float and double are IEEE 754's binary32 and
  * binary64 on both machines; long double is the x87's 80-bit format on
- * x86-64 and binary128 on AArch64, as each procedure call standard has it
- * (cproc can't yet compile arithmetic on long double at all). The numbers
- * are clang's own. FLT_EVAL_METHOD is the compiler's: clang predefines it,
- * and cproc's driver gives it as cproc's configure does.
+ * x86-64 and binary128 on AArch64, as each procedure call standard has it,
+ * for clang. cproc's long double is double (QBE has nothing wider: D18),
+ * which its driver says with __SIZEOF_LONG_DOUBLE__ 8, as clang says its
+ * 16. The numbers are clang's own. FLT_EVAL_METHOD is the compiler's: clang
+ * predefines it, and cproc's driver gives it as cproc's configure does.
  */
 #ifndef _APE_FLOAT_H
 #define _APE_FLOAT_H
@@ -40,11 +41,24 @@
 #define DBL_MIN	2.2250738585072014e-308
 #define DBL_TRUE_MIN	4.9406564584124654e-324
 
+#if __SIZEOF_LONG_DOUBLE__ == 8
+#define LDBL_MANT_DIG	DBL_MANT_DIG
+#define LDBL_DIG	DBL_DIG
+#define LDBL_DECIMAL_DIG	DBL_DECIMAL_DIG
+#define LDBL_MIN_EXP	DBL_MIN_EXP
+#define LDBL_MIN_10_EXP	DBL_MIN_10_EXP
+#define LDBL_MAX_EXP	DBL_MAX_EXP
+#define LDBL_MAX_10_EXP	DBL_MAX_10_EXP
+#define LDBL_MAX	1.7976931348623157e+308L
+#define LDBL_EPSILON	2.2204460492503131e-16L
+#define LDBL_MIN	2.2250738585072014e-308L
+#define LDBL_TRUE_MIN	4.9406564584124654e-324L
+#define DECIMAL_DIG	17
+#elif defined(__aarch64__)
 #define LDBL_MIN_EXP	(-16381)
 #define LDBL_MIN_10_EXP	(-4931)
 #define LDBL_MAX_EXP	16384
 #define LDBL_MAX_10_EXP	4932
-#ifdef __aarch64__
 #define LDBL_MANT_DIG	113
 #define LDBL_DIG	33
 #define LDBL_DECIMAL_DIG	36
@@ -54,6 +68,10 @@
 #define LDBL_TRUE_MIN	6.47517511943802511092443895822764655e-4966L
 #define DECIMAL_DIG	36
 #else
+#define LDBL_MIN_EXP	(-16381)
+#define LDBL_MIN_10_EXP	(-4931)
+#define LDBL_MAX_EXP	16384
+#define LDBL_MAX_10_EXP	4932
 #define LDBL_MANT_DIG	64
 #define LDBL_DIG	18
 #define LDBL_DECIMAL_DIG	21

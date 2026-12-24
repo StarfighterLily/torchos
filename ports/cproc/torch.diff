@@ -1,0 +1,478 @@
+ports/cproc/torch.diff: Torch's changes to cproc (D18), applied to a copy of
+third_party/cproc by tools/patch.py, which the build compiles both for Torch
+and for the host. Where cproc stopped at what QBE hasn't, it now goes on:
+
+- long double is double (type.c): QBE has nothing wider. ape's float.h says
+  so when __SIZEOF_LONG_DOUBLE__ is 8, as the driver defines it
+  (ports/cproc/config.h); clang's is 16 and its long double its own.
+- A volatile store is a store (qbe.c's funcstore), and a volatile object's
+  slot is made to escape (funcescape), so that QBE keeps it in memory and
+  reads it again after every call: what setjmp's caller needs.
+- clang's type-generic floating-point builtins, which ape's math.h uses
+  (__builtin_isnan and the rest, fpclassify, the comparisons, huge_val),
+  and __builtin_trap, which is QBE's hlt (ud2 on x86-64, brk on AArch64).
+- cproc-qbe -s, which the driver gives it: no symbol is named extern to
+  QBE (qbe.c's mkglobal), so none is reached through a GOT. A Torch program
+  is static, as clang's -fno-pic builds the image's, and QBE 1.3 can't add
+  an offset to a GOT's address on AArch64 (end + 4095 was :got:end+4095;
+  upstream's 80d745c fixes it, after the release). cproc-qbe without -s is
+  as upstream has it, and its tests' answers are made so.
+- A function or object of internal linkage named as an AArch64 register is
+  (x16, d1, sp...) is named as a block's static is, .Lx16.1 (qbe.c's
+  mkglobal): QBE writes a symbol as it is named, and the assembler took
+  monocypher.c's "bl x16" for a branch to the register.
+
+Every change is marked "Torch:" in the source. cproc's own tests give the
+answers its authors recorded, with or without the changes (cc_suites).
+
+--- a/cc.h
++++ b/cc.h
+@@ -152,6 +152,23 @@
+ 	BUILTINVAEND,
+ 	BUILTINVALIST,
+ 	BUILTINVASTART,
++	/* Torch: clang's, which ape's math.h and abort use */
++	BUILTINFPCLASSIFY,
++	BUILTINHUGEVAL,
++	BUILTINHUGEVALF,
++	BUILTINHUGEVALL,
++	BUILTINISFINITE,
++	BUILTINISGREATER,
++	BUILTINISGREATEREQUAL,
++	BUILTINISINF,
++	BUILTINISLESS,
++	BUILTINISLESSEQUAL,
++	BUILTINISLESSGREATER,
++	BUILTINISNAN,
++	BUILTINISNORMAL,
++	BUILTINISUNORDERED,
++	BUILTINSIGNBIT,
++	BUILTINTRAP,
+ };
+ 
+ struct decl {
+@@ -360,6 +377,8 @@
+ };
+ 
+ extern const struct target *targ;
++/* Torch: -s, every symbol in the one static program: none reached through a GOT */
++extern bool staticlink;
+ 
+ void targinit(const char *);
+ 
+--- a/driver.c
++++ b/driver.c
+@@ -406,6 +406,8 @@
+ 	}
+ 	arrayaddptr(&stages[COMPILE].cmd, "-t");
+ 	arrayaddptr(&stages[COMPILE].cmd, arch);
++	/* Torch: a program is static and not position-independent, as clang's -fno-pic makes the image's */
++	arrayaddptr(&stages[COMPILE].cmd, "-s");
+ 	arrayaddptr(&stages[CODEGEN].cmd, "-t");
+ 	arrayaddptr(&stages[CODEGEN].cmd, qbearch);
+ 
+--- a/expr.c
++++ b/expr.c
+@@ -853,6 +853,130 @@
+ 	}
+ }
+ 
++/*
++ * Torch: clang's type-generic floating-point builtins. An argument is
++ * evaluated once: one used twice is a temporary, as assignexpr's E1 OP= E2
++ * keeps its address. The classifications are worked out from the bits in
++ * qbe.c (funcfpclass); the comparisons are C's own, whose ordered results
++ * QBE gives already.
++ */
++static struct expr *mkassignexpr(struct expr *, struct expr *);
++
++static struct expr *
++fltarg(struct scope *s, const char *name)
++{
++	struct expr *e;
++
++	e = assignexpr(s);
++	if (!(e->type->prop & PROPFLOAT))
++		error(&tok.loc, "argument to '%s' must have floating type", name);
++	return e;
++}
++
++static struct expr *
++fltclass(enum builtinkind kind, struct expr *e)
++{
++	e = mkexpr(EXPRBUILTIN, &typeint, e);
++	e->u.builtin.kind = kind;
++	return e;
++}
++
++static struct expr *
++tempexpr(struct expr *v, struct expr **assign)
++{
++	struct expr *t;
++
++	t = mkexpr(EXPRTEMP, v->type, NULL);
++	t->u.temp = NULL;
++	*assign = mkassignexpr(t, v);
++	return t;
++}
++
++/* each use its own node, which delexpr frees, its base the temporary assigned (qbe.c) */
++static struct expr *
++tempuse(struct expr *t)
++{
++	struct expr *e;
++
++	e = mkexpr(EXPRTEMP, t->type, t);
++	e->u.temp = NULL;
++	return e;
++}
++
++static struct expr *
++mkcondexpr(struct expr *c, struct expr *t, struct expr *f)
++{
++	struct expr *e;
++
++	e = mkexpr(EXPRCOND, &typeint, c);
++	e->u.cond.t = exprconvert(t, &typeint);
++	e->u.cond.f = exprconvert(f, &typeint);
++	return e;
++}
++
++static struct expr *
++fltcompare(struct scope *s, enum builtinkind kind)
++{
++	struct expr *l, *r, *e, *a, *b, *lt, *rt;
++
++	l = fltarg(s, "comparison");
++	expect(TCOMMA, "after first argument");
++	r = fltarg(s, "comparison");
++	switch (kind) {
++	case BUILTINISGREATER:      return mkbinaryexpr(&tok.loc, TGREATER, l, r);
++	case BUILTINISGREATEREQUAL: return mkbinaryexpr(&tok.loc, TGEQ, l, r);
++	case BUILTINISLESS:         return mkbinaryexpr(&tok.loc, TLESS, l, r);
++	case BUILTINISLESSEQUAL:    return mkbinaryexpr(&tok.loc, TLEQ, l, r);
++	default:
++		break;
++	}
++	lt = tempexpr(l, &a);
++	rt = tempexpr(r, &b);
++	if (kind == BUILTINISLESSGREATER) {
++		e = mkbinaryexpr(&tok.loc, TLOR, mkbinaryexpr(&tok.loc, TLESS, tempuse(lt), tempuse(rt)),
++			mkbinaryexpr(&tok.loc, TGREATER, tempuse(lt), tempuse(rt)));
++	} else {
++		e = mkbinaryexpr(&tok.loc, TLOR, mkbinaryexpr(&tok.loc, TNEQ, tempuse(lt), tempuse(lt)),
++			mkbinaryexpr(&tok.loc, TNEQ, tempuse(rt), tempuse(rt)));
++	}
++	a->next = b;
++	b->next = e;
++	return mkexpr(EXPRCOMMA, &typeint, a);
++}
++
++static struct expr *
++fpclassify(struct scope *s)
++{
++	struct expr *c[5], *x, *t, *a, *e;
++	int i;
++
++	for (i = 0; i < 5; ++i) {
++		c[i] = assignexpr(s);
++		if (!(c[i]->type->prop & PROPINT))
++			error(&tok.loc, "__builtin_fpclassify's first five arguments must be integers");
++		expect(TCOMMA, "after argument");
++	}
++	x = fltarg(s, "__builtin_fpclassify");
++	t = tempexpr(x, &a);
++	/* nan, infinite, normal, subnormal, zero, as clang has them */
++	e = mkcondexpr(mkbinaryexpr(&tok.loc, TEQL, tempuse(t), mkconstexpr(&typeint, 0)), c[4], c[3]);
++	e = mkcondexpr(fltclass(BUILTINISNORMAL, tempuse(t)), c[2], e);
++	e = mkcondexpr(fltclass(BUILTINISINF, tempuse(t)), c[1], e);
++	e = mkcondexpr(fltclass(BUILTINISNAN, tempuse(t)), c[0], e);
++	a->next = e;
++	return mkexpr(EXPRCOMMA, &typeint, a);
++}
++
++static struct expr *
++hugeval(struct type *t)
++{
++	struct expr *e;
++
++	e = mkexpr(EXPRCONST, t, NULL);
++	e->u.constant.f = strtod("inf", NULL);
++	return e;
++}
++
+ static struct expr *
+ builtinfunc(struct scope *s, enum builtinkind kind)
+ {
+@@ -953,6 +1077,45 @@
+ 			e->base = mkunaryexpr(TBAND, e->base);
+ 		if (consume(TCOMMA))
+ 			delexpr(assignexpr(s));
++		break;
++	case BUILTINFPCLASSIFY:
++		e = fpclassify(s);
++		break;
++	case BUILTINHUGEVAL:
++		e = hugeval(&typedouble);
++		break;
++	case BUILTINHUGEVALF:
++		e = hugeval(&typefloat);
++		break;
++	case BUILTINHUGEVALL:
++		e = hugeval(&typeldouble);
++		break;
++	case BUILTINISFINITE:
++		e = fltclass(kind, fltarg(s, "__builtin_isfinite"));
++		break;
++	case BUILTINISINF:
++		e = fltclass(kind, fltarg(s, "__builtin_isinf"));
++		break;
++	case BUILTINISNAN:
++		e = fltclass(kind, fltarg(s, "__builtin_isnan"));
++		break;
++	case BUILTINISNORMAL:
++		e = fltclass(kind, fltarg(s, "__builtin_isnormal"));
++		break;
++	case BUILTINSIGNBIT:
++		e = fltclass(kind, fltarg(s, "__builtin_signbit"));
++		break;
++	case BUILTINISGREATER:
++	case BUILTINISGREATEREQUAL:
++	case BUILTINISLESS:
++	case BUILTINISLESSEQUAL:
++	case BUILTINISLESSGREATER:
++	case BUILTINISUNORDERED:
++		e = fltcompare(s, kind);
++		break;
++	case BUILTINTRAP:
++		e = mkexpr(EXPRBUILTIN, &typevoid, NULL);
++		e->u.builtin.kind = BUILTINTRAP;
+ 		break;
+ 	default:
+ 		fatal("internal error; unknown builtin");
+--- a/main.c
++++ b/main.c
+@@ -4,6 +4,8 @@
+ #include "util.h"
+ #include "arg.h"
+ #include "cc.h"
++
++bool staticlink;	/* Torch: -s */
+ 
+ static void
+ usage(void)
+@@ -28,6 +30,9 @@
+ 		break;
+ 	case 'o':
+ 		output = EARGF(usage());
++		break;
++	case 's':	/* Torch: no symbol is extern to QBE, so none is reached through a GOT */
++		staticlink = true;
+ 		break;
+ 	default:
+ 		usage();
+--- a/qbe.c
++++ b/qbe.c
+@@ -132,6 +132,25 @@
+ 	return b;
+ }
+ 
++/*
++ * Torch: is this the name of an AArch64 register? QBE writes a symbol as
++ * it is named, and an assembler reads "bl x16" as a branch to the register.
++ */
++static bool
++regname(const char *s)
++{
++	static const char *const regs[] = {"sp", "wsp", "xzr", "wzr", "lr", "fp", "ip0", "ip1"};
++	size_t i;
++
++	for (i = 0; i < sizeof(regs) / sizeof(regs[0]); i++) {
++		if (strcmp(s, regs[i]) == 0)
++			return true;
++	}
++	if (!strchr("xwbhsdqvzp", s[0]) || !isdigit((unsigned char)s[1]))
++		return false;
++	return s[2] == 0 || (isdigit((unsigned char)s[2]) && s[3] == 0);
++}
++
+ struct value *
+ mkglobal(struct decl *d)
+ {
+@@ -140,7 +159,7 @@
+ 
+ 	v = xmalloc(sizeof(*v));
+ 	v->kind = VALUE_GLOBAL;
+-	if (d->linkage == LINKEXTERN)
++	if (d->linkage == LINKEXTERN && !staticlink)	/* Torch: -s */
+ 		v->kind |= VALUE_EXTERN;
+ 	if (d->kind == DECLOBJECT && d->u.obj.storage == SDTHREAD)
+ 		v->kind |= VALUE_THREAD;
+@@ -151,6 +170,9 @@
+ 	} else {
+ 		v->u.name = d->name;
+ 		v->id = d->linkage == LINKNONE ? ++id : 0;
++		/* Torch: one of internal linkage is named as a block's static is, .Lx16.1 */
++		if (d->linkage == LINKINTERN && regname(d->name))
++			v->id = ++id;
+ 	}
+ 
+ 	return v;
+@@ -378,6 +400,29 @@
+ 	}
+ }
+ 
++/*
++ * Torch: a volatile object's slot is given its own address to hold, once,
++ * before anything else is stored there, so that QBE takes the address as
++ * escaping: never made a temporary (promote), never shared (coalesce), and
++ * read again after every call (loadopt), which is what setjmp's caller
++ * needs of it. QBE has no volatile of its own.
++ */
++static void
++funcescape(struct func *f, struct value *v, unsigned long long size)
++{
++	enum instkind op;
++
++	if (size >= 8)
++		op = ISTOREL;
++	else if (size >= 4)
++		op = ISTOREW;
++	else if (size >= 2)
++		op = ISTOREH;
++	else
++		op = ISTOREB;
++	funcinst(f, op, 0, v, v);
++}
++
+ static void
+ funcalloc(struct func *f, struct decl *d)
+ {
+@@ -413,6 +458,8 @@
+ 		v = funcinst(f, IAND, ptrclass, v, mkintconst(-align));
+ 	}
+ 	d->value = v;
++	if (d->qual & QUALVOLATILE && d->type->size)
++		funcescape(f, v, d->type->size);
+ 	f->end = end;
+ }
+ 
+@@ -454,8 +501,11 @@
+ 	struct qbetype qt;
+ 	int bits;
+ 
+-	if (tq & QUALVOLATILE)
+-		error(&tok.loc, "volatile store is not yet supported");
++	/*
++	 * Torch: a volatile store is a store. QBE removes no store; the loads
++	 * that must not be taken from an earlier store are a volatile
++	 * object's own, which funcalloc keeps in memory.
++	 */
+ 	if (tq & QUALCONST)
+ 		error(&tok.loc, "cannot store to 'const' object");
+ 	tp = t->prop;
+@@ -700,6 +750,44 @@
+ 		lval.addr = funcexpr(f, e);
+ 	}
+ 	return lval;
++}
++
++/*
++ * Torch: isnan, isinf, isfinite, isnormal and signbit, from the value's
++ * bits (IEEE 754's binary32 or binary64; long double is double here), as
++ * clang does them: none raises an exception, NaN's included.
++ */
++static struct value *
++funcfpclass(struct func *f, enum builtinkind kind, struct expr *e)
++{
++	struct value *v;
++	unsigned long long inf, min;
++	int class, wide;
++
++	v = funcexpr(f, e);
++	wide = e->type->size == 8;
++	class = wide ? 'l' : 'w';
++	v = funcinst(f, ICAST, class, v, NULL);
++	if (kind == BUILTINSIGNBIT)
++		return funcinst(f, ISHR, class, v, mkintconst(wide ? 63 : 31));
++	v = funcinst(f, IAND, class, v, mkintconst(wide ? 0x7fffffffffffffffULL : 0x7fffffff));
++	inf = wide ? 0x7ffULL << 52 : 0xffULL << 23;
++	min = wide ? 1ULL << 52 : 1ULL << 23;
++	switch (kind) {
++	case BUILTINISNAN:
++		return funcinst(f, wide ? ICUGTL : ICUGTW, 'w', v, mkintconst(inf));
++	case BUILTINISINF:
++		return funcinst(f, wide ? ICEQL : ICEQW, 'w', v, mkintconst(inf));
++	case BUILTINISFINITE:
++		return funcinst(f, wide ? ICULTL : ICULTW, 'w', v, mkintconst(inf));
++	case BUILTINISNORMAL:
++		/* the exponent neither 0 nor all ones: what's left below inf - min, unsigned */
++		v = funcinst(f, ISUB, class, v, mkintconst(min));
++		return funcinst(f, wide ? ICULTL : ICULTW, 'w', v, mkintconst(inf - min));
++	default:
++		fatal("internal error: unknown classification");
++	}
++	return NULL;
+ }
+ 
+ /* returns the expression value in the true branch */
+@@ -1002,13 +1090,22 @@
+ 			l = funcexpr(f, e->base);
+ 			return funcinst(f, IALLOC16, ptrclass, l, NULL);
+ 		case BUILTINUNREACHABLE:
++		case BUILTINTRAP:	/* Torch: QBE's hlt is a trap on both machines (ud2, brk) */
+ 			funchlt(f);
+ 			return NULL;
++		case BUILTINISFINITE:
++		case BUILTINISINF:
++		case BUILTINISNAN:
++		case BUILTINISNORMAL:
++		case BUILTINSIGNBIT:
++			return funcfpclass(f, e->u.builtin.kind, e->base);
+ 		default:
+ 			fatal("internal error: unimplemented builtin");
+ 		}
+ 		return NULL;
+ 	case EXPRTEMP:
++		if (e->base)	/* Torch: a use of the temporary assigned (expr.c's tempuse) */
++			e = e->base;
+ 		assert(e->u.temp);
+ 		return e->u.temp;
+ 	case EXPRSIZEOF:
+--- a/scope.c
++++ b/scope.c
+@@ -23,6 +23,23 @@
+ 		{.name = "__builtin_va_end",      .kind = DECLBUILTIN, .u.builtin = BUILTINVAEND},
+ 		{.name = "__builtin_va_start",    .kind = DECLBUILTIN, .u.builtin = BUILTINVASTART},
+ 		{.name = "__builtin_c23_va_start", .kind = DECLBUILTIN, .u.builtin = BUILTINVASTART},
++		/* Torch: clang's, which ape's math.h and abort use */
++		{.name = "__builtin_fpclassify",  .kind = DECLBUILTIN, .u.builtin = BUILTINFPCLASSIFY},
++		{.name = "__builtin_huge_val",    .kind = DECLBUILTIN, .u.builtin = BUILTINHUGEVAL},
++		{.name = "__builtin_huge_valf",   .kind = DECLBUILTIN, .u.builtin = BUILTINHUGEVALF},
++		{.name = "__builtin_huge_vall",   .kind = DECLBUILTIN, .u.builtin = BUILTINHUGEVALL},
++		{.name = "__builtin_isfinite",    .kind = DECLBUILTIN, .u.builtin = BUILTINISFINITE},
++		{.name = "__builtin_isgreater",   .kind = DECLBUILTIN, .u.builtin = BUILTINISGREATER},
++		{.name = "__builtin_isgreaterequal", .kind = DECLBUILTIN, .u.builtin = BUILTINISGREATEREQUAL},
++		{.name = "__builtin_isinf",       .kind = DECLBUILTIN, .u.builtin = BUILTINISINF},
++		{.name = "__builtin_isless",      .kind = DECLBUILTIN, .u.builtin = BUILTINISLESS},
++		{.name = "__builtin_islessequal", .kind = DECLBUILTIN, .u.builtin = BUILTINISLESSEQUAL},
++		{.name = "__builtin_islessgreater", .kind = DECLBUILTIN, .u.builtin = BUILTINISLESSGREATER},
++		{.name = "__builtin_isnan",       .kind = DECLBUILTIN, .u.builtin = BUILTINISNAN},
++		{.name = "__builtin_isnormal",    .kind = DECLBUILTIN, .u.builtin = BUILTINISNORMAL},
++		{.name = "__builtin_isunordered", .kind = DECLBUILTIN, .u.builtin = BUILTINISUNORDERED},
++		{.name = "__builtin_signbit",     .kind = DECLBUILTIN, .u.builtin = BUILTINSIGNBIT},
++		{.name = "__builtin_trap",        .kind = DECLBUILTIN, .u.builtin = BUILTINTRAP},
+ 	};
+ 	static struct decl valist;
+ 	struct decl *d;
+--- a/type.c
++++ b/type.c
+@@ -37,7 +37,7 @@
+ 
+ struct type typefloat   = FLTTYPE(TYPEFLOAT, 4);
+ struct type typedouble  = FLTTYPE(TYPEDOUBLE, 8);
+-struct type typeldouble = FLTTYPE(TYPELDOUBLE, 16);
++struct type typeldouble = FLTTYPE(TYPELDOUBLE, 8);	/* Torch: as double, which QBE has */
+ 
+ struct type typenullptr = {.kind = TYPENULLPTR, .size = 8, .align = 8, .prop = PROPSCALAR};
+ 

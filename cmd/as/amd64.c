@@ -796,6 +796,22 @@ xchg(Ins *in, int size, Opd *o, int n)
 	commit(&c);
 }
 
+/* xadd cmpxchg: a register to a register or memory; a is the byte form's opcode, the others' one more */
+static void
+xadd(Ins *in, int size, Opd *o, int n)
+{
+	Code c;
+
+	memset(&c, 0, sizeof c);
+	if(n != 2 || !isgpr(&o[0]) || o[1].kind == Oimm){
+		bad();
+		return;
+	}
+	size = opsize(size, o, n);
+	encode(&c, pfxof(size), size == 8, size == 1 ? in->a : in->a+1, o[0].reg, &o[0], &o[1]);
+	commit(&c);
+}
+
 /* push pop: a is the register's opcode, b the memory's, c its /digit */
 static void
 pushpop(Ins *in, int size, Opd *o, int n)
@@ -951,6 +967,32 @@ cmovcc(Ins *in, int size, Opd *o, int n)
 		return;
 	}
 	encode(&c, pfxof(size), size == 8, 0x0f40 + in->a, o[1].reg, &o[1], &o[0]);
+	commit(&c);
+}
+
+/*
+ * the x87's and SSE's control and status: one operand in memory; a is
+ * the opcode, b the /digit. fnstsw takes %ax too, as DF E0 (c). For
+ * musl's fenv.s.
+ */
+static void
+memonly(Ins *in, int size, Opd *o, int n)
+{
+	Code c;
+
+	memset(&c, 0, sizeof c);
+	USED(size);
+	if(n == 1 && in->c != 0 && o[0].kind == Oreg && o[0].cls == C16 && o[0].reg == 0){
+		put(&c, in->c >> 8);
+		put(&c, in->c);
+		commit(&c);
+		return;
+	}
+	if(n != 1 || o[0].kind != Omem){
+		bad();
+		return;
+	}
+	encode(&c, 0, 0, in->a, in->b, nil, &o[0]);
 	commit(&c);
 }
 
@@ -1187,6 +1229,8 @@ static Ins tab[] = {
 	{"dec", unary, 1, 1, 0, BWLQ},
 	{"test", test, 0, 0, 0, BWLQ},
 	{"xchg", xchg, 0, 0, 0, BWLQ},
+	{"xadd", xadd, 0x0fc0, 0, 0, BWLQ},
+	{"cmpxchg", xadd, 0x0fb0, 0, 0, BWLQ},
 	{"push", pushpop, 0x50, 0xff, 6, WQ},
 	{"pop", pushpop, 0x58, 0x8f, 0, WQ},
 	{"call", branch, 2, 0, 0, Q},
@@ -1208,6 +1252,15 @@ static Ins tab[] = {
 	{"cqto", bare, 0x4899, 2, 0, 0},
 	{"nop", bare, 0x90, 1, 0, 0},
 	{"hlt", bare, 0xf4, 1, 0, 0},
+	{"lock", bare, 0xf0, 1, 0, 0},	/* a prefix, on a line of its own: the next instruction's */
+	{"fnclex", bare, 0xdbe2, 2, 0, 0},
+	{"fnstsw", memonly, 0xdd, 7, 0xdfe0, 0},
+	{"fnstcw", memonly, 0xd9, 7, 0, 0},
+	{"fldcw", memonly, 0xd9, 5, 0, 0},
+	{"fnstenv", memonly, 0xd9, 6, 0, 0},
+	{"fldenv", memonly, 0xd9, 4, 0, 0},
+	{"stmxcsr", memonly, 0x0fae, 3, 0, 0},
+	{"ldmxcsr", memonly, 0x0fae, 2, 0, 0},
 	{"int3", bare, 0xcc, 1, 0, 0},
 	{"pause", bare, 0xf390, 2, 0, 0},
 	{"ud2", bare, 0x0f0b, 2, 0, 0},

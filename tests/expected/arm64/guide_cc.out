@@ -80,4 +80,17 @@ none
 yes
 % ./match '^o' hello
 no
+% echo 'int twice(int x) { return 2 * x; }' >twice.c
+% echo 'int half(int x) { return x / 2; }' >half.c
+% cproc -c twice.c half.c
+% ar rcs libsum.a twice.o half.o
+% ar t libsum.a
+twice.o
+half.o
+% echo '#include <stdio.h>' >sum.c
+% echo 'int twice(int); int half(int);' >>sum.c
+% echo 'int main(void) { printf("%d %d\n", twice(21), half(21)); return 0; }' >>sum.c
+% cproc -o sum sum.c libsum.a
+% ./sum
+42 10
 % exit

@@ -40,7 +40,7 @@ checkint(Isec *s, Rela *r, vlong v, int bits)
 	hi = ((vlong)1 << (bits-1)) - 1;
 	if(v >= lo && v <= hi)
 		return 1;
-	error("%s: relocation %ud out of range: %lld is not in [%lld, %lld]; references %s",
+	error("%s: relocation %u out of range: %lld is not in [%lld, %lld]; references %s",
 		where(s, r->off), r->type, v, lo, hi, s->obj->sym[r->sym]->name);
 	return 0;
 }
@@ -50,7 +50,7 @@ checkuint(Isec *s, Rela *r, u64 v, int bits)
 {
 	if(bits >= 64 || v <= ((u64)1 << bits) - 1)
 		return 1;
-	error("%s: relocation %ud out of range: %llud is not in [0, %llud]; references %s",
+	error("%s: relocation %u out of range: %llu is not in [0, %llu]; references %s",
 		where(s, r->off), r->type, (unsigned long long)v, (unsigned long long)(((u64)1 << bits) - 1),
 		s->obj->sym[r->sym]->name);
 	return 0;
@@ -65,7 +65,7 @@ checkintuint(Isec *s, Rela *r, u64 v, int bits)
 	sv = v;
 	if(sv >= -((vlong)1 << (bits-1)) && v <= ((u64)1 << bits) - 1)
 		return 1;
-	error("%s: relocation %ud out of range: %lld is not in [%lld, %llud]; references %s",
+	error("%s: relocation %u out of range: %lld is not in [%lld, %llu]; references %s",
 		where(s, r->off), r->type, sv, -((vlong)1 << (bits-1)), (unsigned long long)(((u64)1 << bits) - 1),
 		s->obj->sym[r->sym]->name);
 	return 0;
@@ -74,7 +74,7 @@ checkintuint(Isec *s, Rela *r, u64 v, int bits)
 void
 badrel(Isec *s, Rela *r)
 {
-	error("%s: a relocation of type %ud: not yet", where(s, r->off), r->type);
+	error("%s: a relocation of type %u: not yet", where(s, r->off), r->type);
 }
 
 static void

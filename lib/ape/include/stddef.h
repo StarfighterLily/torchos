@@ -15,12 +15,13 @@ typedef unsigned int	wchar_t;
 #else
 typedef int		wchar_t;
 #endif
+/* 16, as clang's: malloc's alignment, and cproc's long double is only 8 (float.h) */
 typedef struct {
-	long long	__ll;
+	_Alignas(16) long long	__ll;
 	long double	__ld;
 } max_align_t;
 
 #define NULL	((void*)0)
-#define offsetof(t, m)	__builtin_offsetof(t, m)
+#define offsetof(s, m)	__builtin_offsetof(s, m)	/* as u.h's, word for word: a program may have both */
 
 #endif

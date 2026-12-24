@@ -262,7 +262,16 @@ is musl's mathematics, the double and float functions of
 is
 .B double
 on x86-64 and binary128 on AArch64, where only the conversions are
-there.
+there; in a program
+.IR cproc (1)
+compiles it is
+.B double
+on both, and
+.I strtold
+is
+.IR strtod ,
+.I nexttoward
+.IR nextafter .
 .PP
 Time is UTC:
 .I localtime

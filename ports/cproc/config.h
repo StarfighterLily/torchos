@@ -27,6 +27,7 @@ static const char *const startfiles[]	= {STARTFILE};
 static const char *const endfiles[]	= {"--wrap=main", "-l", "ape", "-l", "m", "-l", "c"};
 static const char *const preprocesscmd[] = {
 	"cpp",
+	"-+",	/* // comments, which C99 has and Plan 9's cpp keeps for C++ */
 	"-I", "/sys/include/ape",
 
 	"-D", "__STDC__=1",
@@ -56,6 +57,7 @@ static const char *const preprocesscmd[] = {
 	"-D", "__SIZEOF_POINTER__=8",
 	"-D", "__SIZEOF_SIZE_T__=8",
 	"-D", "__SIZEOF_PTRDIFF_T__=8",
+	"-D", "__SIZEOF_LONG_DOUBLE__=8",	/* double: ports/cproc/torch.diff, D18 */
 };
 static const char *const codegencmd[]	= {"qbe"};
 static const char *const assemblecmd[]	= {"as"};

@@ -19,6 +19,7 @@ sys/
 tmp/
 x86_64/
 % ls /bin
+ar
 as
 ash
 awk

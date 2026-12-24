@@ -144,8 +144,17 @@ double	nearbyint(double);
 float	nearbyintf(float);
 double	nextafter(double, double);
 float	nextafterf(float, float);
+#if __SIZEOF_LONG_DOUBLE__ == 8
+/*
+ * cproc's long double is double (float.h), libm's is clang's: nexttoward
+ * is then nextafter, and nexttowardf, which has no double twin, is left
+ * out rather than given what it doesn't expect.
+ */
+double	nexttoward(double, long double) __asm__("nextafter");
+#else
 double	nexttoward(double, long double);
 float	nexttowardf(float, long double);
+#endif
 double	pow(double, double);
 float	powf(float, float);
 double	remainder(double, double);

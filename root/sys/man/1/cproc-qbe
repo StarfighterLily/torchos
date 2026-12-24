@@ -7,6 +7,8 @@ cproc-qbe \- the C compiler proper
 .B -t
 .I target
 ] [
+.B -s
+] [
 .B -E
 ] [
 .B -o
@@ -36,12 +38,37 @@ functions,
 .BR __builtin_alloca ,
 and
 .B a ?: b
-(the third_party/cproc/doc/extensions.md list). It hasn't
-statement expressions,
-.BR volatile 's
-meaning (it's accepted and ignored),
+(the third_party/cproc/doc/extensions.md list); and, Torch's additions,
+clang's floating-point builtins that
+.B math.h
+uses
+.RB ( __builtin_isnan ,
+.BR __builtin_fpclassify ,
+.B __builtin_isless
+and the rest, without raising an exception) and
+.BR __builtin_trap .
+A
+.B volatile
+object is kept in memory, read again after every call and never kept in a
+register, which is what
+.IR setjmp 's
+caller needs;
 .B long double
-of its own, atomic or complex types, or inline assembly.
+is
+.BR double ,
+since QBE has nothing wider (and
+.B __SIZEOF_LONG_DOUBLE__
+is 8, which ape's headers go by). A static function or object named as
+an AArch64 register is
+.RB ( x16 ,
+.BR d1 ,
+.BR sp )
+is given a name of its own,
+.BR .Lx16.1 ,
+as a block's static is, since an assembler reads
+.B "bl x16"
+as a branch to the register. It hasn't statement expressions, atomic
+or complex types, or inline assembly.
 .TP
 .BI -t " target"
 .B x86_64-sysv
@@ -52,6 +79,15 @@ or
 the sizes of the types and how a
 .I va_list
 is made.
+.TP
+.B -s
+The program is static, as every Torch program is, and
+.IR cproc (1)
+says so: no symbol is marked
+.B extern
+to QBE, which would reach it through a global offset table, as a
+position-independent program must. Without it the language written is
+upstream's, which cproc's own tests expect.
 .TP
 .B -E
 Writes the tokens as its own (unfinished) preprocessor leaves them, in
@@ -67,7 +103,9 @@ Writes there and not to the standard output.
 .EE
 .SH SOURCE
 .B third_party/cproc
-(the repository's d1c53dd), built unchanged on
+(the repository's d1c53dd), with Torch's changes,
+.BR ports/cproc/torch.diff ,
+built on
 .IR ape (2)
 .SH DIAGNOSTICS
 An error is a line with the file, line and column, and the exit status
@@ -77,4 +115,27 @@ is 1.
 .IR cpp (1),
 .IR qbe (1)
 .SH BUGS
-There's no linker on Torch yet to finish the job.
+The libraries in
+.BI / $objtype /lib
+are built by clang, whose
+.B long double
+is wider:
+.I strtold
+and
+.I nexttoward
+are made their
+.B double
+twins by ape's headers, and
+.I nexttowardf
+isn't declared, but
+.IR printf 's
+and
+.IR scanf 's
+.B %L
+read what a program cproc compiled doesn't pass. Print a
+.B long double
+as a
+.BR double .
+.br
+A volatile object read in a loop with no call in it may be read once.
+QBE has no volatile of its own.

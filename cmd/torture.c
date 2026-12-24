@@ -1909,7 +1909,7 @@ struct Smp {
 	volatile long n;
 	long	sem[2*Nwork];
 	volatile int stop;
-	volatile u64 page[512] __attribute__((aligned(4096)));
+	_Alignas(4096) volatile u64 page[512];
 };
 static Smp *sh;
 
@@ -1998,7 +1998,18 @@ passer(int i)
 	}
 }
 
-static volatile u64 cowpage[512] __attribute__((aligned(4096)));
+/*
+ * A page of the data segment is found in a buffer a page larger than it:
+ * QBE aligns data to 64 bytes at most, so _Alignas(4096) is clang's only (D18).
+ */
+static void*
+pagealign(char *buf)
+{
+	return (void*)(((uintptr)buf + 4095) & ~(uintptr)4095);
+}
+
+static char cowbuf[2*4096];
+static volatile u64 *cowpage;
 static volatile int cowstop;
 
 static volatile int cowlost;
@@ -2031,6 +2042,7 @@ cow(void)
 	u64 was[8];
 	int pid, bad1;
 
+	cowpage = pagealign(cowbuf);
 	cowstop = cowlost = 0;
 	for(int half = 0; half < 2; half++)
 		if(rfork(RFPROC|RFMEM|RFFDG) == 0)
@@ -2055,7 +2067,7 @@ cow(void)
 	expectn("and of what its writers wrote, lost", cowlost, 0);
 }
 
-static char sharedbuf[2][8192] __attribute__((aligned(4096)));
+static char sharedbuf[2*8192 + 4096];
 
 /*
  * Two processes sharing memory, each giving its part back and having a
@@ -2068,7 +2080,7 @@ contender(int i)
 	char name[16], want[16], *b;
 	int fd;
 
-	b = sharedbuf[i];
+	b = (char*)pagealign(sharedbuf) + i*8192;
 	snprint(name, sizeof name, "/env/smp%d", i);
 	for(int k = 0; k < 200; k++){
 		snprint(want, sizeof want, "%d", i*1000 + k);

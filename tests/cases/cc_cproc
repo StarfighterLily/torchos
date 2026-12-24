@@ -1,0 +1,61 @@
+# cc_cproc: what Torch's changes to cproc (ports/cproc/torch.diff, D18) make of C, compiled and run on Torch: a
+# volatile object kept in memory across longjmp (QBE would otherwise keep it in a register, which longjmp puts back:
+# the loop would never end), and the store the change emits for it; volatile stores through a pointer; clang's
+# floating-point builtins, which ape's math.h uses, on every kind of double and float; long double as double, and
+# strtold and nexttoward made their double twins by ape's headers (the libraries' long double is clang's: printf's %L
+# would read what cproc doesn't pass, so the case prints a double); and __builtin_trap, QBE's hlt (ud2 on x86-64,
+# brk on AArch64: tests/expected/arm64); and a static function and object named as AArch64 registers are, renamed as
+# a block's static is, or the assembler would take bl x16 for a branch to the register; and no symbol extern to QBE
+# (cproc-qbe -s, which the driver gives), so none is reached through a GOT, as upstream's cproc-qbe would.
+cmdline: root=rom nonet
+timeout: 120
+---
+cd /tmp
+echo '#include <float.h>' >t.c
+echo '#include <math.h>' >>t.c
+echo '#include <setjmp.h>' >>t.c
+echo '#include <stdio.h>' >>t.c
+echo '#include <stdlib.h>' >>t.c
+echo 'static jmp_buf j;' >>t.c
+echo 'static void jump(int n) { longjmp(j, n); }' >>t.c
+echo 'static const char *names[] = {[FP_NAN] = "nan", [FP_INFINITE] = "infinite", [FP_ZERO] = "zero", [FP_SUBNORMAL] = "subnormal", [FP_NORMAL] = "normal"};' >>t.c
+echo 'static void show(const char *s, double d, float f) {' >>t.c
+echo '	printf("%-10s %-9s %d%d%d%d%d  ", s, names[fpclassify(d)], !!isnan(d), !!isinf(d), !!isfinite(d), !!isnormal(d), !!signbit(d));' >>t.c
+echo '	printf("%-9s %d%d%d%d%d\n", names[fpclassify(f)], !!isnan(f), !!isinf(f), !!isfinite(f), !!isnormal(f), !!signbit(f));' >>t.c
+echo '}' >>t.c
+echo 'int main(int argc, char **argv) {' >>t.c
+echo '	volatile int n = 0;' >>t.c
+echo '	char buf[4] = "abc";' >>t.c
+echo '	volatile char *p = buf;' >>t.c
+echo '	double v[] = {0.0, -0.0, 1.0, -2.5, DBL_MIN / 2, DBL_MAX, INFINITY, -INFINITY, NAN};' >>t.c
+echo '	const char *s[] = {"0", "-0", "1", "-2.5", "DBL_MIN/2", "DBL_MAX", "inf", "-inf", "nan"};' >>t.c
+echo '	if(argc > 1) __builtin_trap();' >>t.c
+echo '	if(setjmp(j) < 3) { n++; jump(n); }' >>t.c
+echo '	printf("after setjmp: n %d\n", n);' >>t.c
+echo '	p[1] = 120; p[2] = p[1];' >>t.c
+echo '	printf("volatile stores: %s\n", buf);' >>t.c
+echo '	printf("%-10s %-9s %-5s  %-9s %s\n", "", "double", "nifns", "float", "nifns");' >>t.c
+echo '	for(int i = 0; i < 9; i++) show(s[i], v[i], v[i]);' >>t.c
+echo '	printf("isgreater(nan, 1) %d isless(1, 2) %d isgreaterequal(2, 2) %d islessequal(3, 2) %d\n", isgreater(NAN, 1.0), isless(1.0, 2.0), isgreaterequal(2.0, 2.0), islessequal(3.0, 2.0));' >>t.c
+echo '	printf("islessgreater(1, 1) %d (1, 2) %d (1, nan) %d isunordered(nan, 1) %d (1, 2) %d\n", islessgreater(1.0, 1.0), islessgreater(1.0, 2.0), islessgreater(1.0, NAN), isunordered(NAN, 1.0), isunordered(1.0, 2.0));' >>t.c
+echo '	printf("HUGE_VAL %g HUGE_VALF %g HUGE_VALL %g\n", HUGE_VAL, HUGE_VALF, (double)HUGE_VALL);' >>t.c
+echo '	long double x = strtold("2.5", 0) * 3;' >>t.c
+echo '	printf("long double: %d bytes, %d bits of mantissa, %g, LDBL_MAX %g\n", (int)sizeof x, LDBL_MANT_DIG, (double)x, (double)LDBL_MAX);' >>t.c
+echo '	printf("nexttoward(1, 2) - 1 %g\n", nexttoward(1.0, 2.0L) - 1);' >>t.c
+echo '	return 0;' >>t.c
+echo '}' >>t.c
+cproc -o t t.c; echo $status
+./t; echo $status
+./t trap; echo $status
+echo 'int f(void) { volatile int x = 1; return x; }' >v.c
+cproc -emit-qbe -o - v.c
+echo 'static int x16(void) { return 16; }' >r.c
+echo 'static int sp = 2;' >>r.c
+echo 'int main(void) { return x16() + sp; }' >>r.c
+cproc -emit-qbe -o - r.c
+cproc -o r r.c; ./r; echo $status
+echo 'extern char end[];' >g.c
+echo 'char *top(void) { return end + 4095; }' >>g.c
+cproc -emit-qbe -o - g.c
+cproc-qbe g.c | awk '/extern/ { print "upstream: " $0 }'
+exit

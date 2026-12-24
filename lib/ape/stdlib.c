@@ -173,11 +173,14 @@ strtof(const char *s, char **end)
 	return strtod(s, end);
 }
 
+/* cproc's long double is double, and stdlib.h makes its strtold strtod itself */
+#if __SIZEOF_LONG_DOUBLE__ != 8
 long double
 strtold(const char *s, char **end)
 {
 	return strtod(s, end);
 }
+#endif
 
 void*
 calloc(size_t n, size_t size)

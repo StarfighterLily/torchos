@@ -1,0 +1,51 @@
+.TH AR 1
+.SH NAME
+ar \- make a library of objects
+.SH SYNOPSIS
+.B ar rcs
+.I archive
+.I file ...
+.br
+.B ar t
+.I archive
+.SH DESCRIPTION
+.I Ar rcs
+makes a library, an archive that
+.IR ld (1)
+reads with
+.B -l
+or by its name, of the files in the order given. The archive is made
+afresh: one that was there is replaced whole, so a member taken from the
+list doesn't linger in it. It's the same, byte for byte, as LLVM's
+.B llvm-ar rcs
+makes of the same files, which is how the host's build makes Torch's
+libraries: GNU's format, with every date, owner and group 0 and every
+mode 644, so the same files make the same bytes; a symbol table first,
+of each member's defined global symbols, for
+.I ld
+to find a member by; and the names of 16 bytes or more in a table of
+their own. A file that isn't an ELF object is a member with no symbols.
+.PP
+.I Ar t
+lists an archive's members, one name to a line.
+.SH EXAMPLES
+.EX
+% cproc -c a.c b.c
+% ar rcs libab.a a.o b.o
+% ar t libab.a
+a.o
+b.o
+% cproc -o prog main.c libab.a
+.EE
+.SH SOURCE
+.B cmd/ar.c
+.SH SEE ALSO
+.IR ld (1),
+.IR cproc (1)
+.SH BUGS
+Only
+.B rcs
+and
+.BR t :
+no members replaced or taken out of an archive that's there, and none
+extracted.

@@ -1,0 +1,16 @@
+Torch arm64
+Torch: light it and see.
+% while(! test -e /n/host/cc/stamp) sleep 0.1
+% . /n/host/cc/build
+differs: lib/libm.a
+  differs: obj/lib/m/math/ilogb.o
+  differs: obj/lib/m/math/ilogbf.o
+  differs: obj/lib/m/math/j0.o
+  differs: obj/lib/m/math/j0f.o
+  differs: obj/lib/m/math/j1.o
+  differs: obj/lib/m/math/j1f.o
+  differs: obj/lib/m/math/jn.o
+  differs: obj/lib/m/math/jnf.o
+  differs: obj/lib/m/math/tgamma.o
+14 libraries and 103 programs compared with the host build
+% exit

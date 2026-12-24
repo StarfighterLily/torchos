@@ -99,7 +99,7 @@ C; then what native Torch adds. Each has a manual page (`man 1 name`).
 | Machines | `pair`, `import`, `export`, `carry`, `seal`, `tinderbox` |
 | Screen | `lantern`, `play`, `screenshot` (writes the framebuffer as PNG, or a window of it), `img` (shows an image in a window), `clock` |
 | Devices | `usb/start` and the USB class drivers (`usb/kb`, `usb/mouse`, `usb/disk`, `usb/ether`, `usb/hub`), `usb/probe` (what's plugged in), `pci`, `cpuinfo`, `power` |
-| Programming | `cproc` (C: its passes `cpp`, `cproc-qbe`, `qbe`, D18), `as`, `ld`, `lua`; `lisp` (from Flare), `man`, and later `ec` (Ember) (N14) |
+| Programming | `cproc` (C: its passes `cpp`, `cproc-qbe`, `qbe`, D18), `as`, `ld`, `ar`, `lua`; `lisp` (from Flare), `man`, and later `ec` (Ember) (N14) |
 | System | `init`, `login`, `rc`, `inst`, `sysinfo` |
 | Tests | `torture` (every limit, every table, a system-call fuzzer: Flare's, extended), `tcptest`, `nettest`, `wintest` (what a program in a window can do, and how fast), `fstest`, `replay` (the ctl replay test), and the per-call checkers (`calls`, `fcalls`, `mcalls`, `heap`, `notes`) as on Flare; `keys` (raw keys, as hex) |
 
@@ -154,7 +154,8 @@ Each lives in `third_party/` with its version and licence, and builds against `a
 A port is built against `lib/ape/include` instead of libc's headers, and linked with `libape`, `libm` and `libc`, the
 linker's `--wrap=main` putting ape's `main` before the port's: it makes `environ` from `/env`, and `exit` runs
 `atexit`'s functions, flushes the streams and `exits` with the number as the string (nil for 0). A port's code is
-unchanged; what doesn't fit is a flag in the Makefile (Lua's `-DLUA_USE_POSIX`), not an edit.
+unchanged; what doesn't fit is a flag in the Makefile (Lua's `-DLUA_USE_POSIX`), not an edit (but for cproc's, D18:
+`ports/cproc/torch.diff`).
 
 The names POSIX gives another meaning than libc's (`open`, `read`, `write`, `close`, `dup`, `stat`, `sleep`, `wait`,
 `fork`, `remove`, `getenv`, `strtol`...) are ape's under symbols of their own (`_ape_open`, by an asm label in the
@@ -185,10 +186,12 @@ the PC. Native Torch aims higher, last (roadmap N14):
    and AArch64), ported through `ape`, and Plan 9's `cpp`, since cproc's own preprocessor isn't finished. Built:
    the three passes, `cpp`, `cproc-qbe` and `qbe`, each run by hand; the last two write the same, byte for byte, as
    the host's builds of the same sources (QBE's with Torch's `qsort`, whose ties decide what it spills), and QBE's
-   and cproc's own test suites pass on Torch (`cc_suites`).
+   and cproc's own test suites pass on Torch (`cc_suites`). cproc has Torch's changes (`ports/cproc/torch.diff`,
+   D18): `long double` as `double`, `volatile` kept in memory, and clang's floating-point builtins, so that all of
+   the userland, its ports too, compiles with it (`cc_cproc`).
    cproc's driver, `cproc`, runs them for a C file as far as assembly (`-S`), with the headers in `/sys/include` and
    ape's in `/sys/include/ape` (D18). QBE writes assembly, so Torch also needs:
-2. **`as` and `ld`**: an assembler for the subset of GNU syntax QBE and Torch's own assembly use, and a static ELF
+2. **`as`, `ld` and `ar`**: an assembler for the subset of GNU syntax QBE and Torch's own assembly use, and a static ELF
    linker. Torch on Flare's `as` is the model: two passes, streaming, the same bytes as the host's tools (checked byte
    for byte, as M9 checked `as` against `flare -o`). `as` (D18) is one program for both machines (`-t x86_64` or
    `-t arm64`, `$objtype`'s by default) and writes ELF relocatable objects the same, byte for byte, as LLVM's
@@ -208,13 +211,22 @@ the PC. Native Torch aims higher, last (roadmap N14):
    Built: x86-64 and AArch64, checked against lld for every program the build links and cases of what none of them
    has (`tools/ldcheck.py`), and on Torch (`ld_link`); `cproc -o` makes a program with it, from
    `/$objtype/lib`'s `start.o` and libraries.
+   `ar` (D18) makes the archive `llvm-ar rcs` makes of the same objects, byte for byte (its GNU symbol table, its
+   long names, its dates and owners zero), and `ar t` lists one; checked for every library the build makes
+   (`tools/ldcheck.py`).
 3. **`ec`, the Ember compiler**: Ember's front end (types, structs by value, bit-fields, `naked`, `asm`, the
    preprocessor, as [ember.md](../original%20docs/ember.md) describes) rewritten in C and emitting QBE's
    intermediate language. Native Ember drops Flare's 16-bit `int` and 32-bit `long`: `int` is 32 bits, `long` 64,
    pointers 64, as C on the same targets. Ember becomes the language of Torch's own new programs; the system can be
    moved to it piece by piece, or stay in C, as the owner prefers.
 4. **The proof**: Torch's userland rebuilt on Torch, byte for byte the same as the host's build of it (with the same
-   compiler), and then Torch's kernel.
+   compiler), and then Torch's kernel. Built, for the userland (D18, `cc_rebuild`): `tools/ccbuild.py` builds it on
+   the host with cproc's passes, LLVM's assembler, `llvm-ar` and `ld.lld`, and writes an rc script of the same
+   build, which Torch runs with its own `cpp`, `cproc-qbe`, `qbe`, `as`, `ar` and `ld` (771 objects, 14 libraries,
+   103 programs, in 11 minutes on QEMU's four x86-64 CPUs) and compares: on x86-64 every library and program is the
+   host's; on AArch64 all but libm, nine of whose objects hold a NaN QBE folded from `0/0.0f` with the CPU it ran
+   on, positive on AArch64 and negative on the host's x86-64. On the host, Torch's `as`, `ar` and `ld` make what
+   LLVM's do of the whole build, both machines (`ccbuild.py --check`, in `hosttest`). Not yet: the kernel.
 
 ## Manual
 

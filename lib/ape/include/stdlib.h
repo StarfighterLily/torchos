@@ -41,7 +41,11 @@ long	atol(const char*);
 long long	atoll(const char*);
 double	strtod(const char*, char**);
 float	strtof(const char*, char**);
+#if __SIZEOF_LONG_DOUBLE__ == 8
+long double	strtold(const char*, char**) __asm__("strtod");	/* cproc's long double is double (float.h) */
+#else
 long double	strtold(const char*, char**);
+#endif
 long	strtol(const char*, char**, int) __asm__("_ape_strtol");
 long long	strtoll(const char*, char**, int);
 unsigned long	strtoul(const char*, char**, int);

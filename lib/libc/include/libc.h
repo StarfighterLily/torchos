@@ -292,10 +292,12 @@ long	time(long*);	/* seconds since 1970 */
  * Options, Plan 9's way: ARGBEGIN{ case 'x': ... default: usage(); }ARGEND
  * leaves argc and argv at the first argument that isn't an option. ARGF()
  * is an option's argument (nil if there isn't one), EARGF(x) the same,
- * doing x when there isn't; ARGC() the option letter.
+ * doing x when there isn't; ARGC() the option letter. _argt starts as
+ * nil: ARGEND's USED reads it, and QBE refuses to read what nothing
+ * stored (cproc, D18).
  */
 #define ARGBEGIN	for(argv++, argc--; argv[0] != nil && argv[0][0] == '-' && argv[0][1] != 0; argc--, argv++){ \
-				char *_args, *_argt; \
+				char *_args, *_argt = nil; \
 				int _argc; \
 				_args = &argv[0][1]; \
 				if(_args[0] == '-' && _args[1] == 0){ \

@@ -173,6 +173,21 @@ fprint(int fd, const char *fmt, ...)
 	return n;
 }
 
+int
+print(const char *fmt, ...)
+{
+	va_list a;
+	char *s;
+	int n;
+
+	va_start(a, fmt);
+	s = vsmprint(fmt, a);
+	va_end(a);
+	n = write(1, s, strlen(s));
+	free(s);
+	return n;
+}
+
 void
 sysfatal(const char *fmt, ...)
 {

@@ -1,14 +1,16 @@
 #!/usr/bin/env python3
 """ldcheck.py: ld (cmd/ld, built for the host with the sanitizers) against lld, for tools/hosttest.py.
 
-    python tools/ldcheck.py --ld build/hearth/ld.exe [--make mingw32-make] [--machine M] [--keep DIR] [--only NAME|cases]
+    python tools/ldcheck.py --ld build/hearth/ld.exe [--ar build/hearth/ar.exe] [--make mingw32-make] [--machine M] [--keep DIR] [--only NAME|cases]
     python tools/ldcheck.py --share build/x86_64/ldshare --machine x86_64
 
 What ld makes of a program's objects and archives must be what ld.lld makes
 of them with lib/libc/MACHINE/user.ld and --gc-sections, byte for byte
 (design.md D18): the whole executable, its headers, its sections with their
 merged strings and settled relocations, DWARF's sections with their
-tombstones, and its symbol table. The programs are every one the build
+tombstones, and its symbol table. With --ar, every library the
+build makes (llvm-ar rcs, by tools/mkar.py) is made again by Torch's ar
+(cmd/ar.c) and must be the same bytes too. The programs are every one the build
 links for each machine, x86-64 and AArch64, from the same inputs the
 build gives lld (its link lines, as `make -n -B` prints them): /bin's
 programs, the ports (lua, awk, qbe, cproc, cpp) with --wrap=main, and the
@@ -47,19 +49,50 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TARGET = {"x86_64": "x86_64-unknown-none-elf", "arm64": "aarch64-unknown-none-elf"}
 
 
+MADE = {}
+
+
+def makelines(make, machine):
+    """The build's commands for a machine, as make -n -B prints them (once)."""
+    if machine not in MADE:
+        env = {k: v for k, v in os.environ.items() if k not in ("MAKEFLAGS", "MAKELEVEL", "MFLAGS", "MAKEOVERRIDES")}
+        out = subprocess.run([make, "-n", "-B", "--no-print-directory", "ARCH=" + machine,
+                              "build/%s/root.tar" % machine], cwd=ROOT, env=env, capture_output=True, text=True)
+        MADE[machine] = (out.stdout.splitlines(), out.stderr)
+    return MADE[machine]
+
+
 def linklines(make, machine):
     """The build's lld lines for a machine's programs."""
-    env = {k: v for k, v in os.environ.items() if k not in ("MAKEFLAGS", "MAKELEVEL", "MFLAGS", "MAKEOVERRIDES")}
-    out = subprocess.run([make, "-n", "-B", "--no-print-directory", "ARCH=" + machine,
-                          "build/%s/root.tar" % machine], cwd=ROOT, env=env, capture_output=True, text=True)
+    out, err = makelines(make, machine)
     lines = []
-    for line in out.stdout.splitlines():
+    for line in out:
         w = line.split()
         if w and w[0].endswith("ld.lld") and "lib/libc/%s/user.ld" % machine in w:
             lines.append(w)
     if not lines:
-        sys.exit("ldcheck: no link lines from make -n: %s" % out.stderr[-2000:])
+        sys.exit("ldcheck: no link lines from make -n: %s" % err[-2000:])
     return lines
+
+
+def archives(ar, make, machine, tmp):
+    """Every library the build makes (tools/mkar.py's llvm-ar rcs), made again by Torch's ar: the same bytes."""
+    same, n, bad = 0, 0, []
+    for line in makelines(make, machine)[0]:
+        w = line.split()
+        if len(w) < 5 or not w[1].endswith("mkar.py"):
+            continue
+        n += 1
+        out, objs = w[3], w[4:]
+        mine = os.path.join(tmp, "ar-" + os.path.basename(out))
+        r = run([ar, "rcs", mine] + objs)
+        if r.returncode != 0:
+            bad.append("%s: ar %s: %s" % (machine, os.path.basename(out), r.stderr[-1000:]))
+        elif open(mine, "rb").read() != open(os.path.join(ROOT, out), "rb").read():
+            bad.append("%s: ar's %s isn't llvm-ar's" % (machine, os.path.basename(out)))
+        else:
+            same += 1
+    return same, n, bad
 
 
 def torchargs(words):
@@ -299,8 +332,9 @@ def cases(lld, ld, cc, ar, machine, tmp):
     return same, len(table), bad
 
 
-def check(ld, cc, env, keep=None, machines=("x86_64", "arm64"), only=None, make="mingw32-make"):
-    """For hosttest.py too: a machine not built (no build/MACHINE/root.tar) is said to be, not checked."""
+def check(ld, cc, env, keep=None, machines=("x86_64", "arm64"), only=None, make="mingw32-make", arexe=None):
+    """For hosttest.py too: a machine not built (no build/MACHINE/root.tar) is said to be, not checked.
+    arexe, Torch's ar built for the host, makes the build's libraries again, to be llvm-ar's."""
     global ENV
     ENV = env
     ar = os.path.join(os.path.dirname(cc), "llvm-ar" + (".exe" if os.name == "nt" else ""))
@@ -320,6 +354,10 @@ def check(ld, cc, env, keep=None, machines=("x86_64", "arm64"), only=None, make=
                 s, n, b = programs(lld, os.path.abspath(ld), make, m, sub, only)
                 bad += b
                 report.append("%s: %d of %d programs the same" % (m, s, n))
+            if not only and arexe:
+                s, n, b = archives(os.path.abspath(arexe), make, m, sub)
+                bad += b
+                report.append("%s: %d of %d libraries ar made as llvm-ar" % (m, s, n))
             if (not only or only == "cases") and cc:
                 s, n, b = cases(lld, os.path.abspath(ld), cc, ar, m, sub)
                 bad += b
@@ -390,6 +428,7 @@ def share(make, machine, out):
 def main():
     a = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     a.add_argument("--ld")
+    a.add_argument("--ar", help="Torch's ar built for the host: the build's libraries made again (cmd/ar.c)")
     a.add_argument("--share", help="make ld_link's share here instead (with --machine)")
     a.add_argument("--make", default="mingw32-make")
     a.add_argument("--cc", default=None, help="the clang to assemble the cases (LLVM-MinGW's, as hosttest.py's)")
@@ -409,7 +448,7 @@ def main():
     cc = args.cc or hosttest.defaulthostcc()
     env = dict(os.environ, PATH=hosttest.runtimepath(cc))
     bad, last = check(args.ld, cc, env, args.keep, (args.machine,) if args.machine else ("x86_64", "arm64"),
-                      args.only, args.make)
+                      args.only, args.make, args.ar)
     for b in bad:
         print(b[:1500])
     print(last)

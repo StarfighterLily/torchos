@@ -1,0 +1,22 @@
+# cc_rebuild: N14's proof. Torch's userland, its libraries and programs, built again on Torch by its own cpp,
+# cproc-qbe, qbe, as, ar and ld from the sources the host's build compiles, with the same options, and each
+# library and program compared with what the host made of the same sources with the same compiler's passes built
+# for the host (tools/ccbuild.py: clang's assembler, llvm-ar and lld there, which Torch's as, ar and ld are the same
+# bytes as). The build is an rc script ccbuild.py writes from the host's Makefile; only what differs is named (and
+# then the objects it's made of that do), and what fails to compile or link. On x86-64 nothing differs. On AArch64
+# nine of libm's objects do, and so libm.a: musl raises the invalid exception with 0/0.0f, which QBE folds into a
+# constant with the CPU it runs on, the host's x86-64 making the NaN 0xffc00000 where Torch's AArch64 makes
+# 0x7fc00000 (tests/expected/arm64; no program links them). A cross build matches a native one there only if QBE's
+# folding is made the same everywhere, which would be a change to QBE (docs/log.md, 2026-12-24).
+cmdline: root=rom devhost=10.0.2.2!{9p} notime
+vm: qemu
+net: virtio
+peer: 9p
+share@x86_64: build/x86_64/ccshare
+share@arm64: build/arm64/ccshare
+qemu: -m 2G -smp 4
+timeout: 3600
+---
+while(! test -e /n/host/cc/stamp) sleep 0.1
+. /n/host/cc/build
+exit

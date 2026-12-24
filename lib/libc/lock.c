@@ -5,26 +5,9 @@
  * lock.c: Lock, for processes sharing memory (rfork's RFMEM), Plan 9's
  * newer kind. key counts the holder and those waiting; one that finds it
  * taken waits on the semaphore sem, which unlock gives one to when anyone
- * is waiting. Uncontended, neither costs a system call.
+ * is waiting. Uncontended, neither costs a system call. ainc, adec and cas
+ * are each machine's atom.S.
  */
-
-long
-ainc(long *p)
-{
-	return __atomic_add_fetch(p, 1, __ATOMIC_ACQ_REL);
-}
-
-long
-adec(long *p)
-{
-	return __atomic_sub_fetch(p, 1, __ATOMIC_ACQ_REL);
-}
-
-int
-cas(long *p, long old, long new)
-{
-	return __atomic_compare_exchange_n(p, &old, new, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE);
-}
 
 void
 lock(Lock *l)

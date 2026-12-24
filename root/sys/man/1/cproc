@@ -236,7 +236,7 @@ Torch's
 and the libraries
 .SH SOURCE
 .B third_party/cproc/driver.c
-(the repository's d1c53dd), built unchanged on
+(the repository's d1c53dd), built on
 .IR ape (2),
 and
 .BR ports/cproc/config.h ,

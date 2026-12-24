@@ -148,7 +148,12 @@ cproc/    cproc, by Michael Forney, its Git repository
           it but for .builds/ and .gitignore, and with the two links in
           test/ (varargs+aarch64.c and varargs+riscv64.c, to
           varargs+x86_64-sysv.c) made copies. ISC (cproc/LICENSE).
-          /bin/cproc-qbe (D18), the compiler proper, built unchanged on ape.
+          /bin/cproc-qbe (D18), the compiler proper, built on ape from a
+          copy with Torch's changes applied (ports/cproc/torch.diff, by
+          tools/patch.py into build/src/cproc): long double as double,
+          volatile, clang's floating-point builtins, -s (no GOT), statics
+          named as registers. This tree is as
+          upstream has it.
 
 cpp/      Plan 9's cpp, by Dennis Ritchie: sys/src/cmd/cpp of the Plan 9
           Foundation's release (https://github.com/plan9foundation/plan9;

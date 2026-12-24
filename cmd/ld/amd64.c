@@ -98,7 +98,7 @@ relocabs(Isec *s, Rela *r, uchar *p, u64 v, int tomb)
 		put32(p, v);
 		break;
 	default:
-		error("%s: a relocation of type %ud in a section that isn't loaded: not yet", where(s, r->off), r->type);
+		error("%s: a relocation of type %u in a section that isn't loaded: not yet", where(s, r->off), r->type);
 	}
 }
 

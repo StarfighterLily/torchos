@@ -1,6 +1,6 @@
 # guide_cc: the user's guide's C on Torch (docs/userguide/users guide.md, section 16): the compiler's three passes in
 # a pipe, cpp's output, QBE's language, the assembly; what an error looks like; cproc, the driver that runs them;
-# and programs it makes, C's and Torch's own, linked by ld, and one with another library. The guide quotes this transcript;
+# and programs it makes, C's and Torch's own, linked by ld, one with another library, and a library made by ar. The guide quotes this transcript;
 # tools/guidecheck.py checks that it still does. Change the guide with it.
 cmdline: root=rom nonet
 ---
@@ -31,4 +31,14 @@ echo 'void main(int argc, char **argv) { USED(argc); print("%s\n", regexec(regco
 cproc -o match match.c -l regexp
 ./match 'h.*o' hello
 ./match '^o' hello
+echo 'int twice(int x) { return 2 * x; }' >twice.c
+echo 'int half(int x) { return x / 2; }' >half.c
+cproc -c twice.c half.c
+ar rcs libsum.a twice.o half.o
+ar t libsum.a
+echo '#include <stdio.h>' >sum.c
+echo 'int twice(int); int half(int);' >>sum.c
+echo 'int main(void) { printf("%d %d\n", twice(21), half(21)); return 0; }' >>sum.c
+cproc -o sum sum.c libsum.a
+./sum
 exit

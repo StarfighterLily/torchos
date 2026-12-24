@@ -295,7 +295,7 @@ sysstat(long *nfree, long *limit, long *comm)
 }
 
 /* three pages, written by the parent and children after rfork has shared them */
-static char cow[3*4096] __attribute__((aligned(4096)));
+static _Alignas(4096) char cow[3*4096];
 
 /* n children, each writing on all of cow and some stack; then free pages and commit */
 static void

@@ -265,7 +265,7 @@ The ones you'll use, by what they're for:
 | Your machines | `pair`, `import`, `export`, `carry`, `seal`, `tinderbox` |
 | Screen and sound | `lantern` (windows), `window`, `bar`, `tile`, `clock`, `img`, `screenshot`, `play` |
 | The machine | `pci`, `power`, `usb/probe` |
-| C (section 16) | `cproc`, which runs the compiler's passes `cpp`, `cproc-qbe` and `qbe`, then `as`, the assembler, and `ld`, the linker |
+| C (section 16) | `cproc`, which runs the compiler's passes `cpp`, `cproc-qbe` and `qbe`, then `as`, the assembler, and `ld`, the linker; `ar` makes a library |
 
 The rest are started by the system (`init`, `cs`, `dns`, `timesync`, the `usb/` drivers) or are there for the tests
 (`calls`, `fcalls`, `mcalls`, `count`, `fault`, `heap`, `notes`, `threads`, `spin`, `torture`, `replay`, `keys`,
@@ -1836,6 +1836,10 @@ Its headers are in `/sys/include`: Torch's own, `u.h` and `libc.h` and the libra
 C's and POSIX's (`stdio.h`, `string.h`, `stdint.h`...), which it looks in first, so a program written for another
 system's C compiles as it is. `cproc -v` shows each pass it runs. cproc(1) says the rest.
 
+The C is C11's and most of C23's, without inline assembly, atomic or complex types. `long double` is `double`,
+since QBE has nothing wider; the libraries in `/$objtype/lib` were compiled by clang, whose is wider, so print a
+`long double` as a `double` (`printf("%g", (double)x)`), not with `%Lg`. cproc-qbe(1) has the details.
+
 `cproc -c` goes one step further, to an object file, `twice.o`: it runs `as`, Torch's assembler, on what `qbe`
 wrote. `as` can be run by itself too, on a file or, given `-`, on what's piped to it:
 
@@ -1909,12 +1913,36 @@ program is made. `ld` can be run by itself too (`cproc -v` shows how cproc runs 
 program, byte for byte, as LLVM's linker does of the same objects. `cproc -s` (or `ld -s`) leaves out the symbol
 table, and the debugging information of objects that have some. ld(1) says the rest.
 
+A library of your own is an archive of objects, made by `ar rcs` (`ar t` lists one) and named to `cproc` or `ld`
+like any other file; the linker takes from it only the objects something wants. ar(1) has the rest.
+
+<!-- transcript: guide_cc -->
+```
+% echo 'int twice(int x) { return 2 * x; }' >twice.c
+% echo 'int half(int x) { return x / 2; }' >half.c
+% cproc -c twice.c half.c
+% ar rcs libsum.a twice.o half.o
+% ar t libsum.a
+twice.o
+half.o
+% echo '#include <stdio.h>' >sum.c
+% echo 'int twice(int); int half(int);' >>sum.c
+% echo 'int main(void) { printf("%d %d\n", twice(21), half(21)); return 0; }' >>sum.c
+% cproc -o sum sum.c libsum.a
+% ./sum
+42 10
+```
+
 > **From Linux**: there are no shared libraries, so every program is static and `-l` takes a library's archive;
 > there's no `-lm` to remember, since `cproc` always links libm (and ape and libc). A missing library is said when
 > linking, not when compiling: `-l` is the linker's.
 
-What isn't there yet is Ember, the language Torch on Flare was written in, and building Torch itself on Torch (a
-`make` for its source). Meanwhile:
+Torch's own programs and libraries can be compiled on Torch with these tools: a test (`cc_rebuild`) builds all of
+them again from their source, with a script the host writes from its build, and each comes out the same, byte for
+byte, as the host's build of it with the same compiler (on an AArch64 machine, all but nine of libm's objects, where
+a NaN QBE works out while compiling comes out positive, as AArch64 makes it, and the host's x86-64 makes it
+negative). What isn't there yet is Ember, the language Torch on Flare
+was written in, a `make` to build Torch's source on Torch by itself, and its kernel. Meanwhile:
 
 **On Torch**, write scripts in rc (section 5), awk or Lua (section 6), or C as above. Lua is a complete language,
 with files (`io.open`), other programs (`io.popen`, `os.execute`) and its whole standard library.

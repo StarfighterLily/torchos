@@ -413,6 +413,7 @@ operand(char *s, Opd *o)
 	memset(o, 0, sizeof *o);
 	o->idx = -1;
 	o->ext = -1;
+	o->text = s;	/* a register's too: adr's label may be named as one is */
 	if(*s == '[')
 		return memop(s, o);
 	if(regname(s, &o->cls, &o->reg)){
@@ -1397,6 +1398,9 @@ adr(Ins *in, Opd *o, int n)
 		bad();
 		return;
 	}
+	/* a label named as a register is (musl's B1) is the label: LLVM's adr and adrp look for one first */
+	if(o[1].kind == Oreg)
+		o[1].kind = Oimm;
 	if(!value(&o[1], &e))
 		return;
 	if(in->b == Kadr21 ? e.spec != Snone : (e.spec != Snone && e.spec != Sgot && e.spec != Sgottprel)){
@@ -2349,7 +2353,12 @@ ins(char *name, char *args)
 			return;
 	}
 	in = find(buf);
+	/*
+	 * $x before the symbols the instruction names, which its handler makes:
+	 * LLVM's is made first, so a section's first instruction's label is after it
+	 */
 	if(in != nil){
+		mapsym(Mcode);
 		in->f(in, o, n);
 		return;
 	}
@@ -2361,6 +2370,7 @@ ins(char *name, char *args)
 		error("%s: not an instruction this knows", name);
 		return;
 	}
+	mapsym(Mcode);
 	bcond(c, o, n);
 }
 

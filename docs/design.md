@@ -226,7 +226,7 @@ Intel Ethernet, HDA, its own firmware), so every milestone that touches hardware
 hardware ([build.md](build.md)).
 
 **D17. Ports go through `ape`; numbers come from musl and David Gay.** Programs written elsewhere (awk, Lua, and
-cproc and QBE in N14) are built unchanged against `ape`, a POSIX subset over libc ([userland.md](userland.md),
+cproc and QBE in N14) are built unchanged (cproc but for D18's changes) against `ape`, a POSIX subset over libc ([userland.md](userland.md),
 "Libraries"), rather than libc being made POSIX. Its headers give each name whose meaning differs from libc's
 (`open`, `stat`, `dup`, `wait`, `sleep`, `gmtime`), and each call that can fail, since POSIX's set `errno` where
 libc's leave only the error string (`read`, `close`, `remove`), another symbol by an asm label, so a port's `open` is
@@ -241,7 +241,7 @@ and code of our own.
 **D18. Torch's C compiler is cproc, QBE and Plan 9's cpp.** N14's compiler is three programs, as C compilers were
 before they were one: `cpp`, the preprocessor; `cproc-qbe`, cproc's compiler proper (C11 and some of C23, ISC),
 which writes QBE's intermediate language; and `qbe` (QBE 1.3, MIT), which writes assembly for x86-64 and AArch64
-alike (`-t`). cproc's driver runs them. cproc and QBE are built unchanged on `ape` (D17). cproc has no preprocessor
+alike (`-t`). cproc's driver runs them. QBE is built unchanged on `ape` (D17), cproc with Torch's changes (`ports/cproc/torch.diff`, below). cproc has no preprocessor
 of its own that works (its `pp.c` stops at `#include` and `#if`), and its README asks for the system's, so Torch's is
 Plan 9's: Dennis Ritchie's `cpp`, under the Plan 9 Foundation's MIT licence since 2021, about 3,000 lines, with C99's
 variadic macros. It's built on Torch's own libc, which is near enough to Plan 9's that the difference is a page of
@@ -269,6 +269,45 @@ flushes stdio, as C wants, and a program in Torch's style (`void main`, `exits`)
 to ape's wrapper, so one driver serves both without a flag; the alternative, plain libc unless asked, would make every
 program from elsewhere need one. That Plan 9's `cpp` takes no `-o`
 and no `-` for its input, as the driver gives them, is a few lines in `ports/cpp`'s glue, not a change to the driver.
+
+cproc stops at what QBE hasn't: `long double`, `volatile` stores, and the compiler's own builtins that headers lean
+on. N14's proof (the userland rebuilt on Torch the same as the host's build of it with the same compiler) needs all
+of the userland through cproc, musl's mathematics, Lua and Monocypher included, and those can't be changed (they're
+not ours), so cproc is (the owner's choice, 2026-12-24, over leaving what cproc can't compile out of the proof): a
+patch, `ports/cproc/torch.diff`, which `tools/patch.py` applies to a copy of `third_party/cproc`, built for Torch
+and for the host alike, every change marked `Torch:` and cproc's own tests still giving their authors' answers.
+`long double` is `double`, which QBE has: the driver says so with `__SIZEOF_LONG_DOUBLE__` 8, and ape's `float.h`
+goes by it, as musl's code then goes by `float.h` (clang's own was the alternative's ABI, which QBE can't make). A
+`volatile` store is a store, and a volatile object's slot is first given its own address to hold, which QBE takes as
+the address escaping: the slot is never made a register (`promote`), never shared (`coalesce`), and read again after
+every call (`loadopt`), which is what `setjmp`'s caller needs; QBE has no volatile of its own, so a volatile read in
+a loop with no call may still be read once, which nothing in the userland does. clang's floating-point builtins
+(`__builtin_isnan` and the classifications, from the value's bits; the ordered comparisons; `HUGE_VAL`'s) and
+`__builtin_trap` (QBE's `hlt`) are added, so ape's `math.h` stays one definition for both compilers. What cproc
+still can't is ours to change: libc's `ainc`, `adec` and `cas` are assembly (`atom.S`, as Plan 9's are), and
+`ARGBEGIN` sets `_argt`, which QBE refuses to read unset. A static function or object named as an AArch64 register is (monocypher's `x16`)
+is named as a block's static is (`.Lx16.1`), since QBE writes a symbol as it's named and `bl x16` is a branch to
+the register. And the driver gives cproc-qbe `-s`, Torch's, under which no symbol is
+`extern` to QBE: upstream's cproc names every symbol of external linkage so, for QBE to reach it through a GOT as a
+position-independent program must, but a Torch program is static, as clang's `-fno-pic` builds the image's, and QBE
+1.3 can't add an offset to a GOT's address on AArch64 (`end + 4095` was `:got:end+4095`, a load from beside the
+entry; QBE fixed it after the release). Without `-s` cproc-qbe is upstream's, so cproc's tests keep their answers. The image's libraries stay clang's (cproc is the proof's,
+not the build's), so a program cproc compiles on Torch meets a wider `long double` in them: ape's headers make
+`strtold` and `nexttoward` their `double` twins under cproc and leave `nexttowardf` out, but `printf`'s `%L` can't
+be mended from a header.
+
+The proof's build is a second build of the userland, not the image's (the owner's choice, 2026-12-24, over making the
+image cproc's): `tools/ccbuild.py` reads the build's own commands (`make -n -B`) and does each again on the host with
+cproc's passes built for the host (Plan 9's `cpp` on a page of host glue in `tools/hostlib/cpp`, cproc-qbe, QBE with
+Torch's `qsort`) and LLVM's assembler, `llvm-ar` and `ld.lld`, and writes the same build as an rc script, which
+Torch runs with its own (the owner's choice, over a `make` for Torch or a build script kept by hand). So the archiver, `ar`, is Torch's own as `as` and `ld` are: the archive `llvm-ar rcs` makes, byte
+for byte (its GNU symbol table, its long names, its zero dates), checked for every library on the host. Each source
+is compiled with the options its line gives, the driver's definitions, and ape's headers searched last, where clang
+finds its own; what cproc can't compile stays out of it: the programs whose point is one instruction
+(`calls`, `fault`, `spin`: inline assembly), musl's assembly in C for a machine (the generic C file it stands for is
+compiled, as for a machine musl has none for), and musl's `nexttoward` (ape's `math.h` makes it `nextafter` under
+cproc). Plan 9's `cpp` takes C99's `//` comments only with `-+`, so the driver gives it; QBE aligns data to 64 bytes
+at most, so a page in a program's data is found in a buffer a page larger (`torture`).
 
 ## 5. Left out on purpose
 

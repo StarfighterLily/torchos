@@ -4074,3 +4074,99 @@ same objects as the host's QBE and clang's assembler only for what the host comp
 build of the userland would have to be made with cproc and QBE (not clang) for the comparison to mean anything; and
 Torch needs a way to run the build (a `make`, or `mk`, or a script in rc). Then `ec`. `ld` lacks COMMON symbols,
 section groups and thread-local storage, none of which the userland has.
+
+## 2026-12-24: N14, the userland rebuilt on Torch
+
+### Done
+
+- **The proof's build** (D18, the owner's choices: cproc extended so the whole userland goes through it; a second
+  build of it on the host, the image staying clang's; an rc script Torch runs, written from the host's build):
+  `tools/ccbuild.py` reads `make -n -B`'s commands and builds every object the libraries and programs are made of
+  again with cproc's passes built for the host (Plan 9's `cpp` on `tools/hostlib/cpp`'s glue, `cproc-qbe`, QBE),
+  then LLVM's assembler, `llvm-ar` and `ld.lld`, with the options each line gives; it writes the sources, a tar of
+  them, the host's results and the rc script into `build/ARCH/ccshare` (a Makefile target in `TESTHOST`).
+  `cc_rebuild` runs the script on Torch: the sources into `/tmp`, 771 objects by `cpp | cproc-qbe | qbe | as` four
+  at a time, 14 libraries by `ar`, 103 programs by `ld`, each compared with the host's, and where one differs the
+  objects it's made of. x86-64: all the same. AArch64: all but libm, nine of its objects (below). `--check DIR`
+  (and `hosttest`'s `cc`) runs Torch's own `as`, `ar` and `ld`, built for the host, on the same inputs: 771, 14 and
+  103 of each the same as LLVM's, both machines. Left out, and said why in ccbuild.py: `calls`, `fault` and `spin`
+  (inline assembly), musl's machine's C files and `fp_arch.h` (inline assembly: the generic ones), musl's
+  `nexttoward`/`nexttowardf` (ape's `math.h` makes them `nextafter` under cproc).
+- **`/bin/ar`** (`cmd/ar.c`, ar(1)): `ar rcs` makes the archive `llvm-ar rcs` makes, byte for byte (GNU's format, its
+  symbol table of `isArchiveSymbol`'s symbols in `.symtab` order, the long-name table, dates, owners 0 and mode
+  644), `ar t` lists one. `ldcheck.py --ar` makes every library again with it: 14 of 14 on each machine.
+- **cproc's changes** (`ports/cproc/torch.diff`, applied by `tools/patch.py` into `build/src/cproc`, for Torch and the
+  host; cproc's 196 tests still give their answers): `long double` is `double`; volatile stores, and a volatile
+  object's slot made to escape; clang's floating-point builtins and `__builtin_trap`; a static named as an AArch64
+  register is (`x16`, `B1`'s lower case) named as a block's static is, `.Lx16.1`; and `-s`, which the driver gives,
+  under which nothing is `extern` to QBE, so nothing is reached through a GOT (upstream's cproc, at the commit Torch
+  has, names every external symbol `extern`, for PIE). cpp gets `-+` (C99's `//` comments). `cc_cproc` shows each.
+- Ours, changed for cproc: libc's `ainc`/`adec`/`cas` in `atom.S`; `ARGBEGIN` sets `_argt`; `_Alignas` for
+  `__attribute__((aligned))`; `torture`'s pages aligned at run time (QBE aligns data to 64 at most); libm's
+  `atomic.h` counts leading zeros in C under cproc; ape's `float.h`, `math.h`, `stdlib.h`, `stddef.h` (`offsetof`
+  spelt as `u.h`'s, word for word); `lib/libc/dir.c` ends with a newline.
+- **`as`**: `xadd`, `cmpxchg`, `lock`, and the x87's and SSE's control forms musl's `fenv.s` uses (`fnclex`,
+  `fnstsw`, `fnstcw`, `fldcw`, `fnstenv`, `fldenv`, `stmxcsr`, `ldmxcsr`); on AArch64, `adr`'s and `adrp`'s label may
+  be named as a register is (musl's `B1`), as LLVM looks for a label first; and `$x` comes before the symbols an
+  instruction names. ascheck has each.
+- The host's QBE reads floats as ape does (`tools/hostlib/qbefloat.c`, by dtoa's `strtod`), as it sorts as Torch's
+  `qsort` does; `ld`'s messages print relocation types with `%u` (they said `42d`).
+
+### Found
+
+- **The survey misled**: cproc-qbe over every file (with clang's `-E`) found what cproc refused, but QBE's and the
+  assembler's refusals (an alignment of 4096, `bl x16`) and the GOT only showed when the whole pipeline ran.
+- **Plan 9's cpp keeps `//` for C++** (`-+`), and doesn't search an included file's own directory, only the first
+  file's: clang's `-include` becomes a stand-in file of two `#include`s, with the source's directory searched last.
+- **cproc's `extern`** (its newest commit, d1c53dd) makes QBE reach every external symbol through the GOT. QBE 1.3 on
+  AArch64 puts an offset into the GOT's relocation (`adrp x1, :got:end+4095`: a load from beside the entry);
+  upstream fixed it on 2026-06-01 (80d745c), and that fix writes an offset beyond an `add`'s 24 bits as
+  `add x2, x2, #16777216`, which no assembler takes (QBE's own `&insb[NIns]`): worth telling QBE's author. lld puts
+  an orphan `.got` after `.bss`, past `end`, where `sbrk`'s heap starts, with the BSS written out as zeros before
+  it. Torch's programs are static: `-s` leaves all of that out, and QBE stays unchanged.
+- **Register names are labels' names too**: monocypher's static `x16` made `bl x16`, a branch to the register in
+  every assembler; musl's `B1` is SIMD's `b1` to Torch's `as`, but `adrp x2, B1` is the label to LLVM's.
+- **LLVM's `$x` is made before the instruction's symbols**: a section whose first instruction names a label put the
+  label first in Torch's symbol table; QBE's functions start with `hint #34`, so only the cproc build showed it.
+- **MinGW's `fscanf("%f")` reads `nan` as `0x7fffffff`**, where ape's (dtoa's) reads `0x7fc00000`, clang's: musl's
+  `nan.c` was another object on the host until the host's QBE read floats as ape does.
+- **The one difference left: QBE folds constants with the CPU it runs on.** musl raises the invalid exception with
+  `0/0.0f`; QBE folds it, and an x86-64 CPU's NaN is `0xffc00000` where an AArch64's is `0x7fc00000`. So the host's
+  build of `ilogb`, `ilogbf`, `j0`, `j0f`, `j1`, `j1f`, `jn`, `jnf` and `tgamma` for AArch64 isn't what Torch's
+  QBE makes of them on an AArch64 machine; no program links them, so every program is the same. A cross-built
+  object matches a native one there only if QBE's folding makes the same NaN everywhere (a canonical one, as LLVM's
+  APFloat makes): a change to QBE, so the owner's to choose. `tests/expected/arm64/cc_rebuild.out` has the nine.
+- **9P was most of the time**: reading the sources from `/n/host` (every header of every file, over the network to a
+  Python server), the build took 42 minutes on four CPUs; from a tar taken out into `/tmp`, 11.
+- QBE's float constants are written with `%.17g` by cproc, which round-trips: only NaN read differently.
+- cproc ignores `__attribute__((weak, alias))`, so the cproc libm has no `lgamma_r` and the others musl makes so;
+  nothing in the userland calls them.
+- An `echo` with an apostrophe in the generated script would have been rc's quote trap again (2026-12-15).
+- `pci_legacy` failed once on UEFI in a `test-all` (no prompt before `pci`) and passed alone: noted, not chased.
+
+### Results
+
+- Before: `test-all` 316 passed, 0 failed, 14 skipped; `make guide` 65 blocks, 0 problems. A `test-all` part way
+  through had `pci_legacy` fail once on UEFI (above).
+- At the end: `test-all` 318 passed, 2 failed, 14 skipped: `cc_driver` on both firmwares, whose diff was only `-s`'s
+  (`callq printf` for `callq printf@plt`, no `extern`, and `cproc -v`'s `cpp -+` and `cproc-qbe ... -s`): read,
+  re-recorded, passing. `make test ARCH=arm64` 148 passed, 1 failed (`cc_driver`, the same diff: re-recorded), 18
+  skipped. `os_boot`, `os_rc` and `os_rc2` (x86-64) were re-recorded before, `/bin/ar` their only change. `make
+  guide` 66 blocks, 0 problems. `cc_rebuild`: x86-64 nothing differs (10 minutes); AArch64 libm's nine (18
+  minutes). `hosttest --only cc` (9 minutes): 771 of 771 objects, 14 of 14 libraries and 103 of 103 programs made by
+  Torch's `as`, `ar` and `ld` as LLVM's, on each machine. `ldcheck --ar`: 107 of 107 programs and 14 of 14 libraries
+  on each, 8 and 6 cases. `ascheck` on AArch64: 281 sources, 13,350 forms the same; on x86-64 (after `xadd` and the
+  x87's forms) 46,495 forms. cproc's own 196 tests on the host all pass. `test-vbox` not run: no kernel or driver
+  changed, and the new cases want QEMU's network peer.
+- New code: `cmd/ar.c` 301 lines, `tools/ccbuild.py` 477, `tools/patch.py` 120, `tools/hostlib/cpp` 235,
+  `qbefloat.c` 57, `ports/cproc/torch.diff` 478. The kernel unchanged: `port/` 28,357 of 30,000.
+
+### Next
+
+- **The owner's to choose**: whether QBE should fold to one NaN on every machine (a change to QBE, for AArch64's
+  libm to match too), or the nine stay the one recorded difference. User decided: The nine stay the one recorded difference.
+- **The kernel on Torch**, the Done-when's second part: nine of its C files have inline assembly (`arch.c`, `mmu.c`,
+  `pci.c`, `uacpi.c`...), which cproc hasn't: each would become a call to a `.S` function, a decision to record
+  (and uACPI is third-party, its own C). Then the kernel's link (`kernel.ld`, not `user.ld`: `ld` has only the
+  user layout built in). User decided: Call to a .`S` function until cproc is taught inline assembly.
+- Then `ec`, Ember's compiler, and a program written in it on Torch, in Lantern.
