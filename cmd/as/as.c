@@ -1,7 +1,7 @@
 /*
  * as.c: the assembler's reading of its source (as.h). A line is cut
  * into statements at ; outside strings, with comments taken out (/ * * /
- * anywhere, and # on x86-64); a statement is labels, then a directive or
+ * anywhere, # on x86-64 and // on AArch64); a statement is labels, then a directive or
  * an instruction. Expressions are an added symbol, a subtracted one and
  * a number, as GNU's are once folded; anything with a symbol in it is
  * settled after layout (elf.c). The order symbols are first seen in,
@@ -19,7 +19,7 @@ enum {
 };
 
 #ifdef __aarch64__
-Arch	*arch;		/* AArch64's own instructions: not yet (-t x86_64 for x86-64's) */
+Arch	*arch = &arm64;
 #else
 Arch	*arch = &amd64;
 #endif
@@ -35,6 +35,15 @@ static Sect	**lastsect = &sects;
 static int	nerr;
 static int	nnum[Nnum];
 static int	incomment;
+
+/* each 1f: whether the label it names ever comes is known only at the end (LLVM says so there too) */
+static struct {
+	Sym	*sym;
+	char	*file;
+	int	line;
+}	*fwd;
+static int	nfwd;
+static int	capfwd;
 
 static void	directive(char*, char*);
 
@@ -266,6 +275,7 @@ addfix(Frag *f, vlong off, int kind, int size, int pcrel, Expr *e)
 	x->size = size;
 	x->pcrel = pcrel;
 	x->e = *e;
+	x->line = lineno;
 	return x;
 }
 
@@ -308,6 +318,25 @@ symdot(void)
 	return s;
 }
 
+/*
+ * AArch64's mapping symbols: a local $x where instructions start in a
+ * section, $d where data does (AAELF64, "Mapping symbols"), each a
+ * symbol of its own, as LLVM's streamer makes them; alignment changes
+ * neither.
+ */
+void
+mapsym(int what)
+{
+	Sym *s;
+
+	if(!arch->mapsyms || cursect->map == what)
+		return;
+	cursect->map = what;
+	s = newsym(what == Mcode ? "$x" : "$d");
+	s->temp = 0;
+	define(s);
+}
+
 static Sect*
 newsect(char *name, u32 type, u64 flags)
 {
@@ -319,6 +348,8 @@ newsect(char *name, u32 type, u64 flags)
 	s->type = type;
 	s->flags = flags;
 	s->align = 1;
+	if((flags & SHF_EXECINSTR) && arch->codealign)
+		s->align = arch->codealign;
 	*lastsect = s;
 	lastsect = &s->next;
 	y = newsym(s->name);
@@ -449,6 +480,16 @@ number(char *s, Expr *e)
 		if(*p == 'b' && nnum[d] == 0)
 			error("%db: no %d: before it", d, d);
 		e->add = lookup(numname(d, *p == 'f' ? nnum[d]+1 : nnum[d]));
+		if(*p == 'f'){
+			if(nfwd == capfwd){
+				capfwd = capfwd*2 + 16;
+				fwd = erealloc(fwd, capfwd * sizeof fwd[0]);
+			}
+			fwd[nfwd].sym = e->add;
+			fwd[nfwd].file = filename;
+			fwd[nfwd].line = lineno;
+			nfwd++;
+		}
 		return p+1;
 	}
 	base = 10;
@@ -616,10 +657,55 @@ binop(char *s, Expr *e, int prec)
 	}
 }
 
+static struct {
+	char	*name;
+	int	spec;
+} aspecs[] = {
+	{"lo12", Slo12},
+	{"got", Sgot},
+	{"got_lo12", Sgotlo12},
+	{"gottprel", Sgottprel},
+	{"gottprel_lo12", Sgottprello12},
+	{"tprel_hi12", Stprelhi12},
+	{"tprel_lo12", Stprello12},
+	{"tprel_lo12_nc", Stprello12nc},
+	{"abs_g0", Sabsg0},
+	{"abs_g0_nc", Sabsg0nc},
+	{"abs_g1", Sabsg1},
+	{"abs_g1_nc", Sabsg1nc},
+	{"abs_g2", Sabsg2},
+	{"abs_g2_nc", Sabsg2nc},
+	{"abs_g3", Sabsg3},
+};
+
+/* an expression; on AArch64, :lo12:... before it says which part of it is wanted */
 char*
 expr(char *s, Expr *e)
 {
-	return binop(s, e, 1);
+	char buf[32];
+	uint i;
+	int n;
+
+	s = skipsp(s);
+	if(*s != ':' || arch->hashcomment)
+		return binop(s, e, 1);
+	for(n = 0, s++; *s && *s != ':' && n < (int)sizeof buf-1; )
+		buf[n++] = *s++;
+	buf[n] = 0;
+	if(*s != ':'){
+		error("a :%s with no : after it", buf);
+		memset(e, 0, sizeof *e);
+		return s;
+	}
+	for(i = 0; i < nelem(aspecs); i++)
+		if(strcmp(aspecs[i].name, buf) == 0)
+			break;
+	s = binop(s+1, e, 1);
+	if(i == nelem(aspecs))
+		error(":%s: not a kind of reference this knows", buf);
+	else
+		e->spec = aspecs[i].spec;
+	return s;
 }
 
 /* the expression at s, which must be a number now */
@@ -825,6 +911,7 @@ ddata(char *s, int size)
 	vlong v;
 	Frag *f;
 
+	mapsym(Mdata);
 	for(;;){
 		s = expr(s, &e);
 		if(isconst(&e, &v) && e.spec == Snone){
@@ -889,6 +976,7 @@ escape(char **sp)
 static void
 dascii(char *s, int nul)
 {
+	mapsym(Mdata);
 	for(;;){
 		s = skipsp(s);
 		if(*s != '"'){
@@ -937,6 +1025,7 @@ dfill(char *s)
 		error(".fill of less than nothing");
 		return;
 	}
+	/* no mapping symbol: LLVM's AArch64 streamer makes none for .fill */
 	if(size > 8)
 		size = 8;
 	if(val == 0 || size == 0){
@@ -962,6 +1051,7 @@ dspace(char *s)
 		error("space of less than nothing");
 		return;
 	}
+	mapsym(Mdata);
 	if((val & 0xff) == 0){
 		zeros(n);
 		return;
@@ -1413,6 +1503,8 @@ main(int argc, char *argv[])
 		t = EARGF(usage());
 		if(strcmp(t, "x86_64") == 0 || strcmp(t, "amd64") == 0)
 			arch = &amd64;
+		else if(strcmp(t, "arm64") == 0 || strcmp(t, "aarch64") == 0)
+			arch = &arm64;
 		else
 			fatal("-t %s: not a machine this knows", t);
 		break;
@@ -1425,14 +1517,19 @@ main(int argc, char *argv[])
 			usage();
 		}
 	}
-	if(arch == nil)
-		fatal("arm64's instructions: not yet; -t x86_64 assembles x86-64's");
 	cursect = newsect(".text", SHT_PROGBITS, SHF_ALLOC|SHF_EXECINSTR);
 	cursect->align = arch->textalign;
 	if(argc == 0)
 		assemble("-");
 	for(i = 0; i < argc; i++)
 		assemble(argv[i]);
+	for(i = 0; i < nfwd; i++)
+		if(fwd[i].sym->sect == nil){
+			filename = fwd[i].file;
+			lineno = fwd[i].line;
+			error("%df: no label after it", atoi(fwd[i].sym->name+1));
+		}
+	lineno = 0;
 	if(nerr)
 		exits("errors");
 	lay();

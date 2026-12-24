@@ -61,7 +61,7 @@ settlefix(Sect *s, Frag *f, Fix *x)
 	b = x->e.sub;
 	c = x->e.off;
 	p = f->addr + x->off;
-	lineno = f->line;
+	lineno = x->line;
 	if(b != nil){
 		if(b->sect == nil){
 			error("%s, subtracted, isn't defined", b->name);
@@ -113,11 +113,19 @@ settlefix(Sect *s, Frag *f, Fix *x)
 	type = arch->reltype(x, a);
 	if(type < 0)
 		return;
-	if(x->e.spec == Stpoff || x->e.spec == Sgottpoff)
+	switch(x->e.spec){
+	case Stpoff:
+	case Sgottpoff:
+	case Sgottprel:
+	case Sgottprello12:
+	case Stprelhi12:
+	case Stprello12:
+	case Stprello12nc:
 		a->type = STT_TLS;
+	}
 	y = a;
 	/* LLVM's shouldRelocateWithSymbol: a local's relocation is its section's, but for a GOT's, a TLS's, or in a section of merged constants */
-	if(a->sect != nil && islocal(a) && !(a->sect->flags & SHF_TLS) && x->e.spec == Snone
+	if(a->sect != nil && islocal(a) && !(a->sect->flags & SHF_TLS) && !arch->withsym(x)
 	&& !((a->sect->flags & SHF_MERGE) && c != 0)){
 		y = a->sect->sym;
 		c += symaddr(a);

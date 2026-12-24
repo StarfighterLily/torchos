@@ -1847,13 +1847,16 @@ twice.o
 twice.s
 % as -o t2.o twice.s; cmp t2.o twice.o && echo the same
 the same
-% echo 'addq %eax, %rbx' | as -o bad.o -
+% echo 'addq %eax, %rbx' | as -t x86_64 -o bad.o -
 as: -:1: addq: registers of 8 and 4 bytes
+% echo 'add x0, x1, #4097' | as -t arm64 -o bad.o -
+as: -:1: add: 4097 doesn't fit in 12 bits
 ```
 
-It takes the AT&T syntax that GNU's and LLVM's assemblers take, and each object it makes is the same, byte for
-byte, as LLVM's assembler makes of the same source; as(1) lists what it knows. It assembles x86-64's
-instructions only for now, on either machine (`-t x86_64`).
+It takes the syntax that GNU's and LLVM's assemblers take, AT&T's for x86-64 and Arm's for AArch64, and each
+object it makes is the same, byte for byte, as LLVM's assembler makes of the same source; as(1) lists what it
+knows. It assembles the machine's own instructions unless told another's: `-t x86_64` or `-t arm64` makes
+either machine's objects on either machine.
 
 What isn't there yet is the linker that makes a program of the objects (`cproc -o hello hello.c` says
 `spawn "ld": file does not exist`), and then Ember, the language Torch on Flare was written in. Meanwhile:
@@ -1953,8 +1956,7 @@ shape (files, processes, a shell, pipes, small programs that do one thing); what
 
 ### What it doesn't have yet
 
-`grep`, `sed`, `sort` and the other text tools (section 6); a whole C compiler on Torch (a linker,
-and an assembler for AArch64); rc's here documents, `<{}` and functions given to children; a start-up file for rc; time zones (everything is UTC); keyboard layouts other than
+`grep`, `sed`, `sort` and the other text tools (section 6); a whole C compiler on Torch (a linker); rc's here documents, `<{}` and functions given to children; a start-up file for rc; time zones (everything is UTC); keyboard layouts other than
 the US one; a shell on a second serial line; machines finding each other on the network; IPv6; TLS 1.3; NVMe disks;
 Wi-Fi. [roadmap.md](../roadmap.md) and [the log](../log.md) say what's next.
 

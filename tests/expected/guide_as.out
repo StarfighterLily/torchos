@@ -9,6 +9,8 @@ twice.o
 twice.s
 % as -o t2.o twice.s; cmp t2.o twice.o && echo the same
 the same
-% echo 'addq %eax, %rbx' | as -o bad.o -
+% echo 'addq %eax, %rbx' | as -t x86_64 -o bad.o -
 as: -:1: addq: registers of 8 and 4 bytes
+% echo 'add x0, x1, #4097' | as -t arm64 -o bad.o -
+as: -:1: add: 4097 doesn't fit in 12 bits
 % exit

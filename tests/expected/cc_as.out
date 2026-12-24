@@ -4,14 +4,21 @@ Torch: light it and see.
 % cd /n/host/qbe
 % fn a { as -t x86_64 -o /tmp/out.o $1.amd64.s && cmp -s /tmp/out.o $1.amd64.o || echo differs: $1 }
 % for(t in `{cat list}) a $t
-% echo `{cat list | wc -l} tests of QBE
-76 tests of QBE
+% fn b { as -t arm64 -o /tmp/out.o $1.arm64.s && cmp -s /tmp/out.o $1.arm64.o || echo differs: arm64 $1 }
+% for(t in `{cat list}) b $t
+% echo `{cat list | wc -l} tests of QBE, on each machine
+76 tests of QBE, on each machine
 % cd /n/host/cproc
 % fn c { as -t x86_64 -o /tmp/out.o - <$1.s && cmp -s /tmp/out.o $1.o || echo differs: $1 }
 % x=`{awk '$2 == "x86_64-sysv" { print $1 }' qbe.list}
 % for(t in $x) c $t
-% echo $#x tests of cproc
-167 tests of cproc
+% echo $#x tests of cproc for x86-64
+167 tests of cproc for x86-64
+% fn d { as -t arm64 -o /tmp/out.o - <$1.arm64.s && cmp -s /tmp/out.o $1.arm64.o || echo differs: arm64 $1 }
+% y=`{cat arm64.list}
+% for(t in $y) d $t
+% echo $#y tests of cproc for AArch64
+170 tests of cproc for AArch64
 % cd /tmp
 % echo 'movq %eax, %rbx' >bad.s
 % echo 'frob %rax' >>bad.s
@@ -28,6 +35,24 @@ ls: bad.o: file does not exist
 % echo 'jmp .Lnowhere' >undef.s
 % as -t x86_64 undef.s; echo $status
 as: undef.s:1: .Lnowhere isn't defined
+errors
+% echo 'mov x0, w1' >bad64.s
+% echo 'frob x0' >>bad64.s
+% echo 'add x0, x1, #4097' >>bad64.s
+% echo 'ldr x0, [x1, #32768]' >>bad64.s
+% echo 'and x0, x1, #5' >>bad64.s
+% echo 'b.eq 1f' >>bad64.s
+% as -t arm64 bad64.s; echo $status
+as: bad64.s:1: mov: registers of 8 and 4 bytes
+as: bad64.s:2: frob: not an instruction this knows
+as: bad64.s:3: add: 4097 doesn't fit in 12 bits
+as: bad64.s:4: ldr: an offset of 32768 that doesn't fit
+as: bad64.s:5: and: 5 isn't a logical immediate
+as: bad64.s:6: 1f: no label after it
+errors
+% echo 'bl .Lnowhere' >undef64.s
+% as -t arm64 undef64.s; echo $status
+as: undef64.s:1: .Lnowhere isn't defined
 errors
 % as -t x86_64 bad.s undef.s
 as: -o is needed unless there's one file.s

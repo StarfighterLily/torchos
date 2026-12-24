@@ -1,24 +1,35 @@
 #!/usr/bin/env python3
 """ascheck.py: as (cmd/as, built for the host with the sanitizers) against clang's assembler, for tools/hosttest.py.
 
-    python tools/ascheck.py --as build/hearth/as.exe --qbe build/hearth/qbe.exe [--cc clang] [--keep DIR]
+    python tools/ascheck.py --as build/hearth/as.exe --qbe build/hearth/qbe.exe [--cc clang] [--keep DIR] [--machine M]
 
 What as makes of a source must be what clang -c makes of it, byte for byte
 (design.md D18): the whole object, its sections, symbols, relocations and
-string table. The sources are
+string table. For each machine, x86-64 and AArch64, the sources are
 
   corpus    QBE's own tests (third_party/qbe/test) and cproc's
             (third_party/cproc/test, its recorded QBE), each through the
-            host's QBE, as cproc on Torch would hand them to as
-  forms     every form of every instruction as knows, generated: each
-            with registers whose encodings differ (%rsp and %r12 need a
-            SIB byte, %rbp and %r13 a displacement, %spl a REX prefix,
-            %r8 and up REX's bits), every shape of memory operand, and
-            immediates either side of each size's limits
-  jumps     jumps either side of the short form's reach, forwards and
-            back, with alignments between them that the jumps move
+            host's QBE for the machine, as cproc on Torch would hand them
+            to as; and libc's own assembly (lib/libc/MACHINE/*.S) through
+            clang's preprocessor
+  forms     every form of every instruction as knows, generated: on
+            x86-64 each with registers whose encodings differ (%rsp and
+            %r12 need a SIB byte, %rbp and %r13 a displacement, %spl a REX
+            prefix, %r8 and up REX's bits), every shape of memory operand,
+            and immediates either side of each size's limits; on AArch64
+            each with sp and zr where they're allowed and where they
+            aren't, every addressing mode, and numbers either side of each
+            field's limits and at the edges of what mov, add and the
+            logical instructions can make of one
+  jumps     x86-64's jumps either side of the short form's reach, forwards
+            and back, with alignments between them that the jumps move;
+            AArch64's branches at the edges of their reach, in sections
+            and to symbols that settle them here or leave them to the linker
   data      the directives: sections and their flags, data with symbols
-            in it, strings, fills, .comm, .type and .size, numeric labels
+            in it, strings, fills, .comm, .type and .size, numeric labels;
+            on AArch64 the mapping symbols ($x, $d) where code and data
+            meet
+  refused   (AArch64) sources both must refuse: branches out of reach
 
 A form clang refuses is left out of the comparison, and as must refuse it
 too (counted in its errors, a few lines at a time). Where an object
@@ -57,6 +68,8 @@ SUF = {1: "b", 2: "w", 4: "l", 8: "q"}
 CONDS = ["o", "no", "b", "c", "nae", "ae", "nb", "nc", "e", "z", "ne", "nz", "be", "na", "a", "nbe",
          "s", "ns", "p", "pe", "np", "po", "l", "nge", "ge", "nl", "le", "ng", "g", "nle"]
 PROLOGUE = ".text\nlsym:\n"
+TARGET = {"x86_64": "x86_64-unknown-elf", "arm64": "aarch64-unknown-elf"}
+QBETARGET = {"x86_64": "amd64_sysv", "arm64": "arm64"}
 EPILOGUE = ".globl sym\n"
 
 
@@ -111,6 +124,8 @@ def forms():
     for m in ["call", "callq", "jmp", "jmpq"]:
         out += [f"{m} *%{r}" for r in R64] + [f"{m} *{x}" for x in MEM]
         out += [f"{m} sym", f"{m} sym+4", f"{m} sym@plt", f"{m} lsym"]
+    for m in ["loop", "loope", "loopz", "loopne", "loopnz", "jrcxz", "jecxz"]:
+        out += [f"{m} {t}" for t in ["sym", "sym+4", ".", "1f", "*%rax", "%rax"]]   # lsym: out of reach
     for c in CONDS:
         out += [f"set{c} %{r}" for r in R8] + [f"set{c} {x}" for x in MEM[::5]]
         for s in (2, 4, 8):
@@ -152,6 +167,9 @@ def jumps():
         for j in ("jmp", "jz", "jnz", "jl"):
             srcs.append(f"{j} 1f\n.fill {n},1,0x90\n1:\nret\n")
             srcs.append(f"1:\n.fill {n},1,0x90\n{j} 1b\nret\n")
+    for n in (0, 120, 125, 126):    # loop has only the short form: within its reach
+        srcs.append(f"loop 1f\n.fill {n + 1},1,0x90\n1:\nret\n")
+        srcs.append(f"1:\n.fill {n},1,0x90\njrcxz 1b\nret\n")
     # chains of jumps near their reach, where one's growing takes another out of it, with alignments the
     # jumps move: the fills differ from block to block so that some jumps end short and some long
     for seed in range(6):
@@ -189,27 +207,274 @@ DATA = [
 ]
 
 
+AX = ["x0", "x1", "x17", "x29", "x30", "xzr", "sp", "fp", "lr"]
+AW = ["w0", "w2", "w30", "wzr", "wsp"]
+AFP = ["s0", "s31", "d1", "d30", "h2", "b3", "q4"]
+AIMM = ["0", "1", "-1", "7", "31", "32", "63", "64", "255", "256", "-256", "-257", "4095", "4096", "-4096", "4097",
+        "0x1000", "0xfff000", "0xfff001", "0x1000000", "-0xfff000", "65535", "65536", "0x123", "0x7fffffff",
+        "0x80000000", "0xffffffff", "0x100000000", "-0x80000000", "sym", "lsym", ":lo12:sym", ":lo12:sym+8",
+        ":tprel_hi12:sym", ":tprel_lo12:sym", ":tprel_lo12_nc:sym", ":got:sym", "1<<12", "(3*4)"]
+ALOG = ["1", "2", "3", "0xff", "0xff00", "0x5555555555555555", "0xaaaaaaaa", "0xffff0000ffff0000", "0x7fffffff",
+        "0x80000000", "0xfffffffe", "-2", "-1", "0", "0x0f0f0f0f0f0f0f0f", "0x00ff00ff00ff00ff", "0x1e",
+        "0x7ffffffffffffffe", "0xffffffff00000000", "0x100000000", "12345", "0x8000000000000000", "0xfffffff0",
+        "-0x100000000", "0xffffffff", "0x1ffffffff", "0x6666666666666666", "0x3333333333333333", "sym"]
+AMOV = ALOG + ["0x10000", "0xffff", "0x12340000", "0x123400000000", "0x1234000000000000", "-0x10000", "-0x10001",
+               "0x100000001", "-0x12340001", "0xffffffffffff1234", "0xffff1234ffffffff", "0x1234ffff", "-65536",
+               "0xffff0000", "0xfffeffff", "-0xffff0001"]
+AMEM = ["[x1]", "[sp]", "[x1, #8]", "[x1, #4]", "[x1, #2]", "[x1, #1]", "[x1, #-8]", "[x1, #-256]", "[x1, #-257]",
+        "[x1, #255]", "[x1, #256]", "[x1, #4095]", "[x1, #4096]", "[x1, #8190]", "[x1, #16380]", "[x1, #32760]",
+        "[x1, #32768]", "[x1, #65520]", "[x1, #65536]", "[x1, #-16]!", "[sp, #16]!", "[x1, #255]!", "[x1, #256]!",
+        "[x1, x2]", "[x1, x2, lsl #4]", "[x1, x2, lsl #3]", "[x1, x2, lsl #2]", "[x1, x2, lsl #1]",
+        "[x1, x2, lsl #0]", "[x1, w2, uxtw]", "[x1, w2, sxtw #2]", "[x1, w2, sxtw #3]", "[x1, w2, uxtw #0]",
+        "[x1, x2, sxtx]", "[x1, x2, sxtx #1]", "[sp, xzr]", "[x1, :lo12:sym]", "[x1, #:lo12:sym+8]",
+        "[x1, #:got_lo12:sym]", "[x1, :tprel_lo12_nc:sym]", "[x1, :tprel_lo12:sym]", "[x1, :gottprel_lo12:sym]",
+        "[x1, 16]", "[w1]", "[xzr]", "[x1, #3*8]", "[x1], #8", "[sp], 16", "[x1], #-256", "[x1], #256",
+        "[x1, x2, uxtw]", "[x1, w2]", "[x1, w2, lsl #2]", "[x1, sym]"]
+APAIR = ["[x1]", "[sp, #16]", "[x1, #-512]", "[x1, #504]", "[x1, #512]", "[x1, #4]", "[x1, #8]", "[x1, #-256]",
+         "[x1, #1008]", "[x1, #-1024]", "[x1, #-16]!", "[sp, #-1024]!", "[x1, #252]!", "[x1], #16", "[sp], 16",
+         "[x1], #-8", "[x1], #-1024", "[x1, x2]", "[x1, :lo12:sym]"]
+ACONDS = ["eq", "ne", "cs", "hs", "cc", "lo", "mi", "pl", "vs", "vc", "hi", "ls", "ge", "lt", "gt", "le", "al", "nv"]
+
+
+def a64forms():
+    """AArch64's forms: lines, each one instruction"""
+    out = []
+    regs = AX + AW
+    for op in ["add", "adds", "sub", "subs"]:
+        for d in regs:
+            for n in ["x1", "sp", "xzr", "w1", "wsp", "wzr"]:
+                if (d[0] == "w") != (n[0] == "w"):
+                    continue
+                out += [f"{op} {d}, {n}, #{i}" for i in AIMM]
+                out += [f"{op} {d}, {n}, {i}" for i in AIMM[:6]]
+                out += [f"{op} {d}, {n}, #{i}, lsl #12" for i in AIMM[:16:3] + [":lo12:sym", ":tprel_hi12:sym"]]
+                out += [f"{op} {d}, {n}, #{i}, lsl #0" for i in ["0", "4095", "4096", ":lo12:sym"]]
+                out += [f"{op} {d}, {n}, {m}" for m in ["x2", "w2", "xzr", "wzr", "sp"]]
+                out += [f"{op} {d}, {n}, {m}, {s}" for m in ["x2", "w2"]
+                        for s in ["lsl #1", "lsl #4", "lsl #5", "lsl #31", "lsl #32", "lsl #63", "lsr #3", "asr #63",
+                                  "ror #2", "uxtb", "uxth", "uxtw", "uxtx", "sxtb", "sxth", "sxtw", "sxtx",
+                                  "sxtw #4", "uxtb #5", "uxtx #2", "lsl #0"]]
+    for op in ["cmp", "cmn"]:
+        for n in regs:
+            out += [f"{op} {n}, #{i}" for i in AIMM]
+            out += [f"{op} {n}, {m}" for m in ["x2", "w2", "xzr", "sp"]]
+            out += [f"{op} {n}, {m}, {s}" for m in ["x2", "w2"] for s in ["lsl #3", "asr #2", "uxtw", "sxtw #2", "uxtx"]]
+            out += [f"{op} {n}, #1, lsl #12"]
+    for op in ["neg", "negs", "mvn"]:
+        out += [f"{op} {d}, {m}" for d in regs for m in regs]
+        out += [f"{op} {d}, {m}, {s}" for d in ["x0", "w0"] for m in ["x1", "w1"] for s in ["lsl #3", "asr #63", "ror #1", "lsr #32"]]
+    for op in ["and", "orr", "eor", "ands", "bic", "orn", "eon", "bics"]:
+        for d in ["x0", "w0", "sp", "wsp", "xzr", "x30"]:
+            for n in ["x1", "w1", "xzr", "sp"]:
+                out += [f"{op} {d}, {n}, #{i}" for i in ALOG]
+                out += [f"{op} {d}, {n}, {m}" for m in ["x2", "w2", "xzr"]]
+                out += [f"{op} {d}, {n}, {m}, {s}" for m in ["x2", "w2"]
+                        for s in ["lsl #3", "lsr #31", "asr #32", "ror #63", "ror #5", "uxtw"]]
+    out += [f"tst {n}, #{i}" for n in ["x0", "w0", "sp", "xzr"] for i in ALOG]
+    out += [f"tst {n}, {m}" for n in ["x0", "w0"] for m in ["x1", "w1", "xzr"]]
+    out += [f"tst x0, x1, {s}" for s in ["lsl #3", "ror #1"]]
+    for d in regs:
+        out += [f"mov {d}, #{i}" for i in AMOV]
+        out += [f"mov {d}, {m}" for m in regs]
+        out += [f"mov {d}, {i}" for i in AMOV[:4]]
+    for op in ["movz", "movn", "movk"]:
+        for d in ["x0", "w0", "xzr", "sp", "x30"]:
+            out += [f"{op} {d}, #{i}" for i in ["0", "1", "0xffff", "0x10000", "-1", "sym", ":abs_g0:sym",
+                                                ":abs_g0_nc:sym", ":abs_g1:sym", ":abs_g1_nc:sym",
+                                                ":abs_g2:sym", ":abs_g2_nc:sym", ":abs_g3:sym", ":lo12:sym"]]
+            out += [f"{op} {d}, #0x1234, lsl #{s}" for s in [0, 8, 16, 32, 48, 64]]
+            out += [f"{op} {d}, #:abs_g1:sym, lsl #16"]
+    for op in ["lsl", "lsr", "asr", "ror"]:
+        for d, n in [("x0", "x1"), ("w0", "w1"), ("x0", "w1"), ("xzr", "x2"), ("x0", "sp")]:
+            out += [f"{op} {d}, {n}, #{i}" for i in ["0", "1", "5", "31", "32", "63", "64", "-1"]]
+            out += [f"{op} {d}, {n}, {m}" for m in ["x2", "w2", "xzr"]]
+    for op in ["lslv", "lsrv", "asrv", "rorv", "udiv", "sdiv", "adc", "adcs", "sbc", "sbcs", "mul", "mneg", "smulh",
+               "umulh", "smull", "umull", "smnegl", "umnegl"]:
+        out += [f"{op} {d}, {n}, {m}" for d in ["x0", "w0", "xzr", "sp"] for n in ["x1", "w1", "xzr"]
+                for m in ["x2", "w2", "wzr"]]
+    for op in ["madd", "msub", "smaddl", "smsubl", "umaddl", "umsubl"]:
+        out += [f"{op} {d}, {n}, {m}, {a}" for d in ["x0", "w0", "xzr"] for n in ["x1", "w1"] for m in ["x2", "w2"]
+                for a in ["x3", "w3", "xzr"]]
+    for op in ["ngc", "ngcs", "rbit", "rev16", "rev32", "rev", "rev64", "clz", "cls"]:
+        out += [f"{op} {d}, {n}" for d in ["x0", "w0", "xzr", "sp"] for n in ["x1", "w1", "wzr"]]
+    for op in ["sbfm", "bfm", "ubfm"]:
+        out += [f"{op} {d}, {n}, #{r}, #{t}" for d, n in [("x0", "x1"), ("w0", "w1"), ("x0", "w1")]
+                for r in ["0", "1", "31", "32", "63", "64"] for t in ["0", "7", "31", "32", "63"]]
+    for op in ["sbfx", "bfxil", "ubfx", "sbfiz", "bfi", "ubfiz"]:
+        out += [f"{op} {d}, {n}, #{l}, #{w}" for d, n in [("x0", "x1"), ("w0", "w1"), ("x0", "w1")]
+                for l in ["0", "1", "8", "31", "32", "63"] for w in ["0", "1", "8", "24", "32", "33", "64"]]
+    for op in ["sxtb", "sxth", "sxtw", "uxtb", "uxth", "uxtw"]:
+        out += [f"{op} {d}, {n}" for d in ["x0", "w0", "xzr", "sp"] for n in ["w1", "x1", "wzr"]]
+    out += [f"extr {d}, {n}, {m}, #{i}" for d, n, m in [("x0", "x1", "x2"), ("w0", "w1", "w2"), ("x0", "w1", "x2")]
+            for i in ["0", "1", "31", "32", "63", "64"]]
+    for op in ["csel", "csinc", "csinv", "csneg"]:
+        out += [f"{op} {d}, {n}, {m}, {c}" for d, n, m in [("x0", "x1", "x2"), ("w0", "w1", "wzr"), ("x0", "w1", "x2"),
+                                                            ("xzr", "x30", "xzr")] for c in ACONDS]
+    for op in ["cset", "csetm"]:
+        out += [f"{op} {d}, {c}" for d in ["x0", "w0", "xzr", "sp"] for c in ACONDS + ["xx"]]
+    for op in ["cinc", "cinv", "cneg"]:
+        out += [f"{op} {d}, {n}, {c}" for d, n in [("x0", "x1"), ("w0", "w1"), ("x0", "w1")] for c in ACONDS]
+    for op in ["ccmp", "ccmn"]:
+        out += [f"{op} {n}, {m}, #{f}, {c}" for n in ["x0", "w0", "sp"] for m in ["x1", "w1", "#0", "#31", "#32"]
+                for f in ["0", "15", "16"] for c in ACONDS[::3]]
+    for op in ["b", "bl"]:
+        out += [f"{op} {t}" for t in ["lsym", "sym", "sym+4", "sym-8", "lsym+8", ".", ".+8", "1f", "#4", "x0"]]
+    for c in ACONDS:
+        out += [f"b.{c} {t}" for t in ["lsym", "sym", "sym+8"]] + [f"b{c} lsym", f"b{c} sym"]
+    for op in ["cbz", "cbnz"]:
+        out += [f"{op} {r}, {t}" for r in ["x0", "w0", "xzr", "wzr", "sp", "s0"] for t in ["lsym", "sym", "sym+4"]]
+    for op in ["tbz", "tbnz"]:
+        out += [f"{op} {r}, #{b}, {t}" for r in ["x0", "w0", "xzr"] for b in ["0", "3", "31", "32", "63", "64"]
+                for t in ["lsym", "sym"]]
+    for op in ["br", "blr", "ret"]:
+        out += [f"{op} {r}" for r in ["x0", "x30", "xzr", "w0", "sp"]]
+    out += ["ret"]
+    for op in ["adr", "adrp"]:
+        out += [f"{op} {r}, {t}" for r in ["x0", "x30", "w0", "sp"]
+                for t in ["lsym", "sym", "sym+16", "sym-4", ":got:sym", ":lo12:sym", ":gottprel:sym", "#4"]]
+    loads = ["ldr", "str", "ldrb", "strb", "ldrh", "strh", "ldrsb", "ldrsh", "ldrsw", "ldur", "stur", "ldurb",
+             "sturb", "ldurh", "sturh", "ldursb", "ldursh", "ldursw"]
+    for op in loads:
+        out += [f"{op} {r}, {m}" for r in ["x0", "w0", "xzr", "wzr", "sp"] + AFP for m in AMEM]
+    for op in ["ldr", "ldrsw", "ldrb"]:
+        out += [f"{op} {r}, {t}" for r in ["x0", "w0", "s0", "d0", "q0", "b0", "h0"] for t in ["lsym", "sym", "sym+8"]]
+    for op in ["ldp", "stp", "ldpsw", "ldnp", "stnp"]:
+        out += [f"{op} {a}, {b}, {m}" for a, b in [("x0", "x1"), ("w0", "w1"), ("s0", "s1"), ("d0", "d1"),
+                                                   ("q0", "q1"), ("x0", "w1"), ("xzr", "x30"), ("x29", "x30")]
+                for m in APAIR]
+    for op in ["ldxr", "ldaxr", "ldar", "stlr", "ldxrb", "ldxrh", "ldaxrb", "ldaxrh", "ldarb", "ldarh", "stlrb",
+               "stlrh"]:
+        out += [f"{op} {r}, {m}" for r in ["x0", "w0", "xzr"] for m in ["[x1]", "[sp]", "[x1, #0]", "[x1, #8]"]]
+    for op in ["stxr", "stlxr", "stxrb", "stxrh", "stlxrb", "stlxrh"]:
+        out += [f"{op} {s}, {r}, {m}" for s in ["w2", "x2"] for r in ["x0", "w0"] for m in ["[x1]", "[sp, #0]"]]
+    fregs = [("s0", "s1", "s2"), ("d0", "d1", "d2"), ("s0", "d1", "d2"), ("h0", "h1", "h2"), ("d31", "d30", "d29")]
+    for op in ["fadd", "fsub", "fmul", "fdiv", "fmax", "fmin", "fmaxnm", "fminnm", "fnmul"]:
+        out += [f"{op} {d}, {n}, {m}" for d, n, m in fregs]
+    for op in ["fabs", "fneg", "fsqrt", "frintn", "frintp", "frintm", "frintz", "frinta", "frintx", "frinti"]:
+        out += [f"{op} {d}, {n}" for d, n, _ in fregs]
+    for op in ["fmadd", "fmsub", "fnmadd", "fnmsub"]:
+        out += [f"{op} {d}, {n}, {m}, {a}" for d, n, m in fregs for a in ["s3", "d3"]]
+    for op in ["fcmp", "fcmpe"]:
+        out += [f"{op} {d}, {n}" for d, n, _ in fregs] + [f"{op} {r}, #{z}" for r in ["s0", "d1", "x0"]
+                                                         for z in ["0.0", "0", "1.0", "-0.0", "0e0"]]
+    out += [f"fcsel {d}, {n}, {m}, {c}" for d, n, m in fregs for c in ACONDS[::4]]
+    out += [f"fcvt {d}, {n}" for d in ["s0", "d0", "h0", "x0", "q0"] for n in ["s1", "d1", "h1", "w1"]]
+    for op in ["fcvtzs", "fcvtzu", "fcvtns", "fcvtnu", "fcvtas", "fcvtau", "fcvtps", "fcvtpu", "fcvtms", "fcvtmu"]:
+        out += [f"{op} {d}, {n}" for d in ["w0", "x0", "xzr", "s0"] for n in ["s1", "d1", "h1", "w1"]]
+    for op in ["scvtf", "ucvtf"]:
+        out += [f"{op} {d}, {n}" for d in ["s0", "d0", "h0", "x0"] for n in ["w1", "x1", "wzr", "s1"]]
+    out += [f"fmov {d}, {n}" for d in ["s0", "d0", "w0", "x0", "h0", "xzr"] for n in ["s1", "d1", "w1", "x1", "wzr",
+                                                                                   "xzr", "h1"]]
+    out += [f"fmov {d}, #{f}" for d in ["s0", "d0", "x0"]
+            for f in ["1.0", "1", "-1", "2", "0.5", "0.125", "-0.125", "31", "32", "31.0", "0.1", "1.5", "1.0625",
+                      "15.5", "16.0", "17.0", "0.0", "3.75", "1e1", "1.25e-1", "0x10", "-2.5", "100"]]
+    out += ["nop", "yield", "wfe", "wfi", "sev", "sevl", "clrex", "nop x0"]
+    out += [f"hint #{i}" for i in ["0", "34", "127", "128"]]
+    for op in ["brk", "svc", "hvc", "smc", "udf"]:
+        out += [f"{op} #{i}" for i in ["0", "1", "0x1000", "65535", "65536"]]
+    for op in ["dmb", "dsb"]:
+        out += [f"{op} {o}" for o in ["sy", "ish", "ishld", "ishst", "ld", "st", "osh", "nsh", "#0", "#15", "#16"]]
+    out += ["isb", "isb sy", "isb #15", "isb #3", "isb ish"]
+    out += [f"mrs {r}, {s}" for r in ["x0", "w0", "xzr"] for s in ["tpidr_el0", "TPIDR_EL0", "tpidrro_el0", "nzcv",
+                                                                     "fpcr", "fpsr", "cntvct_el0", "cntfrq_el0",
+                                                                     "ctr_el0", "dczid_el0", "s3_3_c13_c0_2",
+                                                                     "s3_0_c15_c2_0", "s1_0_c0_c0_0", "frob"]]
+    out += [f"msr {s}, {r}" for r in ["x0", "w0"] for s in ["tpidr_el0", "nzcv", "fpcr", "fpsr", "s3_3_c13_c0_2"]]
+    out += ["ADD X0, X1, #4", "Mov W0, WZR", "LDR x0, [SP, #8]", "B.EQ lsym", "frob x0", "add x0", "add x0, x1, x2, x3, x4"]
+    return out
+
+
+def a64branches():
+    """branches either side of their reach, and to symbols the linker settles"""
+    srcs = []
+    for op, fwd, back in A64REACH:
+        srcs.append(f"{op} 1f\n.fill {fwd - 4},1,0\n1: .byte 0\n")
+        srcs.append(f"1: .fill {back},1,0\n{op} 1b\nret\n")
+    srcs.append(".globl g\ng: b g\nbl g\nb.eq g\ncbz x0, g\nb h\nh: bl h\ntbz x0, #3, g\nadr x0, g\nldr x1, g\n"
+                "adr x2, h\nldr w3, h\n")
+    srcs.append("b .Lo\nbl .Lo\nb.ne .Lo\n.section .text.other,\"ax\",@progbits\n.Lo: ret\nlo: b .Lback\nbl lo2\n"
+                "lo2: ret\nadrp x0, .Lback\nadd x0, x0, :lo12:.Lback\n.text\n.Lback: bl lo\nb.eq lo\nret\n")
+    srcs.append(".text\nadrp x0, .Ld\nadd x0, x0, :lo12:.Ld\nldr x1, [x0, :lo12:.Ld+8]\nadrp x2, :got:ext\n"
+                "ldr x2, [x2, :got_lo12:ext]\nadrp x3, :got:loc\nldr x3, [x3, #:got_lo12:loc]\nadrp x4, ld2\n"
+                "ldr w4, [x4, :lo12:ld2]\nldrb w5, [x4, :lo12:ld2+1]\nldrh w5, [x4, :lo12:ld2+2]\n"
+                "ldr q0, [x4, :lo12:ld2]\nldr d0, [x4, #:lo12:ld2]\nstr s0, [x4, :lo12:ld2]\nldr x6, .Ld\n"
+                ".data\n.Ld: .quad 1, 2\nloc: .quad 3\nld2: .quad 4\n")
+    srcs.append("mrs x0, tpidr_el0\nadd x0, x0, #:tprel_hi12:tv, lsl #12\nadd x0, x0, #:tprel_lo12_nc:tv\n"
+                "add x1, x0, :tprel_lo12:tv\nldr x1, [x0, :tprel_lo12_nc:tv]\nldrb w1, [x0, :tprel_lo12:tv]\n"
+                "adrp x2, :gottprel:ie\nldr x2, [x2, :gottprel_lo12:ie]\n"
+                ".section .tbss,\"awT\",@nobits\n.p2align 3\ntv: .zero 8\n")
+    srcs.append("movz x0, #:abs_g3:sym\nmovk x0, #:abs_g2_nc:sym\nmovk x0, #:abs_g1_nc:sym\nmovk x0, #:abs_g0_nc:sym\n"
+                "movz w1, #:abs_g1:sym\nmovk w1, #:abs_g0_nc:sym\nmovz x2, #:abs_g0:lsym2\nmovz x2, #:abs_g2:sym+8\n"
+                ".data\nlsym2: .quad 0\n")
+    return srcs
+
+
+A64DATA = [
+    ".data\n.byte 1, 2, 255, -1, -128\n.hword 65535, -32768\n.short 1\n.word 0xffffffff, -1\n.int 2\n"
+    ".quad -1, 0x7fffffffffffffff\n.xword 5\n.dword 6\n",
+    ".data\nx: .quad ext+8, x, y-4, .Lt\n.word ext, x+3\n.hword ext\n.Lt: .quad y-x, .-x\ny: .word x-y\n"
+    ".word ext-.\n.quad ext-.\n.hword ext-.\n.globl y\n",
+    ".section .rodata\n.Ls: .ascii \"a\\n\\t\\\\\\\"\\001\\x41\\0\\177z\"\n.asciz \"hi\", \"there\"\n.string \"x\"\n",
+    ".bss\n.balign 16\nb1: .fill 100,1,0\n.zero 7\n.skip 3\n.space 2\nb2:\n.comm c1,8,8\n.comm c2,100,32\n.comm c3,4\n",
+    ".text\n.globl f\nf: ret\n.type f, %function\n.size f, .-f\n.data\no: .quad 1\n.type o, @object\n.size o, 8\n",
+    ".section .tdata,\"awT\",@progbits\nt1: .quad 1\n.section .tbss,\"awT\",@nobits\nt2: .zero 8\n",
+    ".section .note.GNU-stack,\"\",@progbits\n.section .init_array,\"aw\"\n.quad f\n.section .data.rel,\"aw\",@progbits\n"
+    ".quad .Lq\n.section .rodata.str1.1,\"aMS\",@progbits,1\n.Lq: .asciz \"merge\"\n.Lq2: .asciz \"two\"\n"
+    ".data\n.quad .Lq2, .Lq2+1\n",
+    "1: .byte 1\n2: .byte 2\n.balign 4\n.quad 1b, 2b, 1f\n1: .quad 1b\n2: b 2b\nb 1b\nb 1f\n1: ret\n",
+    ".text\n.p2align 4\nret\n.p2align 4,,7\nret\n.p2align 4,,15\nret\n.balign 8, 0xcc\n.byte 1\n.align 4\nret\n"
+    ".byte 1\n.balign 8\nnop\n.byte 1, 2\n.p2align 3\nret\n.data\n.byte 1\n.balign 4\n.byte 2\n.p2align 3,0x5a\n.byte 3\n"
+    ".align 3\n.byte 4\n",
+    ".text\n.globl \"quoted name\"\n\"quoted name\": ret\nbl \"quoted name\"\nadrp x0, \".Lfp0\"\n"
+    ".section .rodata\n\".Lfp0\": .word 1 /* comment */\n// a comment\n.data ; .byte 1 ; .byte 2\n",
+    ".data\n.quad 4294967296>>32, 3*4+1, (1<<20)|1, 7&3, 6^2, 100/7, ~0, -(-5), 'a'\n",
+    ".text\n.globl w\n.weak w\nbl w\n.hidden hid\n.globl hid\nhid: ret\n.local loc\nloc: ret\nadr x0, loc\n",
+    ".text\nnop\n.quad 1\nnop\n.data\n.quad 2\nnop\n.word 3\n.text\n.word 4\nret\n.section .text.empty,\"ax\",@progbits\n"
+    ".section .text.d,\"ax\",@progbits\n.byte 1\n.section .text.c,\"ax\",@progbits\nnop\n.bss\n.zero 4\n"
+    ".section .tbss,\"awT\",@nobits\n.zero 4\n.section .rodata\n.Lr: .asciz \"\"\n.text\n.fill 0\n.ascii \"\"\nnop\n",
+    ".text\n.balign 16\n.globl f\nf:\n\thint\t#34\n\tstp\tx29, x30, [sp, -16]!\n\tmov\tx29, sp\n\tldp\tx29, x30, [sp], 16\n"
+    "\tret\n.type f, @function\n.size f, .-f\n/* end function f */\n\n.section .rodata\n.p2align 3\n.Lfp0:\n\t.int 0\n"
+    "\t.int 1072693248 /* 1.000000 */\n\n.section .note.GNU-stack,\"\",@progbits\n",
+]
+
+# a branch's or a literal's reach: the farthest forward, and back, in bytes
+A64REACH = [("b.eq", 1048572, 1048576), ("bne", 1048572, 1048576), ("cbz x0,", 1048572, 1048576),
+            ("cbnz w1,", 1048572, 1048576), ("ldr x0,", 1048572, 1048576), ("ldrsw x0,", 1048572, 1048576),
+            ("adr x0,", 1048575, 1048576), ("tbz x0, #1,", 32764, 32768), ("tbnz w0, #31,", 32764, 32768)]
+
+A64REFUSE = [f"{op} 1f\n.fill {fwd},1,0\n1: .byte 0\n" for op, fwd, back in A64REACH] + \
+    [f"1: .fill {back + 4},1,0\n{op} 1b\nret\n" for op, fwd, back in A64REACH] + [
+    "cbz x0, 1f\n.byte 1\n1: ret\n",
+    "b .Lnowhere\n",
+    "b 1f\n",
+    ".byte ext\n",
+    "b #6\n",
+    "adrp x0, #4\n",
+]
+
+
 def run(cmd, data=None, timeout=60):
     p = subprocess.run(cmd, input=data, capture_output=True, timeout=timeout)
     return p.returncode, p.stdout, p.stderr
 
 
 class Check:
-    def __init__(self, asexe, cc, d, env):
+    def __init__(self, asexe, cc, d, env, machine):
         self.asexe = asexe
         self.cc = cc
         self.d = d
         self.env = env
+        self.machine = machine
         self.bad = []
         self.n = 0
 
     def path(self, name):
-        return os.path.join(self.d, name)
+        return os.path.join(self.d, self.machine + "-" + name)
 
     def clang(self, src, name):
         with open(self.path(name + ".s"), "wb") as f:
             f.write(src.encode())
-        p = subprocess.run([self.cc, "--target=x86_64-unknown-elf", "-c", "-o", self.path(name + ".ref.o"),
+        p = subprocess.run([self.cc, "--target=" + TARGET[self.machine], "-c", "-o", self.path(name + ".ref.o"),
                             self.path(name + ".s")], capture_output=True, timeout=120)
         return p.returncode, p.stderr.decode("utf-8", "replace")
 
@@ -217,8 +482,8 @@ class Check:
         if src is not None:
             with open(self.path(name + ".s"), "wb") as f:
                 f.write(src.encode())
-        p = subprocess.run([self.asexe, "-o", self.path(name + ".o"), self.path(name + ".s")], capture_output=True,
-                           timeout=120, env=self.env)
+        p = subprocess.run([self.asexe, "-t", self.machine, "-o", self.path(name + ".o"), self.path(name + ".s")],
+                           capture_output=True, timeout=120, env=self.env)
         err = p.stderr.decode("utf-8", "replace")
         if "Sanitizer" in err or "runtime error" in err:
             self.bad.append(f"as {name}.s: " + err[-1500:])
@@ -238,13 +503,23 @@ class Check:
         """src through both: a problem's description, or None"""
         rc, err = self.clang(src, name)
         if rc != 0:
-            return f"{name}: clang refuses it: {err[:600]}"
+            return f"{self.machine} {name}: clang refuses it: {err[:600]}"
         rc, err = self.mine(name)
         if rc != 0:
-            return f"{name}: as refuses what clang takes: {err[:600]}"
+            return f"{self.machine} {name}: as refuses what clang takes: {err[:600]}"
         if self.same(name):
             return None
-        return f"{name}: differs from clang's" + self.firstdiff(name, src)
+        return f"{self.machine} {name}: differs from clang's" + self.firstdiff(name, src)
+
+    def refuse(self, name, src):
+        """a source both must refuse: a problem's description, or None"""
+        rc, err = self.clang(src, name)
+        if rc == 0:
+            return f"{self.machine} {name}: clang takes it"
+        rc, err = self.mine(name, src)
+        if rc == 0:
+            return f"{self.machine} {name}: as takes what clang refuses"
+        return None
 
     def firstdiff(self, name, src):
         """the line where the objects start to differ, by shorter and shorter beginnings of the source"""
@@ -268,24 +543,32 @@ class Check:
 
     def formsfile(self, name, lines):
         """the forms clang takes, compared; those it doesn't, which as must refuse too"""
-        src = PROLOGUE + "\n".join(lines) + "\n" + EPILOGUE
-        rc, err = self.clang(src, name)
-        refused = set()
-        if rc != 0:
+        # clang says some errors only once the lines it can't read are gone (a relocation it can't make), so it's
+        # asked again with the rest until it takes them all
+        refused = {}     # a line's index: the round clang refused it in
+        for rnd in range(4):
+            keep = [i for i in range(len(lines)) if i not in refused]
+            rc, err = self.clang(PROLOGUE + "\n".join(lines[i] for i in keep) + "\n" + EPILOGUE, name)
+            if rc == 0:
+                break
             for m in re.finditer(r"\.s:(\d+):\d+: error", err):
-                refused.add(int(m.group(1)) - PROLOGUE.count("\n") - 1)
+                refused.setdefault(keep[int(m.group(1)) - PROLOGUE.count("\n") - 1], rnd)
         taken = [l for i, l in enumerate(lines) if i not in refused]
         wrong = self.compare(name, PROLOGUE + "\n".join(taken) + "\n" + EPILOGUE)
         if wrong:
             return wrong, len(taken), len(refused)
-        bad = sorted(refused)
-        for k in range(0, len(bad), 15):
-            chunk = [lines[i] for i in bad[k:k + 15]]
+        # as too stops at what it can't read before it says what's undefined: each round's lines on their own
+        chunks = []
+        for rnd in sorted(set(refused.values())):
+            bad = sorted(i for i, r in refused.items() if r == rnd)
+            chunks += [bad[k:k + 15] for k in range(0, len(bad), 15)]
+        for idx in chunks:
+            chunk = [lines[i] for i in idx]
             rc, err = self.mine(name + ".bad", PROLOGUE + "\n".join(chunk) + "\n" + EPILOGUE)
             got = {int(m.group(1)) - PROLOGUE.count("\n") - 1 for m in re.finditer(r"\.s:(\d+): ", err)}
             missed = [chunk[i] for i in range(len(chunk)) if i not in got]
             if missed:
-                return f"{name}: as takes what clang refuses: {missed[:5]}", len(taken), len(refused)
+                return f"{self.machine} {name}: as takes what clang refuses: {missed[:5]}", len(taken), len(refused)
         return None, len(taken), len(refused)
 
 
@@ -307,7 +590,7 @@ def text(path):
     return "(none)"
 
 
-def corpus(qbe, d):
+def corpus(qbe, machine):
     """QBE's tests and cproc's, through the host's QBE: (name, source)"""
     out = []
     jobs = []
@@ -322,7 +605,7 @@ def corpus(qbe, d):
 
     def one(job):
         name, path = job
-        rc, so, se = run([qbe, "-t", "amd64_sysv", path])
+        rc, so, se = run([qbe, "-t", QBETARGET[machine], path])
         return (name, lf(so).decode()) if rc == 0 else None
 
     with concurrent.futures.ThreadPoolExecutor(max(1, (os.cpu_count() or 2) - 1)) as pool:
@@ -332,35 +615,67 @@ def corpus(qbe, d):
     return out
 
 
-def check(asexe, qbe, cc, env, keep=None):
-    d = keep or tempfile.mkdtemp(prefix="ascheck")
-    os.makedirs(d, exist_ok=True)
-    c = Check(os.path.abspath(asexe), cc, d, env)
-    stats = []
-    try:
-        srcs = corpus(os.path.abspath(qbe), d)
+def libcsources(cc, machine):
+    """libc's own assembly (lib/libc/MACHINE/*.S) through clang's preprocessor: (name, source)"""
+    out = []
+    d = os.path.join(ROOT, "lib", "libc", machine)
+    for f in sorted(os.listdir(d)):
+        if f.endswith(".S"):
+            rc, so, se = run([cc, "--target=" + TARGET[machine], "-E", "-P", "-x", "assembler-with-cpp",
+                              os.path.join(d, f)])
+            if rc != 0:
+                raise SystemExit(f"ascheck: clang -E {f}: {se.decode(errors='replace')}")
+            out.append(("libc-" + f[:-2], lf(so).decode()))
+    return out
+
+
+def checkone(c, qbe, machine):
+    """one machine's sources and forms: what's said of them"""
+    if machine == "x86_64":
+        srcs = corpus(qbe, machine) + libcsources(c.cc, machine)
         srcs += [(f"jump{i}", s) for i, s in enumerate(jumps())]
         srcs += [(f"data{i}", s) for i, s in enumerate(DATA)]
-        with concurrent.futures.ThreadPoolExecutor(max(1, (os.cpu_count() or 2) - 1)) as pool:
-            for wrong in pool.map(lambda ns: c.compare(*ns), srcs):
-                if wrong:
-                    c.bad.append(wrong)
-        stats.append(f"{len(srcs)} sources")
-        lines = forms()
-        chunks = [lines[i:i + 2000] for i in range(0, len(lines), 2000)]
-        with concurrent.futures.ThreadPoolExecutor(max(1, (os.cpu_count() or 2) - 1)) as pool:
-            results = list(pool.map(lambda ic: c.formsfile(f"forms{ic[0]}", ic[1]), enumerate(chunks)))
-        taken = refused = 0
-        for wrong, t, r in results:
-            taken += t
-            refused += r
+        lines, refuse = forms(), []
+    else:
+        srcs = corpus(qbe, machine) + libcsources(c.cc, machine)
+        srcs += [(f"branch{i}", s) for i, s in enumerate(a64branches())]
+        srcs += [(f"data{i}", s) for i, s in enumerate(A64DATA)]
+        lines, refuse = a64forms(), A64REFUSE
+    with concurrent.futures.ThreadPoolExecutor(max(1, (os.cpu_count() or 2) - 1)) as pool:
+        for wrong in pool.map(lambda ns: c.compare(*ns), srcs):
             if wrong:
                 c.bad.append(wrong)
-        stats.append(f"{taken} forms the same, {refused} refused by both")
+        for wrong in pool.map(lambda ns: c.refuse(*ns), [(f"refuse{i}", s) for i, s in enumerate(refuse)]):
+            if wrong:
+                c.bad.append(wrong)
+    chunks = [lines[i:i + 2000] for i in range(0, len(lines), 2000)]
+    with concurrent.futures.ThreadPoolExecutor(max(1, (os.cpu_count() or 2) - 1)) as pool:
+        results = list(pool.map(lambda ic: c.formsfile(f"forms{ic[0]}", ic[1]), enumerate(chunks)))
+    taken = refused = 0
+    for wrong, t, r in results:
+        taken += t
+        refused += r
+        if wrong:
+            c.bad.append(wrong)
+    said = f"{len(srcs)} sources, {taken} forms the same, {refused} refused by both"
+    if refuse:
+        said += f", {len(refuse)} sources refused by both"
+    return f"{machine}: {said}"
+
+
+def check(asexe, qbe, cc, env, keep=None, machines=("x86_64", "arm64")):
+    d = keep or tempfile.mkdtemp(prefix="ascheck")
+    os.makedirs(d, exist_ok=True)
+    bad, stats = [], []
+    try:
+        for machine in machines:
+            c = Check(os.path.abspath(asexe), cc, d, env, machine)
+            stats.append(checkone(c, os.path.abspath(qbe), machine))
+            bad += c.bad
     finally:
         if keep is None:
             shutil.rmtree(d, True)
-    return c.bad, "as: " + ", ".join(stats)
+    return bad, "as: " + "; ".join(stats)
 
 
 def main():
@@ -369,12 +684,13 @@ def main():
     a.add_argument("--qbe", required=True)
     a.add_argument("--cc", default=None, help="the clang to compare with (LLVM-MinGW's, as hosttest.py's)")
     a.add_argument("--keep", help="a directory to leave the sources and objects in")
+    a.add_argument("--machine", choices=["x86_64", "arm64"], help="only this machine's")
     args = a.parse_args()
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     import hosttest
     cc = args.cc or hosttest.defaulthostcc()
     env = dict(os.environ, PATH=hosttest.runtimepath(cc))
-    bad, last = check(args.asexe, args.qbe, cc, env, args.keep)
+    bad, last = check(args.asexe, args.qbe, cc, env, args.keep, (args.machine,) if args.machine else ("x86_64", "arm64"))
     for b in bad:
         print(b[:1500])
     print(last)

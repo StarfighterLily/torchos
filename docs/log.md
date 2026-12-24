@@ -3900,3 +3900,79 @@ checked again, and what that found.
 cproc's AArch64 assembly, and forms generated from the instructions' classes), with AArch64's relocations (`ADR_PREL_PG_HI21`,
 `ADD_ABS_LO12_NC`, `CALL26`, `JUMP26`...). Then `ld`, and libc, ape and the start files in `/$objtype/lib`, so that
 `cproc -o` makes a program. The race in `guide_lantern`'s label wants looking at.
+
+## 2026-12-23: N14, as for AArch64
+
+### Done
+
+- **`as -t arm64`** (`cmd/as/arm64.c`, as(1)): AArch64's half of the assembler, its objects the same bytes as
+  `clang --target=aarch64-unknown-elf -c` makes. What it knows: the general-purpose instructions (add and sub in
+  their immediate, shifted and extended forms, the logical ones with LLVM's bitmask immediates, moves, `movz`/`movn`/
+  `movk` with `:abs_g0:`..., shifts and bitfields, multiplies and divides, the conditional selects and compares), the
+  branches, `adr`/`adrp`, loads and stores in every addressing form with the pairs, the exclusive and
+  acquire-release ones, scalar floating point (arithmetic, `fmov` with its immediates, compares, conversions both
+  ways, the SIMD scalar `scvtf`/`fcvtzs`), barriers, `mrs`/`msr` with `s3_..._c.._c.._.` names, and the modifiers
+  `:lo12:`, `:got:`, `:got_lo12:`, `:gottprel:`, `:gottprel_lo12:`, `:tprel_hi12:`, `:tprel_lo12(_nc):`. Comments are
+  `//`. The relocations are AAELF64's (`CALL26`, `JUMP26`, `ADR_PREL_PG_HI21`, `ADD_ABS_LO12_NC`, `LDST*_ABS_LO12_NC`,
+  the GOT's and TLS's), and the mapping symbols `$x` and `$d` are put where LLVM puts them.
+- **What's shared moved to fit**: `as.c` parses `:spec:` before an expression on a machine whose comments aren't `#`,
+  aligns executable sections to the machine's code alignment, makes mapping symbols, and says `Nf: no label after
+  it` for a forward numeric label never defined (both machines); `elf.c` asks the machine (`withsym`) which
+  relocations keep their symbol rather than the section's. x86-64 gained `loop`, `loope`, `loopne`, `jrcxz` and
+  `jecxz` (`R_X86_64_PC8` to a global).
+- **`tools/ascheck.py` for both machines** (`--machine x86_64|arm64`, both by default): QBE's and cproc's tests as
+  QBE writes them for `arm64`, libc's own `lib/libc/MACHINE/*.S` through clang's preprocessor, branches and literals
+  at the edges of their reach, the data directives, and every form of the instructions above with every kind of
+  operand; and what clang refuses (out of reach, misaligned, a `.byte` of an undefined symbol), `as` must refuse too.
+- `cc_as` does both machines on Torch: QBE's 76 tests for each, cproc's 167 for x86-64 and 170 for AArch64
+  (`ccshare.py` makes `NAME.arm64.s` and clang's `.o` of each, and `arm64.list`), and bad lines and an undefined
+  symbol for each. `guide_as` runs on both machines (`-t` either way). On AArch64, `cproc -c` now makes an object and
+  `cproc -o` stops where x86-64's does, at `spawn "ld"`.
+
+### Found
+
+- **LLVM's mapping symbols**: in each section, `$x` at the first instruction and `$d` at the first data after a
+  change; none where only alignment pads; `.fill` makes none at all, but `.zero` and `.space` do, even in `.bss`.
+  Each is a local `NOTYPE` symbol, ordered with the other locals as first made. Every executable section is aligned
+  to 4 from its creation, and code is padded with `n%4` zero bytes, then `nop`s.
+- **What it settles and what it relocates**: `b`, `bl`, `b.cond`, `cbz`, `tbz`, `adr` and `ldr` of a literal to a local
+  label of the same section are settled; to a global, relocated. `adrp` and every `:lo12:` are always relocated, against
+  the section for a local, but the GOT's and TLS's keep their symbol. A constant target (`b #4`, `b 8`) is an offset
+  from the instruction; `adrp`'s must be a multiple of 4096.
+- **LLVM's choices among aliases**: `mov` of a number is `movz`, else `movn`, else `orr` (and 32-bit values are cut,
+  not refused); to `wzr`/`xzr` never `orr`, to `sp` only `orr`. A negative immediate turns `add` into `sub`; a value
+  whose low 12 bits are zero takes `lsl #12` unasked, but an explicit `lsl #0` keeps it unshifted. Only `add` (not
+  `sub`, `adds` or `cmp`) takes `:lo12:` and the TLS modifiers, and `:tprel_hi12:` implies `lsl #12`. In the extended
+  register form an X index wants `uxtx`/`sxtx`/`lsl`, but the flag-setting forms (`adds`, `subs`, `cmp`, `cmn`) also take
+  a W index with `lsl` (as `uxtw`) or `uxtx`. `uxtb`/`uxth` into an X are encoded as W. `fmov`'s hex immediate is the
+  raw 8 bits; `fmov d0, #0.0` is `fmov d0, xzr`, and `-0.0` is refused. `0e0` is not a floating number to it (only
+  `0.` starts one). A register offset's S bit means an amount was written and is the size's, so a byte's `#0` sets it.
+- **What it calls unpredictable** follows its `validateInstruction`: a single load or store with writeback whose base is
+  its register; a pair's writeback overlapping either; `ldp` whose two registers are the same (in signed-offset, FP
+  and post-indexed `ldpsw` too, though `ldpsw`'s post form skips the writeback check); `ldnp` checks nothing; `stxr`'s
+  status the same as its value or its base (not `sp`).
+- **clang reports some errors only in a later round**: a source with an error in its first pass (a bad operand) hides
+  the second pass's (out of reach, undefined `Nf`). `ascheck` asks again without the lines refused, up to four
+  rounds, and checks each round's refused lines alone.
+- A Python heredoc made `\fR` in the man page a form feed: the CLAUDE.md warning about backslashes holds for Python
+  run from the shell too. Write the script to a file.
+- `fcvt` as a function name clashes with MinGW's `stdlib.h` in the host's build: it's `fpcvt`.
+
+### Results
+
+- Before: `test-all` 314 passed, 0 failed, 14 skipped; `make guide` 62 blocks, 0 problems.
+- At the end: `test-all` 314 passed, 0 failed, 14 skipped; `make test ARCH=arm64` 146 passed, 0 failed, 18 skipped
+  (`guide_as` no longer skipped there); `make guide` 62 blocks, 0 problems. `ascheck` (both machines, 7 minutes):
+  x86-64 335 sources, 45,414 forms the same, 1,264 refused by both; AArch64 278 sources, 13,350 forms the same,
+  33,112 refused by both, 24 whole sources refused by both. `test-vbox` not run: no kernel or driver code changed.
+- Re-recorded, each diff read: `cc_as` (both machines' QBE and cproc tests, the arm64 bad lines), `guide_as` (now on
+  both machines), `cc_driver` on AArch64 (`as` makes `hello.o`, the same as clang's; then the missing `ld`).
+- New code: `cmd/as/arm64.c` 2,570 lines (`cmd/as` 6,551 in all); `as.c`, `as.h`, `elf.c` and `amd64.c` grew by 177 between them;
+  `tools/ascheck.py` 701 (from 385). The kernel unchanged: `port/` 28,357 of 30,000.
+
+### Next
+
+`ld`: ELF objects of both machines into an executable, the relocations `as` writes, then libc, ape and the start files
+in `/$objtype/lib`, so `cproc -o` makes a program and the first program built on Torch runs. `as` for AArch64 lacks
+SIMD's vector instructions, LSE's atomics, and the `ldr x0, =value` literal pool, none of which QBE writes. The
+race in `guide_lantern`'s label is still to be looked at.

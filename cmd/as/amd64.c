@@ -898,6 +898,28 @@ jcc(Ins *in, int size, Opd *o, int n)
 	f->target = o[0].e;
 }
 
+/*
+ * loop, loope, loopne, jrcxz, jecxz (in->a the opcode, in->b 1 for 67):
+ * only a byte's reach, and LLVM makes no long form of them
+ */
+static void
+loop(Ins *in, int size, Opd *o, int n)
+{
+	Code c;
+
+	USED(size);
+	if(n != 1 || !direct(&o[0])){
+		bad();
+		return;
+	}
+	memset(&c, 0, sizeof c);
+	if(in->b)
+		put(&c, 0x67);
+	put(&c, in->a);
+	fixat(&c, 1, Krel8, 1, &o[0].e);
+	commit(&c);
+}
+
 static void
 setcc(Ins *in, int size, Opd *o, int n)
 {
@@ -1169,6 +1191,13 @@ static Ins tab[] = {
 	{"pop", pushpop, 0x58, 0x8f, 0, WQ},
 	{"call", branch, 2, 0, 0, Q},
 	{"jmp", branch, 4, 0, 0, Q},
+	{"loop", loop, 0xe2, 0, 0, 0},
+	{"loope", loop, 0xe1, 0, 0, 0},
+	{"loopz", loop, 0xe1, 0, 0, 0},
+	{"loopne", loop, 0xe0, 0, 0, 0},
+	{"loopnz", loop, 0xe0, 0, 0, 0},
+	{"jrcxz", loop, 0xe3, 0, 0, 0},
+	{"jecxz", loop, 0xe3, 1, 0, 0},
 	{"ret", ret, 0, 0, 0, Q},
 	{"leave", bare, 0xc9, 1, 0, Q},
 	{"cbtw", bare, 0x6698, 2, 0, 0},
@@ -1561,8 +1590,10 @@ jump(Frag *f)
 		}
 		x = addfix(f, n, Kbranch, 4, 1, &f->target);
 	}
-	if(x != nil)
+	if(x != nil){
 		x->pcadj = x->size;
+		x->line = f->line;	/* made once laid out: the jump's own line */
+	}
 	f->len = n + x->size;
 }
 
@@ -1646,9 +1677,18 @@ plain:
 	case Kbranch:
 		/* to a symbol and somewhere past it, LLVM's is PC32: a PLT's entry is the symbol's alone */
 		return x->e.off != 0 ? R_X86_64_PC32 : R_X86_64_PLT32;
+	case Krel8:
+		return R_X86_64_PC8;	/* loop's and jrcxz's: a short jump is made long instead */
 	}
 	error("a value that can't be left to the linker");
 	return -1;
+}
+
+/* a GOT's or a TLS's relocation names the symbol itself */
+static int
+withsym(Fix *x)
+{
+	return x->e.spec != Snone;
 }
 
 Arch amd64 = {
@@ -1664,4 +1704,5 @@ Arch amd64 = {
 	.jump = jump,
 	.apply = apply,
 	.reltype = reltype,
+	.withsym = withsym,
 };

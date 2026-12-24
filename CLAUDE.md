@@ -22,7 +22,7 @@ mingw32-make guide              the user's guide's sessions against their transc
 mingw32-make test-vbox          the same cases in VirtualBox, BIOS and EFI (ONLY= too): before a milestone is done
 mingw32-make vbox               boot in VirtualBox (BIOS, EFI): serial logs and screens in build/vbox
 mingw32-make hosttest           TCP's engine, Hearth's shared code, libfat, libregexp, libflate, libgfx, libip, libsec, USB's descriptors, ed, diff and as on the host, ASan+UBSan (minutes)
-python tools/ascheck.py --as build/hearth/as.exe --qbe build/hearth/qbe.exe     as against clang's assembler, byte for byte (--keep DIR)
+python tools/ascheck.py --as build/hearth/as.exe --qbe build/hearth/qbe.exe     as against clang's assembler, byte for byte, both machines (--machine arm64, --keep DIR; 7 minutes)
 python tools/crashtest.py       Hearth in Torch, QEMU killed mid-write and booted again: 200 runs (--runs, --seed, --keep)
 python tools/crashtest.py --power     the same, the power cut instead: what the disk wasn't told to flush is lost (10 runs)
 python tools/qemu.py --headless --timeout 20 --shot build/shot.png      boot, print the serial log, save the screen
@@ -53,7 +53,7 @@ Ports (`lua`, `awk`) are built unchanged from `third_party/` against `lib/ape` (
 design.md D17) and `lib/libm` (musl's mathematics), linked `--wrap=main`; awk's parser is made by byacc on the host
 (`tools/mkawk.py`). The C compiler's passes (N14, D18) are `cpp` (Plan 9's, `third_party/cpp`, on libc with
 `ports/cpp`'s glue), `cproc-qbe` and `qbe` (on ape), run by `cproc`, cproc's driver (`ports/cproc/config.h`; as far as `-c` until
-there's an `ld`), then `as` (`cmd/as/`, Torch's own: x86-64 for now, its objects the same bytes as `clang -c` makes, which `tools/ascheck.py` checks), with the headers in `/sys/include` and ape's (its own `stddef.h`, `stdint.h`, `limits.h`...) in
+there's an `ld`), then `as` (`cmd/as/`, Torch's own, for x86-64 and AArch64 (`-t`), its objects the same bytes as `clang -c` makes, which `tools/ascheck.py` checks), with the headers in `/sys/include` and ape's (its own `stddef.h`, `stdint.h`, `limits.h`...) in
 `/sys/include/ape` (`mkroot.py`'s `dest=path`); `cc_suites` runs QBE's and cproc's own tests on Torch from the
 host's `build/hearth/ccshare` (`tools/ccshare.py`; a case's `share:` puts a directory in its 9P peer's share), the
 host's QBE built with Torch's `qsort`, since how ties are ordered changes QBE's output. `/tmp` is a `ramfs`

@@ -195,9 +195,10 @@ the PC. Native Torch aims higher, last (roadmap N14):
    assembler (`clang -c`) writes for the same source: its section and symbol order, its string table, and its
    choice of encoding where an instruction has several. Each section's contents are kept as pieces (bytes with the
    places a value is still owed, jumps whose size isn't settled, alignments), laid out again until nothing changes,
-   every jump short until it can't be, as LLVM's are. Built: x86-64, what QBE writes, checked against clang on the
-   host for QBE's and cproc's tests and every form of every instruction (`tools/ascheck.py`), and on Torch
-   (`cc_as`).
+   every jump short until it can't be, as LLVM's are (AArch64's instructions are all four bytes: nothing moves). Like
+   LLVM's on AArch64, it marks where code and data start in each section (`$x`, `$d`). Built: x86-64 and AArch64,
+   what QBE writes and libc's own assembly, checked against clang on the host for QBE's and cproc's tests, libc's
+   `.S` files and every form of every instruction (`tools/ascheck.py`), and on Torch for both machines (`cc_as`).
 3. **`ec`, the Ember compiler**: Ember's front end (types, structs by value, bit-fields, `naked`, `asm`, the
    preprocessor, as [ember.md](../original%20docs/ember.md) describes) rewritten in C and emitting QBE's
    intermediate language. Native Ember drops Flare's 16-bit `int` and 32-bit `long`: `int` is 32 bits, `long` 64,

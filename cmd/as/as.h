@@ -3,7 +3,7 @@
  * Torch"; as(1)). GNU's syntax in, an ELF relocatable object out, the
  * same bytes as LLVM's assembler makes of the same source (design.md
  * D18). as.c reads the source a line at a time: labels, directives and
- * expressions; an instruction goes to its machine's file (amd64.c),
+ * expressions; an instruction goes to its machine's file (amd64.c, arm64.c),
  * which turns it into bytes and the places a value is still owed. Each
  * section is a list of fragments; once everything is read they are laid
  * out again until no jump grows (lay), the values owed are settled or
@@ -71,6 +71,23 @@ enum {
 	Sgotpcrel,	/* @gotpcrel */
 	Stpoff,		/* @tpoff */
 	Sgottpoff,	/* @gottpoff */
+
+	/* AArch64's, before the name (:lo12:sym): AAELF64, "Relocation" */
+	Slo12,		/* the low 12 bits of an address */
+	Sgot,		/* the page of its GOT entry */
+	Sgotlo12,	/* the low 12 bits of its GOT entry's address */
+	Sgottprel,	/* the page of its GOT entry for its TLS offset */
+	Sgottprello12,	/* the low 12 bits of that */
+	Stprelhi12,	/* its offset from the thread pointer: bits 12 to 23 */
+	Stprello12,	/* the low 12 bits, checked */
+	Stprello12nc,	/* the low 12 bits */
+	Sabsg0,		/* a movz's or movk's 16 bits of an address */
+	Sabsg0nc,
+	Sabsg1,
+	Sabsg1nc,
+	Sabsg2,
+	Sabsg2nc,
+	Sabsg3,
 };
 
 struct Sym {
@@ -109,6 +126,7 @@ struct Fix {
 	int	pcrel;		/* the value is relative to where it's written */
 	vlong	pcadj;		/* from where it's written to where the machine counts from */
 	Expr	e;
+	int	line;		/* the source's, for a message */
 };
 
 struct Frag {
@@ -158,6 +176,14 @@ struct Sect {
 	vlong	fileoff;
 	vlong	reloff;
 	char	*relname;
+	int	map;		/* what's being written here, for the mapping symbols: Mnone... */
+};
+
+enum {
+	/* AArch64's mapping symbols ($x, $d): what a section holds from here on (AAELF64, "Mapping symbols") */
+	Mnone,
+	Mcode,
+	Mdata,
 };
 
 struct Arch {
@@ -167,12 +193,15 @@ struct Arch {
 	int	wordsize;	/* .word */
 	int	hashcomment;	/* # starts a comment (else it's an immediate's mark, and // starts one) */
 	vlong	textalign;	/* .text's alignment from the start */
+	vlong	codealign;	/* every section of code's, from the start: 0 if only .text has one */
+	int	mapsyms;	/* $x and $d where code and data start (AArch64's) */
 	void	(*ins)(char*, char*);		/* assemble one instruction: its name, its operands */
 	void	(*nops)(uchar*, vlong);		/* n bytes of no-ops */
 	vlong	(*jumpsize)(Frag*);		/* a jump's size in the form f->big says */
 	void	(*jump)(Frag*);			/* write a jump's bytes and its Fix */
 	void	(*apply)(Fix*, uchar*, vlong);	/* put a settled value in its place */
 	int	(*reltype)(Fix*, Sym*);	/* the relocation for a value left owed: -1 if there's none */
+	int	(*withsym)(Fix*);		/* its relocation names a local symbol, not the symbol's section and an offset */
 };
 
 enum {
@@ -193,6 +222,7 @@ void*	erealloc(void*, usize);
 char*	estrdup(char*);
 Sym*	lookup(char*);
 Sym*	symdot(void);
+void	mapsym(int);
 Frag*	newfrag(int);
 Frag*	datafrag(void);
 void	emit(uchar*, int);
@@ -207,6 +237,7 @@ void	lay(void);
 
 /* amd64.c, arm64.c */
 extern Arch	amd64;
+extern Arch	arm64;
 
 /* elf.c */
 void	settle(void);

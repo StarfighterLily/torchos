@@ -47,6 +47,55 @@ jumps, calls, the stack, and SSE's scalar floating point.
 A jump to a label in its own section is made short, two bytes, unless
 the label is too far for that once everything is laid out.
 .PP
+AArch64's are Arm's: the destination first, immediates with
+.B #
+or without, memory in one of
+.EX
+	[x1, #16]   [x1, #-16]!   [x1], #16   [x1, x2, lsl #3]   [x1, w2, sxtw]
+.EE
+and
+.BR :lo12: ,
+.BR :got: ,
+.BR :got_lo12: ,
+.BR :tprel_hi12: ,
+.B :abs_g0:
+and the like before a symbol for a part of its address.
+They are what
+.IR qbe (1)
+writes and the rest of what a program uses: arithmetic and logic with
+immediates and shifted or extended registers,
+.B mov
+and the other aliases
+.RB ( cmp ,
+.BR lsl ,
+.BR cset ,
+.BR sxtw ...),
+multiplication and division, bitfields, conditional selects and
+compares, branches, loads and stores of each size and of pairs, the
+exclusive and acquire-release ones, scalar floating point,
+.BR hint ,
+.BR brk ,
+.BR svc ,
+the barriers,
+.B mrs
+and
+.BR msr .
+Where a value fits more than one form, the form is LLVM's: add of a
+negative number is sub, mov of a number is
+.BR movz ,
+else
+.BR movn ,
+else
+.BR orr ,
+and a load's offset that its scaled form can't hold is
+.BR ldur 's.
+Every instruction is four bytes; a branch to a label in its own
+section is settled, one elsewhere left to the linker. As LLVM's do,
+each section's symbols mark where code starts
+.RB ( $x )
+and data
+.RB ( $d ).
+.PP
 A line is labels
 .RI ( name\fB: ,
 or a number for a label that
@@ -58,7 +107,9 @@ instruction; a
 .B ;
 separates statements on a line, and
 .B #
-and
+(on x86-64),
+.B //
+(on AArch64) and
 .B /* */
 are comments.
 An expression is numbers, names and
@@ -84,8 +135,9 @@ added to those its name has, and its type
 .BR @note ,
 .BR @init_array ...
 .TP
-.BR .byte ", " .short ", " .int ", " .long ", " .quad ", " .word
-Values of 1, 2, 4, 4, 8 and (on x86-64) 2 bytes, each an expression.
+.BR .byte ", " .short ", " .hword ", " .int ", " .long ", " .quad ", " .xword ", " .word
+Values of 1, 2, 2, 4, 4, 8, 8 and 2 (on x86-64) or 4 (on AArch64) bytes,
+each an expression.
 .TP
 .BR .ascii ", " .asciz ", " .string
 Strings, with C's escapes;
@@ -107,6 +159,12 @@ with no-ops in code and zeros elsewhere unless a fill is given, and no
 more than
 .I max
 bytes of them.
+.B .align
+is
+.B .balign
+on x86-64 and
+.B .p2align
+on AArch64, as GNU's has it.
 .TP
 .BR .globl ", " .weak ", " .local ", " .hidden ", " ".type \fIname\fB, @function\fR|\fB@object" ", " ".size \fIname\fB, \fIexpr"
 What a symbol is.
@@ -118,7 +176,11 @@ A common symbol.
 .B x86_64
 (or
 .BR amd64 ),
-the default on x86-64.
+the default on x86-64, or
+.B arm64
+(or
+.BR aarch64 ),
+the default on AArch64.
 .TP
 .BI -o " ofile"
 The object's name. Without it, the one
@@ -133,6 +195,7 @@ in the current directory.
 % qbe prog.qbe | as -o prog.o -
 % cproc -c prog.c
 % as -o start.o start.s
+% as -t arm64 -o start.o start.s
 .EE
 .SH SOURCE
 .B cmd/as
@@ -145,10 +208,13 @@ it stops after 20. No object is written if there was any.
 .IR cproc (1),
 .IR qbe (1)
 .SH BUGS
-AArch64's instructions aren't there yet; on an AArch64
-.I as
-says so unless given
-.BR "-t x86_64" .
+Of AArch64's, SIMD's vector instructions, the system's own
+.RB ( msr
+to PSTATE's fields,
+.BR eret ,
+the cache and TLB maintenance ones), LSE's atomics, and the literal pool
+.RB ( "ldr x0, =n" )
+aren't there yet.
 .PP
 Of x86-64's, the system's own instructions (control registers,
 .BR iretq ,
