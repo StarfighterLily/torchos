@@ -1,7 +1,8 @@
 # guide_lantern: the user's guide's windows (docs/userguide/users guide.md, section 12): Lantern started from the
 # serial line's shell with the installed start-up's bar and shell, windows made, read, labelled and deleted through
 # /n/lantern, and the screen as the guide shows it (tests/expected/guide_lantern.desk.png; the clock and the bar are
-# told a time, 10:10, so they don't go). The guide quotes this transcript and picture; tools/guidecheck.py checks
+# told a time, 10:10, so they don't go). Window 1's label is its command until bar's winopen sets it, after bar has
+# loaded its font, and window 2's prompt can come first: so the case waits for the label too. The guide quotes this transcript and picture; tools/guidecheck.py checks
 # that it still does.
 qemu@arm64: -device virtio-gpu-pci
 cmdline: root=rom nonet
@@ -12,6 +13,7 @@ fn upto { while(! ~ $2 `{cat /n/lantern/$1/text}) sleep 0.1 }
 { echo 'window -dock top bar -t 1797329400'; echo window } >/tmp/start
 lantern -i /tmp/start &
 while(! test -e /n/lantern/2/text) sleep 0.1; upto 2 '%'
+l=`{cat /n/lantern/1/label}; while(! ~ $"l bar){ sleep 0.1; l=`{cat /n/lantern/1/label} }
 ls /n/lantern
 cat /n/lantern/1/ctl
 echo new -r 708 40 290 290 clock -t 1797329400 >/n/lantern/new

@@ -3976,3 +3976,22 @@ cproc's AArch64 assembly, and forms generated from the instructions' classes), w
 in `/$objtype/lib`, so `cproc -o` makes a program and the first program built on Torch runs. `as` for AArch64 lacks
 SIMD's vector instructions, LSE's atomics, and the `ldr x0, =value` literal pool, none of which QBE writes. The
 race in `guide_lantern`'s label is still to be looked at.
+
+## 2026-12-23: guide_lantern's label race
+
+### Done
+
+The case read `/n/lantern/1/ctl` as soon as window 2's shell prompted, but nothing orders the bar's label before that
+prompt: a window's label is its command (`'bar -t 1797329400'`) until the program says otherwise, and `bar` says so in
+`winopen`, after it has loaded its font. On AArch64 with the host busy the prompt came first. The size and `dock top`
+don't race: Lantern sets them itself when the start file's `window -dock top` makes the window. Shown by holding `bar`
+back three seconds before `winopen` (the case then failed as it had on AArch64), and fixed in the case, which now waits
+for the label too, on a line before the guide's quotation begins (the guide unchanged).
+
+Learned: rc's `~` with a backquote's words is true if any of them matches, so ``~ bar `{cat label}`` was already
+true for `bar -t 1797329400`. Compare the whole with `$"`: ``l=`{cat label}; ~ $"l bar``.
+
+### Results
+
+- `guide_lantern` passed with the three-second delay in `bar`, then without it: BIOS, UEFI, 4 CPUs, and AArch64.
+  `make guide` 62 blocks, 0 problems. Nothing else changed.
