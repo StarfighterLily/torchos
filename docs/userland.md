@@ -218,11 +218,12 @@ the PC. Native Torch aims higher, last (roadmap N14):
    (`tools/ldcheck.py`). `nm` lists an object's, a program's or a library's symbols as `llvm-nm` does, line for
    line (checked by `ccbuild.py --check` for every library and the kernel); with `tools/mksyms.awk` it makes the
    kernel's table of its functions on Torch.
-3. **`ec`, the Ember compiler**: Ember's front end (types, structs by value, bit-fields, `naked`, `asm`, the
-   preprocessor, as [ember.md](../original%20docs/ember.md) describes) rewritten in C and emitting QBE's
-   intermediate language. Native Ember drops Flare's 16-bit `int` and 32-bit `long`: `int` is 32 bits, `long` 64,
-   pointers 64, as C on the same targets. Ember becomes the language of Torch's own new programs; the system can be
-   moved to it piece by piece, or stay in C, as the owner prefers.
+3. **`ec`, the Ember compiler** (D19): Ember's front end (types, structs by value, bit-fields, `naked`, `asm`, as
+   Flare's [ember.md](../original%20docs/ember.md) describes) rewritten in C and emitting QBE's intermediate
+   language, after Plan 9's `cpp`. Native Ember ([ember.md](ember.md)) drops Flare's 16-bit `int` and 32-bit
+   `long`: `int` is 32 bits, `long` 64, pointers 64, as C on the same targets; it reads Torch's C headers and calls
+   its C libraries as C does. Ember becomes the language of Torch's own new programs; the system can be moved to it
+   piece by piece, or stay in C, as the owner prefers.
 4. **The proof**: Torch's userland rebuilt on Torch, byte for byte the same as the host's build of it (with the same
    compiler), and then Torch's kernel. Built, for the userland (D18, `cc_rebuild`): `tools/ccbuild.py` builds it on
    the host with cproc's passes, LLVM's assembler, `llvm-ar` and `ld.lld`, and writes an rc script of the same

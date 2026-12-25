@@ -349,6 +349,25 @@ something a system that builds itself has anyway. `as` reads the kernel's assemb
 directives that assembly uses (`.rept`, `.macro`, `.if`, assignments) and AArch64's literal pools (`ldr x0, =n`) with
 LLVM's rules for where each entry goes and which it reuses.
 
+**D19. `ec` is Ember's own front end, in C, writing QBE's intermediate language.** Native Ember
+([ember.md](ember.md)) is Flare's language at 64 bits, and `ec` compiles it the way `cproc` compiles C: Plan 9's
+`cpp` first, then `ec`'s own parser, types and code, written for Torch (`cmd/ec/`), whose output QBE compiles to
+assembly for either machine, which `as` and `ld` make a program of (the owner's choice, 2026-12-25, over changing
+cproc's front end into Ember's: a smaller patch on code already tested, but Ember would be cproc's C11 underneath, not
+a language of Torch's own). Since QBE makes each machine's C calling convention, Ember and C call each other with no
+glue, and an Ember program is linked with Torch's own libraries as C's are. It reads Torch's C headers for their
+declarations rather than Ember copies of them (the owner's choice, over a second set of headers in Ember's spelling
+and Flare's own preprocessor, which would have to be kept in step with the C): so `ec` accepts the C spellings the
+headers use (`long long`, `_Noreturn`, `__attribute__`, `__builtin_va_list`), and a `typedef` of one of Ember's own
+names to the same type changes nothing. QBE has no inline assembly, so Ember keeps of Flare's `asm` what needs none:
+`naked` functions and `asm` outside a function, written after QBE's assembly (the owner's choice, over leaving
+`asm` out, or keeping `asm` anywhere, which would mean `ec` writing such functions itself). Division by zero and
+shifts past the width do what the CPU does, as in C, where Flare's Ember defined them (the owner's choice, over a
+comparison before each divide and shift for the same answers on both machines). Variadic functions are C's, since
+Flare's word-at-a-time `va_start()` can't be made where the extra arguments arrive in registers. No floating point,
+as on Flare. The proof of it is N14's last: a program written in Ember on Torch, in Lantern, Conway's Life (the
+owner's choice).
+
 ## 5. Left out on purpose
 
 | Not in Torch | Instead |

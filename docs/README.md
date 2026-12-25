@@ -24,6 +24,7 @@ corrected as the work proves it wrong.
 | The screen, input, Lantern (windows) | [graphics.md](graphics.md) |
 | System calls, registers, executables | [abi.md](abi.md) |
 | The libraries, the shell, the programs, Ember | [userland.md](userland.md) |
+| Ember, Torch's own language, and `ec` | [ember.md](ember.md) |
 | Which hardware, which drivers, which boot paths | [platforms.md](platforms.md) |
 | Getting it onto the old laptop and the phone | [bringup.md](bringup.md) |
 | Building, running in QEMU and VirtualBox, testing | [build.md](build.md) |
