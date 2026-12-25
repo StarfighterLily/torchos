@@ -17,6 +17,10 @@ built into the kernel, wants:
 - A number goes on through _, as C's pp-number does (lex.c): 8_1 was 8
   then _1, which WINDOWS_ ## 8_1 made two tokens.
 
+And for ec's and cproc's users: a comment that doesn't end is an error
+(lex.c), as C has it, not Plan 9's warning: the rest of the file was the
+comment, and the program compiled without it.
+
 Every change is marked "Torch:" in the source.
 
 --- a/cpp.c
@@ -156,6 +160,16 @@ Every change is marked "Torch:" in the source.
  
  	/* saw a '.', which could be a number or an operator */
  	NUM3,	{ C_XX },	ACT(DOT,S_SELFB),
+@@ -451,7 +450,8 @@
+ 				continue;
+ 
+ 			case S_EOFCOM:
+-				error(WARNING, "EOF inside comment");
++				/* Torch: an error, as C's is: the rest of the file was a comment, and compiled */
++				error(ERROR, "EOF inside comment");
+ 				--ip;
+ 			case S_COMMENT:
+ 				++ip;
 --- a/macro.c
 +++ b/macro.c
 @@ -202,6 +202,11 @@

@@ -1,0 +1,55 @@
+# ec_errors: what ec says of programs that are wrong (N14, docs/ember.md), each message at its line, in ember.md's
+# words, ec's status the number of errors, and no output left: an undeclared name, a struct given to an int, a missing
+# ; (at the line it's missing from), a string and a comment that don't end (cpp's messages: Torch's cpp makes the
+# comment an error, ports/cpp/torch.diff), a call of what isn't a function, too many and too few arguments, break
+# outside a loop, a case twice, a redeclaration that differs, an unknown type, asm in an ordinary function, a struct
+# passed to ..., floating point; eleven errors, of which ten are said; and 200 parentheses deep, which compiles.
+cmdline: root=rom nonet
+timeout: 120
+---
+cd /tmp
+echo 'int main() { return x; }' >undecl.em
+ec undecl.em; echo $status; ls undecl
+echo 'struct p { int a; };' >mismatch.em
+echo 'void main() { struct p s; int i; i = s; }' >>mismatch.em
+ec -c mismatch.em; echo $status; ls mismatch.o
+echo 'void main() {' >semi.em
+echo '    int i' >>semi.em
+echo '    i = 1;' >>semi.em
+echo '}' >>semi.em
+ec -S semi.em; echo $status; ls semi.s
+echo 'byte *s = "abc;' >str.em
+ec str.em; echo $status
+echo 'int x;' >comment.em
+echo '/* not ended' >>comment.em
+echo 'int y;' >>comment.em
+ec -c comment.em; echo $status; ls comment.o
+echo 'int x; void main() { x(1); }' >notfn.em
+ec notfn.em; echo $status
+echo 'int f(int);' >args.em
+echo 'void main() { f(1, 2); }' >>args.em
+echo 'void g() { f(); }' >>args.em
+ec args.em; echo $status
+echo 'void main() { break; }' >brk.em
+ec brk.em; echo $status
+echo 'void main() { switch(1) { case 1: case 2: case 1: break; } }' >dupcase.em
+ec dupcase.em; echo $status
+echo 'int x;' >redef.em
+echo 'long x;' >>redef.em
+ec redef.em; echo $status
+echo 'point p;' >unknown.em
+echo 'void main() { point q; }' >>unknown.em
+ec unknown.em; echo $status
+echo 'void main() { asm("nop"); }' >asmfn.em
+ec asmfn.em; echo $status
+echo 'int print(byte*, ...); struct p { int a; };' >varstruct.em
+echo 'void main() { struct p s; print("", s); }' >>varstruct.em
+ec varstruct.em; echo $status
+echo 'int x = 1.5;' >float.em
+ec float.em; echo $status
+for(i in 1 2 3 4 5 6 7 8 9 10 11) echo 'int a'^$i^' = b'^$i^';' >>eleven.em
+ec eleven.em; echo $status
+awk 'BEGIN { for(i = 0; i < 200; i++) { l = l "("; r = r ")" }; print "int x = " l "1" r ";" }' >deep.em
+ec -c deep.em; echo $status; ls deep.o
+ls /tmp
+exit

@@ -9,6 +9,7 @@
 #include "ec.h"
 
 Tok tok;
+static Pos lastpos;	/* the token before tok's */
 static Tok ahead;
 static int haveahead;
 static char *src, *end;
@@ -122,6 +123,8 @@ directive(void)
 static void
 space(void)
 {
+	Pos start;
+
 	for(;;){
 		if(src >= end)
 			return;
@@ -137,11 +140,12 @@ space(void)
 			while(src < end && *src != '\n')
 				src++;
 		}else if(*src == '/' && src+1 < end && src[1] == '*'){
+			start = pos;
 			for(src += 2; src < end && !(*src == '*' && src+1 < end && src[1] == '/'); src++)
 				if(*src == '\n')
 					pos.line++;
 			if(src >= end){
-				error(pos, "a comment doesn't end");
+				error(start, "a comment doesn't end");
 				return;
 			}
 			src += 2;
@@ -405,6 +409,7 @@ again:
 void
 next(void)
 {
+	lastpos = tok.pos;
 	if(haveahead){
 		tok = ahead;
 		haveahead = 0;
@@ -435,11 +440,15 @@ got(int kind)
 void
 expect(int kind, char *where)
 {
+	Pos p;
+
 	if(tok.kind == kind){
 		next();
 		return;
 	}
+	/* a ; that isn't there is missing from the end of what came before it */
+	p = kind == Tsemi && lastpos.file != nil ? lastpos : tok.pos;
 	if(where != nil)
-		syntax(tok.pos, "%s expected %s", tokname(kind), where);
-	syntax(tok.pos, "%s expected", tokname(kind));
+		syntax(p, "%s expected %s", tokname(kind), where);
+	syntax(p, "%s expected", tokname(kind));
 }

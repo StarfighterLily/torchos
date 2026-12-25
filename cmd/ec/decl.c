@@ -866,8 +866,11 @@ declaration(void)
 		staticassert();
 		return;
 	}
-	if(!specifiers(&sp))
+	if(!specifiers(&sp)){
+		if(tok.kind == Tname && (peek().kind == Tname || peek().kind == Tstar))
+			syntax(tok.pos, "%s isn't a type", tok.s);
 		syntax(tok.pos, "a declaration expected, not %s", tokname(tok.kind));
+	}
 	if(got(Tsemi))
 		return;
 	for(;;){

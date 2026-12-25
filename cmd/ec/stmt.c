@@ -324,6 +324,8 @@ compound(void)
 		}
 		if(istypename() || tok.kind == Kstatic || tok.kind == Kextern || tok.kind == Ktypedef || tok.kind == Kstaticassert)
 			localdecl();
+		else if(tok.kind == Tname && lookup(tok.s) == nil && peek().kind == Tname)
+			syntax(tok.pos, "%s isn't a type", tok.s);
 		else
 			statement();
 	}

@@ -276,8 +276,11 @@ onefile(char *file, int stage, char *out)
 			i = file;
 		else{
 			i = tmpname(".i");
-			if(!preprocess(file, i))
-				fatal("cpp: %s: failed", file);
+			if(!preprocess(file, i)){
+				/* cpp has said why */
+				cleanup();
+				exits(smprint("cpp: %s: failed", file));
+			}
 		}
 		q = stage == Qbe ? (out != nil ? out : stem(file, ".qbe")) : tmpname(".qbe");
 		extra = stage == Qbe ? nil : tmpname(".s");	/* -emit-qbe: QBE's language only */

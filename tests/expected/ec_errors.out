@@ -1,0 +1,113 @@
+Torch x86_64
+Torch: light it and see.
+% cd /tmp
+% echo 'int main() { return x; }' >undecl.em
+% ec undecl.em; echo $status; ls undecl
+/tmp/undecl.em:1: x isn't declared
+1 error
+ls: undecl: file does not exist
+% echo 'struct p { int a; };' >mismatch.em
+% echo 'void main() { struct p s; int i; i = s; }' >>mismatch.em
+% ec -c mismatch.em; echo $status; ls mismatch.o
+/tmp/mismatch.em:2: struct p can't become int
+1 error
+ls: mismatch.o: file does not exist
+% echo 'void main() {' >semi.em
+% echo '    int i' >>semi.em
+% echo '    i = 1;' >>semi.em
+% echo '}' >>semi.em
+% ec -S semi.em; echo $status; ls semi.s
+/tmp/semi.em:2: ; expected after a declaration
+1 error
+ls: semi.s: file does not exist
+% echo 'byte *s = "abc;' >str.em
+% ec str.em; echo $status
+cpp: str.em:1 Unterminated string or char const
+cpp: str.em: failed
+% echo 'int x;' >comment.em
+% echo '/* not ended' >>comment.em
+% echo 'int y;' >>comment.em
+% ec -c comment.em; echo $status; ls comment.o
+cpp: comment.em:2 EOF inside comment
+cpp: comment.em: failed
+ls: comment.o: file does not exist
+% echo 'int x; void main() { x(1); }' >notfn.em
+% ec notfn.em; echo $status
+/tmp/notfn.em:1: a call of int, which isn't a function
+1 error
+% echo 'int f(int);' >args.em
+% echo 'void main() { f(1, 2); }' >>args.em
+% echo 'void g() { f(); }' >>args.em
+% ec args.em; echo $status
+/tmp/args.em:2: too many arguments to a function taking 1
+/tmp/args.em:3: too few arguments to a function
+2 errors
+% echo 'void main() { break; }' >brk.em
+% ec brk.em; echo $status
+/tmp/brk.em:1: break outside a loop or a switch
+1 error
+% echo 'void main() { switch(1) { case 1: case 2: case 1: break; } }' >dupcase.em
+% ec dupcase.em; echo $status
+/tmp/dupcase.em:1: case 1 twice in a switch
+1 error
+% echo 'int x;' >redef.em
+% echo 'long x;' >>redef.em
+% ec redef.em; echo $status
+/tmp/redef.em:2: x declared again differently (as long, first as int)
+1 error
+% echo 'point p;' >unknown.em
+% echo 'void main() { point q; }' >>unknown.em
+% ec unknown.em; echo $status
+/tmp/unknown.em:1: point isn't a type
+/tmp/unknown.em:2: point isn't a type
+2 errors
+% echo 'void main() { asm("nop"); }' >asmfn.em
+% ec asmfn.em; echo $status
+/tmp/asmfn.em:1: asm is only in a naked function, or outside functions
+1 error
+% echo 'int print(byte*, ...); struct p { int a; };' >varstruct.em
+% echo 'void main() { struct p s; print("", s); }' >>varstruct.em
+% ec varstruct.em; echo $status
+/tmp/varstruct.em:2: a struct can't be passed to ...
+1 error
+% echo 'int x = 1.5;' >float.em
+% ec float.em; echo $status
+/tmp/float.em:1: floating point is not in Ember
+1 error
+% for(i in 1 2 3 4 5 6 7 8 9 10 11) echo 'int a'^$i^' = b'^$i^';' >>eleven.em
+% ec eleven.em; echo $status
+/tmp/eleven.em:1: b1 isn't declared
+/tmp/eleven.em:2: b2 isn't declared
+/tmp/eleven.em:3: b3 isn't declared
+/tmp/eleven.em:4: b4 isn't declared
+/tmp/eleven.em:5: b5 isn't declared
+/tmp/eleven.em:6: b6 isn't declared
+/tmp/eleven.em:7: b7 isn't declared
+/tmp/eleven.em:8: b8 isn't declared
+/tmp/eleven.em:9: b9 isn't declared
+/tmp/eleven.em:10: b10 isn't declared
+ec: too many errors
+10 errors
+% awk 'BEGIN { for(i = 0; i < 200; i++) { l = l "("; r = r ")" }; print "int x = " l "1" r ";" }' >deep.em
+% ec -c deep.em; echo $status; ls deep.o
+
+deep.o
+% ls /tmp
+args.em
+asmfn.em
+brk.em
+comment.em
+deep.em
+deep.o
+dupcase.em
+eleven.em
+float.em
+mismatch.em
+notfn.em
+redef.em
+semi.em
+str.em
+undecl.em
+unknown.em
+varstruct.em
+% exit
