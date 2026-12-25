@@ -20,7 +20,10 @@ make of it, and each library and kernel listed by Torch's nm as llvm-nm lists it
 what cc_rebuild does on Torch). TCP's engine talks to itself over a wire that
 loses, repeats and reorders (tcptest), and libip's DNS and DHCP parsers are
 given damaged messages (netmsgtest), as what USB devices say of themselves is
-(usbtest), for the seeds. libsec (sectest) against the published answers of
+(usbtest), for the seeds. ec, Ember's compiler (sanitized), on Torch's Ember
+programs for both machines, through the host's cpp and QBE, and on wrong ones
+(tests/host/ec), each of which it must refuse without a sanitizer's report
+libsec (sectest) against the published answers of
 Monocypher's primitives and of Noise's handshakes, then handshakes and sealed
 messages, damaged on the way, between random keys. libgfx's PNG against one
 written in Python (gfxcheck.py), and its drawing against a plain model.
@@ -36,6 +39,8 @@ import shutil
 import struct
 import subprocess
 import sys
+import tarfile
+import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import ascheck  # noqa: E402
@@ -227,6 +232,53 @@ def fattest(d, n, steps, env):
     return bad, last
 
 
+ECDEFS = {"x86_64": ["-D__x86_64__", "-D__amd64__"], "arm64": ["-D__aarch64__"]}
+QBET = {"x86_64": "amd64_sysv", "arm64": "arm64"}
+
+
+def ectest(a, env):
+    """ec on the host: what's wrong, and a line. The headers are root.tar's /sys/include."""
+    bad = []
+    n = 0
+    # / even on Windows: a file's name is __FILE__, in a string, where \ is an escape
+    tests = sorted(f.replace(os.sep, "/") for f in glob.glob("root/sys/src/ember/test/*.em"))
+    wrong = sorted(f.replace(os.sep, "/") for f in glob.glob("tests/host/ec/*.em") + glob.glob("tests/host/ec/*.i"))
+    with tempfile.TemporaryDirectory() as tmp:
+        with tarfile.open(a.root) as t:
+            members = [m for m in t.getmembers() if m.name.startswith("sys/include/") and m.name.count("/") == 2]
+            t.extractall(tmp, members=members, filter="data")
+        inc = os.path.join(tmp, "sys", "include")
+        for m in ECDEFS:
+            for f in tests + wrong:
+                n += 1
+                name = os.path.basename(f)
+                i, q, o = (os.path.join(tmp, name + x) for x in (".i", ".qbe", ".s"))
+                if f.endswith(".i"):
+                    i = f
+                else:
+                    cpp = [exe(a.dir, "cpp"), "-+", "-D__EMBER__=3", "-D__torch__"] + ECDEFS[m] + \
+                        ["-D__LP64__", "-I" + os.path.dirname(f), "-I" + inc, f]
+                    p = subprocess.run(cpp, env=dict(env, objtype=m), capture_output=True, text=True, timeout=60)
+                    if p.returncode != 0:
+                        bad.append(f"{m} {f}: cpp: {p.stderr.strip()}")
+                        continue
+                    with open(i, "w", encoding="utf-8", newline="") as w:
+                        w.write(p.stdout)
+                rc, out = run([exe(a.dir, "ec"), "-t", m, "-emit-qbe", "-o", q, i], env, timeout=60)
+                if "Sanitizer" in out or "runtime error" in out:
+                    bad.append(f"{m} {f}: " + out.strip()[-2000:])
+                elif f in wrong:
+                    if rc == 0 or ":" not in out:
+                        bad.append(f"{m} {f}: ec took it (exit {rc}): {out.strip()}")
+                elif rc != 0:
+                    bad.append(f"{m} {f}: ec: {out.strip()}")
+                else:
+                    rc, out = run([exe(a.dir, "qbe"), "-t", QBET[m], "-o", o, q], env, timeout=60)
+                    if rc != 0:
+                        bad.append(f"{m} {f}: qbe: {out.strip()}")
+    return bad, f"{n} compiled: {len(tests)} programs and {len(wrong)} wrong ones, for each machine"
+
+
 def retest(a, env):
     """libregexp: what's wrong, and a line."""
     cases = list(regexpgen.FIXED)
@@ -247,7 +299,7 @@ def main():
     ap.add_argument("--fonts", help="/lib/font as built, for fonttest")
     ap.add_argument("--seeds", type=int, default=8)
     ap.add_argument("--steps", type=int, default=4000)
-    ap.add_argument("--only", choices=["hearth", "fat", "net", "sec", "regexp", "flate", "gfx", "prog", "as", "ld", "cc"])
+    ap.add_argument("--only", choices=["hearth", "fat", "net", "sec", "regexp", "flate", "gfx", "prog", "as", "ld", "ec", "cc"])
     a = ap.parse_args()
 
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -313,10 +365,11 @@ def main():
                        ("prog", lambda: progcheck.check(a.dir, env)),
                        ("as", lambda: ascheck.check(exe(a.dir, "as"), exe(a.dir, "qbe"), a.hostcc, env)),
                        ("ld", lambda: ldcheck.check(exe(a.dir, "ld"), a.hostcc, env, arexe=exe(a.dir, "ar"))),
+                       ("ec", lambda: ectest(a, env)),
                        ("cc", lambda: ccbuild.check(a.dir))):
         if a.only not in (None, name):
             continue
-        what = {"prog": "programs", "as": "as", "ld": "ld", "cc": "cproc's build"}.get(name, "lib" + name)
+        what = {"prog": "programs", "as": "as", "ld": "ld", "ec": "ec", "cc": "cproc's build"}.get(name, "lib" + name)
         bad, last = test()
         if bad:
             failed += 1
