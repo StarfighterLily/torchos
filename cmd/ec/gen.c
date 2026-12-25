@@ -11,7 +11,7 @@
 
 Buf body;
 Buf allocs;
-static int ntmp, nlabel, isended, nstr;
+static int ntmp, nlabel, isended, nstr, ntype;
 static char *curblock;	/* the label of the block being written, for phi */
 
 void
@@ -286,6 +286,79 @@ load(char *addr, Type *t)
 	return r;
 }
 
+/*
+ * a struct's QBE type, written before the first function that has one.
+ * Bytes are enough: with no floating point every struct is INTEGER on
+ * x86-64 and in general registers on AArch64, as its fields would say.
+ */
+char*
+aggname(Type *t)
+{
+	if(t->qname == nil){
+		t->qname = smprint("%s.%d", t->tag != nil ? t->tag : "s", ++ntype);
+		Bprint(out, "type :%s = align %d { b %lld }\n", t->qname, t->align, t->size > 0 ? t->size : 1);
+	}
+	return t->qname;
+}
+
+/* a bit-field's value from its unit's: shifted to the top, then back, signed or not */
+static char*
+bitextract(char *v, Field *f)
+{
+	char *r;
+	int w, c;
+
+	w = f->type->size == 8 ? 64 : 32;
+	c = w == 64 ? 'l' : 'w';
+	if(w - f->bitoff - f->bits > 0){
+		r = newtmp();
+		emit("\t%s =%c shl %s, %d\n", r, c, v, w - f->bitoff - f->bits);
+		v = r;
+	}
+	if(w - f->bits > 0){
+		r = newtmp();
+		emit("\t%s =%c %s %s, %d\n", r, c, issigned(f->type) ? "sar" : "shr", v, w - f->bits);
+		v = r;
+	}
+	return v;
+}
+
+/* v put in a bit-field, the unit's other bits kept; what it holds now */
+char*
+genbitstore(char *unit, Field *f, char *v)
+{
+	char *old, *t1, *t2, *t3;
+	uvlong mask;
+	int c;
+
+	c = f->type->size == 8 ? 'l' : 'w';
+	mask = f->bits == 64 ? ~0ULL : ((1ULL << f->bits) - 1) << f->bitoff;
+	if(c == 'w')
+		mask &= 0xFFFFFFFF;
+	old = newtmp();
+	emit("\t%s =%c %s %s\n", old, c, qbeload(f->type), unit);
+	t1 = newtmp();
+	emit("\t%s =%c and %s, %lld\n", t1, c, old, (vlong)~mask);
+	t2 = newtmp();
+	emit("\t%s =%c shl %s, %d\n", t2, c, v, f->bitoff);
+	t3 = newtmp();
+	emit("\t%s =%c and %s, %lld\n", t3, c, t2, (vlong)mask);
+	t2 = newtmp();
+	emit("\t%s =%c or %s, %s\n", t2, c, t1, t3);
+	emit("\t%s %s, %s\n", qbestore(f->type), t2, unit);
+	return bitextract(t2, f);
+}
+
+static char*
+bitread(char *unit, Field *f)
+{
+	char *v;
+
+	v = newtmp();
+	emit("\t%s =%c %s %s\n", v, f->type->size == 8 ? 'l' : 'w', qbeload(f->type), unit);
+	return bitextract(v, f);
+}
+
 /* an lvalue's value, from its address */
 static char*
 genexpr_at(Node *n, char *addr)
@@ -306,6 +379,9 @@ genaddr(Node *n)
 	case Oderef:
 		return genexpr(n->l);
 	}
+	/* a struct that's a call's or an assignment's value is its address already */
+	if(isagg(n->type))
+		return genexpr(n);
 	error(n->pos, "an address can't be taken of this");
 	return "0";
 }
@@ -546,8 +622,13 @@ genmodify(Node *n)
 	int op;
 
 	lt = n->l->type;
-	a = genaddr(n->l);
-	old = genexpr_at(n->l, a);
+	if(n->l->op == Ofield){
+		a = genexpr(n->l->l);
+		old = bitread(a, n->l->field);
+	}else{
+		a = genaddr(n->l);
+		old = genexpr_at(n->l, a);
+	}
 	if(n->op == Oasgop){
 		ot = n->ot;
 		op = n->sub;
@@ -559,7 +640,10 @@ genmodify(Node *n)
 	}
 	v = arith(op, ot, convval(old, lt, ot), r);
 	res = convval(v, ot, lt);
-	emit("\t%s %s, %s\n", qbestore(lt), res, a);
+	if(n->l->op == Ofield)
+		res = genbitstore(a, n->l->field, res);
+	else
+		emit("\t%s %s, %s\n", qbestore(lt), res, a);
 	if(n->op == Opostinc)
 		return old;
 	return res;
@@ -579,6 +663,8 @@ genexpr(Node *n)
 		return genexpr_at(n, genaddr(n));
 	case Oaddr:
 		return genaddr(n->l);
+	case Ofield:
+		return bitread(genexpr(n->l), n->field);
 	case Ocast:
 		return convval(genexpr(n->l), n->l->type, n->type);
 	case Ocall:
@@ -599,6 +685,10 @@ genexpr(Node *n)
 		genexpr(n->l);
 		return genexpr(n->r);
 	case Oassign:
+		if(n->l->op == Ofield){
+			a = genexpr(n->l->l);
+			return genbitstore(a, n->l->field, genexpr(n->r));
+		}
 		a = genaddr(n->l);
 		r = genexpr(n->r);
 		genstore(a, r, n->l->type);
@@ -619,11 +709,13 @@ void
 genfunc(Sym *f, char *sig)
 {
 	Type *rt;
+	char *abi;
 
 	rt = f->type->base;
+	abi = rt->kind == Tyvoid ? "" : qbeabi(rt);	/* first: it may write a type */
 	if(f->storage != Sstatic)
 		Bprint(out, "export ");
-	Bprint(out, "function %s%s$%s(%s) {\n@start\n", rt->kind == Tyvoid ? "" : qbeabi(rt), rt->kind == Tyvoid ? "" : " ", f->asmname, sig);
+	Bprint(out, "function %s%s$%s(%s) {\n@start\n", abi, rt->kind == Tyvoid ? "" : " ", f->asmname, sig);
 	if(allocs.s != nil)
 		Bwrite(out, allocs.s, allocs.n);
 	if(body.s != nil)

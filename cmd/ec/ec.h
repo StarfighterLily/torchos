@@ -63,7 +63,8 @@ struct Field {
 	char	*name;
 	Type	*type;
 	vlong	off;
-	int	bits;		/* a bit-field's width; 0 if it isn't one */
+	int	bitfield;	/* off is then its unit's, of type's size */
+	int	bits;		/* a bit-field's width */
 	int	bitoff;		/* from bit 0 of the unit at off */
 	Field	*next;
 };
@@ -170,6 +171,7 @@ struct Node {
 struct Init {
 	vlong	off;
 	Type	*type;
+	Field	*field;	/* a bit-field's, at its unit's off */
 	Node	*n;
 	Init	*next;
 };
@@ -225,6 +227,10 @@ int	isint(Type*);
 int	isscalar(Type*);
 int	issigned(Type*);
 int	isagg(Type*);
+Field*	findfield(Type*, char*);
+Type*	bittype(Field*);
+char*	aggname(Type*);
+char*	genbitstore(char*, Field*, char*);
 char	qbebase(Type*);
 char*	qbeabi(Type*);
 char*	qbeload(Type*);

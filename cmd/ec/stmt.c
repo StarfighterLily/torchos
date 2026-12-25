@@ -498,6 +498,11 @@ funcbody(Sym *f, Param *ps)
 			continue;
 		}
 		s = declare(p->name, Svar, Sparam, p->type, p->pos);
+		if(isagg(p->type)){
+			/* QBE gives the callee a copy of its own, at this address */
+			s->addr = t;
+			continue;
+		}
 		s->addr = slot(p->type);
 		bprint(&allocs, "\t%s %s, %s\n", qbestore(p->type), t, s->addr);
 	}
@@ -512,6 +517,8 @@ funcbody(Sym *f, Param *ps)
 	if(!ended()){
 		if(rt->kind == Tyvoid)
 			emit("\tret\n");
+		else if(isagg(rt))
+			emit("\tret %s\n", slot(rt));
 		else
 			emit("\tret 0\n");
 	}

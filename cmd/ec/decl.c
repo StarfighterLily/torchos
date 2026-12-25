@@ -217,7 +217,7 @@ fields(Type *t)
 	Type *ft;
 	char *name;
 	Pos pos;
-	vlong off, size;
+	vlong bit, size, unit, w;
 	int align;
 
 	first = nil;
@@ -232,14 +232,26 @@ fields(Type *t)
 		for(;;){
 			name = nil;
 			pos = tok.pos;
-			ft = declarator(sp.type, &name, &pos, nil);
-			if(tok.kind == Tcolon)
-				syntax(tok.pos, "bit-fields: not yet");
-			if(ft->kind == Tyfunc)
+			ft = sp.type;
+			if(tok.kind != Tcolon)
+				ft = declarator(sp.type, &name, &pos, nil);
+			f = emalloc(sizeof *f);
+			if(got(Tcolon)){
+				w = intconst();
+				f->bitfield = 1;
+				if(!isint(ft)){
+					error(pos, "a bit-field of %s", typestr(ft));
+					ft = &tyint;
+				}else if(w < 0 || w > 8*ft->size){
+					error(pos, "a bit-field of %lld bits in %s", w, typestr(ft));
+					w = 1;
+				}else if(w == 0 && name != nil)
+					error(pos, "a bit-field of no bits with a name");
+				f->bits = w;
+			}else if(ft->kind == Tyfunc)
 				error(pos, "a field can't be a function");
 			else if(!ft->complete)
 				error(pos, "a field of %s, whose size isn't known", typestr(ft));
-			f = emalloc(sizeof *f);
 			f->name = name;
 			f->type = ft;
 			*last = f;
@@ -249,21 +261,39 @@ fields(Type *t)
 		}
 		expect(Tsemi, "after a field");
 	}
-	off = size = 0;
+	/*
+	 * C's layout on both machines (System V's and AAPCS64's): a bit-field
+	 * goes where the last ended unless it would straddle a unit of its
+	 * type; a width of 0 goes to the next unit; a bit-field without a
+	 * name doesn't make the struct's alignment.
+	 */
+	bit = size = 0;
 	align = 1;
 	for(f = first; f != nil; f = f->next){
-		if(f->type->align > align)
+		if((!f->bitfield || f->name != nil) && f->type->align > align)
 			align = f->type->align;
+		unit = 8*f->type->size;
 		if(t->kind == Tyunion){
 			f->off = 0;
-			if(f->type->size > size)
-				size = f->type->size;
+			w = f->bitfield ? (f->bits + 7) / 8 : f->type->size;
+			if(w > size)
+				size = w;
+			continue;
+		}
+		if(f->bitfield){
+			if(f->bits == 0 || bit / unit != (bit + f->bits - 1) / unit)
+				bit = alignup(bit, unit);
+			f->off = bit / unit * f->type->size;
+			f->bitoff = bit - 8*f->off;
+			bit += f->bits;
 		}else{
-			f->off = alignup(off, f->type->align);
-			off = f->off + f->type->size;
-			size = off;
+			bit = alignup(bit, 8*f->type->align);
+			f->off = bit / 8;
+			bit += 8*f->type->size;
 		}
 	}
+	if(t->kind != Tyunion)
+		size = (bit + 7) / 8;
 	t->fields = first;
 	t->align = align;
 	t->size = alignup(size, align);

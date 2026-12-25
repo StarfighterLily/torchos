@@ -11,6 +11,7 @@
 #include "ec.h"
 
 static Init **last;
+static Field *curbit;	/* the bit-field being given a value */
 
 static void
 item(Type *t, vlong off, Node *n)
@@ -20,6 +21,7 @@ item(Type *t, vlong off, Node *n)
 	i = emalloc(sizeof *i);
 	i->off = off;
 	i->type = t;
+	i->field = curbit;
 	i->n = n;
 	*last = i;
 	last = &i->next;
@@ -83,7 +85,17 @@ initagg(Type *t, vlong off, int braced)
 			sub = f->type;
 			suboff = off + f->off;
 		}
-		initsub(sub, suboff);
+		if(t->kind != Tyarray && f->bitfield){
+			curbit = f;
+			if(got(Tlbrace)){
+				item(sub, suboff, convert(assignexpr(), sub, p));
+				got(Tcomma);
+				expect(Trbrace, "after a value in braces");
+			}else
+				item(sub, suboff, convert(assignexpr(), sub, p));
+			curbit = nil;
+		}else
+			initsub(sub, suboff);
 		n++;
 		if(n > max)
 			max = n;
@@ -188,6 +200,21 @@ putnum(uchar *b, vlong off, vlong size, uvlong v)
 		b[off+i] = v >> 8*i;
 }
 
+/* a bit-field's bits put in its unit's bytes, the others kept */
+static void
+putbits(uchar *b, vlong off, Field *f, uvlong v)
+{
+	uvlong u, mask;
+	int i;
+
+	u = 0;
+	for(i = 0; i < f->type->size; i++)
+		u |= (uvlong)b[off+i] << 8*i;
+	mask = f->bits == 64 ? ~0ULL : ((1ULL << f->bits) - 1) << f->bitoff;
+	u = (u & ~mask) | ((v << f->bitoff) & mask);
+	putnum(b, off, f->type->size, u);
+}
+
 /* an address known when linking: a symbol and an offset */
 static int
 staticaddr(Node *n, char **sym, vlong *add)
@@ -248,7 +275,14 @@ staticinit(Sym *s, Type *t, Init *list)
 			continue;
 		}
 		if(sym == nil){
-			putnum(b, i->off, i->type->size, add);
+			if(i->field != nil)
+				putbits(b, i->off, i->field, add);
+			else
+				putnum(b, i->off, i->type->size, add);
+			continue;
+		}
+		if(i->field != nil){
+			error(i->n->pos, "an address in a bit-field");
 			continue;
 		}
 		if(i->type->size != 8){
@@ -288,6 +322,9 @@ localinit(char *addr, Type *t, Init *list)
 			continue;
 		}
 		v = genexpr(i->n);
-		genstore(a, v, i->type);
+		if(i->field != nil)
+			genbitstore(a, i->field, v);
+		else
+			genstore(a, v, i->type);
 	}
 }

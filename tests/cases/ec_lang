@@ -14,7 +14,7 @@ ec -c /sys/src/ember/test/hello.em; echo $status
 ec -o h2 hello.o; ./h2 a b
 ec -v -o h3 /sys/src/ember/test/hello.em >[2=1] | awk '{ gsub(/ec\.[0-9]+\./, "ec.N."); print }'
 ./h3
-for(t in types ops ctl) { ec /sys/src/ember/test/$t.em && ./$t }
+for(t in types ops ctl struct) { ec /sys/src/ember/test/$t.em && ./$t }
 ec none.em; echo $status
 ls none
 ls /tmp

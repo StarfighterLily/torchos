@@ -24,10 +24,11 @@ as -t arm64 -o /tmp/ec.N.4.o /tmp/ec.N.3.s
 ld -o h3 /arm64/lib/start.o /tmp/ec.N.4.o -l c
 % ./h3
 hello, 42
-% for(t in types ops ctl) { ec /sys/src/ember/test/$t.em && ./$t }
+% for(t in types ops ctl struct) { ec /sys/src/ember/test/$t.em && ./$t }
 types ok
 ops ok
 ctl ok
+struct ok
 % ec none.em; echo $status
 ec: none.em: file does not exist
 none.em: file does not exist
@@ -42,5 +43,6 @@ hello.o
 hello.qbe
 hello.s
 ops
+struct
 types
 % exit

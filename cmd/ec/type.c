@@ -165,7 +165,7 @@ qbeabi(Type *t)
 		return "w";
 	}
 	if(isagg(t))
-		return smprint(":%s", t->qname);
+		return smprint(":%s", aggname(t));
 	return "l";
 }
 

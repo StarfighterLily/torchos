@@ -10,6 +10,10 @@
 
 static Node *unary(void);
 static Node *castexpr(void);
+static Node *addrof(Node*, Pos);
+static Node *member(Node*, int, Pos);
+static Node *offsetofexpr(Pos);
+static Node *cast(Node*, Type*);
 
 Node*
 mknode(int op, Type *t, Pos p)
@@ -63,6 +67,8 @@ rvalue(Node *n)
 	Node *a;
 
 	if(n->type->kind == Tyarray){
+		if(n->op == Oderef)
+			return cast(n->l, ptrto(n->type->base));
 		a = mknode(Oaddr, ptrto(n->type->base), n->pos);
 		a->l = n;
 		return a;
@@ -494,6 +500,10 @@ primary(void)
 		n->v = nstrings++;
 		return n;
 	case Tname:
+		if(strcmp(tok.s, "__builtin_offsetof") == 0){
+			next();
+			return offsetofexpr(p);
+		}
 		s = lookup(tok.s);
 		if(s == nil){
 			error(p, "%s isn't declared", tok.s);
@@ -588,13 +598,126 @@ postfix(void)
 			i = expr();
 			expect(Trbrack, "to end an index");
 			n = deref(binary(Oadd, n, i, p), p);
-		}else if(got(Tinc))
+		}else if(got(Tdot))
+			n = member(n, 0, p);
+		else if(got(Tarrow))
+			n = member(n, 1, p);
+		else if(got(Tinc))
 			n = incdec(Opostinc, n, 1, p);
 		else if(got(Tdec))
 			n = incdec(Opostinc, n, -1, p);
 		else
 			return n;
 	}
+}
+
+Field*
+findfield(Type *t, char *name)
+{
+	Field *f;
+
+	for(f = t->fields; f != nil; f = f->next)
+		if(f->name != nil && strcmp(f->name, name) == 0)
+			return f;
+	return nil;
+}
+
+/* what a bit-field is read as: an int, unless it's a uint's 32 bits or a long's */
+Type*
+bittype(Field *f)
+{
+	if(f->type->size == 8)
+		return f->type;
+	if(!issigned(f->type) && f->bits == 32)
+		return &tyuint;
+	return &tyint;
+}
+
+/* a pointer to a struct that's a value, not a variable: a call's, say */
+static Node*
+aggaddr(Node *n, Pos p)
+{
+	Node *a;
+
+	if(n->op == Ovar || n->op == Oderef)
+		return addrof(n, p);
+	a = mknode(Oaddr, ptrto(n->type), p);
+	a->l = n;
+	return a;
+}
+
+/* s.name, or p->name if ptr is p */
+static Node*
+member(Node *n, int arrow, Pos p)
+{
+	Type *t;
+	Field *f;
+	Node *a, *m;
+	char *name;
+
+	if(tok.kind != Tname)
+		syntax(tok.pos, "a field's name expected after %s", arrow ? "->" : ".");
+	name = tok.s;
+	next();
+	if(arrow){
+		n = rvalue(n);
+		if(n->type->kind != Typtr || !isagg(n->type->base)){
+			error(p, "-> on %s, which isn't a pointer to a struct", typestr(n->type));
+			return mknum(0, &tyint, p);
+		}
+		t = n->type->base;
+	}else{
+		if(!isagg(n->type)){
+			error(p, ".%s of %s, which isn't a struct", name, typestr(n->type));
+			return mknum(0, &tyint, p);
+		}
+		t = n->type;
+		n = aggaddr(n, p);
+	}
+	if(!t->complete){
+		error(p, "%s, whose fields aren't known", typestr(t));
+		return mknum(0, &tyint, p);
+	}
+	f = findfield(t, name);
+	if(f == nil){
+		error(p, "%s has no field %s", typestr(t), name);
+		return mknum(0, &tyint, p);
+	}
+	a = cast(binary(Oadd, cast(n, &tyulong), mknum(f->off, &tyulong, p), p), ptrto(f->type));
+	if(f->bitfield){
+		m = mknode(Ofield, bittype(f), p);
+		m->l = a;
+		m->field = f;
+		return m;
+	}
+	return deref(a, p);
+}
+
+/* __builtin_offsetof(type, field.field[i]...): where that is in a type, as &((type*)0)->field */
+static Node*
+offsetofexpr(Pos p)
+{
+	Type *t;
+	Node *n;
+
+	expect(Tlparen, "after __builtin_offsetof");
+	t = typename();
+	expect(Tcomma, "after offsetof's type");
+	n = member(cast(mknum(0, &tyulong, p), ptrto(t)), 1, p);
+	for(;;){
+		if(got(Tdot))
+			n = member(n, 0, p);
+		else if(got(Tlbrack)){
+			n = deref(binary(Oadd, n, expr(), p), p);
+			expect(Trbrack, "to end an index");
+		}else
+			break;
+	}
+	expect(Trparen, "to end offsetof");
+	n = cast(addrof(n, p), &tyulong);
+	if(n->op != Onum)
+		error(p, "offsetof of what isn't a field at a constant place");
+	return n;
 }
 
 static int
@@ -627,6 +750,10 @@ sizeofexpr(Pos p)
 	}else{
 		n = unary();
 		t = n->type;
+		if(n->op == Ofield){
+			error(p, "sizeof a bit-field");
+			return mknum(4, &tyulong, p);
+		}
 	}
 	if(t->kind == Tyfunc || !t->complete)
 		error(p, "sizeof %s, whose size isn't known", typestr(t));
