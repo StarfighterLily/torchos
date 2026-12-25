@@ -1,0 +1,49 @@
+Torch x86_64
+Torch: light it and see.
+% echo mode 1024 768 32 >/dev/fbctl
+% fn upto { while(! ~ $2 `{cat /n/lantern/$1/text}) sleep 0.1 }
+% echo 'BEGIN { name[" "] = "space"; name["\t"] = "tab" }' >/tmp/keys.awk
+% echo '{ n = split($0, c, ""); for(i = 1; i <= n; i++) key(c[i]); key("\n") }' >>/tmp/keys.awk
+% echo 'function key(ch) {' >>/tmp/keys.awk
+% echo '    if(ch == "\n") printf "d enter\nu enter\n"' >>/tmp/keys.awk
+% echo '    else if(ch in name) printf "d %s\nu %s\n", name[ch], name[ch]' >>/tmp/keys.awk
+% echo '    else printf "d %s %s\nu %s\n", ch, ch, ch' >>/tmp/keys.awk
+% echo '    fflush()' >>/tmp/keys.awk
+% echo '}' >>/tmp/keys.awk
+% echo '$2 == "frame" { b = $3; t = $4 }' >/tmp/cell.awk
+% echo '$1 == "move" { mx = $2; my = $3 }' >>/tmp/cell.awk
+% echo 'END { px = mx + b + x*10 + 5; py = my + b + t + y*10 + 5; print "m", px, py, 1; print "m", px, py, 0 }' >>/tmp/cell.awk
+% fn type { awk -f /tmp/keys.awk >/n/lantern/kbd }
+% fn key { { echo d $1 $1; echo u $1 } >/n/lantern/kbd }
+% fn cell { awk -v 'x='^$1 -v 'y='^$2 -f /tmp/cell.awk /n/lantern/ctl /n/lantern/1/ctl >/n/lantern/mouse }
+% fn result { awk '/^generation [0-9]+, [0-9]+ alive$/' /n/lantern/1/text }
+% echo window >/tmp/start
+% lantern -i /tmp/start &
+% while(! test -e /n/lantern/1/text) sleep 0.1; upto 1 '%'
+% echo 'cd /tmp' | type
+% echo 'cat >life.em' | type
+% type </sys/src/ember/life.em
+% { echo d lctl; echo d d; echo u d; echo u lctl } >/n/lantern/kbd
+% while(! cmp /tmp/life.em /sys/src/ember/life.em >/dev/null >[2=1]) sleep 0.5
+% echo typed: `{wc -l </tmp/life.em}
+typed: 208
+% echo 'ec -l gfx life.em && ./life' | type
+% l=`{cat /n/lantern/1/label}; while(! ~ $"l life){ sleep 0.1; l=`{cat /n/lantern/1/label} }
+% while(! ~ `{awk '$1 == "size" { print $2 "x" $3 }' /n/lantern/1/ctl} 480x340) sleep 0.1; sleep 1
+% awk '$1 == "size"' /n/lantern/1/ctl
+size 480 340
+% cell 21 9; cell 21 11
+% key n; key n
+% key q
+% while(~ `{result} ()) sleep 0.1
+% result
+generation 2, 13 alive
+% ls /tmp
+cell.awk
+keys.awk
+life
+life.em
+start
+% echo delete >/n/lantern/1/ctl
+% while(test -e /srv/lantern) sleep 0.1
+% exit
