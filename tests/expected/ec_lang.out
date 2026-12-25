@@ -24,15 +24,17 @@ as -t x86_64 -o /tmp/ec.N.4.o /tmp/ec.N.3.s
 ld -o h3 /x86_64/lib/start.o /tmp/ec.N.4.o -l c
 % ./h3
 hello, 42
-% for(t in types ops) { ec /sys/src/ember/test/$t.em && ./$t }
+% for(t in types ops ctl) { ec /sys/src/ember/test/$t.em && ./$t }
 types ok
 ops ok
+ctl ok
 % ec none.em; echo $status
 ec: none.em: file does not exist
 none.em: file does not exist
 % ls none
 ls: none: file does not exist
 % ls /tmp
+ctl
 h2
 h3
 hello

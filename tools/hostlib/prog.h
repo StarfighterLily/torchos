@@ -61,9 +61,18 @@ struct Dir {
 	char	*name;
 };
 
+#ifdef PROG_HOSTJMP
+/*
+ * the host C library's, for a program that jumps out of deep frames (ec):
+ * with ASan, a builtin longjmp crashes on Windows, and the library's
+ * unwinds the frames as ASan expects
+ */
+#include <setjmp.h>
+#else
 typedef long long jmp_buf[64];
 #define setjmp(b)	__builtin_setjmp((void**)(b))
 #define longjmp(b, v)	__builtin_longjmp((void**)(b), 1)
+#endif
 
 int	open(char*, int);
 int	create(char*, int, u32);
