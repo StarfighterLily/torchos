@@ -24,13 +24,15 @@ as -t x86_64 -o /tmp/ec.N.4.o /tmp/ec.N.3.s
 ld -o h3 /x86_64/lib/start.o /tmp/ec.N.4.o -l c
 % ./h3
 hello, 42
-% for(t in types ops ctl struct var) { ec /sys/src/ember/test/$t.em && ./$t }
+% for(t in types ops ctl struct var asm) { ec /sys/src/ember/test/$t.em && ./$t }
 types ok
 ops ok
 ctl ok
 struct ok
 var say 42 1099511627776
 var ok
+asm 42
+asm ok
 % cproc -c /sys/src/ember/test/withc.c
 % ec /sys/src/ember/test/withc.em withc.o -l gfx && ./withc
 withc ok
@@ -40,6 +42,7 @@ none.em: file does not exist
 % ls none
 ls: none: file does not exist
 % ls /tmp
+asm
 ctl
 h2
 h3

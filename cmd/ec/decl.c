@@ -106,6 +106,25 @@ tagdeclare(char *name, Type *t, Pos pos)
 	return s;
 }
 
+/*
+ * an AArch64 register's name (x16, w0, d1, sp...)? QBE writes a symbol as
+ * it's named, and the assembler would take bl x16 for a branch to the
+ * register: such a static is named .Lx16.N, as cproc's (ports/cproc/torch.diff)
+ */
+static int
+regname(char *s)
+{
+	static char *regs[] = {"sp", "wsp", "xzr", "wzr", "lr", "fp", "ip0", "ip1"};
+	int i;
+
+	for(i = 0; i < (int)nelem(regs); i++)
+		if(strcmp(s, regs[i]) == 0)
+			return 1;
+	if(strchr("xwbhsdqvzp", s[0]) == nil || s[0] == 0 || (s[1] < '0' || s[1] > '9'))
+		return 0;
+	return s[2] == 0 || (s[2] >= '0' && s[2] <= '9' && s[3] == 0);
+}
+
 static Sym*
 newsym(char *name, int kind, int storage, Type *type, Pos pos)
 {
@@ -119,7 +138,9 @@ newsym(char *name, int kind, int storage, Type *type, Pos pos)
 	s->type = type;
 	s->pos = pos;
 	s->level = level;
-	if(level == 0 || storage == Sextern)
+	if(level == 0 && storage == Sstatic && regname(name))
+		s->asmname = smprint(".L%s.%d", name, ++nstatics);
+	else if(level == 0 || storage == Sextern)
 		s->asmname = name;
 	if(level == 0 && kind == Svar){
 		s->nextglobal = globals;
@@ -708,7 +729,10 @@ funcdef(Sym *s, Spec *sp, Param *ps, Pos pos)
 		error(pos, "%s is defined twice", s->name);
 	s->defined = 1;
 	s->isnaked = sp->naked;
-	funcbody(s, ps);
+	if(sp->naked)
+		nakedfunc(s, ps, pos);
+	else
+		funcbody(s, ps);
 }
 
 static Type*
@@ -878,6 +902,10 @@ external(void)
 {
 	if(got(Tsemi))
 		return;
+	if(tok.kind == Kasm){
+		toplevelasm();
+		return;
+	}
 	declaration();
 }
 
@@ -1002,7 +1030,6 @@ compile(char *file, char *in, char *ilout, char *extra)
 	char *text;
 	usize n;
 
-	USED(extra);
 	text = readall(in, &n);
 	if(strcmp(ilout, "-") == 0)
 		out = Bfdopen(1, OWRITE);
@@ -1013,9 +1040,12 @@ compile(char *file, char *in, char *ilout, char *extra)
 		exits("create");
 	}
 	declinit();
+	asminit();
 	lexinit(file, text, n);
 	program();
 	flushdata();
+	if(nerrors == 0 && extra != nil)
+		writeasm(extra);
 	if(strcmp(ilout, "-") == 0)
 		Bflush(out);
 	else

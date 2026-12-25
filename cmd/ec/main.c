@@ -280,7 +280,7 @@ onefile(char *file, int stage, char *out)
 				fatal("cpp: %s: failed", file);
 		}
 		q = stage == Qbe ? (out != nil ? out : stem(file, ".qbe")) : tmpname(".qbe");
-		extra = tmpname(".s");
+		extra = stage == Qbe ? nil : tmpname(".s");	/* -emit-qbe: QBE's language only */
 		if(compile(file, i, q, extra) > 0){
 			if(stage == Qbe && out != nil && strcmp(out, "-") != 0)
 				remove(out);
