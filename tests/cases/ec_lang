@@ -1,0 +1,21 @@
+# ec_lang: ec, Ember's compiler (N14, D19, docs/ember.md): its driver (-S, -c, -o, -emit-qbe, -v, a missing file), and
+# the language, each program in /sys/src/ember/test checking itself and saying ok. A pass's process number is made N.
+cmdline: root=rom nonet
+timeout: 300
+---
+cd /tmp
+ec /sys/src/ember/test/hello.em; echo $status
+./hello
+ec -S /sys/src/ember/test/hello.em; echo $status
+ec -S -o - /sys/src/ember/test/hello.em | cmp - hello.s && echo -o -: same
+ec -emit-qbe -o hello.qbe /sys/src/ember/test/hello.em; echo $status
+qbe hello.qbe | cmp - hello.s && echo qbe of hello.qbe: same
+ec -c /sys/src/ember/test/hello.em; echo $status
+ec -o h2 hello.o; ./h2 a b
+ec -v -o h3 /sys/src/ember/test/hello.em >[2=1] | awk '{ gsub(/ec\.[0-9]+\./, "ec.N."); print }'
+./h3
+for(t in types ops) { ec /sys/src/ember/test/$t.em && ./$t }
+ec none.em; echo $status
+ls none
+ls /tmp
+exit

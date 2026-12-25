@@ -29,6 +29,9 @@
 #define exec		t_exec
 #define waitpid		t_waitpid
 #define strdup		t_strdup
+#define wait		t_wait
+#define getpid		t_getpid
+#define remove		t_remove
 
 enum {
 	OREAD	= 0,
@@ -85,6 +88,16 @@ int	noted(int);
 int	fork(void);
 int	exec(char*, char**);
 int	waitpid(void);
+
+typedef struct Waitmsg Waitmsg;
+struct Waitmsg {
+	int	pid;
+	long	time[3];
+	char	*msg;
+};
+Waitmsg*	wait(void);
+int	getpid(void);
+int	remove(char*);
 
 #define ARGBEGIN	for(argv++, argc--; argv[0] != nil && argv[0][0] == '-' && argv[0][1] != 0; argc--, argv++){ \
 				char *_args, *_argt; \

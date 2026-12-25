@@ -562,6 +562,13 @@ LDSRC	:= $(wildcard cmd/ld/*.c)
 $(HB)/ld$(EXE): $(LDSRC) cmd/ld/ld.h $(HB)/prog.o $(PROGDEP)
 	$(HOSTCC) $(PROGFLAGS) -include tools/hostlib/prog.h $(SANFLAGS) -o $@ $(LDSRC) $(PROGSRC) $(HB)/prog.o
 
+# ec (N14), Ember's compiler: on the host, -emit-qbe of what the host's cpp made (tools/hosttest.py's ec);
+# without ASan's use-after-return stacks, with which clang 23 can't lay out __builtin_setjmp's frame on Windows
+# ("offset is not a multiple of 16")
+ECSRC	:= $(wildcard cmd/ec/*.c)
+$(HB)/ec$(EXE): $(ECSRC) cmd/ec/ec.h $(HB)/prog.o $(PROGDEP)
+	$(HOSTCC) $(PROGFLAGS) -include tools/hostlib/prog.h $(SANFLAGS) -fsanitize-address-use-after-return=never -o $@ $(ECSRC) $(PROGSRC) $(HB)/prog.o
+
 $(HB)/ar$(EXE): cmd/ar.c $(HB)/prog.o $(PROGDEP)
 	$(HOSTCC) $(PROGFLAGS) -include tools/hostlib/prog.h $(SANFLAGS) -o $@ cmd/ar.c lib/libc/utf.c tools/hostlib/host.c $(HB)/prog.o
 

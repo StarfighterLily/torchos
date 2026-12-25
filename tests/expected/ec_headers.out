@@ -1,0 +1,34 @@
+Torch x86_64
+Torch: light it and see.
+% cd /tmp
+% echo '#include <u.h>' >all.em
+% for(h in libc fcall bio 9p thread regexp flate ip gfx fat) echo '#include <'^$h^'.h>' >>all.em
+% echo 'void main(int argc, char **argv) { USED(argc); print("%s\n", argv[0]); exits(nil); }' >>all.em
+% ec all.em; echo $status
+
+% ./all
+./all
+% ec /sys/src/ember/test/decl.em; echo $status
+
+% ./decl
+score = 0
+table = 1 2 4 8
+name = torch, name[5] = 0, sizeof name = 16
+words = one two three, 3 of them
+grid[1][2] = 6, grid[0][1] = 2
+big = 1099511627776
+W = 40, sizeof row = 160
+A B C D = 0 5 6 10, Blue = 2
+nums = 5 of them, nums[4] = 50
+greeting = hello, hidden = 7, later = 11
+ptable[3] = 8, *pthird = 4, pname = orch
+i = 3, *p = 3
+now i = 9
+a = 1 2 0 0
+local = abc, local[7] = 0
+sum = 7
+counter = 3
+sizeof struct pair = 16, union either = 4
+sizes: 1 1 2 2 4 4 8 8 8
+sizes: 1 8 1 8
+% exit

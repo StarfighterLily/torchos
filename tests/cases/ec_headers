@@ -1,0 +1,14 @@
+# ec_headers: ec reads Torch's C headers as C programs do (N14, D19, docs/ember.md, "The preprocessor and the headers"):
+# every one in /sys/include, then a program that includes them, built and run; and decl.em, ec's declarations.
+cmdline: root=rom nonet
+timeout: 300
+---
+cd /tmp
+echo '#include <u.h>' >all.em
+for(h in libc fcall bio 9p thread regexp flate ip gfx fat) echo '#include <'^$h^'.h>' >>all.em
+echo 'void main(int argc, char **argv) { USED(argc); print("%s\n", argv[0]); exits(nil); }' >>all.em
+ec all.em; echo $status
+./all
+ec /sys/src/ember/test/decl.em; echo $status
+./decl
+exit

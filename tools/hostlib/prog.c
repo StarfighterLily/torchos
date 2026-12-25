@@ -22,6 +22,7 @@
 #define Bin	0
 #endif
 #include <errno.h>
+#include <stdio.h>
 
 static int	sysopen(char *name, int flags) { return hopen(name, flags|Bin, 0666); }
 static long	sysread(int fd, void *b, long n) { return hread(fd, b, n); }
@@ -29,6 +30,7 @@ static long	syswrite(int fd, const void *b, long n) { return hwrite(fd, b, n); }
 static int	sysclose(int fd) { return hclose(fd); }
 static long long	sysseek(int fd, long long o, int w) { return hseek(fd, o, w); }
 static int	sysstat(char *name, long long *size, int *dir) { struct stat s; if(stat(name, &s) < 0) return -1; *size = s.st_size; *dir = (s.st_mode & S_IFDIR) != 0; return 0; }
+static int	sysremove(char *name) { return remove(name); }
 static int	sysflags(int mode, int make) { return (mode == 0 ? O_RDONLY : mode == 1 ? O_WRONLY : O_RDWR) | (make ? O_CREAT|O_TRUNC : 0); }
 
 #include "prog.h"
@@ -276,6 +278,24 @@ int
 waitpid(void)
 {
 	return -1;
+}
+
+Waitmsg*
+wait(void)
+{
+	return nil;
+}
+
+int
+getpid(void)
+{
+	return 1;
+}
+
+int
+remove(char *name)
+{
+	return sysremove(name) < 0 ? failed() : 0;
 }
 
 int

@@ -1,0 +1,44 @@
+Torch x86_64
+Torch: light it and see.
+% cd /tmp
+% ec /sys/src/ember/test/hello.em; echo $status
+
+% ./hello
+hello, 42
+% ec -S /sys/src/ember/test/hello.em; echo $status
+
+% ec -S -o - /sys/src/ember/test/hello.em | cmp - hello.s && echo -o -: same
+-o -: same
+% ec -emit-qbe -o hello.qbe /sys/src/ember/test/hello.em; echo $status
+
+% qbe hello.qbe | cmp - hello.s && echo qbe of hello.qbe: same
+qbe of hello.qbe: same
+% ec -c /sys/src/ember/test/hello.em; echo $status
+
+% ec -o h2 hello.o; ./h2 a b
+hello, 44
+% ec -v -o h3 /sys/src/ember/test/hello.em >[2=1] | awk '{ gsub(/ec\.[0-9]+\./, "ec.N."); print }'
+cpp -+ -D__EMBER__=3 -D__torch__ -D__x86_64__ -D__amd64__ -D__LP64__ -I/x86_64/include -o /tmp/ec.N.0.i /sys/src/ember/test/hello.em
+qbe -t amd64_sysv -o /tmp/ec.N.3.s /tmp/ec.N.1.qbe
+as -t x86_64 -o /tmp/ec.N.4.o /tmp/ec.N.3.s
+ld -o h3 /x86_64/lib/start.o /tmp/ec.N.4.o -l c
+% ./h3
+hello, 42
+% for(t in types ops) { ec /sys/src/ember/test/$t.em && ./$t }
+types ok
+ops ok
+% ec none.em; echo $status
+ec: none.em: file does not exist
+none.em: file does not exist
+% ls none
+ls: none: file does not exist
+% ls /tmp
+h2
+h3
+hello
+hello.o
+hello.qbe
+hello.s
+ops
+types
+% exit

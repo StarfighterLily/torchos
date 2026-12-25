@@ -236,6 +236,7 @@ bind #c /n: mount/attach disallowed
 include/
 licence/
 man/
+src/
 pri 8
 wired none
 limit procs 1024
