@@ -114,8 +114,12 @@ convert(Node *n, Type *t, Pos p)
 		return n;
 	if(isint(f) && isint(t))
 		return cast(n, t);
-	if((f->kind == Typtr && isint(t)) || (isint(f) && t->kind == Typtr))
+	if((f->kind == Typtr && isint(t)) || (isint(f) && t->kind == Typtr)){
+		/* an address is 64 bits: a narrower integer holds one only when asked to (a constant is what it says) */
+		if((isint(t) && t->size < 8) || (isint(f) && f->size < 8 && n->op != Onum))
+			error(p, "%s is not %s: a cast is needed", typestr(f), typestr(t));
 		return cast(n, t);
+	}
 	if(f->kind == Typtr && t->kind == Typtr){
 		if(f->base->kind == Tyvoid || t->base->kind == Tyvoid || sametype(f->base, t->base))
 			return cast(n, t);
@@ -191,7 +195,13 @@ foldop(int op, uvlong a, uvlong b, Type *t, uvlong *v, Pos p)
 			*v = 0;
 			break;
 		}
-		if(s && w)
+		/* the most negative number by -1 overflows C's division: give what AArch64's divide gives
+		 * (x86's traps), the wrapped quotient and a remainder of 0 */
+		if(s && w && (vlong)b == -1)
+			*v = op == Odiv ? 0 - a : 0;
+		else if(s && !w && (s32)b == -1)
+			*v = op == Odiv ? (uvlong)(vlong)(s32)(0u - (u32)a) : 0;
+		else if(s && w)
 			*v = op == Odiv ? (uvlong)((vlong)a / (vlong)b) : (uvlong)((vlong)a % (vlong)b);
 		else if(s)
 			*v = op == Odiv ? (uvlong)(vlong)((s32)a / (s32)b) : (uvlong)(vlong)((s32)a % (s32)b);

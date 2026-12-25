@@ -243,6 +243,15 @@ typestr(Type *t)
 	return "?";
 }
 
+static Type *valist;
+
+/* a new file: its QBE types are its own, so nothing named in another's is kept */
+void
+typeinit(void)
+{
+	valist = nil;
+}
+
 /*
  * __builtin_va_list: what QBE's vastart writes (il.txt, "Variadic"): 24
  * bytes on x86-64, an array of one so that it's passed by its address as
@@ -251,16 +260,15 @@ typestr(Type *t)
 Type*
 valisttype(void)
 {
-	static Type *t;
 	Type *s;
 
-	if(t != nil)
-		return t;
+	if(valist != nil)
+		return valist;
 	s = newtype(Tystruct);
 	s->tag = "__va_list";
 	s->size = machine == Mamd64 ? 24 : 32;
 	s->align = 8;
 	s->complete = 1;
-	t = machine == Mamd64 ? arrayof(s, 1) : s;
-	return t;
+	valist = machine == Mamd64 ? arrayof(s, 1) : s;
+	return valist;
 }

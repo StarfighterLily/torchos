@@ -3,7 +3,8 @@
 # ; (at the line it's missing from), a string and a comment that don't end (cpp's messages: Torch's cpp makes the
 # comment an error, ports/cpp/torch.diff), a call of what isn't a function, too many and too few arguments, break
 # outside a loop, a case twice, a redeclaration that differs, an unknown type, asm in an ordinary function, a struct
-# passed to ..., floating point; eleven errors, of which ten are said; and 200 parentheses deep, which compiles.
+# passed to ..., floating point; eleven errors, of which ten are said (and no QBE left of them either); 200
+# parentheses deep, which compiles; and a source without .em, which ec mustn't write the program over.
 cmdline: root=rom nonet
 timeout: 120
 ---
@@ -51,5 +52,8 @@ for(i in 1 2 3 4 5 6 7 8 9 10 11) echo 'int a'^$i^' = b'^$i^';' >>eleven.em
 ec eleven.em; echo $status
 awk 'BEGIN { for(i = 0; i < 200; i++) { l = l "("; r = r ")" }; print "int x = " l "1" r ";" }' >deep.em
 ec -c deep.em; echo $status; ls deep.o
+ec -emit-qbe eleven.em >[2]/dev/null; echo $status
+echo 'void main() { }' >noext
+ec noext; echo $status; cat noext
 ls /tmp
 exit

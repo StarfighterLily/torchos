@@ -5,7 +5,8 @@ a program needs, grown to 64 bits. `ec` compiles it, on Torch, for x86-64 and AA
 C (D18, D19). An Ember program is a Torch program: it calls libc and libgfx as a C program does, through the same
 headers, and C can call it.
 
-**Status: being built** (roadmap N14). This document is the specification; [log.md](log.md) says how much of it is.
+**Status: built** (roadmap N14, December 2026): `ec` compiles everything this document describes, on both machines;
+[log.md](log.md) says what was found on the way, and ec(1) is its manual page.
 
 ```c
 #include <u.h>
@@ -74,7 +75,9 @@ Ember on Flare was for a 16-bit machine with 64 KB; native Ember keeps its langu
 
 `typedef` names any of them. A `typedef` of one of Ember's own names (`u.h`'s `typedef unsigned int uint;`) to the
 type it already is changes nothing, so C's headers can say it. `char` is a `byte`, unsigned, on both machines (C's
-is signed on x86-64): only what a program does with one changes, never a layout or a call. `const` is a name for a
+is signed on x86-64): only what a program does with one changes, never a layout or a call. The bits are the same,
+but not what they're taken for: a C function on x86-64 given a `byte` of 200 sees -56 in its `char`, and one that
+returns a `char` of -1 gives Ember 255. `const` is a name for a
 number (below), and anywhere else, as in `const char *`, it's allowed and means nothing more. There's no floating
 point, as on Flare.
 
@@ -86,7 +89,9 @@ else a `ulong`; a `u` after it makes it unsigned, an `l` (or `ll`) at least a `l
 `'\n'`, `'\x1b'`) is an `int`.
 
 **Pointers** add and subtract in elements, as in C; `p - q` is a count of elements, a `long`. `void *` converts to
-and from any pointer, and pointers to and from integers, without a cast: Ember trusts you with addresses. Other
+and from any pointer, and pointers to and from 64-bit integers (`long`, `ulong`, `uintptr`) without a cast: Ember trusts you with
+addresses. A narrower integer can't hold one, so a pointer becomes an `int`, and an `int` a pointer, only by a cast;
+a constant (`0`, `0xb8000`) needs none. Other
 pointers need a cast to become each other. An array's name is its address. A string literal is a `byte *` to its
 bytes, ending in a 0, and strings side by side are one. `sizeof` takes a type or an expression, and is a `ulong`
 known as the program compiles.
@@ -112,6 +117,9 @@ void f() {
 }
 ```
 
+Values are given as in C, and C's inner braces may be left out: `struct rect r = {0};` zeroes all of `r`, and
+`struct point grid[2][2] = {1, 2, 3, 4};` fills the first two points in order and zeroes the rest.
+
 A `const` scalar whose value is a constant is a name for it, usable anywhere a number is: array lengths, `case`s,
 other constants. A local is in scope from its declaration to the end of its block, and `for (int i = 0; ...)`
 declares `i` for the loop. A function declared with `()` takes nothing, as `(void)` does. The same declaration may
@@ -122,8 +130,9 @@ makes no code: at the top or as a statement. The message may be left out.
 
 **Bit-fields** pack small numbers into a struct: `name : width` after a field's type, as in C. A field is put in
 the first unit of its type's size, aligned to that size, that it fits in whole, from bit 0 up; a field with no name
-pads, and a width of 0 starts the next unit. That's C's layout on x86-64 and AArch64, so a struct with bit-fields
-in a C header is the same struct in Ember. Fields of a signed type are signed. Read, a field is an `int` (a `uint`
+pads, and a width of 0 starts the next unit. A field without a name aligns the struct as its type would on AArch64
+(AAPCS64), but not on x86-64 (System V): `struct { byte c; int :0; byte d; }` is 8 bytes on one and 5 on the other.
+That's C's layout on each machine, so a struct with bit-fields in a C header is the same struct in Ember. Fields of a signed type are signed. Read, a field is an `int` (a `uint`
 if it's unsigned and 32 bits wide, a `long` or `ulong` if its type is); written, the value is cut to the width and
 the other fields are kept. A bit-field has no address and no `sizeof`.
 
@@ -209,7 +218,8 @@ the built-in where it's in scope. `sizeof` and `__builtin_offsetof(type, field)`
 `ec` runs Plan 9's `cpp` (D18), as `cproc` does: `#include`, `#define` with arguments, `#`, `##` and `__VA_ARGS__`,
 `#if`, `#ifdef`, `#elif`, `#else`, `#endif`, `#undef`, `#error`, and `#pragma once`. `#include "file"` looks beside
 the file first, then where `<file>` looks: `-I`'s directories, `/$objtype/include`, `/sys/include`. `__EMBER__` is
-defined, as 3 (Flare's was 2), and `__x86_64__` or `__aarch64__`, as for C.
+defined, as 3 (Flare's was 2), and `__torch__`, `__LP64__`, and `__x86_64__` (with `__amd64__`) or `__aarch64__`, as
+for C.
 
 A program includes C's headers, as C's programs do: `<u.h>` and `<libc.h>`, `<gfx.h>` for drawing and windows,
 `<bio.h>`. They hold what a header holds, and Ember accepts each of the C spellings they use: `long long`,
@@ -220,18 +230,21 @@ there, as it would be in a program.
 ## The compiler
 
 ```
-ec [-S | -c] [-o out] [-t machine] [-v] [-I dir] [-D name[=value]] [-l lib]... file...
+ec [-S | -c | -emit-qbe] [-o out] [-t machine] [-v] [-I dir] [-D name[=value]] [-l lib]... file...
 ```
 
 Each `.em` file is preprocessed, compiled to QBE's intermediate language, compiled by `qbe` to assembly (with the
 `naked` functions and the `asm` written after QBE's), assembled by `as`, and the objects linked by `ld` with
 `/$objtype/lib`'s `start.o`, the `-l` libraries (`-l gfx`, `-l bio`) and libc, into a program called the first
-file's name without `.em` (or `-o`'s). `.o` and `.s` files on the line join in. `-c` stops at objects, `-S` at
+file's name without `.em` (or `-o`'s), in the current directory. `.o` and `.s` files on the line join in, and a
+`.i` file is taken as preprocessed already; `-l` may come anywhere on the line. `-emit-qbe` stops at QBE's language. `-c` stops at objects, `-S` at
 assembly (`-S -o -` to the standard output); `-t` is the machine (`x86_64` or `arm64`), `$objtype` by default; `-v`
 prints each command it runs. The intermediate files are in `/tmp`, and taken away.
 
 An error is reported as `file:line: what`, the first one on a line, and `ec` stops after ten; its status says how
-many. A program with an error isn't made.
+many it found. A program with an error isn't made, and `ec` won't write a program over one of its own files. There
+are no warnings: what Ember allows, it compiles. Returning a value from `main` ends the program as `exits(nil)` does;
+to fail, call `exits("why")`.
 
 ## Not in Ember
 

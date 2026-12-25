@@ -1,0 +1,187 @@
+.TH EC 1
+.SH NAME
+ec \- the Ember compiler
+.SH SYNOPSIS
+.B ec
+[
+.B -S
+|
+.B -c
+|
+.B -emit-qbe
+] [
+.B -o
+.I out
+] [
+.B -t
+.I machine
+] [
+.B -v
+] [
+.B -I
+.I dir
+] [
+.B -D
+.IR name [ =value ]
+]
+.I file ...
+[
+.B -l
+.I lib
+] ...
+.SH DESCRIPTION
+.I Ec
+compiles Ember, the language of
+.BR /sys/doc/ember.md ,
+into a program. For each
+.B .em
+file it runs
+.IR cpp (1),
+compiles what that makes into QBE's intermediate language, has
+.IR qbe (1)
+make assembly of it, adds the
+.B naked
+functions and the
+.B asm
+outside functions after QBE's, and has
+.IR as (1)
+assemble it. Then
+.IR ld (1)
+links
+.BI / $objtype /lib/start.o\fR,
+the objects, each
+.B -l
+library and
+.B -l c
+into the program, named as the first file is without its
+.BR .em ,
+unless
+.B -o
+names another. A
+.B .o
+file, from
+.I ec
+or from
+.IR cproc (1),
+is only linked, a
+.B .s
+file only assembled, and a
+.B .i
+file is taken as already preprocessed. A program that would be written over one of its own files (a source named
+without
+.B .em
+and no
+.BR -o )
+is refused.
+.TP
+.B -S
+Stops at assembly, in
+.IB name .s\fR.
+.TP
+.B -c
+Stops at an object file,
+.IB name .o\fR.
+.TP
+.B -emit-qbe
+Stops at QBE's language, in
+.IB name .qbe
+(the
+.B naked
+functions and the
+.B asm
+aren't there).
+.TP
+.BI -o " out"
+Names what's made;
+.B -
+is the standard output, for
+.B -S
+and
+.BR -emit-qbe .
+.TP
+.BI -t " machine"
+Compiles for
+.B x86_64
+or
+.BR arm64 ;
+.B $objtype
+says which, by default.
+.TP
+.B -v
+Prints each command it runs, before it runs it.
+.TP
+.BI -I " dir\fR, " -D " name\fR[\fB=\fIvalue\fR]"
+Are given to
+.IR cpp (1).
+.TP
+.BI -l " lib"
+Links with
+.BI / $objtype /lib/lib lib .a\fR.
+.PP
+A program includes Torch's headers as a C program does:
+.BR u.h ,
+.BR libc.h ,
+.B gfx.h
+and the rest in
+.BR /sys/include .
+.B #include
+.RB \&" file \&"
+looks beside the file first, then in each
+.B -I
+directory, then in
+.BI / $objtype /include
+and
+.BR /sys/include .
+.I Ec
+defines
+.B __EMBER__
+as 3,
+.BR __torch__ ,
+.B __LP64__
+and
+.B __x86_64__
+or
+.BR __aarch64__ .
+Functions are called as C's are on the machine, so a program can be part C, compiled by
+.IR cproc (1).
+.SH EXAMPLES
+.EX
+% ec /sys/src/ember/test/hello.em
+% ./hello
+% cd /tmp; ec -l gfx /sys/src/ember/life.em && ./life
+% cproc -c fast.c
+% ec -o prog prog.em fast.o
+% ec -S -o - prog.em
+.EE
+.SH FILES
+.TP
+.B /sys/src/ember
+Ember programs:
+.B life.em
+(Conway's Life in a window), and
+.BR test/ ,
+each checking a part of the language
+.TP
+.B /tmp/ec.*
+what's made on the way, taken away after
+.SH SOURCE
+.B cmd/ec/
+.SH DIAGNOSTICS
+An error is
+.IB file : line :
+and what's wrong, the first on a line; after ten
+.I ec
+stops. The status says how many it found, and nothing is made. What
+.I ec
+makes goes in the current directory, which must be one it can write in. A pass that fails says why itself, and the status
+names it.
+.SH SEE ALSO
+.IR cproc (1),
+.IR cpp (1),
+.IR qbe (1),
+.IR as (1),
+.IR ld (1),
+.IR gfx (2),
+.B /sys/doc/ember.md
+.SH BUGS
+There are no line records in what it makes, and no debugger to read them.

@@ -222,6 +222,7 @@ Type*	ptrto(Type*);
 Type*	arrayof(Type*, vlong);
 Type*	functype(Type*, Param*, int, int);
 Type*	valisttype(void);
+void	typeinit(void);
 int	sametype(Type*, Type*);
 int	isint(Type*);
 int	isscalar(Type*);

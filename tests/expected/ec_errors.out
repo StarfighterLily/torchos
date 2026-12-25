@@ -92,6 +92,13 @@ ec: too many errors
 % ec -c deep.em; echo $status; ls deep.o
 
 deep.o
+% ec -emit-qbe eleven.em >[2]/dev/null; echo $status
+10 errors
+% echo 'void main() { }' >noext
+% ec noext; echo $status; cat noext
+ec: noext would be written over: name what's made with -o
+noext would be written over: name what's made with -o
+void main() { }
 % ls /tmp
 args.em
 asmfn.em
@@ -103,6 +110,7 @@ dupcase.em
 eleven.em
 float.em
 mismatch.em
+noext
 notfn.em
 redef.em
 semi.em

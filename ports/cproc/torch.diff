@@ -21,6 +21,10 @@ and for the host. Where cproc stopped at what QBE hasn't, it now goes on:
   (x16, d1, sp...) is named as a block's static is, .Lx16.1 (qbe.c's
   mkglobal): QBE writes a symbol as it is named, and the assembler took
   monocypher.c's "bl x16" for a branch to the register.
+- A bit-field without a name aligns its struct or union on AArch64, as
+  AAPCS64 has it and clang does (decl.c's addmember): struct { char c;
+  int :0; char d; } is 8 bytes there, 5 on x86-64, which System V lays
+  out as cproc did. Ember's compiler lays it out the same (ec_lang).
 
 And what Torch's kernel and uACPI, built into it, want (the kernel's half of
 N14's proof):
@@ -242,7 +246,17 @@ answers its authors recorded, with or without the changes (cc_suites).
  		if (!width && name)
  			error(&tok.loc, "bit-field '%s' with zero width must not have declarator", name);
  		if (width > mt.type->u.arith.width)
-@@ -900,7 +941,7 @@
+@@ -862,7 +903,8 @@
+ 				t->size = mt.type->size;
+ 		}
+ 	}
+-	if (m && t->align < align)
++	/* Torch: AAPCS64 counts an unnamed bit-field's type in the alignment, as clang does; System V doesn't */
++	if ((m || strcmp(targ->name, "aarch64") == 0) && t->align < align)
+ 		t->align = align;
+ }
+ 
+@@ -900,7 +942,7 @@
  	if (staticassert(s))
  		return;
  	attr(NULL, 0);
@@ -251,7 +265,7 @@ answers its authors recorded, with or without the changes (cc_suites).
  	if (!base.type)
  		error(&tok.loc, "no type in struct member declaration");
  	if (tok.kind == TSEMICOLON) {
-@@ -932,7 +973,7 @@
+@@ -932,7 +974,7 @@
  {
  	struct qualtype t;
  
@@ -260,7 +274,7 @@ answers its authors recorded, with or without the changes (cc_suites).
  	if (t.type) {
  		t = declarator(s, t, NULL, NULL, NULL, true);
  		if (tq)
-@@ -1022,7 +1063,7 @@
+@@ -1022,7 +1064,7 @@
  	enum typequal tq;
  	enum storageclass sc;
  	enum funcspec fs;
@@ -269,7 +283,7 @@ answers its authors recorded, with or without the changes (cc_suites).
  	struct init *init;
  	bool hasinit;
  	char *name, *asmname;
-@@ -1037,7 +1078,9 @@
+@@ -1037,7 +1079,9 @@
  	a.kind = 0;
  	if (attr(&a, ATTRNORETURN) && consume(TSEMICOLON))
  		return true;
@@ -280,7 +294,7 @@ answers its authors recorded, with or without the changes (cc_suites).
  	if (!base.type)
  		return false;
  	if (f) {
-@@ -1070,8 +1113,10 @@
+@@ -1070,8 +1114,10 @@
  		} else {
  			asmname = NULL;
  		}
@@ -292,7 +306,7 @@ answers its authors recorded, with or without the changes (cc_suites).
  		prior = scopegetdecl(s, name, false);
  		if (prior && prior->kind != kind)
  			error(&tok.loc, "'%s' redeclared with different kind", name);
-@@ -1092,6 +1137,11 @@
+@@ -1092,6 +1138,11 @@
  			d = declcommon(s, kind, name, asmname, t, tq, sc, prior);
  			if (d->u.obj.align < align)
  				d->u.obj.align = align;

@@ -12,6 +12,22 @@
 
 static Init **last;
 static Field *curbit;	/* the bit-field being given a value */
+static Node *pending;	/* a value read for a struct, which is its first scalar's: C's braces left out */
+static int nested;	/* within braces, where C's may be left out */
+
+/* the next value in the list: the one read already, if there is one */
+static Node*
+value(void)
+{
+	Node *n;
+
+	if(pending != nil){
+		n = pending;
+		pending = nil;
+		return n;
+	}
+	return assignexpr();
+}
 
 static void
 item(Type *t, vlong off, Node *n)
@@ -63,8 +79,9 @@ initagg(Type *t, vlong off, int braced)
 	Pos p;
 
 	n = max = 0;
+	nested++;
 	for(;;){
-		if(tok.kind == Trbrace)
+		if(tok.kind == Trbrace && pending == nil)
 			break;
 		p = tok.pos;
 		if(t->kind == Tyarray){
@@ -87,12 +104,12 @@ initagg(Type *t, vlong off, int braced)
 		}
 		if(t->kind != Tyarray && f->bitfield){
 			curbit = f;
-			if(got(Tlbrace)){
+			if(pending == nil && got(Tlbrace)){
 				item(sub, suboff, convert(assignexpr(), sub, p));
 				got(Tcomma);
 				expect(Trbrace, "after a value in braces");
 			}else
-				item(sub, suboff, convert(assignexpr(), sub, p));
+				item(sub, suboff, convert(value(), sub, p));
 			curbit = nil;
 		}else
 			initsub(sub, suboff);
@@ -114,6 +131,7 @@ initagg(Type *t, vlong off, int braced)
 			next();
 		}
 	}
+	nested--;
 	return max;
 }
 
@@ -126,6 +144,19 @@ initsub(Type *t, vlong off)
 	Pos p;
 
 	p = tok.pos;
+	if(pending != nil){
+		if((isbytes(t) && pending->op == Ostr) || (isagg(t) && sametype(pending->type, t))){
+			n = value();
+			if(isbytes(t) && t->n >= 0 && n->type->n - 1 > t->n)
+				error(p, "a string of %lld bytes for %s", n->type->n - 1, typestr(t));
+			item(t, off, n);
+			return isbytes(t) ? n->type->n : 1;
+		}
+		if(t->kind == Tyarray || isagg(t))
+			return initagg(t, off, 0);
+		item(t, off, convert(value(), t, p));
+		return 1;
+	}
 	if(isbytes(t) && (tok.kind == Tstr || (tok.kind == Tlbrace && peek().kind == Tstr))){
 		if(got(Tlbrace)){
 			n = assignexpr();
@@ -158,14 +189,17 @@ initsub(Type *t, vlong off)
 	}
 	if(t->kind == Tyarray || isagg(t)){
 		if(isagg(t) && tok.kind != Tlbrace){
-			/* a struct from another of its type, or filled from the list */
+			/* a struct from another of its type, or filled from the list, the value read its first */
 			n = assignexpr();
 			if(isagg(n->type) && sametype(n->type, t)){
 				item(t, off, n);
 				return 1;
 			}
-			syntax(p, "%s given %s", typestr(t), typestr(n->type));
-		}
+			if(isagg(n->type) || !nested)
+				syntax(p, "%s given %s", typestr(t), typestr(n->type));
+			pending = n;
+		}else if(!nested)
+			syntax(p, "an array's values must be in braces");
 		return initagg(t, off, 0);
 	}
 	n = convert(assignexpr(), t, p);
@@ -183,8 +217,15 @@ initializer(Type **tp)
 
 	first = nil;
 	last = &first;
+	curbit = nil;
+	pending = nil;
+	nested = 0;
 	t = *tp;
 	n = initsub(t, 0);
+	if(pending != nil){
+		error(pending->pos, "%s given %s", typestr(t), typestr(pending->type));
+		pending = nil;
+	}
 	if(t->kind == Tyarray && t->n < 0)
 		*tp = arrayof(t->base, n);
 	return first;

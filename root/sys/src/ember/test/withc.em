@@ -20,7 +20,41 @@ int emdouble(int x) { return 2*x; }
 byte emnext(byte b) { return b + 1; }
 int embyte(byte b) { return b; }
 long emlong(long a, int b, byte c) { return a + b + c; }
+long csum(void);
+
+/* a variadic function of Ember's, which C calls, its list passed on as vfprint's is */
+long
+sumlist(int n, va_list ap)
+{
+	long total;
+
+	total = 0;
+	while(n-- > 0)
+		total += va_arg(ap, long);
+	return total;
+}
+
+long
+emsum(int n, ...)
+{
+	va_list ap;
+	long total;
+
+	va_start(ap, n);
+	total = sumlist(n, ap);
+	va_end(ap);
+	return total;
+}
 int triple(int x) { return 3*x; }
+int csize(int);
+int calign(int);
+
+struct z0 { byte c; int :0; byte d; };
+struct z1 { byte c; long :0; byte d; };
+struct z2 { byte a; int :4; byte b; };
+struct w0 { byte x; struct z0 z; };
+struct w1 { byte x; struct z1 z; };
+struct w2 { byte x; struct z2 z; };
 
 void
 main()
@@ -46,10 +80,14 @@ main()
 	CHECK(cfromem() == 200);
 	CHECK(cpass() == 200);
 	CHECK(clong() == (1L << 40) - 1 + 200);
+	CHECK(csum() == (1L << 33) + 5);
 
 	CHECK(ccall(triple, 5) == 25);
 	b = cbig(b);
 	CHECK(b.a == 2 && b.b == 4 && b.c == -3);
 
+	CHECK(sizeof(struct z0) == csize(0) && offsetof(struct w0, z) == calign(0));
+	CHECK(sizeof(struct z1) == csize(1) && offsetof(struct w1, z) == calign(1));
+	CHECK(sizeof(struct z2) == csize(2) && offsetof(struct w2, z) == calign(2));
 	DONE("withc");
 }

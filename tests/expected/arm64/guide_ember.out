@@ -1,0 +1,31 @@
+Torch arm64
+Torch: light it and see.
+% cd /tmp
+% echo '#include <u.h>' >twice.em
+% echo '#include <libc.h>' >>twice.em
+% echo 'int twice(int n) { return 2*n; }' >>twice.em
+% echo 'void main(int argc, byte **argv) {' >>twice.em
+% echo '    for(int i = 1; i < argc; i++)' >>twice.em
+% echo '        print("%s twice is %d\n", argv[i], twice(atoi(argv[i])));' >>twice.em
+% echo '    exits(nil);' >>twice.em
+% echo '}' >>twice.em
+% ec twice.em
+% ./twice 4 21
+4 twice is 8
+21 twice is 42
+% echo 'int print(byte*, ...);' >bytes.em
+% echo 'void main() { byte b = 255; b++; print("%d %d\n", b, max(-3, 2)); }' >>bytes.em
+% ec bytes.em; ./bytes
+0 2
+% echo 'int f(int n) { return n + m; }' >bad.em
+% ec bad.em; echo $status
+/tmp/bad.em:1: m isn't declared
+1 error
+% ec -v twice.em >[2=1] | awk '{ gsub(/ec\.[0-9]+\./, "ec.N."); print }'
+cpp -+ -D__EMBER__=3 -D__torch__ -D__aarch64__ -D__LP64__ -I/arm64/include -o /tmp/ec.N.0.i twice.em
+qbe -t arm64 -o /tmp/ec.N.3.s /tmp/ec.N.1.qbe
+as -t arm64 -o /tmp/ec.N.4.o /tmp/ec.N.3.s
+ld -o twice /arm64/lib/start.o /tmp/ec.N.4.o -l c
+% ec -l gfx /sys/src/ember/life.em; ls life
+life
+% exit

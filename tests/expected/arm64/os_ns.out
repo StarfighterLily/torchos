@@ -233,9 +233,11 @@ ls: #p: mount/attach disallowed
       7
 % rc -c 'echo nomount >/proc/$pid/ctl; bind ''#c'' /n; bind /sys /n; ls /n; cat /proc/$pid/ctl'
 bind #c /n: mount/attach disallowed
+doc/
 include/
 licence/
 man/
+src/
 pri 8
 wired none
 limit procs 1024

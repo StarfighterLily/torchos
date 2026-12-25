@@ -4248,3 +4248,78 @@ section groups and thread-local storage, none of which the userland has.
 
 - `cc_kernel` boots the cproc kernel only by Limine: its Linux Image entry (`head.S`'s `fpuon`) runs only in clang's.
 - Then `ec`, Ember's compiler, and a program written in it on Torch, in Lantern.
+
+## 2026-12-25: N14 done: ec, Ember's compiler, and Life written on Torch
+
+The last of N14 ([roadmap](roadmap.md)): `ec`, a compiler for native Ember ([ember.md](ember.md), D19), and a new
+program written in it on Torch, in Lantern, by hand. N14 is done.
+
+### Done
+
+- **[ember.md](ember.md)**: Ember for these machines, the owner's choices (2026-12-25) in D19. It reads Torch's own C
+  headers through Plan 9's `cpp`; `asm` only in `naked` functions and outside functions; C's arithmetic, the CPU's
+  division by zero; `char` a `byte`, unsigned, on both machines.
+- **`ec`** (`cmd/ec/`, 5,500 lines, ec(1)): Torch's own front end in C (not a cproc fork), writing QBE's language;
+  driver and compiler in one program, as cproc's passes are run (`cpp`, its own, `qbe`, `as`, `ld`). Expressions
+  are typed trees folded as they're built, statements written as they're parsed, every local an `alloc` QBE makes a
+  register of. Structs by value as QBE's aggregate types (`align A { b SIZE }`: with no floating point every struct
+  is INTEGER on both ABIs, its fields don't matter), bit-fields in C's layout on each machine (`:0`; an unnamed one
+  aligns the struct on AArch64, not on x86-64), C's initializers with their inner braces left out, `__builtin_offsetof`, `__builtin_va_*` (24 bytes on x86-64, 32 on AArch64), pointers to functions,
+  `switch` with cases anywhere, `goto`. `naked` functions and file-scope `asm` with `{name}` (a parameter's
+  register, as wide as it is; a constant; a symbol) after QBE's assembly (`asm.c`). A static named as an AArch64
+  register is `.Lx16.N`, as cproc's. Errors are `file:line: what`, the first a line, ten then `too many errors`;
+  the status says how many, and nothing is left; a program isn't written over its own source (`ec noext`).
+- **Tests**: `ec_lang` (the driver, and `/sys/src/ember/test`'s programs, each checking itself: types, ops, ctl,
+  struct, var, asm, and withc with `withc.c` compiled by `cproc -c`, structs of each size class and bytes both
+  ways, and libgfx's Rects), `ec_headers` (every header in `/sys/include`), `ec_errors`, `guide_ember`. hosttest's
+  `ec`: the programs and `tests/host/ec`'s wrong ones under ASan+UBSan, both machines. `cc_rebuild`: ec rebuilt on
+  Torch by cproc, the same bytes as the host's (105 programs).
+- **Life** (`/sys/src/ember/life.em`): Conway's Life in a window, cells coloured by age. `ec_life` types it key by
+  key into a Lantern window's shell (`/n/lantern/kbd`), builds it there with `ec -l gfx`, clicks two cells, steps
+  two generations, takes the screen and reads `generation 2, 13 alive`: the same transcript and picture on x86-64
+  and AArch64.
+- **Plan 9's cpp**: a comment that doesn't end is an error (`ports/cpp/torch.diff`), as C has it; it was a warning,
+  and the rest of the file, the comment, compiled to nothing.
+- **cproc on AArch64** lays out an unnamed bit-field as AAPCS64 and clang do (`ports/cproc/torch.diff`): its type
+  aligns the struct there. cproc did as System V does on both machines; no Torch source has one.
+- **`/sys/doc/ember.md`**: the language's description is on Torch too, where ec(1) points. A pointer becomes a
+  narrower integer, or one a pointer, only by a cast (ember.md had said an `int` can't hold an address and still let
+  `int n = p` cut one): the os-reviewer's find, as a user meets Ember.
+- The user's guide, section 16, has Ember; CLAUDE.md and the torch-build skill have ec and typing into Lantern.
+
+### Found
+
+- **QBE's `jnz` tests the low 32 bits**: a long or a pointer is compared with 0 (`cnel`) first.
+- **A call's byte or short result has unspecified high bits** in QBE: extended after the call.
+- **On Windows, ASan and `__builtin_setjmp`/`longjmp` don't mix** in clang 23 (an offset not a multiple of 16, then
+  a fault at every longjmp); the host's ec uses the host C library's `setjmp` (`PROG_HOSTJMP`, prog.h).
+- **cproc refuses `constexpr` as a name** (C23's keyword): ec's is `intconst`.
+- **Duff's device copies 4 when the count is 0**, as C's does: a test of it starts at 1.
+- QBE's aggregate parameters are the callee's own copy on both machines (System V's stack, AAPCS64's copy QBE
+  makes for one over 16 bytes): a struct parameter is used where it arrives.
+- Plan 9's cpp writes `#line` with the working directory before a relative name, so ec's messages say
+  `/tmp/bad.em:1`, as cproc's do.
+- **AAPCS64 counts an unnamed bit-field's type in a struct's alignment; System V doesn't**: `struct { char c; int :0;
+  char d; }` is 8 bytes on AArch64 and 5 on x86-64 (clang's numbers). cproc had System V's on both; the review
+  found it in ec, whose withc test agreed with cproc, so the test now asserts clang's numbers themselves.
+- The final review's other finds, each a test first: a `break` after an error in a loop longjmp'd past (the loop
+  was on the unwound stack), a constant `INT_MIN / -1` was the compiler's own overflow, and a va_list's QBE type was
+  named in one file and used undefined in the next (`ec a.em b.em`, AArch64): hosttest's ec now compiles every
+  program in one run as well.
+- A line the harness types is at most 240 bytes; Lantern takes each write to `kbd` as whole lines.
+
+### Results
+
+- `test-all` 330 passed, 2 failed before the final review's fixes (`os_smp-1cpu` and `time_clock` on UEFI, out of
+  time beside three other QEMUs; both pass in the run after). After them: 327 passed, 5 failed, 14 skipped:
+  `os_calls` and `os_ns`, which list `/sys` and now see `/sys/doc` (re-recorded; on AArch64 `/sys/src` too, which
+  Task 1 had recorded on x86-64 only), and `guide_proc` on UEFI with no prompt in time, which passes alone.
+  `test ARCH=arm64` 153 passed, 2 failed (the same two), 18 skipped; `test-smp` 164 passed, 2 failed (the same);
+  `test-vbox` 218 passed, 0 failed, 128 skipped; `hosttest` 75 passed (its `ec`: 62 compiled, 9 programs and 21
+  wrong ones on each machine, and the programs in one run); `guide` 69 blocks, 0 problems.
+- Budget: `kernel/port/` 28,437 of 30,000, x86_64 4,555, arm64 4,164: no kernel change.
+
+### Next
+
+N14 is done; the roadmap's "After that" is next. Ember's own wants: line records for a debugger that doesn't
+exist, and a `make`.

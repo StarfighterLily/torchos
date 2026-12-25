@@ -266,6 +266,7 @@ The ones you'll use, by what they're for:
 | Screen and sound | `lantern` (windows), `window`, `bar`, `tile`, `clock`, `img`, `screenshot`, `play` |
 | The machine | `pci`, `power`, `usb/probe` |
 | C (section 16) | `cproc`, which runs the compiler's passes `cpp`, `cproc-qbe` and `qbe`, then `as`, the assembler, and `ld`, the linker; `ar` makes a library, `nm` lists symbols |
+| Ember (section 16) | `ec`, Ember's compiler, with `cpp`, `qbe`, `as` and `ld` |
 
 The rest are started by the system (`init`, `cs`, `dns`, `timesync`, the `usb/` drivers) or are there for the tests
 (`calls`, `fcalls`, `mcalls`, `count`, `fault`, `heap`, `notes`, `threads`, `spin`, `torture`, `replay`, `keys`,
@@ -1959,10 +1960,86 @@ a NaN QBE works out while compiling comes out positive, as AArch64 makes it, and
 negative). So does Torch's kernel: its objects compiled, linked by `ld -k` (the kernel's layout, where `ld` alone
 makes a program's), its table of functions for a panic's backtrace made from that by `nm -n` and an awk program,
 and linked again with it, the same bytes as the host's build with the same compiler on both machines; a second
-test (`cc_kernel`) boots that kernel. What isn't there yet is Ember, the language Torch on Flare was written in, and
-a `make` to build Torch's source on Torch by itself. Meanwhile:
+test (`cc_kernel`) boots that kernel. What isn't there yet is a `make` to build Torch's source on Torch by itself.
 
-**On Torch**, write scripts in rc (section 5), awk or Lua (section 6), or C as above. Lua is a complete language,
+### Ember
+
+Ember is the language of Flare, the 16-bit machine Torch was first written for, made again for these machines
+([ember.md](../ember.md), and `/sys/doc/ember.md` on Torch, is the whole of it). It's C's grammar with less in it: integers and pointers but no floating point, structs, unions and
+bit-fields laid out as C lays them out, and functions called as C calls them, so a program can be part C. `byte` is
+C's `char`, and unsigned; `uint`, `ushort`, `sbyte` and `ulong` are names of their own; `min`, `max` and `abs` are
+built in. A program includes Torch's headers as a C program does, and `ec` compiles it: it runs `cpp`, its own
+compiler, `qbe`, `as` and `ld`, and the program is named after the file. Here's `twice.em`:
+
+```c
+#include <u.h>
+#include <libc.h>
+int twice(int n) { return 2*n; }
+void main(int argc, byte **argv) {
+    for(int i = 1; i < argc; i++)
+        print("%s twice is %d\n", argv[i], twice(atoi(argv[i])));
+    exits(nil);
+}
+```
+
+<!-- transcript: guide_ember -->
+```
+% ec twice.em
+% ./twice 4 21
+4 twice is 8
+21 twice is 42
+```
+
+A `byte` goes from 255 to 0, as an unsigned character does; `max` needs no header:
+
+<!-- transcript: guide_ember -->
+```
+% echo 'int print(byte*, ...);' >bytes.em
+% echo 'void main() { byte b = 255; b++; print("%d %d\n", b, max(-3, 2)); }' >>bytes.em
+% ec bytes.em; ./bytes
+0 2
+```
+
+A mistake is the file, the line and what's wrong; after ten, `ec` stops. Its status says how many it found, and
+nothing is made. `ec -v` shows each pass it runs (`/tmp/ec.N...` are its files on the way, taken away after):
+
+<!-- transcript: guide_ember -->
+```
+% echo 'int f(int n) { return n + m; }' >bad.em
+% ec bad.em; echo $status
+/tmp/bad.em:1: m isn't declared
+1 error
+% ec -v twice.em >[2=1] | awk '{ gsub(/ec\.[0-9]+\./, "ec.N."); print }'
+cpp -+ -D__EMBER__=3 -D__torch__ -D__x86_64__ -D__amd64__ -D__LP64__ -I/x86_64/include -o /tmp/ec.N.0.i twice.em
+qbe -t amd64_sysv -o /tmp/ec.N.3.s /tmp/ec.N.1.qbe
+as -t x86_64 -o /tmp/ec.N.4.o /tmp/ec.N.3.s
+ld -o twice /x86_64/lib/start.o /tmp/ec.N.4.o -l c
+```
+
+`-S`, `-c` and `-o` mean what they do to cproc; `-l gfx` links a library, here libgfx, for a window. What `ec` makes
+goes in the current directory, so work in `/tmp` or your home: `/` on the live system can't be written.
+`/sys/src/ember/life.em` is Conway's Life in a window of Lantern's (section 12): typed in a window's shell,
+`cd /tmp; ec -l gfx /sys/src/ember/life.em && ./life` takes the window over. A click changes a cell, space runs it and
+stops it, `n` is one generation, `c` clears it, and `q` or Delete ends it, printing the generation and how many cells
+are alive; a cell's colour says how long it has lived. A test types the whole of it, key by key, into a window of
+Lantern's, builds it there and plays two generations:
+
+![Life after two generations, its blinker made a plus by two clicks](../../tests/expected/ec_life.life.png)
+
+A function marked `naked` is nothing but its assembly, for system-call stubs and the like, and `asm("...")` outside
+functions is assembly of its own; ember.md says how. The programs in `/sys/src/ember/test` each check a part of the
+language. ec(1) says the rest.
+
+> **From C**: `char` is unsigned, on both machines (write `byte`; `char` is there for C's headers); `const int N = 4;`
+> is a name for the number, usable where a constant is wanted (an array's length, a `case`), and `const` means
+> nothing anywhere else. There are no `float`s, `volatile`, `inline`, `register`, `restrict`, compound literals,
+> designated initializers, variable-length arrays, old-style definitions or wide strings, and no struct passed to
+> `...` or made by `?:`; `asm` goes only in a `naked` function or outside functions. There are no warnings, and only
+> the first error on a line is said. Returning a number from `main` doesn't fail the program: `exits("why")` does.
+
+Meanwhile:
+
+**On Torch**, write scripts in rc (section 5), awk or Lua (section 6), or C or Ember as above. Lua is a complete language,
 with files (`io.open`), other programs (`io.popen`, `os.execute`) and its whole standard library.
 
 **On the host**, Torch's own programs are C, built with Torch's libraries. A program is a file `cmd/NAME.c` in the source tree
@@ -2057,7 +2134,7 @@ shape (files, processes, a shell, pipes, small programs that do one thing); what
 
 ### What it doesn't have yet
 
-`grep`, `sed`, `sort` and the other text tools (section 6); building Torch itself on Torch (a `make`), and Ember; rc's here documents, `<{}` and functions given to children; a start-up file for rc; time zones (everything is UTC); keyboard layouts other than
+`grep`, `sed`, `sort` and the other text tools (section 6); building Torch itself on Torch (a `make`); rc's here documents, `<{}` and functions given to children; a start-up file for rc; time zones (everything is UTC); keyboard layouts other than
 the US one; a shell on a second serial line; machines finding each other on the network; IPv6; TLS 1.3; NVMe disks;
 Wi-Fi. [roadmap.md](../roadmap.md) and [the log](../log.md) say what's next.
 

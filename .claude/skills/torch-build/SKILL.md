@@ -25,7 +25,8 @@ mingw32-make test ARCH=arm64        # the same cases on QEMU's virt (UEFI only);
                                     # arch: x86_64 or arm64 in a case's header keeps it to one
 mingw32-make test-vbox              # the same cases in VirtualBox, BIOS and EFI, 2 at a time: before a milestone is done
 mingw32-make vbox                   # boot in VirtualBox, BIOS and EFI (tools/vbox.py)
-mingw32-make hosttest               # Hearth's shared code, libfat, libregexp, libflate, libip, libsec, ed, diff and as on the host, ASan+UBSan (SEEDS=n, 8 by default; minutes)
+mingw32-make hosttest               # Hearth's shared code, libfat, libregexp, libflate, libip, libsec, ed, diff, as, ld and ec on the host, ASan+UBSan (SEEDS=n, 8 by default; minutes)
+python tools/hosttest.py --dir build/hearth --root build/x86_64/root.tar --only ec      ec on Torch's Ember programs, both machines, and on tests/host/ec's wrong ones (seconds)
 python tools/hosttest.py --dir build/hearth --root build/x86_64/root.tar --only fat     libfat's alone (a minute);
                                     or hearth, net, sec, regexp, flate, gfx, prog (ed and diff), as (against clang)
 python tools/fatck.py image [--at BYTES] [--list]   check a FAT file system in an image
@@ -186,6 +187,13 @@ Rules (from docs/build.md, learned on Flare):
   before something that would see the release.
 - Counts of ticks, or anything else a busy host can stretch, get a wide margin or a `torch: ` line: four QEMUs
   share this PC and an emulator delivers late ticks as one.
+- A line the harness types is at most 240 bytes (Torch queues 256 keys at the console): put a long awk program in a
+  file, a line at a time with `echo` (`ec_life`), and indent with spaces, not tabs.
+- Typing into a Lantern window: write `/dev/kbd`'s lines (`d NAME CHAR`, `u NAME`; `space`, `tab`, `enter` by name)
+  to `/n/lantern/kbd`, each write whole lines: Lantern takes each write's lines alone, so a line cut between two
+  writes is refused (`awk` with `fflush()` per key: `ec_life`). A click is `m X Y 1` then `m X Y 0` to
+  `/n/lantern/mouse`, in the screen's pixels: a window's inside starts at its ctl's `move` plus the frame's border
+  across and border plus title down (`/n/lantern/ctl`'s `# frame`).
 
 ## User programs
 

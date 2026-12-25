@@ -402,9 +402,9 @@ $(LIMINEROOT): tools/mklimine.py $(wildcard third_party/limine/*)
 
 # the machine's own libraries and start.o in /$(ARCH)/lib, for ld (cproc's driver names them: ports/cproc/config.h)
 SYSLIB	:= $(CRT0) $(sort $(ULIBS) $(APELIBS))
-$(B)/root.tar: tools/mkroot.py $(ROOTFILES) $(CMDBIN) $(DIRBIN) $(PORTBIN) $(FONTSTAMP) $(SOUNDS) $(TLSROOTS) $(LICENCES) $(LIMINEROOT) $(SYSINCLUDE) $(APEINCLUDE) $(ARCHINCLUDE) $(SYSLIB)
+$(B)/root.tar: tools/mkroot.py $(ROOTFILES) $(CMDBIN) $(DIRBIN) $(PORTBIN) $(FONTSTAMP) $(SOUNDS) $(TLSROOTS) $(LICENCES) $(LIMINEROOT) $(SYSINCLUDE) $(APEINCLUDE) $(ARCHINCLUDE) $(SYSLIB) docs/ember.md
 	$(PYTHON) tools/mkroot.py --objcopy $(OBJCOPY) $@ root $(B)/root $(addprefix sys/include=,$(SYSINCLUDE)) sys/include/ape=lib/ape/include x86_64/include/bits=third_party/musl/arch/x86_64/bits/fenv.h \
-		arm64/include/bits=third_party/musl/arch/aarch64/bits/fenv.h $(addprefix $(ARCH)/lib=,$(SYSLIB))
+		arm64/include/bits=third_party/musl/arch/aarch64/bits/fenv.h $(addprefix $(ARCH)/lib=,$(SYSLIB)) sys/doc/ember.md=docs/ember.md
 
 $(B)/torch.img: tools/mkimage.py tools/licences.py $(LICENCES) $(B)/torch $(B)/root.tar
 	$(PYTHON) tools/mkimage.py --arch $(ARCH) --out $@ --kernel $(B)/torch --module $(B)/root.tar --cmdline "root=rom"

@@ -286,12 +286,13 @@ fields(Type *t)
 	 * C's layout on both machines (System V's and AAPCS64's): a bit-field
 	 * goes where the last ended unless it would straddle a unit of its
 	 * type; a width of 0 goes to the next unit; a bit-field without a
-	 * name doesn't make the struct's alignment.
+	 * name doesn't make the struct's alignment on x86-64, but does on
+	 * AArch64 (AAPCS64 counts every bit-field's type).
 	 */
 	bit = size = 0;
 	align = 1;
 	for(f = first; f != nil; f = f->next){
-		if((!f->bitfield || f->name != nil) && f->type->align > align)
+		if((!f->bitfield || f->name != nil || machine == Marm64) && f->type->align > align)
 			align = f->type->align;
 		unit = 8*f->type->size;
 		if(t->kind == Tyunion){
@@ -1043,6 +1044,7 @@ compile(char *file, char *in, char *ilout, char *extra)
 		exits("create");
 	}
 	declinit();
+	typeinit();
 	asminit();
 	lexinit(file, text, n);
 	program();
@@ -1053,5 +1055,6 @@ compile(char *file, char *in, char *ilout, char *extra)
 		Bflush(out);
 	else
 		Bterm(out);
+	out = nil;
 	return nerrors;
 }

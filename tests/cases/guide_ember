@@ -1,0 +1,26 @@
+# guide_ember: the user's guide's Ember (docs/userguide/users guide.md, section 16; docs/ember.md): a program written
+# and built by ec, with Torch's headers, run with arguments; a mistake, and ec's status; ec -v's passes; and Life
+# built from /sys/src/ember. A pass's process number is made N. The guide quotes this transcript; tools/guidecheck.py
+# checks that it still does.
+cmdline: root=rom nonet
+timeout: 120
+---
+cd /tmp
+echo '#include <u.h>' >twice.em
+echo '#include <libc.h>' >>twice.em
+echo 'int twice(int n) { return 2*n; }' >>twice.em
+echo 'void main(int argc, byte **argv) {' >>twice.em
+echo '    for(int i = 1; i < argc; i++)' >>twice.em
+echo '        print("%s twice is %d\n", argv[i], twice(atoi(argv[i])));' >>twice.em
+echo '    exits(nil);' >>twice.em
+echo '}' >>twice.em
+ec twice.em
+./twice 4 21
+echo 'int print(byte*, ...);' >bytes.em
+echo 'void main() { byte b = 255; b++; print("%d %d\n", b, max(-3, 2)); }' >>bytes.em
+ec bytes.em; ./bytes
+echo 'int f(int n) { return n + m; }' >bad.em
+ec bad.em; echo $status
+ec -v twice.em >[2=1] | awk '{ gsub(/ec\.[0-9]+\./, "ec.N."); print }'
+ec -l gfx /sys/src/ember/life.em; ls life
+exit

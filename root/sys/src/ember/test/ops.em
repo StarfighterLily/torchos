@@ -74,5 +74,9 @@ main()
 	arr[arr[0]] = 9;
 	CHECK(arr[3] == 9 && 3[arr] == 9 && *(arr + 3) == 9);
 	CHECK((x = 5) == 5 && (x += 2) == 7);
+	// folded as AArch64 divides: the quotient wraps, the remainder is 0 (x86-64's idiv would trap in ec)
+	CHECK((-2147483647-1) / -1 == -2147483647-1);
+	CHECK((-2147483647-1) % -1 == 0);
+	CHECK((-9223372036854775807L-1) / -1 == -9223372036854775807L-1);
 	DONE("ops");
 }

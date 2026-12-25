@@ -249,10 +249,11 @@ def ectest(a, env):
             t.extractall(tmp, members=members, filter="data")
         inc = os.path.join(tmp, "sys", "include")
         for m in ECDEFS:
+            made = []
             for f in tests + wrong:
                 n += 1
                 name = os.path.basename(f)
-                i, q, o = (os.path.join(tmp, name + x) for x in (".i", ".qbe", ".s"))
+                i, q, o = (os.path.join(tmp, name + "." + m + x) for x in (".i", ".qbe", ".s"))
                 if f.endswith(".i"):
                     i = f
                 else:
@@ -270,13 +271,38 @@ def ectest(a, env):
                 elif f in wrong:
                     if rc == 0 or ":" not in out:
                         bad.append(f"{m} {f}: ec took it (exit {rc}): {out.strip()}")
+                    elif os.path.exists(q):
+                        bad.append(f"{m} {f}: ec -o left {os.path.basename(q)} after its errors")
+                    else:
+                        # without -o: nothing made beside it either
+                        d = os.path.join(tmp, "wrong-" + m)
+                        os.makedirs(d, exist_ok=True)
+                        subprocess.run([os.path.abspath(exe(a.dir, "ec")), "-t", m, "-emit-qbe", os.path.abspath(i)],
+                                       cwd=d, env=env, capture_output=True, timeout=60)
+                        if os.listdir(d):
+                            bad.append(f"{m} {f}: ec left {os.listdir(d)} after its errors")
+                            for x in os.listdir(d):
+                                os.remove(os.path.join(d, x))
                 elif rc != 0:
                     bad.append(f"{m} {f}: ec: {out.strip()}")
                 else:
                     rc, out = run([exe(a.dir, "qbe"), "-t", QBET[m], "-o", o, q], env, timeout=60)
                     if rc != 0:
                         bad.append(f"{m} {f}: qbe: {out.strip()}")
-    return bad, f"{n} compiled: {len(tests)} programs and {len(wrong)} wrong ones, for each machine"
+                    made.append(os.path.abspath(i))
+            # every program in one run, as ec a.em b.em is: nothing of one file may be left for the next
+            n += 1
+            d = os.path.join(tmp, "all-" + m)
+            os.makedirs(d)
+            p = subprocess.run([os.path.abspath(exe(a.dir, "ec")), "-t", m, "-emit-qbe"] + made, cwd=d, env=env,
+                               capture_output=True, text=True, timeout=120)
+            if p.returncode != 0:
+                bad.append(f"{m} all in one run: ec: {(p.stdout + p.stderr).strip()[-2000:]}")
+            for q in sorted(os.listdir(d)):
+                rc, out = run([exe(a.dir, "qbe"), "-t", QBET[m], "-o", os.path.join(d, q + ".s"), os.path.join(d, q)], env, timeout=60)
+                if rc != 0:
+                    bad.append(f"{m} all in one run: qbe {q}: {out.strip()}")
+    return bad, f"{n} compiled: {len(tests)} programs and {len(wrong)} wrong ones, for each machine, and the programs in one run"
 
 
 def retest(a, env):

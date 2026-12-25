@@ -92,6 +92,8 @@ struct named table[] = {
 struct cell cells[2] = { {1, 5, -3}, {0, 63, 3} };
 
 struct point origin = {10, 20};
+struct rect zeros = {0};			// the first field's first field, the rest zeros
+struct point grid[2][2] = {1, 2, 3, 4};		// braces left out: filled in order
 int *originy = &origin.y;
 
 int twice(int x) { return 2*x; }
@@ -104,6 +106,20 @@ struct ops {
 	int (*f)(int);
 	struct point (*mk)(int, int);
 };
+
+/* unnamed bit-fields: on AArch64 (AAPCS64) their types align the struct, on x86-64 they don't (clang's numbers) */
+struct uz0 { byte c; int :0; byte d; };
+struct uz1 { byte c; long :0; byte d; };
+struct uz2 { byte a; int :4; byte b; };
+union uu { int :8; byte c; };
+struct uw { byte x; struct uz1 z; };
+#ifdef __aarch64__
+static_assert(sizeof(struct uz0) == 8 && sizeof(struct uz1) == 16 && sizeof(struct uz2) == 4, "unnamed bit-fields");
+static_assert(sizeof(union uu) == 4 && __builtin_offsetof(struct uw, z) == 8, "unnamed bit-fields");
+#else
+static_assert(sizeof(struct uz0) == 5 && sizeof(struct uz1) == 9 && sizeof(struct uz2) == 3, "unnamed bit-fields");
+static_assert(sizeof(union uu) == 1 && __builtin_offsetof(struct uw, z) == 1, "unnamed bit-fields");
+#endif
 
 void
 main()
@@ -212,5 +228,14 @@ main()
 	o.mk = make;
 	CHECK(o.f(1) == -1 && o.mk(7, 8).y == 8);
 
+	{
+		struct rect lz = {0};
+		struct rect lp = {1, 2, 3};
+
+		CHECK(lz.min.x == 0 && lz.max.y == 0);
+		CHECK(lp.min.x == 1 && lp.min.y == 2 && lp.max.x == 3 && lp.max.y == 0);
+	}
+	CHECK(zeros.min.x == 0 && zeros.max.y == 0);
+	CHECK(grid[0][0].x == 1 && grid[0][0].y == 2 && grid[0][1].x == 3 && grid[0][1].y == 4 && grid[1][1].y == 0);
 	DONE("struct");
 }

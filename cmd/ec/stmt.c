@@ -310,13 +310,20 @@ compound(void)
 {
 	jmp_buf here, *old;
 	int lev;
+	Loop *lp;
+	Switch *sw;
 
 	expect(Tlbrace, "to begin a block");
 	pushscope();
 	lev = level;
+	lp = loops;
+	sw = switches;
 	old = setrecover(&here);
 	while(tok.kind != Trbrace && tok.kind != Teof){
 		if(setjmp(here)){
+			/* the loops and switches the error left were on the stack it unwound */
+			loops = lp;
+			switches = sw;
 			while(level > lev)
 				popscope();
 			skipstmt();

@@ -10,6 +10,7 @@ int emdouble(int);
 unsigned char emnext(unsigned char);
 int embyte(unsigned char);
 long emlong(long, int, char);
+long emsum(int, ...);
 
 Rect
 cgrow(Rect r, int n)
@@ -69,4 +70,30 @@ long
 clong(void)
 {
 	return emlong(1L << 40, -1, (char)200);
+}
+
+long
+csum(void)
+{
+	return emsum(3, 1L << 33, 2L, 3L);
+}
+
+/* unnamed bit-fields: C's layout, which AArch64's and x86-64's differ in */
+struct z0 { char c; int :0; char d; };
+struct z1 { char c; long :0; char d; };
+struct z2 { char a; int :4; char b; };
+struct w0 { char x; struct z0 z; };
+struct w1 { char x; struct z1 z; };
+struct w2 { char x; struct z2 z; };
+
+int
+csize(int i)
+{
+	return i == 0 ? sizeof(struct z0) : i == 1 ? sizeof(struct z1) : sizeof(struct z2);
+}
+
+int
+calign(int i)
+{
+	return i == 0 ? __builtin_offsetof(struct w0, z) : i == 1 ? __builtin_offsetof(struct w1, z) : __builtin_offsetof(struct w2, z);
 }

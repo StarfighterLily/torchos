@@ -20,6 +20,7 @@ static Pos lasterr;
 static int verbose;
 static char *tmps[Maxtmp];
 static int ntmps;
+static char *making;	/* -emit-qbe's file while it's written: taken away if ec stops */
 static char *incs[Maxargs], *defs[Maxargs], *libs[Maxargs], *objs[Maxargs];
 static int nincs, ndefs, nlibs, nobjs;
 
@@ -31,6 +32,13 @@ cleanup(void)
 	for(i = 0; i < ntmps; i++)
 		remove(tmps[i]);
 	ntmps = 0;
+	if(making != nil){
+		if(out != nil)
+			Bterm(out);
+		out = nil;
+		remove(making);
+		making = nil;
+	}
 }
 
 static noreturn void
@@ -284,12 +292,13 @@ onefile(char *file, int stage, char *out)
 		}
 		q = stage == Qbe ? (out != nil ? out : stem(file, ".qbe")) : tmpname(".qbe");
 		extra = stage == Qbe ? nil : tmpname(".s");	/* -emit-qbe: QBE's language only */
+		if(stage == Qbe && strcmp(q, "-") != 0)
+			making = q;
 		if(compile(file, i, q, extra) > 0){
-			if(stage == Qbe && out != nil && strcmp(out, "-") != 0)
-				remove(out);
 			cleanup();
 			exits(errstatus());
 		}
+		making = nil;
 		if(stage == Qbe)
 			return nil;
 		s = tmpname(".s");
@@ -423,6 +432,11 @@ main(int argc, char **argv)
 		usage();
 	if(out != nil && stage != Link && nfiles > 1)
 		fatal("-o with more than one file");
+	/* a source named without .em would be the program's name too */
+	o = stage == Link ? (out != nil ? out : stem(files[0], nil)) : out;
+	for(i = 0; o != nil && i < nfiles; i++)
+		if(strcmp(o, files[i]) == 0)
+			fatal("%s would be written over: name what's made with -o", files[i]);
 	for(i = 0; i < nfiles; i++){
 		o = onefile(files[i], stage, out);
 		if(o != nil){
