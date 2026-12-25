@@ -39,7 +39,7 @@ struct Label {
 	Label	*next;
 };
 
-static Sym *curfn;
+Sym *curfn;
 static Loop *loops;
 static Switch *switches;
 static Label *labels;

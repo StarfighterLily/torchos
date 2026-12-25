@@ -14,6 +14,7 @@ static Node *addrof(Node*, Pos);
 static Node *member(Node*, int, Pos);
 static Node *offsetofexpr(Pos);
 static Node *cast(Node*, Type*);
+static Node *vabuiltin(Pos);
 
 Node*
 mknode(int op, Type *t, Pos p)
@@ -504,6 +505,8 @@ primary(void)
 			next();
 			return offsetofexpr(p);
 		}
+		if(strncmp(tok.s, "__builtin_va_", 13) == 0 && lookup(tok.s) == nil)
+			return vabuiltin(p);
 		s = lookup(tok.s);
 		if(s == nil){
 			error(p, "%s isn't declared", tok.s);
@@ -717,6 +720,50 @@ offsetofexpr(Pos p)
 	n = cast(addrof(n, p), &tyulong);
 	if(n->op != Onum)
 		error(p, "offsetof of what isn't a field at a constant place");
+	return n;
+}
+
+/*
+ * __builtin_va_start(ap, last), __builtin_va_arg(ap, type),
+ * __builtin_va_end(ap): u.h's va_start, va_arg and va_end. ap is an
+ * array on x86-64 and a struct on AArch64 (valisttype), or a pointer
+ * where it's a parameter; whichever, its value is the va_list's address.
+ */
+static Node*
+vabuiltin(Pos p)
+{
+	char *name;
+	Node *n, *ap;
+	Type *t;
+
+	name = tok.s + 13;
+	next();
+	expect(Tlparen, "after a va_ builtin");
+	ap = rvalue(assignexpr());
+	if(ap->type->kind != Typtr && !sametype(ap->type, valisttype()))
+		error(p, "va_%s of %s, which isn't a va_list", name, typestr(ap->type));
+	if(strcmp(name, "start") == 0){
+		expect(Tcomma, "after va_start's va_list");
+		assignexpr();
+		if(curfn == nil || !curfn->type->variadic)
+			error(p, "va_start in a function without ...");
+		n = mknode(Ovastart, &tyvoid, p);
+	}else if(strcmp(name, "arg") == 0){
+		expect(Tcomma, "after va_arg's va_list");
+		t = typename();
+		if(!isscalar(t)){
+			error(p, "va_arg of %s: only integers and pointers are passed to ...", typestr(t));
+			t = &tyint;
+		}
+		n = mknode(Ovaarg, t, p);
+	}else if(strcmp(name, "end") == 0)
+		n = mknode(Ovaend, &tyvoid, p);
+	else{
+		error(p, "__builtin_va_%s isn't Ember's", name);
+		n = mknode(Ovaend, &tyvoid, p);
+	}
+	expect(Trparen, "to end a va_ builtin");
+	n->l = ap;
 	return n;
 }
 

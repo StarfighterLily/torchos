@@ -228,6 +228,7 @@ int	isscalar(Type*);
 int	issigned(Type*);
 int	isagg(Type*);
 Field*	findfield(Type*, char*);
+extern Sym *curfn;
 Type*	bittype(Field*);
 char*	aggname(Type*);
 char*	genbitstore(char*, Field*, char*);

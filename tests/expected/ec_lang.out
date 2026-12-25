@@ -24,11 +24,16 @@ as -t x86_64 -o /tmp/ec.N.4.o /tmp/ec.N.3.s
 ld -o h3 /x86_64/lib/start.o /tmp/ec.N.4.o -l c
 % ./h3
 hello, 42
-% for(t in types ops ctl struct) { ec /sys/src/ember/test/$t.em && ./$t }
+% for(t in types ops ctl struct var) { ec /sys/src/ember/test/$t.em && ./$t }
 types ok
 ops ok
 ctl ok
 struct ok
+var say 42 1099511627776
+var ok
+% cproc -c /sys/src/ember/test/withc.c
+% ec /sys/src/ember/test/withc.em withc.o -l gfx && ./withc
+withc ok
 % ec none.em; echo $status
 ec: none.em: file does not exist
 none.em: file does not exist
@@ -45,4 +50,7 @@ hello.s
 ops
 struct
 types
+var
+withc
+withc.o
 % exit

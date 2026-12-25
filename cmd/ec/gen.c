@@ -699,6 +699,19 @@ genexpr(Node *n)
 		return genmodify(n);
 	case Obuiltin:
 		return genbuiltin(n);
+	case Ovastart:
+		emit("\tvastart %s\n", genexpr(n->l));
+		return "0";
+	case Ovaarg:
+		/* what's passed to ... is a word or a long: a byte's or a short's is cut from the word */
+		a = newtmp();
+		emit("\t%s =%c vaarg %s\n", a, qbebase(n->type), genexpr(n->l));
+		if(n->type->size < 4)
+			return convval(a, &tyint, n->type);
+		return a;
+	case Ovaend:
+		genexpr(n->l);
+		return "0";
 	}
 	error(n->pos, "ec can't yet compile this (op %d)", n->op);
 	return "0";
