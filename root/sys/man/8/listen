@@ -28,7 +28,7 @@ has it go into the background once it's announced, and
 end after so many calls.
 .SH EXAMPLES
 .EX
-% listen -b tcp!*!echo cat
+% listen -b tcp!*!8080 echo cat
 .EE
 .SH SEE ALSO
 .IR dial (1),
