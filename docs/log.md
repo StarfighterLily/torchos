@@ -4323,3 +4323,84 @@ program written in it on Torch, in Lantern, by hand. N14 is done.
 
 N14 is done; the roadmap's "After that" is next. Ember's own wants: line records for a debugger that doesn't
 exist, and a `make`.
+
+## 2026-12-25: inst puts Limine's stage 2 at the start of the disk
+
+**The cause found here was wrong** (2026-12-26, below): that laptop's BIOS reads the disk well enough. The layout stays.
+
+A disk `inst` installed to a laptop's internal SATA disk (Seagate ST98823AS, 80 GB) didn't boot by BIOS: a
+blinking cursor, then after about a minute a white `5` on red in the screen's corner. Its owner had done nothing
+wrong: the live system on a USB stick booted, and `inst` reported success.
+
+### Found
+
+- **Limine's BIOS boot sector reports by a digit**: its error routine writes `'0' + n` with attribute `0x4F` at
+  `0xB8000` and halts. Read from its code (the sector disassembled as 16-bit): 0 and 1, the BIOS's drive number
+  isn't a hard disk's; 2 and 3, no INT 13h extensions; 4, reading stage 2's first half failed; **5, reading its
+  second half failed**. The minute is the BIOS retrying.
+- `inst`, as `limine bios-install` does to a GPT disk, put stage 2's first half after the primary GPT's entries and
+  its **second half after the backup's, in the disk's last 33 sectors**. That BIOS read the start of the disk and
+  failed at its end. Why isn't known: the sector count Torch reads from IDENTIFY, 156,301,488, is the drive's
+  specified one, so no host protected area hides the end from Torch; the BIOS's own reach, or failing sectors at
+  the end of an old disk, would each do it.
+- QEMU's `blkdebug` reproduces it: with every read of `disk.img`'s last MiB failing, SeaBIOS shows the same red 5
+  over the `S` of its banner. Its rules want an `event` (`read_aio`, which the raw format raises at every read), and
+  each is for the reads that touch one sector, so a range is a rule a sector. OVMF boots such a disk: it needs
+  nothing past the primary GPT.
+
+### Done
+
+- **`inst`** (`stages()`): stage 2 goes whole after the primary GPT's entries, from sector 34, its halves one after
+  the other, and the GPT's first usable sector moves to the first MiB, where partitions start anyway, so nothing is
+  put over it. Both GPTs keep 128 entries. A BIOS reads only the start of the disk. Only a GPT with a partition
+  inside the first MiB (an old tool's ESP at sector 34) gets the old layout, halves in both GPTs' entries, cut to 52.
+- **`tools/mkdisk.py`**: `disk.img` the same, as `inst` leaves a disk.
+- **`unreadable: 1M`**, a case header (torchrun.py, `qemu.py`'s `drive()`): every read of the last 1M of a disk a
+  machine boots from fails, by `blkdebug`. `inst_disk` (failed on BIOS with the red 5 before the change),
+  `inst_free` and `disk_boot` boot so. VirtualBox runs them without it.
+- **`inst_embed`**: the old layout's case, an ESP at sector 34 (x86-64 only: AArch64 has no BIOS stages). Stage 2
+  put at sector 34 there would overwrite the ESP's start, which fatck checks.
+- storage.md ("Installing", step 5), build.md (`disk.img`, `unreadable:`), inst(8), the torch-build skill.
+
+### Results
+
+- `test-all` 334 passed, 0 failed, 14 skipped; `guide` 69 blocks, 0 problems. `test ARCH=arm64` for `disk_boot` and
+  the `inst_` cases: all pass (`inst_embed` skipped there). `test-vbox` for those: 10 passed on BIOS and EFI.
+- No kernel change.
+
+## 2026-12-26: Limine's boot sector, on a BIOS that loses CX
+
+The laptop of the entry above (HP Pavilion dv6-6c35dx, Insyde F.1B) still didn't boot Torch from its internal disk with
+stage 2 at the start: black, up to a minute, then a reset (three Caps Lock flashes, HP's code for one). Images written for
+it (a probe that makes a loader's BIOS calls one at a time, then a tracer in front of INT 13h, 10h and 15h that
+shows each as Limine makes it) found the cause.
+
+### Found
+
+- **That BIOS's INT 13h AH=48h returns CX as 0** for the SATA disk (traced: `7e00` in, `0000` out), and not for a USB
+  stick. Limine's `read_sectors` (`stage1/hdd/disk.asm`) has the bytes to read in CX across that call. From 0,
+  `loop` reads **65,536 sectors**, a sector at a time, round the 64 KB at 7000:0 and over stage 2; then it jumps there.
+- It accounts for the red `5` of 2026-12-25 too: stage 2's first half "read" 65,536 sectors without an error, and its second,
+  33 sectors from the disk's end, ran off it. That the end couldn't be read was a guess.
+- **Limine 12.12.0 has the same code**: upgrading (tried on the laptop) isn't a fix. The CD's boot sector doesn't ask.
+- With a filter in QEMU that zeroes CX, 9.6.7 and 12.12.0 both fail; 12.12.0 with the laptop's very last read
+  (sector `10007`, to 7000:fe00). With the registers kept, both boot, in QEMU and (12.12.0) on the laptop.
+- Not explained: two copies of an image to that disk, by `lua` to `/dev/sdC0/data`, weren't there when it was next
+  looked at; a third was, and stayed. The same commands in QEMU keep every byte.
+
+### Done
+
+- **`limine_mend()`** (`tools/mkimage.py`, by `limine_stages()`): the AH=48h call moves to the boot sector's zeros,
+  between `pushad` and `popad`. `torch.img`, `disk.img`, `torch.iso` and `/lib/limine/limine-bios-hdd.bin` (so
+  `inst`) all have it; `third_party/` is as released. A boot sector it doesn't know stops the build.
+- **`losecx: yes`**, a case header: an option ROM gives SeaBIOS the fault. `disk_boot`, `inst_disk`, `inst_free` and
+  `inst_embed` have it (`disk_boot` and `inst_embed`, run before the mend, got no prompt).
+- platforms.md, storage.md, build.md, inst(8), the torch-build skill.
+
+### Results
+
+- `test-all` 334 passed, 0 failed, 14 skipped; `guide` 69 blocks, 0 problems. `test-vbox` for `disk_boot` and the
+  `inst_` cases: 10 passed; `test ARCH=arm64` for them: 4 passed, 1 skipped. `torch.iso` reaches the shell on the
+  faulty BIOS as a CD and as a disk (by hand). No kernel change.
+- On the laptop: the mend made in memory, on Limine 12.12.0, boots the internal disk to the shell twice; then
+  `inst sdC0` from this `torch.img` (9.6.7, mended) made an internal disk that boots to the prompt with no stick in.

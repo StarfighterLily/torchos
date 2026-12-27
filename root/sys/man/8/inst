@@ -38,8 +38,9 @@ the kernel, the boot image and Limine on the ESP, with a
 .B limine.conf
 saying
 .BI root=hearth: uuid\fR;\fP
-and Limine's BIOS boot sector in the disk's first sector and its second stage after the entries of each of the
-GPT's two copies, which are cut to 52 to make the room. The disk boots by BIOS and by UEFI.
+and Limine's BIOS boot sector in the disk's first sector and its second stage after the GPT's entries, in the
+first MiB, which the GPT keeps from partitions: a BIOS needn't reach the end of the disk.
+The disk boots by BIOS and by UEFI.
 Everything that was on it is lost, so it's done only once the disk's name has been typed back.
 .PP
 With
@@ -50,8 +51,11 @@ partition, if it has one, is given the kernel and Limine (beside another system'
 it's put in
 .BR \eEFI\etorch ,
 which the firmware's boot menu can choose), and if it hasn't, one is made in the free space too. A disk with
-partitions another system made is asked for by name, as for the whole disk; a GPT using an entry past the 52nd
-can't be added to.
+partitions another system made is asked for by name, as for the whole disk. If one of its partitions is inside the
+first MiB, the second stage goes instead after the entries of each of the GPT's two copies, which are cut to 52 to
+make the room, as
+.B limine bios-install
+does: then a GPT using an entry past the 52nd can't be added to, and a BIOS must be able to read the disk's end.
 .PP
 .B -s
 makes Hearth that size at most

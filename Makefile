@@ -397,7 +397,7 @@ $(LICENCES): tools/licences.py $(wildcard third_party/limine/* third_party/uacpi
 
 # Limine's files, for inst to put on a disk (docs/storage.md, "Installing")
 LIMINEROOT := $(B)/root/lib/limine/$(LIMINEEFI)
-$(LIMINEROOT): tools/mklimine.py $(wildcard third_party/limine/*)
+$(LIMINEROOT): tools/mklimine.py tools/mkimage.py $(wildcard third_party/limine/*)
 	$(PYTHON) tools/mklimine.py --arch $(ARCH) $(B)/root/lib/limine
 
 # the machine's own libraries and start.o in /$(ARCH)/lib, for ld (cproc's driver names them: ports/cproc/config.h)

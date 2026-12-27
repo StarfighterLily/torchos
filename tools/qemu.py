@@ -89,6 +89,24 @@ def ppm_to_png(ppm, png):
         f.write(chunk(b"IEND", b""))
 
 
+def losecx_rom():
+    """An option ROM that gives SeaBIOS a laptop's BIOS's fault (HP dv6, Insyde F.1B: docs/log.md, 2026-12-26):
+    INT 13h AH=48h, a drive's parameters, comes back with CX 0. It puts itself in front of INT 13h."""
+    code = bytes.fromhex(
+        "55 aa 01"                      # 00: the signature, and the size in 512s; the BIOS calls what follows
+        "1e 66 50 31 c0 8e d8"          # 03: push ds; push eax; ds = 0
+        "66 a1 4c 00 2e 66 a3 24 00"    # 0a: old = INT 13h's vector (the ROM can be written until it returns)
+        "c7 06 4c 00 28 00"             # 13: the vector = cs:28
+        "8c 0e 4e 00 66 58 1f cb"       # 19: pop eax; pop ds; retf
+        "00 00 00 00 00 00 00"          # 21: 3 to align; 24: old
+        "80 fc 48 74 05 2e ff 2e 24 00" # 28: another function: jmp far old
+        "9c 2e ff 1e 24 00"             # 32: AH=48h: pushf; call far old
+        "b9 00 00 fb ca 02 00")         # 38: cx = 0; sti; retf 2, with the flags old left
+    rom = bytearray(code.ljust(512, b"\0"))
+    rom[511] = -sum(rom) & 0xFF         # its bytes add up to 0
+    return bytes(rom)
+
+
 class Qemu:
     """One headless QEMU with its serial line and monitor on sockets.
 
@@ -98,8 +116,11 @@ class Qemu:
     """
 
     def __init__(self, image, arch="x86_64", fw="bios", smp=1, mem="512M", extra=(), workdir=None,
-                 log_int=False, debug=False, reboot=False, accel="tcg,tb-size=128", linux=None):
+                 log_int=False, debug=False, reboot=False, accel="tcg,tb-size=128", linux=None, unreadable=0,
+                 losecx=False):
         self.image = image
+        self.unreadable = unreadable    # sectors at the image's end that every read of fails (drive())
+        self.losecx = losecx            # a BIOS whose INT 13h AH=48h loses CX (losecx_rom())
         self.linux = linux          # arm64: (initrd, command line) to boot image, an Image, as Linux, with no firmware
         self.accel = accel
         self.arch = arch
@@ -123,14 +144,19 @@ class Qemu:
         """The machine, as docs/build.md has it."""
         exe, share = find_qemu(self.arch)
         if self.arch == "arm64":
-            return self.arm64_args(exe, share)
+            return self.arm64_args(exe, share, tag)
         # tb-size: QEMU otherwise commits 1 GB per machine for translated code, and four at once
         # then need more than this host has to give (seen as "allocate ... for jit buffer")
         args = [exe, "-M", "q35", "-accel", self.accel, "-m", self.mem, "-smp", str(self.smp),
                 *(["-cdrom", self.image] if self.image.lower().endswith(".iso")      # an ISO is a CD
-                  else ["-drive", f"format=raw,file={self.image}"]),
+                  else self.drive(tag, ["-drive", f"format=raw,file={self.image}"], "ide-hd,drive=boot,bus=ide.0")),
                 *([] if "-vga" in self.extra else ["-vga", "std"]),
                 "-device", "isa-debug-exit,iobase=0xf4,iosize=0x04"]
+        if self.losecx and self.fw == "bios":
+            rom = os.path.join(self.workdir, f"{tag}-losecx.rom")
+            with open(rom, "wb") as f:
+                f.write(losecx_rom())
+            args += ["-option-rom", rom]
         if not self.reboot:
             args += ["-no-reboot"]
         if self.fw == "uefi":
@@ -147,7 +173,22 @@ class Qemu:
             args += ["-s", "-S"]
         return args + self.extra
 
-    def arm64_args(self, exe, share):
+    def drive(self, tag, plain, device):
+        """The image as the boot disk: QEMU's options plain, or with unreadable, the same disk on device (node boot)
+        with every read of its last sectors failing, by QEMU's blkdebug: a rule a sector, since a rule is for the
+        reads that touch its sector, each firing at the raw format's read event; writes there work. That is a BIOS
+        that can't reach a disk's end."""
+        if not self.unreadable:
+            return plain
+        n = os.path.getsize(self.image) // 512
+        rules = os.path.join(self.workdir, f"{tag}-unreadable.cfg")
+        with open(rules, "w", newline="\n") as f:
+            for i in range(max(n - self.unreadable, 0), n):
+                f.write(f'[inject-error]\nevent = "read_aio"\nerrno = "5"\nsector = "{i}"\n\n')
+        return ["-blockdev", f"driver=raw,node-name=boot,file.driver=blkdebug,file.config={rules},"
+                             f"file.image.driver=file,file.image.filename={self.image}", "-device", device]
+
+    def arm64_args(self, exe, share, tag):
         """QEMU's virt machine with EDK2, which is UEFI alone: the image on virtio-blk, ramfb for a screen,
         semihosting for the kernel's exit (kernel/arm64/arch.c). No ACPI, so EDK2 hands on the device tree."""
         if share is None:
@@ -155,6 +196,7 @@ class Qemu:
         args = [exe, "-M", "virt,gic-version=3,acpi=off", "-cpu", "cortex-a72", "-accel", self.accel,
                 "-m", self.mem, "-smp", str(self.smp), "-semihosting-config", "enable=on,target=native",
                 "-nic", "none"]         # virt's default card is a virtio-net Torch drives, where q35's isn't: a network only if asked for
+        device = "virtio-blk-pci,drive=boot,addr=0x1f"
         if self.linux:
             # the Linux arm64 boot protocol (kernel/arm64/head.S): QEMU loads the Image, the ramdisk and a device tree
             args += ["-kernel", self.image, "-initrd", self.linux[0], "-append", self.linux[1]]
@@ -162,7 +204,7 @@ class Qemu:
             # the image in PCI's last slot, so a case's own virtio disk is found first and named sdV0, as on q35,
             # where the image is on AHCI (EDK2 for AArch64 won't boot from AHCI)
             args += ["-bios", os.path.join(share, "edk2-aarch64-code.fd"),
-                     "-drive", f"if=none,id=boot,format=raw,file={self.image}", "-device", "virtio-blk-pci,drive=boot,addr=0x1f",
+                     *self.drive(tag, ["-drive", f"if=none,id=boot,format=raw,file={self.image}", "-device", device], device),
                      # ramfb, which EDK2 gives Limine as its framebuffer; or, if asked for, virtio-gpu, which EDK2
                      # doesn't but Torch drives, and whose mode can be changed as q35's -vga std's can
                      *([] if "virtio-gpu-pci" in " ".join(self.extra) else ["-device", "ramfb"])]

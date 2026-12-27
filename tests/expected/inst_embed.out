@@ -1,0 +1,31 @@
+Torch x86_64
+Torch: light it and see.
+% echo writable >/dev/sdC1/ctl
+% mkfat -t 32 /dev/sdC1/esp
+% echo readonly >/dev/sdC1/ctl
+% inst
+sdC0	QEMU HARDDISK, 64 MB, an MBR
+sdC1	QEMU HARDDISK, 256 MB
+	esp	39 MB
+	free	215 MB
+% echo sdC1 | inst -u 746f7263-6869-6e73-7400-000000000003 sdC1 free
+inst: /dev/sdC1/hearth: Hearth, from the boot image
+inst: /dev/sdC1/esp: the kernel and Limine
+inst: Torch is on sdC1, root=hearth:746f7263-6869-6e73-7400-000000000003
+% exit
+Torch x86_64
+Torch: light it and see.
+% cat /dev/$rootdisk/ctl
+# model QEMU HARDDISK
+# sectors 524288 512
+# partitions esp hearth
+# write cache
+writable
+% inst
+sdC0	QEMU HARDDISK, 256 MB
+	esp	39 MB
+	hearth	215 MB
+% echo written >/lib/installed
+% cat /lib/installed
+written
+% exit

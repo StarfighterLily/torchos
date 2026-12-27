@@ -1,13 +1,15 @@
 # disk_boot: a disk made as disk.img is (N5, tools/mkdisk.py), booted from the AHCI disk sdC0 with
-# root=hearth:UUID: a GPT with Limine's BIOS stage 2 in the room its shrunk entry arrays leave (the first half
-# after the primary's, the second after the backup's), the ESP, and a Hearth partition made from root.tar. Limine
-# boots it by BIOS and by UEFI; the kernel believes the primary GPT, shrunk (no "using the backup"); init finds the
+# root=hearth:UUID: a GPT with Limine's BIOS stage 2 whole after the primary's entries, before the first MiB, the
+# ESP, and a Hearth partition made from root.tar. Limine boots it by BIOS and by UEFI with the disk's last MiB
+# unreadable, the backup GPT's place (as inst_disk); the kernel believes the primary GPT (no "using the backup"); init finds the
 # root by its UUID and attaches it; exiting leaves it clean, which hearthck checks. /lib/startup has the disk's ESP
 # (made by mkimage.py, not by mkfat) at /n/boot: the kernel and its configuration are read there, a file is replaced
 # and one made, and fatck.py checks it after the run. VirtualBox runs it too. About 40 s alone (root.tar, 8 MB, copied
 # and read back through fatfs), more than 60 under a full run's load: so 120.
 boot: disk
 timeout: 120
+unreadable: 1M
+losecx: yes
 cmdline: root=hearth:746f7263-6864-6973-6b00-000000000001
 expect@x86_64: torch: sdC0: gpt esp 2048 83968
 expect@arm64: torch: sdV0: gpt esp 2048 83968

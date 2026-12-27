@@ -1,0 +1,25 @@
+# inst_embed: inst (N10) in the free space of a disk whose ESP starts at sector 34, inside the first MiB, as an old
+# tool made one: Limine's stage 2 can't go whole before the first MiB there, so it goes in halves after both GPTs'
+# entries, each cut to make the room, as `limine bios-install` does (cmd/inst.c, stages()). The disk alone boots, by
+# BIOS and by UEFI, with its root on Hearth; the kernel believes the primary GPT, cut (no "using the backup"). Stage 2
+# put whole at sector 34 would have overwritten the ESP's start, which fatck checks. AArch64 has no BIOS stages.
+arch: x86_64
+cmdline: root=rom nonet
+timeout: 240
+losecx: yes
+disk: 256M gpt ahci
+part: esp 34 81919 EFI system partition
+expect: (?s)\A(?!.*using the backup)
+---
+echo writable >/dev/sdC1/ctl
+mkfat -t 32 /dev/sdC1/esp
+echo readonly >/dev/sdC1/ctl
+inst
+echo sdC1 | inst -u 746f7263-6869-6e73-7400-000000000003 sdC1 free
+exit
+--- boot disk
+cat /dev/$rootdisk/ctl
+inst
+echo written >/lib/installed
+cat /lib/installed
+exit

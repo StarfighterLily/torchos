@@ -6,7 +6,8 @@ limine/   Limine boot loader, binary release 9.6.7 (branch v9.x-binary, commit
           https://github.com/limine-bootloader/limine
           Used: BOOTX64.EFI and limine-bios.sys (copied into the boot image),
           limine-bios-hdd.h (the BIOS boot sector and stage 2, which
-          tools/mkimage.py writes into the image), limine.h (the boot
+          tools/mkimage.py writes into the image, its boot sector
+          mended there: limine_mend()), limine.h (the boot
           protocol, included by kernel/x86_64/boot-limine.c).
           Kept for later: BOOTAA64.EFI (arm64, N11), limine-bios-cd.bin and
           limine-uefi-cd.bin (an ISO).

@@ -1,10 +1,14 @@
 # inst_disk: inst (N10) takes a blank disk whole: refused until the disk's name is typed back; then the GPT with esp
 # and hearth, FAT and Hearth made, the kernel, the boot image and Limine on the ESP, Limine's BIOS stages in sector 0
-# and after both GPTs' entries. hearthck and fatck check what it made; then the disk alone is booted, by the firmware
-# the case runs under, with its root on Hearth, which is written to; inst there lists it, and won't add a second Hearth.
+# and between the primary GPT's entries and the first MiB. hearthck and fatck check what it made; then the disk alone
+# is booted, by the firmware the case runs under, with its root on Hearth, which is written to; inst there lists it,
+# and won't add a second Hearth. That boot can't read the disk's last MiB, where the backup GPT is, and
+# both boots' BIOS loses CX in INT 13h AH=48h, as a laptop's does (docs/log.md, 2026-12-26).
 cmdline: root=rom nonet
 timeout: 240
 disk: 128M ahci
+unreadable: 1M
+losecx: yes
 ---
 inst
 echo no | inst sdC1

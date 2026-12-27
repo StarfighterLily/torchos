@@ -204,15 +204,35 @@ def fat32(files, nsect, hidden, label):
     return bytes(vol)
 
 
+def limine_mend(boot):
+    """Limine's BIOS boot sector with every register kept across INT 13h AH=48h.
+
+    Its read_sectors (stage1/hdd/disk.asm) asks for the drive's sector size with the byte count it's to read in CX,
+    and some BIOSes give CX back as 0 (HP dv6, Insyde F.1B, for SATA disks): it then reads 65,536 sectors, round and
+    round over stage 2, and jumps into what's left (docs/log.md, 2026-12-26). Limine 12.12.0's is the same. So the
+    call goes to the zeros before the disk's timestamp (218), between pushad and popad, and a call to it goes in its
+    place. Neither changes the flags. A boot sector that isn't as expected stops the build: look at it again."""
+    ask = bytes.fromhex("b4 48 be 10 80 c7 04 1e 00")       # mov ah, 0x48; mov si, .drive_params; mov word [si], 30
+    int13 = b"\xcd\x13"
+    kept = ask + b"\x66\x60" + int13 + b"\x66\x61\xc3"       # pushad; int 0x13; popad; ret
+    at, to = boot.find(ask + int13), 218 - len(kept)
+    if at < 0 or boot.count(ask + int13) != 1 or any(boot[to:218]):
+        sys.exit("mkimage: Limine's BIOS boot sector isn't the one limine_mend() knows")
+    out = bytearray(boot)
+    out[to:218] = kept
+    out[at:at + len(ask + int13)] = (b"\xe8" + struct.pack("<h", to - (at + 3))).ljust(len(ask + int13), b"\x90")
+    return bytes(out)
+
+
 def limine_stages(limine_dir):
-    """Limine's BIOS boot sector and stage 2, and the sizes of stage 2's two halves as bios-install splits it."""
+    """Limine's BIOS boot sector, mended, and stage 2, and the sizes of stage 2's two halves as bios-install splits it."""
     with open(os.path.join(limine_dir, "limine-bios-hdd.h")) as f:
         blob = bytes(int(x, 16) for x in re.findall(r"0x([0-9a-fA-F]{2})", f.read()))
     stage2 = blob[SECTOR:]
     sects = -(-len(stage2) // SECTOR)
     size_a = (sects // 2) * SECTOR + (SECTOR if sects % 2 else 0)
     size_b = (sects // 2) * SECTOR
-    return blob[0:SECTOR], stage2, size_a, size_b
+    return limine_mend(blob[0:SECTOR]), stage2, size_a, size_b
 
 
 def limine_bios_install(disk, limine_dir, room=PART_START * SECTOR):

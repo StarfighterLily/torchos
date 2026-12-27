@@ -1,10 +1,13 @@
 # inst_free: inst (N10) in the free space of a disk that has another system on it: an ESP (made FAT by mkfat here, as
 # that system would have it) and a Linux partition, which inst keeps, so the disk's name is asked for. Hearth goes in
 # the free space, as big as -s says; the ESP is the one there, given the kernel and Limine. Then the disk alone is
-# booted, with its root on Hearth.
+# booted, with its root on Hearth: with nothing in the disk's first MiB, Limine's stage 2 is there, and the boot can't
+# read the disk's last MiB (as inst_disk).
 cmdline: root=rom nonet
 timeout: 240
 disk: 256M gpt ahci
+unreadable: 1M
+losecx: yes
 part: esp 2048 83967 EFI system partition
 part: linux 83968 133119 root
 ---

@@ -13,9 +13,9 @@
  * mkfat and mkhearth make them, from /dev/boot/root.tar, the boot image;
  * the kernel and the modules from /dev/boot and Limine from /lib/limine go
  * on the ESP, with a limine.conf saying root=hearth:UUID. For BIOS, Limine's
- * boot sector goes in sector 0 and its stage 2 in halves after the two
- * GPTs' entries, which are cut to make the room: what `limine bios-install`
- * does to a GPT disk (third_party/limine/limine.c, "GPT embedding").
+ * boot sector goes in sector 0 and its stage 2 after the primary GPT's
+ * entries, before the first MiB, which the GPT keeps from partitions: so a
+ * BIOS reads only the start of the disk (stages()).
  * Layouts: the UEFI specification, 2.10, section 5.
  */
 
@@ -25,6 +25,8 @@ enum {
 	Entsize	= 128,
 	Arraysect = 32,		/* the entries' sectors: 128 of them, as everyone makes it */
 	Maxent	= Arraysect*Sect/Entsize,
+	Stagesect = 2 + Arraysect,	/* where stage 2 goes, the primary GPT's entries behind it */
+	Blobmax	= 128*1024,	/* Limine's boot sector and stage 2, at most */
 	Npart	= 16,		/* #S shows this many partitions of a disk */
 	Knamelen = 28,		/* and names them in fewer bytes than this */
 	Confmax	= 16*1024,	/* another system's limine.conf, at most */
@@ -36,6 +38,7 @@ enum {
 
 typedef struct Part Part;
 typedef struct Disk Disk;
+typedef struct Stages Stages;
 
 struct Part {
 	int	slot;		/* the entry's index, from 0 */
@@ -61,6 +64,16 @@ struct Disk {
 	int	maxslot;	/* the last entry used, or -1 */
 	Part	part[Maxent];	/* those #S makes partitions of: inside the usable sectors */
 	int	npart;
+};
+
+/* Limine's BIOS stages, and where stage 2's two halves go (stages()) */
+struct Stages {
+	uchar	*blob;		/* its boot sector, then stage 2; nil if this system has none */
+	long	n2;		/* stage 2's bytes */
+	long	sizea, sizeb;	/* its halves, as the boot sector reads them */
+	uvlong	loca, locb;	/* their places on the disk, in bytes */
+	int	ingpt;		/* after the two GPTs' entries, which keep nent */
+	int	nent;		/* entries in each GPT */
 };
 
 static uchar espguid[16] = {	/* C12A7328-F81F-11D2-BA4B-00A0C93EC93B, as stored */
@@ -648,6 +661,57 @@ entry(uchar *a, int slot, uchar *t, uvlong first, uvlong last, char *name)
 		put16(e+56+2*i, name[i]);
 }
 
+/*
+ * Limine's BIOS stages for d, if this system has them (AArch64's, UEFI
+ * alone, hasn't). Stage 2 goes whole after the primary GPT's entries, its
+ * halves one after the other, and the GPT's first usable sector moves to
+ * the first MiB past it: so a BIOS needn't reach the end of the disk. The
+ * boot sector is Limine's mended for BIOSes that lose CX (tools/mkimage.py,
+ * limine_mend(); docs/log.md, 2026-12-26). Only if another system's partition is
+ * inside the first MiB is it what `limine bios-install` does to a GPT disk
+ * (third_party/limine/limine.c, "GPT embedding"): halves after both GPTs'
+ * entries, each cut to the entries that fit before it.
+ */
+static void
+stages(Disk *d, Stages *s)
+{
+	uchar *e;
+	long nblob, k;
+	int fd, i, lead;
+
+	memset(s, 0, sizeof *s);
+	s->nent = Maxent;
+	if((fd = open("/lib/limine/limine-bios-hdd.bin", OREAD)) < 0)
+		return;
+	if((s->blob = mallocz(Blobmax + Sect, 1)) == nil)	/* stage 2 rounded up to sectors, zeros after it */
+		fail("no memory");
+	nblob = read(fd, s->blob, Blobmax);
+	close(fd);
+	if(nblob <= Sect || nblob >= Blobmax)
+		fail("/lib/limine/limine-bios-hdd.bin: not Limine's stages");
+	s->n2 = nblob - Sect;
+	k = (s->n2 + Sect-1) / Sect;
+	s->sizea = (k/2)*Sect + (k%2 ? Sect : 0);
+	s->sizeb = (k/2)*Sect;
+	lead = Stagesect + k <= Mib;
+	for(i = 0; i < Maxent && lead; i++){
+		e = d->raw + i*Entsize;
+		if(memcmp(e, (uchar[16]){0}, 16) != 0 && get64(e+32) < Mib)
+			lead = 0;
+	}
+	if(lead){
+		s->loca = Stagesect*Sect;
+		s->locb = s->loca + s->sizea;
+		if(d->firstuse < Mib)
+			d->firstuse = Mib;
+		return;
+	}
+	s->ingpt = 1;
+	s->loca = (Stagesect*Sect - s->sizea) & ~(uvlong)(Sect-1);
+	s->locb = ((d->nsect - 1)*Sect - s->sizeb) & ~(uvlong)(Sect-1);
+	s->nent = (s->loca/Sect - 2) * (Sect/Entsize);
+}
+
 static void
 header(uchar *h, uchar *old, uvlong my, uvlong alt, uvlong first, uvlong last, uvlong ents, int nent, u32 crc)
 {
@@ -675,12 +739,13 @@ main(int argc, char **argv)
 {
 	Disk d;
 	Part *esp, *hearth;
-	uchar *blob, *a, mbr[Sect], h[Sect], u[16];
+	Stages st;
+	uchar *a, mbr[Sect], h[Sect], u[16];
 	char espfile[64], hearthfile[64], uuidstr[40], line[64], s[32], *args[16];
 	vlong want;
-	uvlong first, room, espfirst, esplast, hfirst, hlast, loca, locb, bents, n2;
-	long nblob, sizea, sizeb, k;
-	int whole, other, fd, i, nent, slot, newesp, bios;
+	uvlong first, room, espfirst, esplast, hfirst, hlast, bents;
+	long k;
+	int whole, other, i, nent, slot, newesp;
 
 	want = 0;
 	uuidstr[0] = 0;
@@ -710,10 +775,9 @@ main(int argc, char **argv)
 	if(whole){
 		d.npart = 0;
 		d.maxslot = -1;
+		memset(d.raw, 0, sizeof d.raw);
 		d.firstuse = 2 + Arraysect;
 		d.lastuse = d.nsect - 2 - Arraysect;
-		first = Mib;
-		room = (d.lastuse + 1) / Mib * Mib - first;
 	}else{
 		if(d.table != 'g')
 			fail("%s: no GPT that's whole to add to: inst %s takes the whole disk", d.name, d.name);
@@ -727,8 +791,15 @@ main(int argc, char **argv)
 			if(strcmp(d.part[i].name, "hearth") == 0)
 				fail("%s: has a partition called hearth already", d.name);
 		}
-		room = freespace(&d, &first);
 	}
+	stages(&d, &st);	/* before the room is found: it may move the first usable sector */
+	if(d.maxslot >= st.nent)
+		fail("%s: its GPT uses entry %d, and Limine's stage 2 leaves %d", d.name, d.maxslot + 1, st.nent);
+	if(whole){
+		first = Mib;
+		room = (d.lastuse + 1) / Mib * Mib - first;
+	}else
+		room = freespace(&d, &first);
 	newesp = esp == nil;
 	espfirst = esplast = 0;
 	if(newesp){
@@ -742,34 +813,8 @@ main(int argc, char **argv)
 		hlast = hfirst + (uvlong)(want/Sect + Mib-1) / Mib * Mib - 1;
 	if(room == 0 || hlast < hfirst || hlast - hfirst + 1 < Hearthmin)
 		fail("%s: no room: Hearth wants 64 MB, and a new ESP %d MB", d.name, d.nsect >= 2048*Mib ? 256 : 40);
-
-	/*
-	 * Limine's BIOS stages, and how much of each GPT's entries they
-	 * leave; a system without them (AArch64's, UEFI alone) keeps all 128.
-	 */
-	if((blob = malloc(128*1024)) == nil)
-		fail("no memory");
+	nent = st.nent;
 	bents = d.nsect - 1 - Arraysect;
-	bios = (fd = open("/lib/limine/limine-bios-hdd.bin", OREAD)) >= 0;
-	if(bios){
-		nblob = read(fd, blob, 128*1024);
-		close(fd);
-		if(nblob <= Sect || nblob >= 128*1024)
-			fail("/lib/limine/limine-bios-hdd.bin: not Limine's stages");
-		n2 = nblob - Sect;
-		k = (n2 + Sect-1) / Sect;
-		sizea = (k/2)*Sect + (k%2 ? Sect : 0);
-		sizeb = (k/2)*Sect;
-		loca = ((2 + Arraysect)*Sect - sizea) & ~(uvlong)(Sect-1);
-		locb = ((bents + Arraysect)*Sect - sizeb) & ~(uvlong)(Sect-1);
-		nent = (loca/Sect - 2) * (Sect/Entsize);
-	}else{
-		n2 = sizea = sizeb = 0;
-		loca = locb = 0;
-		nent = Maxent;
-	}
-	if(d.maxslot >= nent)
-		fail("%s: its GPT uses entry %d, and Limine's stage 2 leaves %d", d.name, d.maxslot + 1, nent);
 
 	/* the table: every entry the disk had, used or not by #S, then Torch's */
 	if((a = mallocz(Arraysect*Sect, 1)) == nil)
@@ -828,7 +873,7 @@ main(int argc, char **argv)
 			fail("not installed");
 	}
 
-	/* the GPTs, with Limine's stage 2 after their entries and its boot sector before */
+	/* the GPTs, Limine's stage 2 after the primary's entries (or after both's), and its boot sector before */
 	close(d.fd);
 	ctl(&d, "writable");
 	snprint(line, sizeof line, "%s/data", d.dir);
@@ -836,16 +881,18 @@ main(int argc, char **argv)
 		fail("%s: %r", line);
 	header(h, whole ? nil : d.hdr, d.nsect-1, 1, d.firstuse, d.lastuse, bents, nent, crc32(0, a, nent*Entsize));
 	memset(a + nent*Entsize, 0, Arraysect*Sect - nent*Entsize);
-	if(bios)
-		memmove(a + (locb - bents*Sect), blob + Sect + sizea, n2 - sizea);
+	if(st.ingpt)
+		memmove(a + (st.locb - bents*Sect), st.blob + Sect + st.sizea, st.n2 - st.sizea);
 	wr(&d, a, Arraysect*Sect, bents);
 	wr(&d, h, Sect, d.nsect-1);
 	memset(a + nent*Entsize, 0, Arraysect*Sect - nent*Entsize);
-	if(bios)
-		memmove(a + (loca - 2*Sect), blob + Sect, sizea);
+	if(st.ingpt)
+		memmove(a + (st.loca - 2*Sect), st.blob + Sect, st.sizea);
 	header(h, whole ? nil : d.hdr, 1, d.nsect-1, d.firstuse, d.lastuse, 2, nent, crc32(0, a, nent*Entsize));
 	wr(&d, a, Arraysect*Sect, 2);
 	wr(&d, h, Sect, 1);
+	if(st.blob != nil && !st.ingpt)
+		wr(&d, st.blob + Sect, st.sizea + st.sizeb, st.loca/Sect);
 	if(whole){
 		memset(mbr, 0, Sect);
 		mbr[446+1] = 0x00;
@@ -858,14 +905,14 @@ main(int argc, char **argv)
 		mbr[511] = 0xAA;
 	}else
 		memmove(mbr, d.mbr, Sect);
-	if(bios){
-		memmove(blob + 218, mbr + 218, 6);	/* what Limine's boot sector keeps: a disk's timestamp */
-		memmove(blob + 440, mbr + 440, 70);	/* the disk's signature and the partition table */
-		put16(blob + 0x1A4, sizea);
-		put16(blob + 0x1A6, sizeb);
-		put64(blob + 0x1A8, loca);
-		put64(blob + 0x1B0, locb);
-		wr(&d, blob, Sect, 0);
+	if(st.blob != nil){
+		memmove(st.blob + 218, mbr + 218, 6);	/* what Limine's boot sector keeps: a disk's timestamp */
+		memmove(st.blob + 440, mbr + 440, 70);	/* the disk's signature and the partition table */
+		put16(st.blob + 0x1A4, st.sizea);
+		put16(st.blob + 0x1A6, st.sizeb);
+		put64(st.blob + 0x1A8, st.loca);
+		put64(st.blob + 0x1B0, st.locb);
+		wr(&d, st.blob, Sect, 0);
 	}else
 		wr(&d, mbr, Sect, 0);
 	if(fsync(d.fd) < 0)

@@ -148,6 +148,11 @@ exit                                ends rc, and so the machine
 --- boot disk                       the rest is typed at a second machine booted from the case's disk alone, once the
                                     first has ended (inst_disk, inst_free); its GPT's hearth and ESP are checked by
                                     hearthck and fatck after each boot
+unreadable: 1M                      (a header) every read of the last 1M of the disk a machine boots from (boot: disk,
+                                    or after --- boot disk) fails, by QEMU's blkdebug: a BIOS that can't reach a disk's
+                                    end (Limine's boot sector's red 5). Writes work; VirtualBox ignores it (inst_disk)
+losecx: yes                         (a header) a BIOS that loses CX in INT 13h AH=48h, as a laptop's does, by an option ROM:
+                                    keep it on cases that boot what the image tools or inst wrote; UEFI, VirtualBox ignore it
 ```
 
 A case typed at rc needs `cmdline: root=rom` (the default has `test=exit`) and ends with `exit`; process 1 is then

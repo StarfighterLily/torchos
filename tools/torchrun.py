@@ -106,6 +106,13 @@ A case is tests/cases/NAME: a header, a line of ---, then what to type.
     --- boot disk               the rest is typed at a second machine, started when the first has ended, from the case's
                                 disk alone (as inst leaves one); the transcript is both boots'. The disk's
                                 GPT partitions called hearth and esp are checked after each, by hearthck and fatck
+    unreadable: 1M              (a header) every read of the last 1M of the disk a machine boots from (boot: disk, or
+                                after --- boot disk) fails, by QEMU's blkdebug, as a BIOS that can't reach a disk's end
+                                fails (Limine's boot sector's error 5); writes there work. QEMU only:
+                                VirtualBox runs the case without it
+    losecx: yes                 every machine of the case has a BIOS whose INT 13h AH=48h loses CX, by an option ROM, as a
+                                laptop's does (Limine's boot sector as released reads 65,536 sectors over itself there).
+                                QEMU's BIOS only: UEFI, AArch64 and VirtualBox run the case without it
 
 The transcript is what the serial line carried from the kernel's banner on,
 without the lines beginning "torch: " (boot diagnostics, which differ between
@@ -202,6 +209,8 @@ class Case:
         self.tar = []
         self.mktar = []
         self.boot = "img"
+        self.unreadable = 0
+        self.losecx = False
         self.net = None
         self.audio = None
         self.sound = []         # (name in root.tar, times played)
@@ -271,6 +280,11 @@ class Case:
                     for h in how:
                         if h.startswith("entries="):
                             self.nent = int(h[len("entries="):])
+                elif key == "losecx":
+                    self.losecx = True
+                elif key == "unreadable":
+                    n = int(value.rstrip("KMkm"))
+                    self.unreadable = n * (1024 * 1024 if value[-1] in "Mm" else 1024 if value[-1] in "Kk" else 1) // 512
                 elif key == "part":
                     if value.split()[0] == "-":
                         self.parts += [(None, 0, 0, "")] * int(value[1:] or "1")
@@ -859,7 +873,9 @@ def machine(case, image, arch, fw, vm, work, tag, extra, disk):
     linux = (os.path.join(ROOT, "build", arch, "root.tar"), case.cmdline) if case.boot == "linux" else None
     # another architecture is emulated more slowly here than the host's own: twice the time
     return qemu.Qemu(image, arch, fw, smp=cpus, mem="512M", extra=case.qemu + extra, workdir=work,
-                     reboot=case.reboot, linux=linux), case.timeout * (2 if cpus > 1 else 1) * (1 if arch == "x86_64" else 2)
+                     reboot=case.reboot, linux=linux, unreadable=case.unreadable if case.boot == "disk" else 0,
+                     losecx=case.losecx), \
+        case.timeout * (2 if cpus > 1 else 1) * (1 if arch == "x86_64" else 2)
 
 
 def boot(case, image, arch, fw, vm, work, tag, extra, disk):

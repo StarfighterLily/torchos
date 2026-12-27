@@ -58,7 +58,8 @@ The table above is the full set. What the owner's PC has today is less, and the 
   uses Cygwin, and `make` alone doesn't need it. Today's Cygwin has only the runtime, which is enough to run the
   `xorriso.exe` already built; building it again (after deleting `build/host`) needs `gcc-core`, `binutils`, `make`,
   `libiconv-devel` and `zlib-devel` added with Cygwin's `setup-x86_64.exe`.
-- **Limine's host utility isn't built or run**: `mkimage.py` writes Limine's BIOS stages into the image itself.
+- **Limine's host utility isn't built or run**: `mkimage.py` writes Limine's BIOS stages into the image itself, the
+  boot sector mended for BIOSes that lose CX ([platforms.md](platforms.md), "Limine").
 - **VirtualBox is in `E:\VirtualBox`** (7.2), not on the `PATH`: `tools/vbox.py` finds it there (`VBOX_DIR`
   overrides). It is a Python program like the other tools, not the `vbox.sh` first planned.
 - **Debugging uses LLVM-MinGW's lldb** (`E:\LLVM-MinGW-UCRT\bin\lldb`), which reads both architectures' ELF and
@@ -118,7 +119,7 @@ Everything goes under `build/ARCH/`:
 | `root.tar` | That tree as the boot image (`#R`) |
 | `torch.img` | What's built today in place of the ISO: a raw disk, MBR with one FAT32 partition holding Limine (BIOS and UEFI), the kernel, `root.tar` and `limine.conf` with `root=rom`. Made by `tools/mkimage.py` alone |
 | `torch.iso` | `make iso`. Hybrid BIOS/UEFI ISO: Limine, the kernel, `root.tar`, `limine.conf` with `root=rom`. Made by `tools/mkiso.py` with xorriso; `torch.iso.d/` beside it is the tree it was made from |
-| `disk.img` | A disk as `inst` would leave one, 128 MB: a GPT with an ESP (FAT32, 40 MB: what `torch.img`'s partition holds, `limine.conf` with `root=hearth:UUID`) and a `hearth` partition made by the host's `mkhearth` from `root.tar`, named `main`; Limine's BIOS stage 2 in the room the GPT's shrunk entry arrays leave. Made by `tools/mkdisk.py`; the UUID (`746f7263-6864-6973-6b00-000000000001`) and the file system's time (2026-01-01) are fixed, so the same input gives the same bytes |
+| `disk.img` | A disk as `inst` would leave one, 128 MB: a GPT with an ESP (FAT32, 40 MB: what `torch.img`'s partition holds, `limine.conf` with `root=hearth:UUID`) and a `hearth` partition made by the host's `mkhearth` from `root.tar`, named `main`; Limine's BIOS stage 2 whole after the primary GPT's entries, before the first MiB, where `inst` puts it. Made by `tools/mkdisk.py`; the UUID (`746f7263-6864-6973-6b00-000000000001`) and the file system's time (2026-01-01) are fixed, so the same input gives the same bytes |
 | `torch-phone.img` | (arm64) The kernel with its Linux Image header, `root.tar` as the ramdisk, through `mkbootimg` with the settings in `docs/hw/phone.md` |
 
 **Compiler flags**: `-std=c17 -ffreestanding -fno-builtin -nostdlib -fno-stack-protector -fno-pic -O2 -g`, plus for the
@@ -142,10 +143,11 @@ written into the first 32 KiB, which ISO 9660 leaves free. That is what makes th
 as a CD it boots through El Torito without it. Every date in the ISO is 2026-01-01 (`SOURCE_DATE_EPOCH` and the
 files' own times), so the same input gives the same bytes.
 
-`disk.img` (`tools/mkdisk.py`) keeps its GPT, and gets what `bios-install` does to one when no partition is named
-(`limine.c`, "GPT embedding"): stage 1 in sector 0 around the protective MBR's table, stage 2's first half at the end
-of the 32 sectors the primary GPT's entries had and its second half at the end of the backup's, each array cut to the
-entries still in front of it (52 of 128), their CRCs and headers made again.
+`disk.img` (`tools/mkdisk.py`) keeps its GPT, and gets what `inst` does to one with nothing in its first MiB, not what
+`bios-install` does (which puts half of stage 2 in the backup GPT's entries, at the end of the disk:
+[storage.md](storage.md), "Installing", step 5): stage 1 in sector 0 around the protective MBR's table,
+stage 2 whole from sector 34, after the primary GPT's 128 entries, and both headers' first usable sector moved to
+the first MiB, past it, their CRCs made again.
 
 ### Licences
 
@@ -332,7 +334,12 @@ boots the case from a disk made as `disk.img` is (`mkdisk.py`, with the case's c
 `hearthck` after the run the same way; VirtualBox runs such a case, and gives back what it wrote to the boot disk
 for the check (`disk_boot`). A script line `--- boot disk` types the rest at a second machine booted from the case's
 disk alone once the first has ended, as `inst` leaves one, and checks its GPT's `hearth` with `hearthck` and its ESP with
-`fatck` after each boot (`inst_disk`, `inst_free`).
+`fatck` after each boot (`inst_disk`, `inst_free`). `unreadable: 1M` makes every read of the last 1M of a disk booted
+so (by `boot: disk` or after `--- boot disk`) fail, by QEMU's `blkdebug`, a rule a sector: a BIOS that can't reach the
+end of a disk, where Limine's boot sector would stop with its error 5 (`inst_disk`, `disk_boot`). Writes there work.
+`losecx: yes` gives the case's machines a BIOS that comes back from INT 13h AH=48h with CX 0, as a laptop's does, by
+an option ROM of 512 bytes in front of SeaBIOS's INT 13h (`losecx_rom()` in `tools/qemu.py`): Limine's boot sector as
+released never gets past itself there (the same cases, and `inst_embed`). VirtualBox runs cases without either.
 
 `usb: kbd tablet` gives the machine an xHCI controller with these plugged in (`kbd`, in place of the PS/2 keyboard, `tablet`, `mouse`, `hub`, `net`, which is QEMU's only, and `disk`,
 whose `disk:` line has `usb`); `\plug usb-mouse,id=m2` and `\unplug m2` in the script plug in and unplug (in VirtualBox only `\unplug disk`), and `\hold a 900`

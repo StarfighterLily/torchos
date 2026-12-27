@@ -695,10 +695,15 @@ moment is left as it is, and so is one attached after. `#S` then flushes each di
    `hearth` (the rest, or what was chosen) and optionally `ash`; then `partitions` to the disk's `ctl`.
 4. `mkfat` (if new), `mkhearth`, then copies the boot image's tree to Hearth and the kernel, `root.tar` and Limine to the
    ESP, and writes `limine.conf` with `root=hearth:UUID`.
-5. For BIOS machines, writes Limine's boot sector to the disk (the port of `limine bios-install`): stage 1 in sector
-   0, stage 2 in halves after the primary and the backup GPT's entries, both arrays cut to 52 entries to make the room.
-   So a GPT using an entry past the 52nd can't take it, and a tool that later writes the arrays out at 128 entries
-   overwrites stage 2 (BIOS boot then needs `inst` again); for UEFI, adds
+5. For BIOS machines, writes Limine's boot sector to the disk: stage 1 in sector 0, stage 2 whole after the primary
+   GPT's entries (sector 34 on), before the first MiB, and the GPT's first usable sector moved to the first MiB so no
+   partition is put over it; both arrays keep their 128 entries. A BIOS then reads only the start of the disk,
+   and needn't reach its end, where `limine bios-install` puts half of stage 2. The boot sector is Limine's, mended by
+   the build (`limine_mend()` in `tools/mkimage.py`: [platforms.md](platforms.md), "Limine"). Only on a disk with a partition inside the first MiB
+   does `inst` do what `limine bios-install` does: stage 2 in halves after the primary and the backup GPT's entries,
+   both arrays cut to 52 entries to make the room. So there a GPT using an entry past the 52nd can't take it, a tool
+   that later writes the arrays out at 128 entries overwrites stage 2 (BIOS boot then needs `inst` again), and the
+   BIOS must reach the disk's end. For UEFI, adds
    `\EFI\BOOT\BOOTX64.EFI` if the ESP has none, and otherwise leaves the firmware's boot entries alone and says how
    to choose Torch from the firmware's boot menu.
 
@@ -718,5 +723,5 @@ under 2 GB. `limine.conf` is replaced only if `inst` wrote it (its first line sa
 added. No `ash` partition yet: Ash isn't built.
 
 Before `inst` existed the build made the disk it would leave, and still does for the tests that boot one:
-`disk.img` ([build.md](build.md)), a GPT with `esp` (40 MB here) and `hearth`, Limine's BIOS stage 2 in the GPT as step 5
-says, and `root=hearth:UUID`.
+`disk.img` ([build.md](build.md)), a GPT with `esp` (40 MB here) and `hearth`, Limine's BIOS stage 2 before the first
+MiB as step 5 says, and `root=hearth:UUID`.

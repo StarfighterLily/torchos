@@ -74,6 +74,12 @@ timeout: 3
 
 (Key names follow the Limine version pinned in `third_party/limine/`; its `CONFIG.md` is the reference when they move.)
 
+**Its BIOS boot sector is mended** by the build (`limine_mend()` in `tools/mkimage.py`, for the images, the ISO and the
+copy `inst` installs). It asks the BIOS for the drive's sector size (INT 13h AH=48h) with the byte count it's about to
+read in CX, and at least one BIOS (HP Pavilion dv6-6c35dx, Insyde F.1B, for its SATA disk, not for USB) gives CX back
+as 0: it then reads 65,536 sectors over stage 2 and jumps into them, a black screen and a reset. Limine 12.12.0 has the
+same code, so a newer Limine must be mended too: the build stops if the boot sector isn't the one it knows.
+
 On AArch64 Limine (`BOOTAA64.EFI`, UEFI alone) differs in three ways the kernel has to meet. It puts the direct map at
 `0xFFFF_0000_0000_0000`, the bottom of `TTBR1_EL1`'s half, so that's `KZERO` there ([kernel.md](kernel.md)). It enters
 the kernel, and each CPU it starts, at EL1 on `SP_EL0`, with `SP_EL1` whatever firmware left: `_start` and `apentry`
