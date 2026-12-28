@@ -31,6 +31,17 @@ DESCRIPTION
 /sys/man/4/lantern
 % man 1 no-such
 man: no-such: no manual page
+% man -w tail gunzip unmount regexec 8 hearthck
+/sys/man/1/head
+/sys/man/1/gzip
+/sys/man/1/bind
+/sys/man/2/regexp
+/sys/man/8/mkhearth
+% man -a -w unmount
+/sys/man/1/bind
+/sys/man/2/bind
+% man 2 tail
+man: tail: no manual page
 % man 'ls(1)'
 LS(1)
 
@@ -95,8 +106,10 @@ SYNOPSIS
 DESCRIPTION
     Man formats manual pages from /sys/man for the terminal. With a section,
     for example man 1 ls, it opens only that section. With no section it
-    searches sections 1, 2, 3, 4, 6 and 8, in that order. A name with a / in
-    it is a page's file, and name(section) is the same as section name.
+    searches sections 1, 2, 3, 4, 6 and 8, in that order. If no page is called
+    that, a page whose NAME line has it is shown: man tail is head(1), which
+    is for both. A name with a / in it is a page's file, and name(section) is
+    the same as section name.
 
     The text is filled to 78 columns, which fit in a window of lantern(1),
     with a section's text indented under its heading and each tag beside what

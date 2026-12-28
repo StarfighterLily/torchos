@@ -24,6 +24,7 @@ class Gen:
         self.depth, self.group, self.atoms, self.subject = (5, 0.25, 4, 40) if big else (3, 0.18, 3, 10)
         self.height, self.loops = (1, 6) if big else (2, 5)
         self.ngroup = 0
+        self.fold = False
 
     def atom(self, d):
         """(libregexp's, Python's, can match nothing, the groups in it, how deep its loops nest)"""
@@ -36,12 +37,14 @@ class Gen:
         if r < 0.28:
             return ".", ".", False, set(), 0
         if r < 0.36:
-            t = self.rnd.choice(["[ab]", "[^a]", "[a-c]", "[^bc]", "[]a]", "[^é]", "[a-é]", "[\\]日]", "[-a]"])
+            t = self.rnd.choice(["[ab]", "[^a]", "[a-c]", "[^bc]", "[]a]", "[^é]", "[a-é]", "[\\]日]", "[-a]"] + (["[B-Z]", "[^A-B]", "[Z-b]", "[^X-a]"] if self.fold else []))
             return t, t[:-1] + "\\n]" if t[1] == "^" else t.replace("[]", "[\\]"), False, set(), 0
         if r < 0.40:
             t = self.rnd.choice(["^", "$"])
             return t, t, True, set(), 0
         t = self.rnd.choice(["a", "a", "a", "b", "b", "c", "é", "日", "\\.", "\\*"])
+        if self.fold and self.rnd.random() < 0.5:
+            t = t.replace("é", "a").upper()
         return t, t, False, set(), 0
 
     def rep(self, d):
@@ -76,6 +79,7 @@ class Gen:
         return t, p, nul, groups, high
 
     def case(self):
+        self.fold = self.rnd.random() < 0.2
         while True:
             self.ngroup = self.nloop = 0
             self.skip = set()
@@ -84,13 +88,16 @@ class Gen:
             if self.odd or self.ngroup >= 32:
                 continue
             try:
-                c = re.compile(p, re.MULTILINE)
+                c = re.compile(p, re.MULTILINE | (re.IGNORECASE | re.ASCII if self.fold else 0))
             except re.error:
                 continue
             break
         s = "".join(self.rnd.choice("aaabbbccé日.*\n" if self.rnd.random() < 0.5 else "abc")
                     for _ in range(self.rnd.randint(0, self.subject)))
         flags = ""
+        if self.fold:
+            flags = "i"
+            s = "".join(x.upper() if x in "abc" and self.rnd.random() < 0.5 else x for x in s)
         at = 0
         if self.rnd.random() < 0.2:
             flags += "e"
@@ -124,6 +131,7 @@ FIXED = [
     # a character cut short by the end (\udcXX is the byte XX)
     "e\t.$\ta\udce6\t1 2", "e\t^..$\t\udce6\udc97\t0 2", "e\t^.$\t\udce6\udc97\udca5\t0 3",
     "-\t^*ab\tab\t0 2",
+    "i\tÉa\téa\t-1", "i\tÉa\tÉA\t0 3",
     # a match that backtracking would take for ever over
     "-\t" + "a?" * 30 + "a" * 30 + "\t" + "a" * 30 + "\t0 30",
     "-\t(a*)*b\t" + "a" * 5000 + "\t-1", "-\t(a|aa)+$\t" + "a" * 5000 + "b\t-1",

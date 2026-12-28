@@ -11,7 +11,7 @@
 #	make vbox           boot in VirtualBox, BIOS and EFI: serial log and screen in build/vbox
 #	make budget         line counts against docs/design.md §6
 #	make guide          the user's guide's sessions against their transcripts (test and test-all run it too)
-#	make hosttest       TCP's engine, Hearth's shared code, libfat, libregexp, libflate, libip's parsers, libsec, ed, diff and as on the host,
+#	make hosttest       TCP's engine, Hearth's shared code, libfat, libregexp, libflate, libip's parsers, libsec, ed, diff, the text tools and as on the host,
 #	                    with ASan and UBSan    SEEDS=n
 #
 # On Windows this is run as mingw32-make. Recipes are plain program
@@ -549,7 +549,10 @@ PROGDEP	:= $(PROGSRC) lib/libbio/bio.h lib/libregexp/regexp.h tools/hostlib/prog
 $(HB)/prog.o: tools/hostlib/prog.c tools/hostlib/prog.h $(HOSTLIBDEP)
 	$(HOSTCC) $(PROGFLAGS) $(SANFLAGS) -c -o $@ tools/hostlib/prog.c
 
-$(HB)/diff$(EXE) $(HB)/ed$(EXE): $(HB)/%$(EXE): cmd/%.c $(HB)/prog.o $(PROGDEP)
+# diff, ed and the text tools, checked by tools/progcheck.py and textcheck.py
+PROGS	:= cut diff ed fmt grep head join sed seq sort tail tee tr uniq xd
+PROGBIN	:= $(patsubst %,$(HB)/%$(EXE),$(PROGS))
+$(PROGBIN): $(HB)/%$(EXE): cmd/%.c $(HB)/prog.o $(PROGDEP)
 	$(HOSTCC) $(PROGFLAGS) -include tools/hostlib/prog.h $(SANFLAGS) -o $@ $< $(PROGSRC) $(HB)/prog.o
 
 # as (N14), checked against clang's assembler by tools/ascheck.py
@@ -579,7 +582,7 @@ $(HB)/nm$(EXE): cmd/nm.c $(HB)/prog.o $(PROGDEP)
 $(HB)/cpp$(EXE): $(CPPDIR)/stamp tools/hostlib/cpp/libc.h tools/hostlib/cpp/cpp.c tools/hostlib/u.h lib/libc/utf.c
 	$(HOSTCC) -std=c17 -O1 -w -Itools/hostlib/cpp -Itools/hostlib -o $@ $(CPPSRC) tools/hostlib/cpp/cpp.c lib/libc/utf.c
 
-hosttest: $(HB)/sectest$(EXE) $(HB)/usbtest$(EXE) $(HB)/fonttest$(EXE) $(HB)/gfxtest$(EXE) $(HB)/tcptest$(EXE) $(HB)/netmsgtest$(EXE) $(HB)/diff$(EXE) $(HB)/ed$(EXE) $(HB)/as$(EXE) $(HB)/ld$(EXE) $(HB)/ar$(EXE) $(HB)/nm$(EXE) $(HB)/ec$(EXE) $(HB)/qbe$(EXE) $(HB)/cpp$(EXE) $(HB)/cproc-qbe$(EXE) $(HB)/retest$(EXE) $(HB)/flatetest$(EXE) $(HB)/zsize$(EXE) $(HB)/fattest$(EXE) $(HB)/hearthtest$(EXE) $(HB)/mkhearth-san$(EXE) $(HB)/hearthck-san$(EXE) $(HB)/mkhearth$(EXE) $(HB)/hearthck$(EXE) $(B)/root.tar
+hosttest: $(HB)/sectest$(EXE) $(HB)/usbtest$(EXE) $(HB)/fonttest$(EXE) $(HB)/gfxtest$(EXE) $(HB)/tcptest$(EXE) $(HB)/netmsgtest$(EXE) $(PROGBIN) $(HB)/as$(EXE) $(HB)/ld$(EXE) $(HB)/ar$(EXE) $(HB)/nm$(EXE) $(HB)/ec$(EXE) $(HB)/qbe$(EXE) $(HB)/cpp$(EXE) $(HB)/cproc-qbe$(EXE) $(HB)/retest$(EXE) $(HB)/flatetest$(EXE) $(HB)/zsize$(EXE) $(HB)/fattest$(EXE) $(HB)/hearthtest$(EXE) $(HB)/mkhearth-san$(EXE) $(HB)/hearthck-san$(EXE) $(HB)/mkhearth$(EXE) $(HB)/hearthck$(EXE) $(B)/root.tar
 	$(PYTHON) tools/hosttest.py --hostcc $(HOSTCC) --dir $(HB) --fonts $(B)/root/lib/font --root $(B)/root.tar --seeds $(SEEDS)
 
 clean:

@@ -32,6 +32,7 @@
 #define wait		t_wait
 #define getpid		t_getpid
 #define remove		t_remove
+#define sleep		t_sleep
 
 enum {
 	OREAD	= 0,
@@ -107,6 +108,7 @@ struct Waitmsg {
 Waitmsg*	wait(void);
 int	getpid(void);
 int	remove(char*);
+int	sleep(long);
 
 #define ARGBEGIN	for(argv++, argc--; argv[0] != nil && argv[0][0] == '-' && argv[0][1] != 0; argc--, argv++){ \
 				char *_args, *_argt; \
@@ -123,3 +125,4 @@ int	remove(char*);
 					switch(_argc)
 #define ARGEND		USED(_argt); USED(_argc); USED(_args); } USED(argv); USED(argc);
 #define EARGF(x)	(_argt = _args, _args = "", (*_argt != 0 ? _argt : argv[1] != nil ? (argc--, *++argv) : ((x), abort(), (char*)nil)))
+#define ARGC()		_argc

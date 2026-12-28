@@ -439,7 +439,82 @@ format(char *path)
 	Bterm(in);
 }
 
-/* name in that section, or the first section that has it, or all of them: 1 if there was one */
+/* does the page's NAME line, "a, b \- what they are", have the name? */
+static int
+names(char *path, char *name)
+{
+	Biobuf *in;
+	char *l, *p, *q;
+	int next, yes;
+
+	if((in = Bopen(path, OREAD)) == nil)
+		return 0;
+	next = yes = 0;
+	while(!yes && (l = Brdstr(in, '\n', 1)) != nil){
+		if(next){
+			for(p = l; !yes && *p != 0; p = q){
+				for(q = p; *q != 0 && *q != ',' && *q != ' '; q++)
+					;
+				yes = (usize)(q - p) == strlen(name) && strncmp(p, name, q - p) == 0;
+				if(*q != ',')
+					break;
+				while(*q == ',' || *q == ' ')
+					q++;
+			}
+			free(l);
+			break;
+		}
+		next = strcmp(l, ".SH NAME") == 0;
+		free(l);
+	}
+	Bterm(in);
+	return yes;
+}
+
+static void
+show(char *path, int where)
+{
+	if(where)
+		Bprint(&out, "%s\n", path);
+	else{
+		if(printed)
+			Bputc(&out, '\n');
+		format(path);
+	}
+}
+
+/* the pages in a section that have the name in their NAME lines: how many were shown */
+static int
+search(char *section, char *name, int all, int where)
+{
+	char path[512];
+	Dir *d;
+	long n;
+	int fd, found;
+
+	snprint(path, sizeof path, "/sys/man/%s", section);
+	if((fd = open(path, OREAD)) < 0)
+		return 0;
+	found = 0;
+	while((n = dirread(fd, &d)) > 0){
+		for(long i = 0; i < n && (all || !found); i++){
+			snprint(path, sizeof path, "/sys/man/%s/%s", section, d[i].name);
+			if(!(d[i].mode & DMDIR) && names(path, name)){
+				show(path, where);
+				found++;
+			}
+		}
+		free(d);
+	}
+	close(fd);
+	return found;
+}
+
+/*
+ * name in that section, or the first section that has it, or all of
+ * them: 1 if there was one. A page may be for several names (tail is on
+ * head's): they're looked for if no page is called that.
+ */
 static int
 page(char *name, char *section, int all, int where)
 {
@@ -453,17 +528,14 @@ page(char *name, char *section, int all, int where)
 		snprint(path, sizeof path, "/sys/man/%s/%s", *s, name);
 		if(dirstat(path, &d) < 0 || (d.mode & DMDIR))
 			continue;
-		if(where)
-			Bprint(&out, "%s\n", path);
-		else{
-			if(printed)
-				Bputc(&out, '\n');
-			format(path);
-		}
+		show(path, where);
 		found = 1;
 		if(!all)
 			break;
 	}
+	if(!found)
+		for(s = section != nil ? one : sections; *s != nil && (all || !found); s++)
+			found |= search(*s, name, all, where) != 0;
 	if(!found)
 		fprint(2, "man: %s: no manual page\n", name);
 	return found;

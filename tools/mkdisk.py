@@ -22,6 +22,7 @@ import os
 import struct
 import subprocess
 import sys
+import time
 import zlib
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -75,6 +76,17 @@ def hearthpart(size_mib):
     return first, last
 
 
+def remove(path):
+    """Windows won't remove a file another program has open, and a new one sometimes is for a moment (a scanner, perhaps)."""
+    for _ in range(50):
+        try:
+            os.remove(path)
+            return
+        except PermissionError:
+            time.sleep(0.1)
+    os.remove(path)
+
+
 def build(out, kernel, modules, mkhearth, uuid=UUID, cmdline=None, timeout=0, limine_dir="third_party/limine",
           size_mib=SIZE_MIB, fstime=TIME, arch="x86_64"):
     if cmdline is None:
@@ -100,7 +112,7 @@ def build(out, kernel, modules, mkhearth, uuid=UUID, cmdline=None, timeout=0, li
         sys.exit(f"mkdisk: mkhearth: {r.stderr.strip()}")
     with open(fs, "rb") as f:
         data = f.read()
-    os.remove(fs)
+    remove(fs)
     disk[first * SECTOR:first * SECTOR + len(data)] = data
 
     if arch != "arm64":                     # UEFI alone there: no BIOS stages

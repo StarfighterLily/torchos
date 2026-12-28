@@ -1,0 +1,77 @@
+.TH TR 1
+.SH NAME
+tr \- change characters into others
+.SH SYNOPSIS
+.B tr
+[
+.B -cs
+]
+.I from to
+.PP
+.B tr -d
+[
+.B -c
+]
+.I from
+.PP
+.B tr -ds
+[
+.B -c
+]
+.I from squeezed
+.PP
+.B tr -s
+[
+.B -c
+]
+.I from
+.SH DESCRIPTION
+.I Tr
+copies standard input to standard output, each character of
+.I from
+becoming the one in its place in
+.IR to .
+If
+.I to
+is shorter its last character is used for the rest.
+.IB a - z
+is all the characters between two;
+.BR \en ,
+.BR \et ,
+.BR \er ,
+.B \e-
+and
+.B \e\e
+are a newline, a tab, a carriage return, a
+.B -
+and a
+.BR \e ;
+and
+.B \e
+with up to three octal digits is the character of that number.
+.TP
+.B -c
+.I From
+is every character that isn't in it. They all become
+.IR to 's
+last.
+.TP
+.B -d
+Take the characters out.
+.TP
+.B -s
+Of a character that comes several times on end, print one: those of the last set given.
+.PP
+Characters are Unicode's. A byte that isn't UTF-8 is left as it is.
+.SH EXAMPLES
+.TP
+.B tr a-z A-Z
+Capitals.
+.TP
+.B tr -d '\er'
+A file from Windows with Torch's line ends.
+.TP
+.B tr -cs A-Za-z '\en' <book | sort | uniq -c
+A book's words, each on a line, then counted.
+.SH SEE ALSO
+.IR sed (1)

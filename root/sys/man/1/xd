@@ -1,0 +1,26 @@
+.TH XD 1
+.SH NAME
+xd \- bytes in hexadecimal
+.SH SYNOPSIS
+.B xd
+[
+.I file ...
+]
+.SH DESCRIPTION
+.I Xd
+prints the bytes of the files, one after the other, or of standard input: 16 to a line, with where the first of them is
+in front, in hexadecimal too, and the text they are at the end, where a
+.B .
+is a byte that isn't a character of ASCII's that can be seen. Lines the same as the one before are a single
+.BR * .
+The last line is how many bytes there were.
+.SH EXAMPLES
+.TP
+.B head -c 512 /dev/sdC0/data | xd
+A disk's first sector.
+.TP
+.B tail -c +513 /dev/sdC0/data | head -c 512 | xd
+Its second (counted from 0).
+.SH SEE ALSO
+.IR cmp (1),
+.IR head (1)

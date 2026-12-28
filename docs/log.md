@@ -21,7 +21,8 @@ What was done, what was found, and what moved, milestone by milestone, newest la
 | N11 AArch64 | **Done**: QEMU's `virt` by UEFI (Limine on EDK2) and as a Linux Image (`-kernel`, from EL2 too), 1 and 4 CPUs, GICv2 and v3; every case passes there or is skipped saying why; MSI by the GICv3's ITS or a GICv2m frame; BARs placed on the Linux path. `torture all` at 4 CPUs; x86-64 unchanged in VirtualBox (BIOS, EFI). **Owed**: bridges' windows and spin-table on the Linux path; an indirect ITS device table; LPIs to CPUs other than the first |
 | N12 The phone | **Deferred** until a phone that unlocks and enters AArch64: none of the three on hand does ([hw/phones.md](hw/phones.md)). Rehearsed in QEMU meanwhile (roadmap.md, N12) |
 | N13 Pairing, Ash, audio, TLS | **Built**: Monocypher and `libsec` (Noise XX and KK, checked against cacophony's vectors); `tinderbox` (its key sealed under a passphrase, Argon2id), `pair`, `seal`, sealed `import`/`export`, `carry` (status, interrupts); two VMs paired, and the laptop with a VM for real ([hw/laptop.md](hw/laptop.md), run 5); Ash (the arena, the index, `snap`, `serve`, `yesterday`, `prune`, remote snapshots; a month of daily snapshots, `ash_month`), between real machines (run 7); `cron`; `#A` (HDA, AC'97, virtio-sound; the laptop's HDA for real, run 6), `play`; TLS by BearSSL, `hget https://`; `ape`, `libm`, `awk`, Lua. **Owed**: Ash on the laptop's own disk with the nightly snapshot from `/adm/cron` (the owner's to try); finding peers by broadcast; `carry`'s window |
-| N14 Building Torch on Torch | **Begun**: the C compiler's passes on Torch (D18): Plan 9's `cpp`, `cproc-qbe` and `qbe`, the last two the same byte for byte as the host's builds, and QBE's and cproc's own test suites passing there (`cc_suites`); `scanf`, `posix_spawn` and `FD_CLOEXEC` in `ape`; `cproc`, the driver, as far as `-S`, with the headers in `/sys/include`, `/sys/include/ape` and `/$objtype/include`, ape's freestanding ones its own. **Owed**: `as`; `ld` (and the libraries in `/$objtype/lib`); the userland rebuilt on Torch byte for byte; the kernel; `ec` |
+| N14 Building Torch on Torch | **Done**: the C compiler's passes on Torch (D18): Plan 9's `cpp`, `cproc-qbe` and `qbe`, run by `cproc`; `as`, `ld`, `ar` and `nm`, their output LLVM's byte for byte; the userland and the kernel rebuilt on Torch, the same as the host's cproc build (`cc_rebuild`, `cc_kernel`); `ec`, Ember's compiler (D19), and Life written in it in Lantern (`ec_life`). **Owed**: a `make` |
+| After N14 | The text tools: `grep sed sort uniq head tail tee tr cut seq xd fmt join`. **Owed** still from the userland's list: `cal`, `mtime`, `slay`, `time`, `newns`, `disk/part`, `disk/sd`, `sysinfo`, `cpuinfo`, `lisp` |
 
 ## 2026-11-16: N0, and the first part of N1
 
@@ -4404,3 +4405,64 @@ shows each as Limine makes it) found the cause.
   faulty BIOS as a CD and as a disk (by hand). No kernel change.
 - On the laptop: the mend made in memory, on Limine 12.12.0, boots the internal disk to the shell twice; then
   `inst sdC0` from this `torch.img` (9.6.7, mended) made an internal disk that boots to the prompt with no stick in.
+
+## 2026-12-28: the text tools
+
+The roadmap's milestones are done but for the phone (N12, deferred), so work goes on with what the specification lists
+and the milestones left out. First [userland.md](userland.md)'s text programs, which Torch on Flare had most of and the
+user's guide called *not yet*.
+
+### Done
+
+- **`grep sed sort uniq head tail tee tr cut seq xd fmt join`**: 13 programs, a file each in `cmd/`, 3,300 lines, a
+  page each (`tail` is on head(1)). Flare's options and output where it had the program. `grep` searches a buffer of
+  many lines at once, for libregexp's `^`, `$` and `.` already stop at a line's ends. `sed` is whole: `{}`, `b t :`,
+  the hold space, `n N D P`, `r w`, `y`; it asks whether a line is the last only when a `$` does, so it answers a
+  pipe line by line. `sort` is stable, with `-k`, `-t`, `-o`, `-c`; its numbers and `seq`'s are decimal digits, not
+  floating point, so `seq 0 .1 1` ends at 1.0 and a number may be of any length for `sort -n`.
+- **`regcompi`** (libregexp): ASCII's letters in either case, for `grep -i`; Python's `re.IGNORECASE` is its check in
+  `retest`'s random cases.
+- **`man`** finds a page by a name in its NAME line if no page's file is called that: `man tail`, and `man unmount`,
+  `gunzip`, `regexec`, `hearthck` and the like, none of which it found before.
+- **libbio**: `eof` is -1 when it was a read that failed, so a program can tell it from the end of the file.
+- **Tests**: `tools/textcheck.py` (hosttest's `prog`): each tool, under the sanitizers, with random options on random
+  text, against a model of it in Python; `sed` with random scripts. Six mistakes put in on purpose, one each in
+  `grep`, `sed`, `sort`, `tail`, `tr` and `seq`, are all found by it. `text_tools` on Torch: Flare's sessions, a file
+  followed as it grows and is cut short, errors. `guide_text` and the guide's section 6 rewritten with them.
+- This log's table had N14 as begun; it's done.
+
+### Found
+
+- **`[\t-a]` holds a newline**, so a match in a buffer of several lines can run from one into the next: `grep` then asks
+  about the first line alone.
+- **`sysfatal` puts the program's name in front**; the host's stand-in (`tools/hostlib/prog.c`) doesn't, so only the
+  transcript showed `join: join: ...`.
+- **`G;D` never ends**, in any sed: the model's scripts are run with a limit, and those that don't end aren't cases.
+- A field of `sort`'s is awk's, not POSIX's, whose field takes the blanks before it: `-k 2` on columns lined up with
+  blanks compares the words.
+- **The end of a log was still lost on a busy host** (`net_https`, its last lines gone; the machine had ended well). The
+  mend of the entry with `trap_break` in it, reading to the connection's end, can't work: Windows resets a program's
+  connections when it ends, and a reset throws away what wasn't read. With the reader held up until QEMU had gone,
+  226 bytes of 1,091 were left, every time. QEMU now writes the serial line to a file too (`CASE-serial.txt`, by its
+  `logfile=`, in text mode: each newline gains a return), and `qemu.py` takes from it what the reader didn't get: 1,091.
+- **`torture procs` said `out of memory` for `limit procs 1024 reached`**, once, in VirtualBox (UEFI). Not the kernel: it
+  counted processes with `dirread`, and if the host was slow enough for its 200 children to be seen alive, its heap grew
+  for good and each of the thousand children made next committed that too, past the limit. Children that stay 300 ms
+  make it fail every time; it counts in a buffer of its own now, and passes with them.
+- `mkdisk.py` stopped a whole run at `os.remove`: Windows won't remove a file something else has open, and something
+  had the new one open for a moment. It tries again, as `torchrun.py` does for images.
+- `guide_look` had `grep` as its name that isn't there: it's `nosuch` now.
+- Two `tools/vbox.py` at once share an image and a log, and neither boots: one at a time.
+
+### Results
+
+- `test-all` 336 passed, 0 failed, 14 skipped; `test ARCH=arm64` 156 passed, 0 failed, 19 skipped; `test-vbox` 222
+  passed, 0 failed, 128 skipped; `guide` 70 blocks, 0 problems. The run before it had the failures under "Found".
+- `hosttest`, every part: the text tools 1,124 runs, libregexp 20,047 cases, `ld` 122 of 122 programs on both machines.
+  `cc_rebuild` has 118 programs, from 105. No kernel change, so no `test-smp`; `torture procs` 40 times over in
+  VirtualBox and 80 in QEMU (1 and 4 CPUs) looking for the `out of memory`: none.
+
+### Next
+
+Of the same kind: rc's here documents, `<{}` and functions in `/env`, a start-up file for rc; then `cal`, `mtime`,
+`slay`, `time` and the others in the table above; and a `make`.

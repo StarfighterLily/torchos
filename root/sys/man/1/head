@@ -1,0 +1,77 @@
+.TH HEAD 1
+.SH NAME
+head, tail \- the beginning or the end of files
+.SH SYNOPSIS
+.B head
+[
+.BI - n
+|
+.B -n
+.I n
+|
+.B -c
+.I n
+] [
+.I file ...
+]
+.PP
+.B tail
+[
+.BI - n
+|
+.BI + n
+|
+.B -n
+.RB [ + ]\c
+.I n
+|
+.B -c
+.RB [ + ]\c
+.I n
+] [
+.B -f
+] [
+.I file ...
+]
+.SH DESCRIPTION
+.I Head
+prints the first ten lines of each file, or of standard input, and
+.I tail
+the last ten. If there are several files, each has its name before it.
+.TP
+.BI - n
+.TP
+.BI -n " n"
+So many lines.
+.TP
+.BI -c " n"
+So many bytes.
+.TP
+.BI + n
+.TP
+.BI "-n +" n
+.TP
+.BI "-c +" n
+Everything from line, or byte,
+.I n
+on, the first being 1
+.RI ( tail
+only).
+.TP
+.B -f
+Then wait for more to be written to the file, and print it, until interrupted. If the file is cut short,
+it's read again from the beginning.
+.SH EXAMPLES
+.TP
+.B tail -f log
+Watch a log.
+.TP
+.B head -c 512 /dev/sdC0/data | xd
+A disk's first sector.
+.TP
+.B ps | tail +2
+Without the first line.
+.SH SEE ALSO
+.IR cat (1),
+.IR sed (1),
+.IR xd (1)

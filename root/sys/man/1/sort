@@ -1,0 +1,76 @@
+.TH SORT 1
+.SH NAME
+sort \- put lines in order
+.SH SYNOPSIS
+.B sort
+[
+.B -cfnru
+] [
+.B -t
+.I char
+] [
+.B -k
+.IR from [\fB,\fIto ]
+] [
+.B -o
+.I file
+] [
+.I file ...
+]
+.SH DESCRIPTION
+.I Sort
+prints the lines of all the files together, or of standard input, in the order of their characters' numbers in
+Unicode. Lines that compare the same stay in the order they came.
+.TP
+.B -c
+Print nothing, but check that the lines are in order: the status is
+.B out of order
+if they aren't.
+.TP
+.B -f
+Small letters are taken for capitals (ASCII's only).
+.TP
+.B -n
+Compare the numbers the lines begin with, after any blanks: a sign, digits, and a point and digits, as many as there
+are. What isn't a number is 0.
+.TP
+.B -r
+The other way round.
+.TP
+.B -u
+Of lines that compare the same, only the first.
+.TP
+.BI -k " from\fR[\fB,\fIto\fR]"
+Compare only the fields from one to the other, or to the line's end. A field is what's between blanks, and the first
+is 1;
+.IB f . c
+begins or ends at a field's
+.IR c 'th
+character. The letters
+.B fnr
+after a field are for this key alone, in place of those given for all. A second
+.B -k
+is for lines the first finds the same.
+.TP
+.BI -t " char"
+Fields are what's between two of that character
+.RB ( \et
+is a tab), and may be empty.
+.TP
+.BI -o " file"
+Write there, which may be one of the files read.
+.SH EXAMPLES
+.TP
+.B du /lib/* | sort -n -r | head -5
+The five largest.
+.TP
+.B grep '^tcp' /lib/ndb/common | sort -t '=' -k 3n
+Services by their ports: the third field, a number.
+.TP
+.B sort words | uniq -c | sort -n -r
+How often each is there, most often first.
+.SH SEE ALSO
+.IR join (1),
+.IR uniq (1)
+.SH BUGS
+Everything is in memory.

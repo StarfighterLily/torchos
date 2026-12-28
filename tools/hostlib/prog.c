@@ -30,6 +30,7 @@ static long	syswrite(int fd, const void *b, long n) { return hwrite(fd, b, n); }
 static int	sysclose(int fd) { return hclose(fd); }
 static long long	sysseek(int fd, long long o, int w) { return hseek(fd, o, w); }
 static int	sysstat(char *name, long long *size, int *dir) { struct stat s; if(stat(name, &s) < 0) return -1; *size = s.st_size; *dir = (s.st_mode & S_IFDIR) != 0; return 0; }
+static int	sysfstat(int fd, long long *size, int *dir) { struct stat s; if(fstat(fd, &s) < 0) return -1; *size = (s.st_mode & S_IFMT) == S_IFREG ? s.st_size : 0; *dir = (s.st_mode & S_IFMT) == S_IFDIR; return 0; }
 static int	sysremove(char *name) { return remove(name); }
 static int	sysflags(int mode, int make) { return (mode == 0 ? O_RDONLY : mode == 1 ? O_WRONLY : O_RDWR) | (make ? O_CREAT|O_TRUNC : 0); }
 
@@ -231,8 +232,14 @@ dirstat(char *name, Dir *d)
 int
 dirfstat(int fd, Dir *d)
 {
-	USED(fd);
+	long long size;
+	int dir;
+
 	memset(d, 0, sizeof *d);
+	if(sysfstat(fd, &size, &dir) < 0)
+		return failed();
+	d->mode = dir ? DMDIR|0777 : 0666;
+	d->length = size;
 	return 0;
 }
 
@@ -284,6 +291,14 @@ Waitmsg*
 wait(void)
 {
 	return nil;
+}
+
+int
+sleep(long ms)
+{
+	USED(ms);
+	werrstr("no sleep on the host");
+	return -1;
 }
 
 int

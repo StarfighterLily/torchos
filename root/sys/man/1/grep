@@ -1,0 +1,73 @@
+.TH GREP 1
+.SH NAME
+grep \- lines that match a pattern
+.SH SYNOPSIS
+.B grep
+[
+.B -chilnsv
+] [
+.B -e
+]
+.I pattern
+[
+.I file ...
+]
+.SH DESCRIPTION
+.I Grep
+prints the lines of the files, or of standard input, in which the
+.IR pattern ,
+a regular expression (see
+.IR regexp (6)),
+matches anywhere. With several files each line has its file's name and a colon before it.
+.TP
+.B -c
+Only how many lines there are.
+.TP
+.BI -e " pattern"
+The pattern, though it may begin with a
+.BR - .
+There may be several: a line that any of them matches will do.
+.TP
+.B -h
+No names before the lines.
+.TP
+.B -i
+A letter matches in either case (ASCII's only).
+.TP
+.B -l
+Only the names of the files that have such a line.
+.TP
+.B -n
+The line's number before each, and a colon.
+.TP
+.B -s
+Print nothing: the status is the answer.
+.TP
+.B -v
+The lines that don't match.
+.PP
+Quote the pattern, since most of what's special in one is special to
+.IR rc (1)
+too.
+.SH EXAMPLES
+.TP
+.B grep -n main /sys/src/ember/*.em
+Where it's said, with the files and the lines.
+.TP
+.B grep -l 'tcp|udp' `{walk -f /lib}
+The files below a directory that say either.
+.TP
+.B if(grep -s 'lantern' /lib/startup) echo there
+Ask a question.
+.SH DIAGNOSTICS
+The status is empty if a line was found,
+.B no matches
+if none was, and
+.B errors
+if a file couldn't be read, or the pattern is wrong. A directory isn't read.
+.SH SEE ALSO
+.IR awk (1),
+.IR ed (1),
+.IR sed (1),
+.IR walk (1),
+.IR regexp (6)

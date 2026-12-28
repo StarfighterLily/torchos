@@ -18,10 +18,9 @@ it section by section, so someone who knew that one will find their way here.
   (namespaces, the idea everything else rests on) and section 17 (a table from Linux's way of doing things to
   Torch's). Boxes marked **From Linux** point out where your habits will mislead you.
 
-**Torch is being built.** This guide describes it as it is today (milestones N0 to N13 of
+**Torch is being built.** This guide describes it as it is today (milestones N0 to N14 of
 [the roadmap](../roadmap.md), December 2026), not as the design documents say it will be. Where the design promises
-something that isn't there yet, the guide says *not yet*. Several programs a Unix user reaches for first (`grep`,
-`sed`, `sort`) don't exist yet; section 6 shows what to use instead. [The log](../log.md) says what has been
+something that isn't there yet, the guide says *not yet*. [The log](../log.md) says what has been
 built and what was learned.
 
 **The examples are real.** A line starting with `% ` is what you type (`% ` is the prompt, so don't type that); the
@@ -257,7 +256,7 @@ The ones you'll use, by what they're for:
 |-|-|
 | Looking | `ls`, `cat`, `pwd`, `wc` (count), `cmp` and `diff` (compare), `walk` (find), `du`, `df`, `test`, `read` |
 | Files | `mkdir`, `cp`, `mv`, `rm`, `chmod`, `touch`, `tar`, `gzip`, `gunzip` |
-| Text | `echo`, `awk`, `lua`, `ed` (the editor) |
+| Text | `echo`, `grep`, `sed`, `sort`, `head`, `tail` and the others of section 6, `awk`, `lua`, `ed` (the editor) |
 | Processes | `ps`, `kill`, `sleep`, `date`, `cron`, `sandbox` |
 | Names | `bind`, `unmount`, `mount`, `ns`, `ramfs`, `rofs` |
 | Disks | `inst`, `fatfs`, `mkfat`, `mkhearth`, `hearthck`, `ash`, `yesterday` |
@@ -301,6 +300,8 @@ DESCRIPTION
     Sleep waits that many seconds, which may have a fraction (sleep 0.25), to
     the millisecond. A note ends it early.
 ```
+
+Some pages are for several names (gzip(1) is for `gunzip` too), and `man` finds them by any of those.
 
 The guide refers to pages as *name(section)*: rc(1) is `/sys/man/1/rc`. They're also in the source tree, under
 [root/sys/man](../../root/sys/man).
@@ -702,9 +703,19 @@ doesn't last.
 Torch's text tools each do one thing, joined with pipes. They read the files you name, or their input if you name
 none.
 
-**Not there yet**: `grep`, `sed`, `sort`, `uniq`, `head`, `tail`, `tee`, `tr`, `cut`, `seq`, `xd` and `fmt`. They're
-planned (Torch on Flare had most of them). Until then, **awk** and **Lua**, which are there in full, do all of their
-work, and below is how.
+| | |
+|-|-|
+| `grep [-chilnsv] pattern` | Lines that match a pattern: `-v` those that don't, `-c` how many, `-i` in either case, `-n` with their numbers, `-l` only the files' names |
+| `sed [-n] 'script'` | Lines edited as they pass: `s/old/new/` replaces, `5q` stops after line 5, `/re/d` deletes; with `-n` only what `p` prints |
+| `sort [-fnru]` | Lines in order: `-n` by number, `-r` reversed, `-f` ignoring case, `-u` one of each; `-k 2` by the second field |
+| `uniq [-c]` | Repeated lines next to each other once (sort first); `-c` counts them |
+| `head [-N]`, `tail [-N]` | The first or last N lines, or 10; `tail +N` from line N on, `tail -f` waits for more |
+| `cut -f 1,3 -d :` | Some fields of each line; `-c 1-8` characters |
+| `tr a-z A-Z` | Characters changed to others; `-d` taken out |
+| `tee file` | Its input to a file, and on |
+| `seq 10` | Numbers, a line each |
+| `wc` | Lines, words and bytes counted (`-l`, `-w`, `-c` for one of them) |
+| `fmt`, `join`, `xd` | Paragraphs filled, two sorted files joined by a field, bytes in hexadecimal |
 
 <!-- transcript: guide_text -->
 ```
@@ -712,25 +723,66 @@ work, and below is how.
 % for(f in apples pears apples plums apples pears) echo $f >>fruit
 % wc fruit
       6       6      39 fruit
-% wc -l fruit
-      6 fruit
+% grep pl fruit
+apples
+apples
+plums
+apples
+% grep -v -n apple fruit
+2:pears
+4:plums
+6:pears
+% sort fruit | uniq -c | sort -n -r
+   3 apples
+   2 pears
+   1 plums
 ```
 
-`wc` counts lines, words and bytes (`-l`, `-w`, `-c` for one of them).
+`sort` brings the same lines together, `uniq -c` counts each, and a second `sort` puts the most common first. Joined
+so, small programs do what would otherwise be a program of its own.
+
+<!-- transcript: guide_text -->
+```
+% sed 's/s$//' fruit | head -2
+apple
+pear
+% grep '^udp' /lib/ndb/common | cut -d ' ' -f 1 | sort -u | tee names | wc -l
+      7
+% head -2 names | tr a-z A-Z
+UDP=BOOTPC
+UDP=BOOTPS
+% for(i in `{seq 3}) echo line $i
+line 1
+line 2
+line 3
+% echo Torch | xd
+0000000  54 6F 72 63 68 0A                                 Torch.
+0000006
+```
+
+The script and the pattern are in quotes because `$`, `*`, `(` and the rest mean something to rc too. `` `{ ... } `` puts
+a command's output into another's arguments (section 5), so this searches every file below a directory:
+
+<!-- transcript: guide_text -->
+```
+% grep -l pears `{walk -f /tmp}
+/tmp/fruit
+```
+
+> **From Linux**: these are Torch's own, and smaller than GNU's. `grep` and `sed` have one kind of regular
+> expression, `grep -E`'s: `(a|b)+` needs no backslashes, and there's no `\d` or `\w`. There's no `grep -r` (use `walk`, as
+> above), no `sed -i` (write to another file, then `mv`), and `sort -k 2` counts fields as awk does, without the
+> blanks before them. `man grep` and the others say what there is.
 
 ### awk
 
 awk reads a file a line at a time, splits each line into fields (`$1`, `$2`... and `$0` the whole line), and runs
-the program you give it on each. `/pattern/` alone prints the lines that match, which is `grep`:
+the program you give it on each. `/pattern/` alone prints the lines that match, as `grep` does:
 
 <!-- transcript: guide_text -->
 ```
 % awk '/pear/' fruit
 pears
-pears
-% awk '!/apple/' fruit
-pears
-plums
 pears
 % awk 'NR <= 2' fruit
 apples
@@ -742,13 +794,6 @@ pears
 4: plums
 5: apples
 6: pears
-% awk '{ sub(/s$/, ""); print }' fruit
-apple
-pear
-apple
-plum
-apple
-pear
 % awk '{ n[$1]++ } END { for(f in n) print n[f], f }' fruit
 2 pears
 1 plums
@@ -757,49 +802,21 @@ pear
 1024 3.14286
 ```
 
-That's `grep pear`, `grep -v apple`, `head -2`, `cat -n`, `sed 's/s$//'`, and a count of each kind of line (`sort |
-uniq -c`, but in no particular order). Torch's awk is *the one true awk*, Aho, Weinberger and Kernighan's own, with
-nothing changed; awk(1) is its manual.
+The last but one counts each kind of line, in no particular order. Torch's awk is *the one true awk*, Aho,
+Weinberger and Kernighan's own, with nothing changed; awk(1) is its manual.
 
 ### Lua
 
 Lua 5.4 is a small scripting language, there in full (`lua` alone reads a program from the keyboard; `lua -e` runs
-one given as an argument; `lua file` runs a file). It sorts, which awk can't:
+one given as an argument; `lua file` runs a file). It's for what's too long for a line of awk:
 
 <!-- transcript: guide_text -->
 ```
 % lua -e 'print(2^10, 22/7, math.pi)'
 1024.0	3.1428571428571	3.1415926535898
-% lua -e 'local t = {} for l in io.lines() do t[#t+1] = l end table.sort(t) for _, l in ipairs(t) do print(l) end' <fruit
-apples
-apples
-apples
-pears
-pears
-plums
+% lua -e 'local t = {} for l in io.lines() do t[#t+1] = l:upper() end print(#t, table.concat(t, " "))' <fruit
+6	APPLES PEARS APPLES PLUMS APPLES PEARS
 ```
-
-### Making the missing programs
-
-A function per missing program, kept in a file you read with `.` (section 5), makes Torch feel more like home:
-
-<!-- transcript: guide_text -->
-```
-% fn grep { awk '/'^$1^'/' $*(2-) }
-% fn head { awk 'NR <= 10' $* }
-% fn sort { lua -e 'local t = {} for l in io.lines() do t[#t+1] = l end table.sort(t) for _, l in ipairs(t) do print(l) end' }
-% grep pl fruit
-apples
-apples
-plums
-apples
-% sort <fruit | awk '!seen[$0]++'
-apples
-pears
-plums
-```
-
-(`awk '!seen[$0]++'` drops lines seen before: `uniq`.)
 
 ### One line at a time: read
 
@@ -816,7 +833,7 @@ three
 
 ### Regular expressions
 
-awk's patterns, and `ed`'s (section 7), are regular expressions; regexp(6) is the whole of Torch's:
+`grep`, `sed`, `ed` (section 7) and awk all search for regular expressions; regexp(6) is the whole of Torch's:
 
 | | Matches |
 |-|-|
@@ -826,7 +843,7 @@ awk's patterns, and `ed`'s (section 7), are regular expressions; regexp(6) is th
 | `x*`, `x+`, `x?` | Zero or more x's, one or more, zero or one |
 | `^`, `$` | The start of the line, the end |
 | `a\|b` | `a` or `b` |
-| `( )` | A group: `(ab)+`; in `ed`'s replacement, `\1` to `\9` are what the groups matched, `&` the whole match |
+| `( )` | A group: `(ab)+`; in `sed`'s and `ed`'s replacement, `\1` to `\9` are what the groups matched, `&` the whole match |
 | `\.` | A `.` itself: a backslash takes away any special meaning |
 
 Quote them, since they're full of characters the shell cares about.
@@ -2117,7 +2134,9 @@ shape (files, processes, a shell, pipes, small programs that do one thing); what
 | `sshfs`, NFS, `scp` | `import machine /path /n/where`, then `cp` |
 | `rsync` backups, btrfs or ZFS snapshots | Ash: `/adm/ash`, `/n/ash`, `yesterday` |
 | `find` | `walk` |
-| `grep`, `sed`, `sort`, `head`, `uniq` | `awk` and `lua` for now (section 6) |
+| `grep -r word dir` | ``grep word `{walk -f dir}`` |
+| `sed -i` | `sed ... f >t; mv t f` |
+| `hexdump`, `xxd`, `od` | `xd` |
 | `vi`, `nano` | `ed`; text in Lantern's windows can be edited in place |
 | `man ls`, `man 1 ls` | The same (`man -w ls` for the page's file) |
 | `python`, `perl` | `lua`, `awk` |
@@ -2134,7 +2153,7 @@ shape (files, processes, a shell, pipes, small programs that do one thing); what
 
 ### What it doesn't have yet
 
-`grep`, `sed`, `sort` and the other text tools (section 6); building Torch itself on Torch (a `make`); rc's here documents, `<{}` and functions given to children; a start-up file for rc; time zones (everything is UTC); keyboard layouts other than
+Building Torch itself on Torch (a `make`); rc's here documents, `<{}` and functions given to children; a start-up file for rc; time zones (everything is UTC); keyboard layouts other than
 the US one; a shell on a second serial line; machines finding each other on the network; IPv6; TLS 1.3; NVMe disks;
 Wi-Fi. [roadmap.md](../roadmap.md) and [the log](../log.md) say what's next.
 

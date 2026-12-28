@@ -90,7 +90,7 @@ C; then what native Torch adds. Each has a manual page (`man 1 name`).
 | Group | Programs |
 |-|-|
 | Files | `ls`, `cat`, `cp`, `mv`, `rm`, `mkdir`, `chmod`, `touch`, `cmp`, `diff`, `du`, `df`, `xd`, `tar`, `gzip`, `gunzip`, `walk` (find), `mtime`, `test` |
-| Text | `echo`, `read`, `wc`, `grep`, `sed`, `sort`, `uniq`, `tail`, `head`, `tee`, `seq`, `tr`, `awk` (port of the one true awk), `fmt`, `cut`, `join` |
+| Text | `echo`, `read`, `wc`, `grep`, `sed`, `sort`, `uniq`, `tail`, `head`, `tee`, `seq`, `tr`, `awk` (port of the one true awk), `fmt`, `cut`, `join`. As on Flare where it had them (`sort` is stable, `xd`'s layout); `sed` is whole (POSIX's commands, `^` and `$` at any line's ends in its pattern space); a field, for `sort` and `join`, is what's between blanks, as `awk`'s, not POSIX's with the blanks before it; `sort -n` and `seq` compute with decimal digits, exactly |
 | Editing | `ed` (as on Flare, but that its expressions are `libregexp`'s, so a group is `( )`, not `\( \)`; with lines of any length and any bytes, `l`, `W`, `wq`, several commands after `g`, a newline in `s`'s replacement, and `^C`); a mouse-driven editor in the sam/acme tradition, under Lantern (later; name open) |
 | Processes | `ps`, `kill`, `slay` (prints the kill commands, Plan 9's), `sleep`, `time`, `date`, `cal`, `cron`, `sandbox` |
 | Names | `bind`, `unmount`, `mount`, `ns`, `ramfs`, `srv`, `rofs`, `newns` |

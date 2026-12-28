@@ -1,5 +1,5 @@
-# man: manual-page lookup and formatting (man(1)): a section asked for or searched, -w, -a, a missing page,
-# name(section), and pages filled to the width with .TP's tags beside their text, examples and .TF, two pages at once.
+# man: manual-page lookup and formatting (man(1)): a section asked for or searched, -w, -a, a missing page, a name on
+# another's page, name(section), and pages filled to the width with .TP's tags beside their text, examples and .TF, two pages at once.
 cmdline: root=rom
 ---
 man 1 sleep
@@ -7,6 +7,9 @@ man sleep
 man -w ls
 man -a -w lantern
 man 1 no-such
+man -w tail gunzip unmount regexec 8 hearthck
+man -a -w unmount
+man 2 tail
 man 'ls(1)'
 man cp | cat
 man man window | cat

@@ -1,0 +1,33 @@
+.TH UNIQ 1
+.SH NAME
+uniq \- drop lines that repeat the one before
+.SH SYNOPSIS
+.B uniq
+[
+.B -c
+|
+.B -d
+|
+.B -u
+] [
+.I file
+]
+.SH DESCRIPTION
+.I Uniq
+prints the file, or standard input, with one of each run of lines that are the same. Lines that are the same but
+apart are both kept:
+.IR sort (1)
+brings them together, and its
+.B -u
+does both.
+.TP
+.B -c
+How many there were before each.
+.TP
+.B -d
+Only lines that are repeated.
+.TP
+.B -u
+Only lines that aren't.
+.SH SEE ALSO
+.IR sort (1)

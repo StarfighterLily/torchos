@@ -1,0 +1,53 @@
+.TH CUT 1
+.SH NAME
+cut \- columns of lines
+.SH SYNOPSIS
+.B cut
+.B -b
+.I list
+|
+.B -c
+.I list
+|
+.B -f
+.I list
+[
+.B -d
+.I char
+] [
+.B -s
+] [
+.I file ...
+]
+.SH DESCRIPTION
+.I Cut
+prints some of each line of the files, or of standard input. A
+.I list
+is numbers from 1 and ranges of them with commas between:
+.BR 1,3-5,8- ,
+where
+.B 8-
+goes on to the end and
+.B -3
+is from the first. They come out in the order they have in the line.
+.TP
+.B -b
+Bytes.
+.TP
+.B -c
+Characters.
+.TP
+.B -f
+Fields, which are what's between two tabs, or two of the character
+.B -d
+gives. A line with none is printed whole, or with
+.B -s
+not at all.
+.SH EXAMPLES
+.TP
+.B grep '^tcp' /lib/ndb/common | cut -d ' ' -f 1
+The services' names.
+.SH SEE ALSO
+.IR awk (1),
+whose fields are what's between any number of blanks,
+.IR join (1)

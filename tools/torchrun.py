@@ -616,14 +616,14 @@ def mkfs(path, case, build):
     opts = [os.path.join(build, "root.tar") if o == "root.tar" else o for o in opts]
     fs = path + ".hearth"
     if os.path.exists(fs):
-        os.remove(fs)
+        discard(fs)
     r = subprocess.run([hearthtool("mkhearth"), "-s", str(size), "-t", "0", "-u", "746f7263-6874-6573-7400-000000000001"] + opts + [fs],
                        capture_output=True, text=True)
     if r.returncode != 0:
         sys.exit(f"{case.name}: mkhearth: {r.stderr.strip()}")
     with open(fs, "rb") as f:
         data = f.read()
-    os.remove(fs)
+    discard(fs)
     with open(path, "r+b") as f:
         f.seek(start)
         f.write(data)
@@ -638,7 +638,7 @@ def fsck(path, start, size):
     with open(fs, "wb") as f:
         f.write(data)
     r = subprocess.run([hearthtool("hearthck"), fs], capture_output=True, text=True)
-    os.remove(fs)
+    discard(fs)
     if r.returncode != 0:
         return "hearthck: " + (r.stdout + r.stderr).strip().replace("\n", "\n    ")
     return None

@@ -67,4 +67,6 @@ and as many turns of each loop as lets the rest match. (Plan 9's finds the longe
 A loop takes a turn that matches nothing only if it takes no other.
 .SH SEE ALSO
 .IR ed (1),
+.IR grep (1),
+.IR sed (1),
 .IR regexp (2)

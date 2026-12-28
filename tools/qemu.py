@@ -136,6 +136,7 @@ class Qemu:
         self.lock = threading.Lock()
         self.proc = None
         self.serial = None
+        self.seriallog = None       # the serial line again, in a file QEMU writes (_rest)
         self.reader = None
         self.qmp = None
         self.qmpfile = None
@@ -226,9 +227,12 @@ class Qemu:
             listeners.append(s)
         ports = [s.getsockname()[1] for s in listeners]
         tag = os.path.splitext(os.path.basename(self.image))[0]
+        self.seriallog = os.path.join(self.workdir, f"{tag}-serial.txt")
         args = self.machine_args(tag) + [
             "-display", "none",
-            "-serial", f"tcp:127.0.0.1:{ports[0]},nodelay=on",
+            "-chardev", f"socket,id=com1,host=127.0.0.1,port={ports[0]},nodelay=on,"
+                        f"logfile={self.seriallog.replace(',', ',,')}",
+            "-serial", "chardev:com1",
             "-qmp", f"tcp:127.0.0.1:{ports[1]}"]
         self.errlog = os.path.join(self.workdir, f"{tag}-qemu.err")
         with open(self.errlog, "wb") as err:
@@ -260,6 +264,23 @@ class Qemu:
                 return
             with self.lock:
                 self.output += data
+
+    def _rest(self):
+        """QEMU has ended: what it sent and the reader never got. Windows resets a program's connections when it
+        ends, and a reset throws away what hasn't been read yet, which on a busy host is the end of the log."""
+        self.reader.join(10)
+        try:
+            with open(self.seriallog, "rb") as f:
+                sent = f.read()
+        except OSError:
+            return
+        if os.name == "nt":
+            sent = sent.replace(b"\r\n", b"\n")         # QEMU opened it as text: every newline gained a return
+        with self.lock:
+            if sent.startswith(self.output):
+                self.output += sent[len(self.output):]
+            else:
+                print(f"qemu.py: {self.seriallog} isn't what the serial line sent", file=sys.stderr)
 
     def command(self, execute, **arguments):
         """One monitor (QMP) command; returns its reply."""
@@ -358,7 +379,7 @@ class Qemu:
             status = self.proc.wait(timeout)
         except subprocess.TimeoutExpired:
             return None
-        self.reader.join(10)                            # to the connection's end: a busy host is slow to the last bytes
+        self._rest()
         return status
 
     def wait_for(self, needle, start, deadline):
@@ -372,7 +393,7 @@ class Qemu:
                 return at + len(needle)
             if not self.running() or time.time() > deadline:
                 if not self.running():
-                    self.reader.join(10)
+                    self._rest()
                 with self.lock:
                     at = self.output.find(needle, start)
                 return at + len(needle) if at >= 0 else -1

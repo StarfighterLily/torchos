@@ -40,6 +40,7 @@ cproc-qbe
 crashfs
 cron
 cs
+cut
 date
 df
 dial
@@ -53,8 +54,11 @@ export
 fatfs
 fault
 fcalls
+fmt
+grep
 gunzip
 gzip
+head
 heap
 hearthck
 hello
@@ -64,6 +68,7 @@ import
 init
 inst
 ipconfig
+join
 keys
 kill
 lantern
@@ -103,11 +108,16 @@ screenshot
 script
 seal
 sectest
+sed
+seq
 sleep
 snoopy
+sort
 spin
+tail
 tar
 tcptest
+tee
 test
 threads
 tile
@@ -116,12 +126,15 @@ tinderbox
 tlsclient
 torture
 touch
+tr
+uniq
 unmount
 usb/
 walk
 wc
 window
 wintest
+xd
 yesterday
 % pwd
 /

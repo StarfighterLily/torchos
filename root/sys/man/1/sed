@@ -1,0 +1,177 @@
+.TH SED 1
+.SH NAME
+sed \- edit lines as they pass
+.SH SYNOPSIS
+.B sed
+[
+.B -n
+] [
+.B -e
+.I script
+] [
+.B -f
+.I file
+] [
+.I script
+] [
+.I file ...
+]
+.SH DESCRIPTION
+.I Sed
+reads the files one after the other, or standard input, a line at a time into its
+.IR "pattern space" ,
+does the script's commands to it, and prints it. The files aren't changed.
+.TP
+.B -n
+Lines aren't printed unless a command does it.
+.TP
+.BI -e " script"
+.TP
+.BI -f " file"
+A script, or a file with one. There may be several, each going on from the last on a new line; with none, the
+first argument is the script.
+.PP
+A command is a letter, after the addresses of the lines it's for: none is every line, one is the lines that match it,
+and two with a comma between are from a line that matches the first to the next that matches the second, over and
+over. A
+.B !
+after them means all other lines. An address is
+.TP
+.I n
+a line's number, counted through all the files;
+.TP
+.B $
+the last line;
+.TP
+.BI / re /
+lines in which the expression (see
+.IR regexp (6))
+matches;
+.BI \e c re c
+is the same with any character for the slash. An empty one is the last that was used.
+.PP
+In an expression
+.B \en
+and
+.B \et
+are a newline and a tab. Commands are separated by newlines or semicolons, and
+.B #
+starts a comment.
+.SS Commands
+.TP
+.BI s/ re / new / flags
+Put
+.I new
+for the first match. In
+.IR new ,
+.B &
+is what matched and
+.BR \e1 " to " \e9
+what its ( ) did,
+.B \en
+and
+.B \et
+are as above, and another character after a
+.B \e
+is itself. Any character will do for the slashes. The flags:
+.B g
+for every match, a number
+.I n
+for the nth (or with
+.B g
+from there on),
+.B p
+to print the line if anything was changed, and last
+.BI w " file"
+to write it there.
+.TP
+.BI y/ abc / xyz /
+Each of the first characters becomes the one in its place in the second.
+.TP
+.BR d ", " p ", " =
+Delete the line and go on to the next; print it; print its number.
+.TP
+.BI a " text"
+.TP
+.BI i " text"
+.TP
+.BI c " text"
+Print the text, which is the rest of the line, after this line, before it, or in its place (for two addresses, in
+place of them all). A
+.B \e
+at a line's end goes on to the next, and one before a character keeps it. The text may start on the line after an
+.BR a\e .
+.TP
+.B q
+Print the line and stop.
+.TP
+.B l
+Print it with what can't be seen shown, as
+.IR ed (1)'s
+.B l
+does.
+.TP
+.BI r " file"
+.TP
+.BI w " file"
+Print the file after this line; write the line to the file, which is made when
+.I sed
+starts.
+.TP
+.BR { " ... " }
+These commands for those lines.
+.TP
+.BI : label
+.TP
+.BI b " label"
+.TP
+.BI t " label"
+A place in the script; go to it, or with no label to the script's end; the same, if an
+.B s
+has changed something since the line was read or the last
+.BR t .
+.TP
+.BR n ", " N
+Print the line and read the next in its place; add the next to it, with a newline between. If there is none, print
+the line and stop.
+.TP
+.BR D ", " P
+Delete up to the first newline, and start the script again on what's left; print up to there.
+.TP
+.BR h ", " H ", " g ", " G ", " x
+There's a second place to keep a line, the
+.IR "hold space" :
+copy to it, or add to it after a newline; copy or add from it; exchange the two.
+.SH EXAMPLES
+.TP
+.B sed 10q file
+The first ten lines.
+.TP
+.B sed 's/[a-z]+/<&>/g'
+Brackets round every word.
+.TP
+.B sed -n '/^BEGIN/,/^END/p'
+Only the lines between two.
+.TP
+.B sed '/^$/d'
+No empty lines.
+.TP
+.B sed '$!N; s/\en/ /'
+Lines joined in pairs.
+.SH DIAGNOSTICS
+A file that can't be read is named and the rest are done, with the status
+.BR errors ;
+a mistake in the script is
+.BR script .
+.SH SEE ALSO
+.IR awk (1),
+.IR ed (1),
+.IR grep (1),
+.IR regexp (6)
+.SH BUGS
+.B ^
+and
+.B $
+match at each line's ends in a pattern space that has several.
+.PP
+The last line is printed with a newline, though it had none.

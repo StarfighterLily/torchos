@@ -1,0 +1,37 @@
+.TH SEQ 1
+.SH NAME
+seq \- numbers in order
+.SH SYNOPSIS
+.B seq
+[
+.B -w
+] [
+.I first
+[
+.I step
+] ]
+.I last
+.SH DESCRIPTION
+.I Seq
+prints the numbers from
+.I first
+(1) to
+.I last
+by
+.I step
+(1), a line each. They may be negative and have fractions, which are exact: as many places are printed as
+.I first
+or
+.I step
+has. There may be 18 digits in all.
+.TP
+.B -w
+Make them all as wide, with zeros in front.
+.SH EXAMPLES
+.TP
+.B for(i in `{seq 10}) echo $i
+Do something ten times.
+.TP
+.B seq 0 .25 1
+.TP
+.B seq 10 -1 1

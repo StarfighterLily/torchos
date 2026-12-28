@@ -129,7 +129,7 @@ fill(Biobuf *bp)
 	}
 	n = read(bp->fd, bp->e, bp->b + sizeof bp->b - bp->e);
 	if(n <= 0){
-		bp->eof = 1;
+		bp->eof = n < 0 ? -1 : 1;
 		return n;
 	}
 	bp->e += n;

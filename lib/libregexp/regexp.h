@@ -19,6 +19,7 @@ typedef struct Reprog Reprog;
 Reprog*	regcomp(const char*);		/* nil if it's bad, the error string saying why */
 Reprog*	regcomplit(const char*);	/* every character means itself */
 Reprog*	regcompnl(const char*);		/* . and [^ ] match a newline too */
+Reprog*	regcompi(const char*);		/* A matches a, and a A: ASCII's letters */
 
 /*
  * Whether the program matches anywhere in the string: 1, 0, or -1 if

@@ -12,5 +12,5 @@ differs: lib/libm.a
   differs: obj/lib/m/math/jn.o
   differs: obj/lib/m/math/jnf.o
   differs: obj/lib/m/math/tgamma.o
-14 libraries, 105 programs and the kernel compared with the host build
+14 libraries, 118 programs and the kernel compared with the host build
 % exit

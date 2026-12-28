@@ -25,10 +25,10 @@ mingw32-make test ARCH=arm64        # the same cases on QEMU's virt (UEFI only);
                                     # arch: x86_64 or arm64 in a case's header keeps it to one
 mingw32-make test-vbox              # the same cases in VirtualBox, BIOS and EFI, 2 at a time: before a milestone is done
 mingw32-make vbox                   # boot in VirtualBox, BIOS and EFI (tools/vbox.py)
-mingw32-make hosttest               # Hearth's shared code, libfat, libregexp, libflate, libip, libsec, ed, diff, as, ld and ec on the host, ASan+UBSan (SEEDS=n, 8 by default; minutes)
+mingw32-make hosttest               # Hearth's shared code, libfat, libregexp, libflate, libip, libsec, ed, diff, the text tools, as, ld and ec on the host, ASan+UBSan (SEEDS=n, 8 by default; minutes)
 python tools/hosttest.py --dir build/hearth --root build/x86_64/root.tar --only ec      ec on Torch's Ember programs, both machines, and on tests/host/ec's wrong ones (seconds)
 python tools/hosttest.py --dir build/hearth --root build/x86_64/root.tar --only fat     libfat's alone (a minute);
-                                    or hearth, net, sec, regexp, flate, gfx, prog (ed and diff), as (against clang)
+                                    or hearth, net, sec, regexp, flate, gfx, prog (ed, diff, and grep, sed, sort and the rest: textcheck.py), as (against clang)
 python tools/fatck.py image [--at BYTES] [--list]   check a FAT file system in an image
 python tools/crashtest.py           # Hearth in Torch: QEMU killed mid-write, booted again, checked (200 runs, ~30 min)
 python tools/crashtest.py --runs 1 --seed N --keep   # one run again: disk and logs left in build/x86_64/crash/

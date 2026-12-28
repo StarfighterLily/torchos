@@ -67,8 +67,8 @@ DESCRIPTION
 rc: /lib/hello: file system read-only
 % echo hi >/tmp/hello; cat /tmp/hello
 hi
-% whatis grep
-grep: not found
+% whatis nosuch
+nosuch: not found
 % hello one two
 hello, world
 argv[0] hello

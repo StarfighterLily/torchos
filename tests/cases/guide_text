@@ -1,25 +1,26 @@
-# guide_text: the user's guide's text tools (docs/userguide/users guide.md, section 6): wc, read, awk doing what
-# grep, sed, head and uniq -c would, Lua sorting, and rc functions standing in for the missing programs. The guide
-# quotes this transcript; tools/guidecheck.py checks that it still does.
+# guide_text: the user's guide's text tools (docs/userguide/users guide.md, section 6): wc, grep, sort, uniq, head,
+# sed, cut, tr, tee, seq, xd, awk, Lua and read. The guide quotes this transcript; tools/guidecheck.py checks that it
+# still does.
 cmdline: root=rom nonet
 ---
 cd /tmp
 for(f in apples pears apples plums apples pears) echo $f >>fruit
 wc fruit
-wc -l fruit
+grep pl fruit
+grep -v -n apple fruit
+sort fruit | uniq -c | sort -n -r
+sed 's/s$//' fruit | head -2
+grep '^udp' /lib/ndb/common | cut -d ' ' -f 1 | sort -u | tee names | wc -l
+head -2 names | tr a-z A-Z
+for(i in `{seq 3}) echo line $i
+echo Torch | xd
+grep -l pears `{walk -f /tmp}
 awk '/pear/' fruit
-awk '!/apple/' fruit
 awk 'NR <= 2' fruit
 awk '{ print NR ": " $0 }' fruit
-awk '{ sub(/s$/, ""); print }' fruit
 awk '{ n[$1]++ } END { for(f in n) print n[f], f }' fruit
 awk 'BEGIN { print 2^10, 22/7 }'
 lua -e 'print(2^10, 22/7, math.pi)'
-lua -e 'local t = {} for l in io.lines() do t[#t+1] = l end table.sort(t) for _, l in ipairs(t) do print(l) end' <fruit
-fn grep { awk '/'^$1^'/' $*(2-) }
-fn head { awk 'NR <= 10' $* }
-fn sort { lua -e 'local t = {} for l in io.lines() do t[#t+1] = l end table.sort(t) for _, l in ipairs(t) do print(l) end' }
-grep pl fruit
-sort <fruit | awk '!seen[$0]++'
+lua -e 'local t = {} for l in io.lines() do t[#t+1] = l:upper() end print(#t, table.concat(t, " "))' <fruit
 { echo one; echo two; echo three } | { read; echo and then; cat }
 exit

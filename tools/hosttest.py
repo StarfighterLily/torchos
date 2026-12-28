@@ -11,8 +11,8 @@ Then fattest (the same sanitizers) for the seeds: what each left is checked
 by fatck.py, against what its model holds, and what it left part way
 through its writes, as a machine stopped there would (fatck.py --crash).
 Then libregexp against Python's re (regexpgen.py makes the cases) and
-libflate against zlib, its size against classic zlib's (flatecheck.py, zsize), and ed and diff against what
-they should do (progcheck.py), as against clang's assembler, byte for byte
+libflate against zlib, its size against classic zlib's (flatecheck.py, zsize), and ed, diff and the text tools against what
+they should do (progcheck.py, textcheck.py), as against clang's assembler, byte for byte
 (ascheck.py), and ld against lld, byte for byte, on every program each
 built machine links (ldcheck.py); then the userland and the kernel compiled by cproc's passes, for
 each built machine, assembled, archived and linked by Torch's as, ar and ld, to be what LLVM's

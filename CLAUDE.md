@@ -21,7 +21,7 @@ mingw32-make budget             line counts against docs/design.md §6
 mingw32-make guide              the user's guide's sessions against their transcripts (test and test-all end with it)
 mingw32-make test-vbox          the same cases in VirtualBox, BIOS and EFI (ONLY= too): before a milestone is done
 mingw32-make vbox               boot in VirtualBox (BIOS, EFI): serial logs and screens in build/vbox
-mingw32-make hosttest           TCP's engine, Hearth's shared code, libfat, libregexp, libflate, libgfx, libip, libsec, USB's descriptors, ed, diff, as, ld, ar, nm and ec on the host, ASan+UBSan, then the userland by cproc (ccbuild --check; minutes)
+mingw32-make hosttest           TCP's engine, Hearth's shared code, libfat, libregexp, libflate, libgfx, libip, libsec, USB's descriptors, ed, diff, the text tools, as, ld, ar, nm and ec on the host, ASan+UBSan, then the userland by cproc (ccbuild --check; minutes)
 python tools/ascheck.py --as build/hearth/as.exe --qbe build/hearth/qbe.exe     as against clang's assembler, byte for byte, both machines (--machine arm64, --keep DIR; 7 minutes)
 python tools/ldcheck.py --ld build/hearth/ld.exe     ld against ld.lld, byte for byte: every program the build links, both machines built (--only NAME|cases, --keep DIR, --ar build/hearth/ar.exe: ar against llvm-ar too; hosttest runs it)
 mingw32-make build/x86_64/ccshare/cc/stamp      N14's proof, the host's half: the userland by cproc's passes (tools/ccbuild.py), and the rc build Torch runs in cc_rebuild (--check build/hearth: Torch's as, ar and ld on the host to make what LLVM's do; --keep: the assembly)
@@ -69,7 +69,7 @@ Ash (`cmd/ash/`, ash(8)) keeps snapshots: `ash -a FILE format`, `ash -a FILE sna
 tree's own path), `ash -a FILE prune -k 'daily 30, weekly 52'` (`-x N` stops where a crash would), `ash snap -r MACHINE` (a
 paired machine's arena: `seal` runs `ash store`), and `yesterday`; cases step the clock with `echo SECONDS >/dev/time`
 (`ash_month`). `cron` (`/lib/cron`, `/adm/cron`, UTC) is started by `/lib/startup` in every boot: a case that runs its
-own kills it first (`cron_run`). Torch has no `grep`, `sort` or `seq`: cases count with `wc`, loop in rc, or use `awk`.
+own kills it first (`cron_run`). The text tools (`grep sed sort uniq head tail tee tr cut seq xd fmt join`, `cmd/NAME.c`; `grep` and `sed` on libregexp) are checked on the host against Python's models (`tools/textcheck.py`, hosttest's `prog`) and on Torch by `text_tools`.
 `play /lib/sound/bell.wav` plays through `#A` (`kernel/drivers/hda.c`, `virtio-sound.c`, `ac97.c` (x86 only); a case says `audio: hda`,
 `ac97` or `virtio`, and `sound:` to have QEMU record it and compare it sample for sample).
 `lantern &` at rc starts the window system (`cmd/lantern/`): the shell on the serial line goes on, and drives it through `/n/lantern`
@@ -94,7 +94,7 @@ kernel/include/  u.h (types) lib.h (print, mem*, str*) port.h (portable data and
 lib/libc/        the C library for programs; cmd/ a program per file, built into root.tar's /bin
 lib/ape/         POSIX for ports (include/ its headers; sys9.h how its code reaches libc's own calls); lib/libm/ musl's math's glue
 tools/           host tools in Python: mkimage (torch.img) mkdisk (disk.img) mkpart (GPT, MBR) mkiso mkxorriso mkroot mklimine (Limine's files for /lib/limine) mkawk (awk's parser, by byacc) mkar mkfont mksyms qemu torchrun budget guidecheck (the user's guide against its transcripts)
-                 hosttest (fatck regexpgen flatecheck gfxcheck progcheck) mksubfont netpeer u9srv netlog; in C tools/hearth/ (mkhearth, hearthck, the host's hearthsys.h: Hearth's code is shared) and
+                 hosttest (fatck regexpgen flatecheck gfxcheck progcheck textcheck) mksubfont netpeer u9srv netlog; in C tools/hearth/ (mkhearth, hearthck, the host's hearthsys.h: Hearth's code is shared) and
                  tools/hostlib/ (u.h, libc.h: Torch's libraries built for the host's tests; prog.h: its programs)
 tests/cases/     transcript tests; tests/expected/ their recorded output; tests/host/ tests built for the host
 root/            files that go into root.tar as they are

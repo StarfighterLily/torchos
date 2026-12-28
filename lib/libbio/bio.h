@@ -17,7 +17,7 @@ struct Biobuf {
 	int	fd;
 	int	mode;		/* OREAD or OWRITE */
 	int	flag;		/* opened by Bopen, so Bterm closes it and frees the Biobuf */
-	int	eof;		/* reading: the file has ended */
+	int	eof;		/* reading: the file has ended; -1 if by an error (%r) */
 	int	runesize;	/* of the last Bgetrune, for Bungetrune */
 	int	rdline;		/* the length of the last line Brdline looked at */
 	uchar	*lo;		/* reading: how far back Bungetc may go */

@@ -1,0 +1,20 @@
+.TH TEE 1
+.SH NAME
+tee \- copy what passes to files
+.SH SYNOPSIS
+.B tee
+[
+.B -a
+] [
+.I file ...
+]
+.SH DESCRIPTION
+.I Tee
+copies standard input to standard output and to each file, which is made or written over; with
+.BR -a ,
+added to at its end. If a file can't be written it's named, the others go on, and the status is
+.BR errors .
+.SH EXAMPLES
+.TP
+.B make | tee log | grep error
+See the errors, keep it all.

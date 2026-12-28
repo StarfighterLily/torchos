@@ -15,6 +15,6 @@ ls /sys/man
 man 1 sleep
 echo hi >/lib/hello
 echo hi >/tmp/hello; cat /tmp/hello
-whatis grep
+whatis nosuch
 hello one two
 exit

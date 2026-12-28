@@ -4,14 +4,38 @@ Torch: light it and see.
 % for(f in apples pears apples plums apples pears) echo $f >>fruit
 % wc fruit
       6       6      39 fruit
-% wc -l fruit
-      6 fruit
+% grep pl fruit
+apples
+apples
+plums
+apples
+% grep -v -n apple fruit
+2:pears
+4:plums
+6:pears
+% sort fruit | uniq -c | sort -n -r
+   3 apples
+   2 pears
+   1 plums
+% sed 's/s$//' fruit | head -2
+apple
+pear
+% grep '^udp' /lib/ndb/common | cut -d ' ' -f 1 | sort -u | tee names | wc -l
+      7
+% head -2 names | tr a-z A-Z
+UDP=BOOTPC
+UDP=BOOTPS
+% for(i in `{seq 3}) echo line $i
+line 1
+line 2
+line 3
+% echo Torch | xd
+0000000  54 6F 72 63 68 0A                                 Torch.
+0000006
+% grep -l pears `{walk -f /tmp}
+/tmp/fruit
 % awk '/pear/' fruit
 pears
-pears
-% awk '!/apple/' fruit
-pears
-plums
 pears
 % awk 'NR <= 2' fruit
 apples
@@ -23,13 +47,6 @@ pears
 4: plums
 5: apples
 6: pears
-% awk '{ sub(/s$/, ""); print }' fruit
-apple
-pear
-apple
-plum
-apple
-pear
 % awk '{ n[$1]++ } END { for(f in n) print n[f], f }' fruit
 2 pears
 1 plums
@@ -38,25 +55,8 @@ pear
 1024 3.14286
 % lua -e 'print(2^10, 22/7, math.pi)'
 1024.0	3.1428571428571	3.1415926535898
-% lua -e 'local t = {} for l in io.lines() do t[#t+1] = l end table.sort(t) for _, l in ipairs(t) do print(l) end' <fruit
-apples
-apples
-apples
-pears
-pears
-plums
-% fn grep { awk '/'^$1^'/' $*(2-) }
-% fn head { awk 'NR <= 10' $* }
-% fn sort { lua -e 'local t = {} for l in io.lines() do t[#t+1] = l end table.sort(t) for _, l in ipairs(t) do print(l) end' }
-% grep pl fruit
-apples
-apples
-plums
-apples
-% sort <fruit | awk '!seen[$0]++'
-apples
-pears
-plums
+% lua -e 'local t = {} for l in io.lines() do t[#t+1] = l:upper() end print(#t, table.concat(t, " "))' <fruit
+6	APPLES PEARS APPLES PLUMS APPLES PEARS
 % { echo one; echo two; echo three } | { read; echo and then; cat }
 one
 and then

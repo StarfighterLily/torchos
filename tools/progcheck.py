@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""progcheck.py: diff and ed, built for the host with the sanitizers (tools/hostlib/prog.h), for tools/hosttest.py.
+"""progcheck.py: diff, ed and the text tools, built for the host with the sanitizers (tools/hostlib/prog.h), for tools/hosttest.py.
 
 What diff says is applied here, and must make the one file from the other:
 its usual output, -u's, and -e's by way of ed; and on small files it must
 be as short as can be. ed is typed at random, and what it prints must be
-what a model of it here, written from its manual page, prints.
+what a model of it here, written from its manual page, prints. grep, sed,
+sort and the rest are textcheck.py's, the same way.
 """
 import concurrent.futures
 import os
@@ -12,6 +13,8 @@ import random
 import re
 import subprocess
 import sys
+
+import textcheck
 
 DIFFS = 120
 EDS = 300
@@ -590,7 +593,7 @@ def check(d, env, seed=1):
     """What's wrong: [] if nothing; and a line to say."""
     p = Prog(d, env)
     rnd = random.Random(seed)
-    line = checked(p, seed) + "; " + checkdiff(p, rnd)
+    line = checked(p, seed) + "; " + checkdiff(p, rnd) + "; " + textcheck.check(p, rnd)
     return p.bad, line
 
 

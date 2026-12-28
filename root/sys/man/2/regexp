@@ -1,6 +1,6 @@
 .TH REGEXP 2
 .SH NAME
-regcomp, regcomplit, regcompnl, regexec, regsub \- regular expressions
+regcomp, regcompi, regcomplit, regcompnl, regexec, regsub \- regular expressions
 .SH SYNOPSIS
 .EX
 #include <u.h>
@@ -8,6 +8,7 @@ regcomp, regcomplit, regcompnl, regexec, regsub \- regular expressions
 #include <regexp.h>
 
 Reprog* regcomp(char *exp)
+Reprog* regcompi(char *exp)
 Reprog* regcomplit(char *exp)
 Reprog* regcompnl(char *exp)
 int     regexec(Reprog *prog, char *string, Resub *match, int msize)
@@ -19,6 +20,8 @@ compiles a regular expression (see
 .IR regexp (6))
 into a program in one block of memory, which the caller frees, or returns nil,
 with the error string saying what's wrong with the expression. In
+.IR regcompi 's
+the letters of ASCII match in either case; in
 .IR regcomplit 's
 every character means itself; in
 .IR regcompnl 's

@@ -26,6 +26,7 @@ struct Comp {
 	int	nsub;
 	int	depth;
 	int	nl;
+	int	fold;		/* A and a are the same */
 	char	*err;		/* the first thing wrong */
 };
 
@@ -86,7 +87,7 @@ emit(Comp *c, int op, int arg, int n)
 }
 
 static void
-addrange(Comp *c, Rune lo, Rune hi)
+putrange(Comp *c, Rune lo, Rune hi)
 {
 	Range *p;
 	int a;
@@ -102,6 +103,39 @@ addrange(Comp *c, Rune lo, Rune hi)
 	}
 	c->range[c->nrange].lo = lo;
 	c->range[c->nrange++].hi = hi;
+}
+
+/* a range, and when folding what of the other case is in it: ASCII's letters only */
+static void
+addrange(Comp *c, Rune lo, Rune hi)
+{
+	Rune a, b;
+
+	putrange(c, lo, hi);
+	if(!c->fold)
+		return;
+	a = lo > 'A' ? lo : 'A';
+	b = hi < 'Z' ? hi : 'Z';
+	if(a <= b)
+		putrange(c, a + 'a' - 'A', b + 'a' - 'A');
+	a = lo > 'a' ? lo : 'a';
+	b = hi < 'z' ? hi : 'z';
+	if(a <= b)
+		putrange(c, a + 'A' - 'a', b + 'A' - 'a');
+}
+
+/* a character that means itself */
+static void
+literal(Comp *c, Rune r)
+{
+	int start;
+
+	if(c->fold && ((r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z'))){
+		start = c->nrange;
+		addrange(c, r, r);
+		emit(c, Rclass, start, c->nrange - start);
+	}else
+		emit(c, Rrune, r, 0);
 }
 
 /* a character of a class, \ taken off */
@@ -205,7 +239,7 @@ atom(Comp *c)
 		}
 		break;
 	}
-	emit(c, Rrune, r, 0);
+	literal(c, r);
 }
 
 /*
@@ -267,7 +301,7 @@ alt(Comp *c)
 }
 
 static Reprog*
-compile(const char *s, int lit, int nl)
+compile(const char *s, int lit, int nl, int fold)
 {
 	Comp c;
 	Reprog *p;
@@ -276,6 +310,7 @@ compile(const char *s, int lit, int nl)
 	memset(&c, 0, sizeof c);
 	c.p = s;
 	c.nl = nl;
+	c.fold = fold;
 	c.nsub = 1;
 	emit(&c, Rsave, 0, 0);
 	if(lit)
@@ -314,17 +349,23 @@ compile(const char *s, int lit, int nl)
 Reprog*
 regcomp(const char *s)
 {
-	return compile(s, 0, 0);
+	return compile(s, 0, 0, 0);
 }
 
 Reprog*
 regcomplit(const char *s)
 {
-	return compile(s, 1, 0);
+	return compile(s, 1, 0, 0);
 }
 
 Reprog*
 regcompnl(const char *s)
 {
-	return compile(s, 0, 1);
+	return compile(s, 0, 1, 0);
+}
+
+Reprog*
+regcompi(const char *s)
+{
+	return compile(s, 0, 0, 1);
 }

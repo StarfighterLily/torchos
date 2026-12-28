@@ -1,0 +1,32 @@
+.TH FMT 1
+.SH NAME
+fmt \- fill paragraphs
+.SH SYNOPSIS
+.B fmt
+[
+.B -j
+] [
+.B -w
+.I width
+] [
+.I file ...
+]
+.SH DESCRIPTION
+.I Fmt
+prints the files, or standard input, with their lines joined and broken anew to be as long as they can be in 70
+columns. A paragraph is lines one after another that are indented the same, and keeps its indent; blank lines stay.
+A word longer than a line has one to itself.
+.TP
+.B -j
+Don't join lines, only break long ones.
+.TP
+.BI -w " width"
+So many columns.
+.PP
+In
+.IR ed (1),
+write the lines to a file, run it through
+.IR fmt ,
+and read it back.
+.SH SEE ALSO
+.IR ed (1)

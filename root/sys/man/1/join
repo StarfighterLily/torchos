@@ -1,0 +1,51 @@
+.TH JOIN 1
+.SH NAME
+join \- lines of two files that have a field in common
+.SH SYNOPSIS
+.B join
+[
+.B -a
+.I n
+] [
+.B -v
+.I n
+] [
+.B -1
+.I field
+] [
+.B -2
+.I field
+] [
+.B -t
+.I char
+]
+.I file1 file2
+.SH DESCRIPTION
+.I Join
+prints a line for each pair of lines, one from each file, whose first fields are the same: that field, then the
+others of the first's line, then of the second's. Both files must be in order of the field, as
+.IR sort (1)
+leaves them; it stops if they aren't. A file called
+.B -
+is standard input.
+.TP
+.BI -a " n"
+Print the lines of file
+.I n
+(1 or 2) that pair with none as well.
+.TP
+.BI -v " n"
+Print only those.
+.TP
+.BI -1 " field"
+.TP
+.BI -2 " field"
+Join by this field of the first file, or of the second.
+.TP
+.BI -t " char"
+Fields are what's between two of that character
+.RB ( \et
+is a tab), rather than between blanks.
+.SH SEE ALSO
+.IR cut (1),
+.IR sort (1)

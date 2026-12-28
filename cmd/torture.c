@@ -145,19 +145,26 @@ await_state(int pid, char *state)
 	return s;
 }
 
+/*
+ * how many processes there are, by /proc's records, each its size (two
+ * bytes, 9P's) and then itself. Not by dirread: the heap it needs for a
+ * few hundred would be committed again by every child made after.
+ */
 static int
 nprocs(void)
 {
-	Dir *d;
-	long n;
-	int fd;
+	static uchar d[8192];
+	long k, i;
+	int fd, n;
 
 	if((fd = open("/proc", OREAD)) < 0)
 		return -1;
-	n = dirread(fd, &d);
+	n = 0;
+	while((k = read(fd, d, sizeof d)) > 0)
+		for(i = 0; i + 2 <= k; i += 2 + (d[i] | d[i+1] << 8))
+			n++;
 	close(fd);
-	free(d);
-	return n;
+	return k < 0 ? -1 : n;
 }
 
 /* wait (5 s at most) for there to be n processes; how many there are */

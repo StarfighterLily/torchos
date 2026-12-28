@@ -13,7 +13,12 @@ formats manual pages from
 .BR /sys/man
 for the terminal. With a section, for example
 .BR "man 1 ls" ,
-it opens only that section. With no section it searches sections 1, 2, 3, 4, 6 and 8, in that order. A
+it opens only that section. With no section it searches sections 1, 2, 3, 4, 6 and 8, in that order. If no page is called that, a page whose NAME line has it is
+shown:
+.B man tail
+is
+.IR head (1),
+which is for both. A
 .I name
 with a
 .B /

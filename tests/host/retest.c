@@ -5,7 +5,7 @@
  * tab, where the first match is: "-1" for none, "bad" for a pattern that
  * must not compile, or its start and end and each group's (-1 -1 for one
  * that took no part; "?" to leave the group out). The flags are letters:
- * l for regcomplit, n for regcompnl, e to end the subject with ep rather
+ * l for regcomplit, n for regcompnl, i for regcompi, e to end the subject with ep rather
  * than a 0, and aN to search from byte N; - for none. \n, \t, \0 and \\
  * in the subject and the pattern are those bytes (\\ in a pattern is two).
  */
@@ -52,7 +52,8 @@ test(char *flags, char *pat, char *subj, char *want)
 	long v[2];
 
 	cases++;
-	p = strchr(flags, 'l') ? regcomplit(pat) : strchr(flags, 'n') ? regcompnl(pat) : regcomp(pat);
+	p = strchr(flags, 'l') ? regcomplit(pat) : strchr(flags, 'n') ? regcompnl(pat) :
+		strchr(flags, 'i') ? regcompi(pat) : regcomp(pat);
 	if(p == nil){
 		if(strcmp(want, "bad") != 0)
 			complain(pat, subj, want, "no program");
