@@ -29,6 +29,7 @@ bind '#c' /dev
 bind -a '#m' /dev
 bind '#p' /proc
 bind -c '#e' /env
+bind '#d' /fd
 bind -c '#s' /srv
 mount -c '#s/tmp' /tmp
 .EE

@@ -163,6 +163,7 @@ arm64/
 bin/
 dev/
 env/
+fd/
 home/
 lib/
 mnt/
@@ -208,7 +209,7 @@ usbether
 /
 ```
 
-`cd` alone goes to `$home` if it's set, and otherwise to `/`; nothing sets `$home` yet.
+`cd` alone goes to `$home`, which is `/home`.
 
 ### What's where
 
@@ -217,12 +218,13 @@ usbether
 | `/bin` | The programs. Typing `ls` runs `/bin/ls` |
 | `/lib` | The system's files: `startup` (run at boot), `namespace` (section 9), `cron` (section 11), `motd` (the welcome), fonts, sounds, the network's tables (`ndb`), TLS's roots |
 | `/adm` | **Your** settings, on an installed system: `ash` and `cron` (section 11), `keys` (section 15), `lantern` (section 12) |
-| `/home` | Your files, on an installed system. Empty to begin with |
+| `/home` | Your files, on an installed system. Empty to begin with. `$home` in the shell |
 | `/tmp` | Scratch space, kept in memory, gone when the machine stops |
 | `/dev` | Devices as files: the console, the screen, the mouse, the disks, sound (section 13) |
 | `/proc` | A directory for each running process (section 8) |
 | `/net` | The network, as files (section 14) |
-| `/env` | The shell's variables, a file each (section 5) |
+| `/env` | The shell's variables and functions, a file each (section 5) |
+| `/fd` | The files a program has open, by number (section 5) |
 | `/srv` | Connections to file servers, posted for others to use (section 10) |
 | `/n` | Places to attach things: `/n/boot` (the boot partition), `/n/ash` (snapshots), `/n/lantern` (windows) |
 | `/mnt` | Used by `carry` (section 15) |
@@ -595,6 +597,45 @@ pattern that matches nothing is left as it is, and a quoted one is never a patte
 2 files: common local
 ```
 
+### Commands where files go: `<{...}`
+
+Some programs want the names of files, not their contents on a pipe. `<{commands}` stands for the name of a file that
+has what the commands print, so two outputs can be compared without keeping either:
+
+<!-- transcript: guide_rc -->
+```
+% diff <{echo tea; echo milk} <{echo tea; echo lemon}
+2c2
+< milk
+---
+> lemon
+% ls /lib | tee >{wc -l >count} | head -1; cat count
+cron
+     14
+```
+
+`>{commands}` is the other way round, a file to write that the commands read. The file is a pipe the shell holds open
+(its name is `/fd/64` or the like: `/fd` has the files a process has open), good until the command ends.
+
+### Text in the middle of commands: `<<`
+
+`<<` and a word, a *here document*, gives a command the lines that follow as its input, up to a line that is that
+word alone:
+
+<!-- transcript: guide_rc -->
+```
+% who=reader
+% cat <<end
+  Dear $who,
+  It costs $$5.
+  end
+Dear reader,
+It costs $5.
+```
+
+Variables in the lines are filled in, and `$$` is a `$`; quote the word (`<<'end'`) and nothing is. A `^` ends a
+variable's name where a letter follows: `$who^s`.
+
 ### Conditions and loops
 
 A condition is a command, true if its status is empty.
@@ -641,13 +682,19 @@ There are no `true` and `false` programs: `test` and `~` are what conditions are
 % greet world and others
 hello, world, and 3 in all
 % whatis greet
-fn greet
+fn greet {
+	echo hello, $1^, and $#* in all
+}
+% rc -c 'greet a script'
+hello, a, and 2 in all
 % fn greet
 % greet
 greet: file does not exist
 ```
 
-`$1`, `$2`... are the arguments, and `$*` all of them; `fn name` alone forgets a function. A **script** is a file of
+`$1`, `$2`... are the arguments, and `$*` all of them; `fn name` alone forgets a function, and `whatis` shows it.
+Like variables, functions are given to the shells and scripts this one runs, through `/env`; so one with the name
+of a program is what those scripts get too. A **script** is a file of
 commands; run it with `rc file`, or start it with a `#!/bin/rc` line and make it executable:
 
 <!-- transcript: guide_rc -->
@@ -660,10 +707,25 @@ my arguments: one two
 hi from ./hi
 ```
 
-**Functions belong to the shell that defined them**: programs and scripts it runs don't see them (not yet), and
-there's no start-up file, so they're gone when the shell ends. Keep the ones you like in a file and read it into
-the shell with `.`: `. /home/lib/fns`. `.` runs a file's commands in this shell, where `rc file` runs them in a new
-one.
+`. file` runs a file's commands in this shell, where `rc file` runs them in a new one.
+
+### Your start-up file
+
+What you define at the prompt is gone when that shell ends. To have it always, put it in **`/home/lib/profile`**
+(on an installed system), which every shell you type at runs as it starts, the console's and each window's:
+
+<!-- transcript: os_profile -->
+```
+% mkdir /home/lib
+% cat >lib/profile <<'E'
+  fn ll { ls -p $* }
+  greeting='good day'
+...
+```
+
+A mistake in it is reported and the rest of the file is skipped, but you still get your prompt. An `exit` in it does
+end the shell, and the console's shell ending stops the machine; if you've done that, start with the live system
+(section 1) and mend the file from there. Scripts don't run it, but have what it set.
 
 ### A shell of its own: `@{ }`
 
@@ -690,9 +752,11 @@ doesn't last.
 | `export x`, `env` | Every variable is given to programs (through `/env`); `ls /env` |
 | `arr=(a b); ${arr[1]}; ${#arr[@]}` | `arr=(a b); $arr(2); $#arr`: every variable is a list, counted from 1 |
 | `${x}.c` | `$x.c`, or `$x^.c` |
-| `~/`, `$HOME`, `~/.bashrc` | Not there: no `$home` yet, and no start-up file |
+| `~/`, `$HOME`, `~/.bashrc` | `$home/`, `$home`, `/home/lib/profile` |
 | `$PATH` | Not there: programs come from `/bin`, a union you change with `bind` (section 9) |
-| `<(cmd)`, `<<EOF` here documents | Not yet |
+| `<(cmd)`, `>(cmd)` | `<{cmd}`, `>{cmd}`, and the shell waits for `cmd` |
+| `<<EOF`, `<<"EOF"`; `<<-`, `<<<` | `<<EOF`, `<<'EOF'`; the other two aren't there: `echo $x \| cmd` |
+| `export -f f`, `declare -f f` | Nothing to do; `whatis f` |
 | `true`, `false` | Not there: `test` and `~` |
 | Tab completion, `!!` | Not there; Up and Ctrl+R give earlier lines (section 3) |
 | `subshell ( ... )` | `@{ ... }` |
@@ -1119,6 +1183,7 @@ bind -a '#S' /dev
 bind -a '#u' /dev
 bind '#p' /proc
 bind -c '#e' /env
+bind '#d' /fd
 bind -c '#s' /srv
 bind -c '#g' /n/seg
 bind '#I' /net
@@ -2115,7 +2180,7 @@ shape (files, processes, a shell, pipes, small programs that do one thing); what
 | `ln -s` | `bind` |
 | `$PATH` | `bind -a mybin /bin` |
 | `export VAR` | Nothing to do: every variable is in `/env` |
-| `~/.bashrc` | None yet: `. file` by hand |
+| `~/.bashrc` | `/home/lib/profile` |
 | `2>&1`, `$?` | `>[2=1]`, `$status` (text) |
 | `kill -9`, signals, `trap` | `kill` (always final), notes (`/proc/N/note`), `killtree` |
 | `ulimit`, cgroups | `/proc/N/ctl`: `limit procs`, `limit fds`, `limit mem`, for a whole tree |
@@ -2153,7 +2218,7 @@ shape (files, processes, a shell, pipes, small programs that do one thing); what
 
 ### What it doesn't have yet
 
-Building Torch itself on Torch (a `make`); rc's here documents, `<{}` and functions given to children; a start-up file for rc; time zones (everything is UTC); keyboard layouts other than
+Building Torch itself on Torch (a `make`); time zones (everything is UTC); keyboard layouts other than
 the US one; a shell on a second serial line; machines finding each other on the network; IPv6; TLS 1.3; NVMe disks;
 Wi-Fi. [roadmap.md](../roadmap.md) and [the log](../log.md) say what's next.
 
@@ -2179,6 +2244,7 @@ pair, import, carry    your other machines                  power off|reboot   s
 a | b   pipe        a; b   sequence       a &   background ($apid)     < f   > f   >> f   redirect
 '..'    quote       $x     variable       $#x   count    $x(2)   element         x=(a b c)   a list
 $status (empty = ok)       `{cmd}  output as words        >[2] f   >[2=1]   errors elsewhere
+<<end   the lines up to end, as input       <{cmd}   >{cmd}   a command as a file
 if(c) x   if not y      for(v in words) x      while(c) x      switch(w){case p; ...}
 ~ text pattern      ! cmd      a && b      a || b      @{ cmds }      fn name { ... }     # comment
 

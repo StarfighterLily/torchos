@@ -6,7 +6,9 @@
  * what's written to /env for it doesn't reach the shell's); a command
  * that is the last thing a forked shell does is exec'd in place, so a
  * pipeline of programs is just those programs. Built-ins, functions and
- * { } run in the shell itself, their redirections undone after.
+ * { } run in the shell itself, their redirections undone after. So is
+ * what a <{ } in a command's words left open (word.c, procsub), when the
+ * command is done.
  *
  * Status is text: empty is success. A pipeline's is its commands'
  * joined by |. ^C posts interrupt to the shell and what it's running
@@ -26,18 +28,29 @@ struct Ended {
 
 static Ended ended[Nended];
 static int nended;
+static int nkids;	/* children this shell has made and not seen end */
 
 static char *lastmsg;	/* waitfor's: malloc'd */
 static int heard;	/* a child ended after ^C came, and its status says what it made of it */
 
-/* note a child's end for a later waitfor; the oldest is dropped when full */
+static void
+dropended(int i)
+{
+	free(ended[i].msg);
+	memmove(ended + i, ended + i + 1, (nended - i - 1) * sizeof ended[0]);
+	nended--;
+}
+
+/* note a child's end for a later waitfor; when full the oldest is dropped, but one that endproc will ask for last */
 static void
 keepended(Waitmsg *w)
 {
+	int i;
+
 	if(nended == Nended){
-		free(ended[0].msg);
-		memmove(ended, ended + 1, (Nended - 1) * sizeof ended[0]);
-		nended--;
+		for(i = 0; i < nended - 1 && isproc(ended[i].pid); i++)
+			;
+		dropended(i);
 	}
 	ended[nended].pid = w->pid;
 	ended[nended].msg = estrdup(w->msg);
@@ -66,9 +79,7 @@ waitfor(int pid)
 	for(i = 0; i < nended; i++)
 		if(ended[i].pid == pid){
 			setlast(ended[i].msg);
-			free(ended[i].msg);
-			memmove(ended + i, ended + i + 1, (nended - i - 1) * sizeof ended[0]);
-			nended--;
+			dropended(i);
 			setstatus(lastmsg);
 			heard |= interrupted;
 			return 0;
@@ -81,6 +92,7 @@ waitfor(int pid)
 			setlast(err);
 			return -1;
 		}
+		nkids--;
 		if(w->pid == pid){
 			setlast(w->msg);
 			setstatus(w->msg);
@@ -93,21 +105,59 @@ waitfor(int pid)
 	}
 }
 
-/* any child that is still to end: for the wait built-in */
+/*
+ * The command that had a <{ } or >{ } is done: fd, the shell's end of its
+ * pipe, is closed, and then the process is waited for, as a pipeline's are,
+ * so all a >{ } prints comes before the next command. The status, and what
+ * was made of a ^C, stay the command's.
+ */
+void
+endproc(int fd, int pid)
+{
+	char *status;
+	int h;
+
+	close(fd);
+	status = estrdup(getstatus());
+	h = heard;
+	waitfor(pid);
+	heard = h;
+	setstatus(status);
+	free(status);
+}
+
+/*
+ * Any child that is still to end: for the wait built-in. Not the <{ }s and
+ * >{ }s of the commands this one is inside: a >{ } ends when the shell
+ * closes its pipe, after them, so to wait for one here would be for ever.
+ */
 int
 waitany(void)
 {
 	char err[ERRMAX];
 	Waitmsg *w;
-	int pid;
+	int i, pid, procs;
 
-	if(nended > 0){
-		pid = ended[0].pid;
-		return waitfor(pid) < 0 ? -1 : pid;
+	procs = nprocs();
+	for(i = 0; i < nended; i++){
+		if(!isproc(ended[i].pid)){
+			pid = ended[i].pid;
+			return waitfor(pid) < 0 ? -1 : pid;
+		}
+		procs--;
 	}
 	for(;;){
-		if((w = wait()) != nil)
-			break;
+		if(procs > 0 && nkids <= procs)
+			return -1;	/* only those are left */
+		if((w = wait()) != nil){
+			nkids--;
+			if(!isproc(w->pid))
+				break;
+			keepended(w);
+			free(w);
+			procs--;
+			continue;
+		}
 		errstr(err, sizeof err);
 		if(strcmp(err, "interrupted") != 0 || interrupted)
 			return -1;
@@ -118,19 +168,30 @@ waitany(void)
 	return pid;
 }
 
-/* a child of the shell: a forked shell is not interactive, and an error ends it */
+/* a child of the shell, or -1: a forked shell is not interactive, and an error ends it */
+int
+tryfork(int flags)
+{
+	int pid;
+
+	pid = rfork(RFPROC|RFFDG|RFENVG|flags);
+	if(pid == 0){
+		interactive = 0;
+		nended = 0;
+		nkids = 0;
+		forgetprocs();
+	}else if(pid > 0)
+		nkids++;
+	return pid;
+}
+
 int
 dofork(int flags)
 {
 	int pid;
 
-	pid = rfork(RFPROC|RFFDG|RFENVG|flags);
-	if(pid < 0)
+	if((pid = tryfork(flags)) < 0)
 		rcerror("fork: %r");
-	if(pid == 0){
-		interactive = 0;
-		nended = 0;
-	}
 	return pid;
 }
 
@@ -171,6 +232,56 @@ redirname(Node *r)
 	return w->s;
 }
 
+/*
+ * A here document's text to read, on a new descriptor: a pipe, which holds
+ * 64 KB; a process nobody waits for writes a longer one.
+ */
+static int
+openhere(Node *r)
+{
+	enum { Pipesize = 64*1024 };
+	char *s;
+	int fd[2], pid;
+	long n;
+
+	s = heretext(r);
+	n = strlen(s);
+	if(pipe(fd) < 0)
+		return -1;
+	if(n <= Pipesize)
+		write(fd[1], s, n);
+	else{
+		if((pid = rfork(RFPROC|RFFDG|RFNOWAIT)) == 0){
+			close(fd[0]);
+			write(fd[1], s, n);
+			exits(nil);
+		}
+		if(pid < 0){
+			close(fd[0]);
+			fd[0] = -1;
+		}
+	}
+	close(fd[1]);
+	return fd[0];
+}
+
+/* is there a <{ } or >{ } in this word? (one in a `{ } is its own shell's) */
+static int
+hasproc(Node *n)
+{
+	switch(n->type){
+	case Nproc:
+		return 1;
+	case Nconcat:
+		return hasproc(n->a) || hasproc(n->b);
+	case Nlist:
+		for(n = n->a; n != nil; n = n->next)
+			if(hasproc(n))
+				return 1;
+	}
+	return 0;
+}
+
 /* the redirections in chain r; with save, undo puts them back; -1 (status set) if one failed */
 static int
 redirs(Node *r, int save)
@@ -185,13 +296,16 @@ redirs(Node *r, int save)
 		case Rappend:
 		case Rread:
 		case Rrdwr:
-			if((name = redirname(r)) == nil){
+		case Rhere:
+			if((name = r->type == Rhere ? "<<" : redirname(r)) == nil){
 				setstatus("bad redirection");
 				return -1;
 			}
 			if(save)
 				pushundo(Ufd, r->fd0, nil, nil);	/* before the open, which may get that very fd */
-			if(r->type == Rwrite)
+			if(r->type == Rhere)
+				fd = openhere(r);
+			else if(r->type == Rwrite)
 				fd = create(name, OWRITE, 0666);
 			else if(r->type == Rappend){
 				if((fd = open(name, OWRITE)) < 0)
@@ -287,16 +401,23 @@ callfn(Fn *f, Word *args, Node *r)
 	undo(d);
 }
 
-/* a simple command; in a forked shell, with last set, a program is exec'd in place */
+/*
+ * A simple command; in a forked shell, with last set, a program is exec'd
+ * in place, but not if a <{ } or >{ } is to be waited for after it.
+ */
 static void
 simple(Node *n, int last)
 {
 	Builtin *b;
 	Word *args;
 	Fn *f;
+	Node *r;
 	int pid, d;
 
+	d = undodepth();
 	args = evallist(n->a);
+	if(undodepth() != d)
+		last = 0;
 	if(args == nil){
 		/* redirections alone: files made or opened, and nothing run */
 		d = undodepth();
@@ -313,6 +434,19 @@ simple(Node *n, int last)
 		d = undodepth();
 		if(redirs(n->r, 1) == 0)
 			b(args);
+		undo(d);
+		return;
+	}
+	d = undodepth();
+	for(r = n->r; r != nil && (r->a == nil || !hasproc(r->a)); r = r->next)
+		;
+	if(r != nil){
+		/* >  >{cmd}: opened here, for the shell to wait for cmd, not the program */
+		if(redirs(n->r, 1) == 0){
+			if((pid = dofork(0)) == 0)
+				execute(args, nil);
+			waitfor(pid);
+		}
 		undo(d);
 		return;
 	}
@@ -467,12 +601,13 @@ run(Node *n)
 	void *mark, *imark;
 	Word *list, *w;
 	char *v;
-	int pid, d;
+	int pid, d, base;
 
 	if(n == nil)
 		return;
 	checkintr();
 	mark = tmark();
+	base = undodepth();
 	switch(n->type){
 	case Nseq:
 		for(n = n->a; n != nil; n = n->next)
@@ -574,6 +709,7 @@ run(Node *n)
 	default:
 		rcerror("can't run a node of type %d", n->type);
 	}
+	undo(base);		/* <{ }'s, wherever in it they were */
 	trelease(mark);
 	checkintr();
 }
@@ -581,9 +717,13 @@ run(Node *n)
 void
 runlast(Node *n)
 {
+	int d;
+
+	d = undodepth();
 	if(n->type == Nsimple)
 		simple(n, 1);
 	else
 		run(n);
+	undo(d);
 	exits(getstatus());
 }

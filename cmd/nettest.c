@@ -614,12 +614,35 @@ tlimit(void)
 	close(fds[1]);
 }
 
+/* a port the kernel chose isn't chosen again soon: who had it last may still be remembered at the other end */
+static void
+tports(void)
+{
+	static uchar seen[65536/8];
+	char dir[64];
+	int c, i, port, again;
+
+	again = 0;
+	for(i = 0; i < 500; i++){
+		c = clone("udp", dir);
+		check(ctl(c, "connect 127.0.0.1!9") == 0, "connect");
+		port = lport(dir);
+		check(port >= 49152, "a port of the kernel's choosing");
+		if(seen[port/8] & 1<<port%8)
+			again++;
+		seen[port/8] |= 1<<port%8;
+		close(c);
+	}
+	check(again == 0, "500 in a row, none twice");
+}
+
 static Group groups[] = {
 	{"files",	tfiles},
 	{"ifc",		tifc},
 	{"icmp",	ticmp},
 	{"udp",		tudp},
 	{"tcp",		ttcp},
+	{"ports",	tports},
 	{"many",	tmany},
 	{"limit",	tlimit},
 };

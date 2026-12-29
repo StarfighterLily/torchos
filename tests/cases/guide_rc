@@ -1,5 +1,5 @@
 # guide_rc: the user's guide's shell, rc (docs/userguide/users guide.md, section 5): running things, quoting,
-# variables and lists, status, redirection, patterns, `{}, conditions and loops, functions, scripts, @{}. The guide
+# variables and lists, status, redirection, patterns, `{}, conditions and loops, functions, scripts, @{}, here documents, <{}. The guide
 # quotes this transcript; tools/guidecheck.py checks that it still does.
 cmdline: root=rom nonet
 ---
@@ -41,6 +41,7 @@ switch(fruit.txt){ case *.c; echo C; case *.txt; echo text; case *; echo somethi
 fn greet { echo hello, $1, and $#* in all }
 greet world and others
 whatis greet
+rc -c 'greet a script'
 fn greet
 greet
 echo 'echo my arguments: $*' >hi.rc
@@ -48,6 +49,14 @@ rc hi.rc one two
 echo '#!/bin/rc' >hi; echo 'echo hi from $0' >>hi; chmod +x hi
 ./hi
 @{ cd /lib/ndb; pwd }; pwd
+who=reader
+cat <<end
+\eDear $who,
+\eIt costs $$5.
+\eend
+diff <{echo tea; echo milk} <{echo tea; echo lemon}
+ls /lib | tee >{wc -l >count} | head -1; cat count
+echo $home; cd; pwd; cd /tmp
 name=Torch rc -c 'echo hello, $name'
 echo $#name
 exit

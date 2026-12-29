@@ -13,7 +13,8 @@
  *		| redir prim | simple
  *	simple	{ word | redir }
  *	word	primary { ^ primary | primary with nothing between }
- *	primary	text | $name | $name(words) | $#name | $"name | `{ body } | ( words )
+ *	primary	text | $name | $name(words) | $#name | $"name | `{ body } | <{ body } | >{ body }
+ *		| ( words )
  *
  * so `if(x) a | b && c` is if(x) {a | b && c}, and `x=1 a | b` gives
  * x to the whole pipeline. A body is commands separated by ; & or
@@ -63,6 +64,7 @@ syntax(Tok *t)
 	case Trbrace:	near = "}"; break;
 	case Teq:	near = "="; break;
 	case Tredir:	near = "redirection"; break;
+	case Tproc:	near = t->fd0 == 0 ? "<{" : ">{"; break;
 	default:	near = "$"; break;
 	}
 	rcerror("syntax error near %s", near);
@@ -100,7 +102,7 @@ static int
 wordstart(Tok *t)
 {
 	switch(t->type){
-	case Tword: case Tdollar: case Tcount: case Tflat: case Tbq: case Tlparen: case Teq:
+	case Tword: case Tdollar: case Tcount: case Tflat: case Tbq: case Tproc: case Tlparen: case Teq:
 		return 1;
 	}
 	return 0;
@@ -209,6 +211,12 @@ primary(void)
 		n->a = body(Trbrace);
 		want(Trbrace);
 		return n;
+	case Tproc:
+		n = newnode(Nproc);
+		n->fd0 = t->fd0;
+		n->a = body(Trbrace);
+		want(Trbrace);
+		return n;
 	case Tlparen:
 		n = newnode(Nlist);
 		n->a = words();
@@ -246,7 +254,16 @@ redir(void)
 	r = newnode(t->rtype);
 	r->fd0 = t->fd0;
 	r->fd1 = t->fd1;
-	if(t->rtype != Rdup && t->rtype != Rclose){
+	if(t->rtype == Rhere){
+		/* the tag, one plain word: looking past it for what might join it could read the text */
+		t = want(Tword);
+		r->a = newnode(Nword);
+		r->a->s = t->s;
+		r->a->quoted = t->quoted;
+		wanthere(r);
+		if(joins(peek()) || peek()->type == Tcaret)
+			syntax(peek());
+	}else if(t->rtype != Rdup && t->rtype != Rclose){
 		if(!wordstart(peek()))
 			syntax(peek());
 		r->a = word();
@@ -489,7 +506,7 @@ bang(void)
 		n->v = primary();
 		lex();		/* = */
 		t = peek();
-		if(joins(t) || (t->type == Tlparen && t->adjacent))
+		if(joins(t) || ((t->type == Tlparen || t->type == Tproc) && t->adjacent))
 			n->a = word();
 		if(cmdstart(peek()))
 			n->b = bang();

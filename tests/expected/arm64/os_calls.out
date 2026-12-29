@@ -192,6 +192,18 @@ srv: and to read: ok
 srv: an ORCLOSE post: 1
 srv: its descriptor closed: 0
 srv: /srv/calls removed: 0; the pipe's reader reads 0
+calls: fd
+fd: opened, it reads on from where the file was: ok
+fd: its stat: 0, mode 400
+fd: to write what was opened to read: -1 permission denied
+fd: both ways: -1 permission denied
+fd: to exec: -1 permission denied
+fd: created over: -1 permission denied
+fd: removed: -1 permission denied
+fd: a new one: -1 mounted directory forbids creation
+fd: closed: -1 file does not exist
+fd: none such: -1 file does not exist
+fd: created over and closed ORCLOSE, the file has: one two
 calls: image
 image: three shells share one text, which the cache holds too: ok
 image: their data, BSS and stacks are their own: ok

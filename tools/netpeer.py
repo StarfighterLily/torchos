@@ -24,6 +24,7 @@ It's a module too: torchrun.py makes a Peer for a case that asks for one.
 """
 import argparse
 import os
+import random
 import socket
 import ssl
 import struct
@@ -273,7 +274,9 @@ class Peer:
         for _ in range(100):
             socks = []
             try:
-                at = port
+                # five digits, so that a transcript's columns don't depend on it. Not the system's choice: Windows
+                # gives ports in turn from 1024 up, so for a while a hundred in a row can be too short
+                at = port or random.randrange(10000, 65536)
                 if name in TCP or name in TLS or name == "9p":
                     s = socket.socket()
                     s.bind(("127.0.0.1", at))
@@ -285,10 +288,7 @@ class Peer:
                     s.bind(("127.0.0.1", at))
                     at = s.getsockname()[1]
                     socks.append((s, "udp"))
-                # five digits, so that a transcript's columns don't depend on it
-                if port or at >= 10000:
-                    break
-                raise OSError("a short port")
+                break
             except OSError:
                 for s, _ in socks:
                     s.close()

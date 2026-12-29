@@ -60,27 +60,34 @@ runio(Io *io)
 	popio();
 }
 
-/* . file [arg...]: the file's commands, with $* the args */
-static void
-bdot(Word *a)
+/* the file's commands in this shell, with $* the args */
+void
+runfile(char *file, Word *args)
 {
 	int fd, d;
 
+	if((fd = open(file, OREAD)) < 0){
+		fprint(2, "rc: %s: %r\n", file);
+		setstatus("can't open");
+		return;
+	}
+	d = undodepth();
+	localvar("*", args);
+	runio(newio(fd, nil, 0));
+	undo(d);
+}
+
+/* . file [arg...] */
+static void
+bdot(Word *a)
+{
 	a = a->next;
 	if(a == nil){
 		fprint(2, "usage: . file [arg...]\n");
 		setstatus("usage");
 		return;
 	}
-	if((fd = open(a->s, OREAD)) < 0){
-		fprint(2, "rc: %s: %r\n", a->s);
-		setstatus("can't open");
-		return;
-	}
-	d = undodepth();
-	localvar("*", a->next);
-	runio(newio(fd, nil, 0));
-	undo(d);
+	runfile(a->s, a->next);
 }
 
 void
@@ -127,12 +134,13 @@ bwait(Word *a)
 		;
 }
 
-/* whatis name...: what each is, as rc would run it */
+/* whatis name...: what each is, as rc would run it; a variable or a function as what makes it again */
 static void
 bwhatis(Word *a)
 {
 	char *status;
 	Word *v, *w;
+	Fn *f;
 	Dir d;
 
 	status = "";
@@ -140,10 +148,10 @@ bwhatis(Word *a)
 		if((v = getvar(a->s)) != nil || lookvar(a->s) != nil){
 			print("%s=(", a->s);
 			for(w = v; w != nil; w = w->next)
-				print("%s%s", w != v ? " " : "", w->s);
+				print("%s%s", w != v ? " " : "", quoteword(w->s));
 			print(")\n");
-		}else if(lookfn(a->s) != nil)
-			print("fn %s\n", a->s);
+		}else if((f = lookfn(a->s)) != nil)
+			print("%s", f->text);
 		else if(lookbuiltin(a->s) != nil)
 			print("builtin %s\n", a->s);
 		else if(strchr(a->s, '/') == nil && dirstat(flatten(newword("/bin", newword(a->s, nil)), "/"), &d) == 0)

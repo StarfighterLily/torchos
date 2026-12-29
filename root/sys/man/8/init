@@ -87,7 +87,11 @@ is the machine's kind,
 .B x86_64
 or
 .BR arm64 ,
-as Plan 9's was. Then it runs
+as Plan 9's was, and
+.B $home
+is
+.B /home
+if the root has that directory. Then it runs
 .B /lib/startup
 with
 .IR rc (1),

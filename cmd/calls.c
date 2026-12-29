@@ -1393,6 +1393,58 @@ post(char *name, int fd, int mode)
 }
 
 /*
+ * #d: this process's open files as /fd/N. Opening one is dup by name:
+ * the same open file, so the same offset, nothing truncated, no more
+ * allowed than it was opened for, and neither removed nor closed by exec
+ * for the asking.
+ */
+static void
+fddev(void)
+{
+	char name[32], a[8], b[8];
+	int fd, nfd;
+	long n;
+	Dir d;
+
+	/* process 1's namespace is the kernel's, without /fd */
+	if(bind("#d", "/fd", MREPL) < 0)
+		print("fd: bind #d: %r\n");
+	fd = open("/lib/motd", OREAD);
+	snprint(name, sizeof name, "/fd/%d", fd);
+	read(fd, a, 4);
+	nfd = open(name, OREAD);
+	n = read(nfd, a, 4);
+	pread(fd, b, 4, 4);
+	print("fd: opened, it reads on from where the file was: %s\n", n == 4 && memcmp(a, b, 4) == 0 ? "ok" : "bad");
+	close(nfd);
+	print("fd: its stat: %d, mode %o\n", dirstat(name, &d), d.mode);
+	print("fd: to write what was opened to read: %d %r\n", open(name, OWRITE));
+	print("fd: both ways: %d %r\n", open(name, ORDWR));
+	print("fd: to exec: %d %r\n", open(name, OEXEC));
+	print("fd: created over: %d %r\n", create(name, OWRITE, 0666));
+	print("fd: removed: %d %r\n", remove(name));
+	print("fd: a new one: %d %r\n", create("/fd/x", OWRITE, 0666));
+	close(fd);
+	print("fd: closed: %d %r\n", open(name, OREAD));
+	print("fd: none such: %d %r\n", open("/fd/00", OREAD));
+
+	fd = create("/env/fd", OWRITE, 0666);
+	snprint(name, sizeof name, "/fd/%d", fd);
+	write(fd, "one ", 4);
+	nfd = create(name, OWRITE|ORCLOSE, 0666);
+	write(nfd, "two", 3);
+	close(nfd);
+	close(fd);
+	fd = open("/env/fd", OREAD);
+	n = read(fd, buf, sizeof buf - 1);
+	buf[n > 0 ? n : 0] = 0;
+	print("fd: created over and closed ORCLOSE, the file has: %s\n", buf);
+	close(fd);
+	remove("/env/fd");
+	unmount(nil, "/fd");
+}
+
+/*
  * #s (N4): a pipe's end posted, opened by name in another process and
  * talked through; the refusals; a post removed, and one made ORCLOSE
  * going with its descriptor.
@@ -1731,6 +1783,8 @@ main(int argc, char **argv)
 	names();
 	print("calls: srv\n");
 	srv();
+	print("calls: fd\n");
+	fddev();
 	print("calls: image\n");
 	image();
 	print("calls: done\n");

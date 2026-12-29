@@ -1,0 +1,160 @@
+Torch x86_64
+Torch: light it and see.
+% x=(one two); y=er
+% cat <<EOF
+  $x, $y^s, $$5, $nothing. and 'quotes' `{ls} $ stay
+    $"x
+  EOF
+one two, ers, $5, . and 'quotes' `{ls} $ stay
+  $"x
+% cat <<'end here' | wc -l
+  $x
+  EOF
+  end here
+      2
+% cat /fd/3 /fd/0 <<A <<[3]B
+  A
+  B
+% cat <<A; cat <<B
+  first
+  A
+  second
+  B
+first
+second
+% { cat <<A
+  in braces
+  A
+  } >/tmp/h; cat /tmp/h
+in braces
+% rc -c 'cat <<E'
+rc: eof in here document: no line E
+% cat <<$x
+rc: syntax error near $
+% echo $status
+syntax error near $
+% s=0123456789abcdef; for(i in `{seq 13}) s=$s^$s
+% wc -c <<E
+  $s
+  E
+ 131073
+% head -c 3 <<E; echo
+  $s
+  E
+012
+% cmp <{echo a} <{echo a} && echo the same
+the same
+% diff <{echo one; echo two} <{echo one; echo three}
+2c2
+< two
+---
+> three
+% echo a^<{} <{}
+a/fd/64 /fd/65
+% cat < <{echo from a redirection}
+from a redirection
+% ls /lib/ndb > >{wc -l}
+      2
+% echo some words | tee >{wc -w >/tmp/n} >{tr a-z A-Z >/tmp/u} >/dev/null; cat /tmp/n /tmp/u
+      2
+SOME WORDS
+% fn show { cat $1 $1; echo $#* }
+% show <{echo through a function}
+through a function
+1
+% for(f in <{echo 1} <{echo 2}) { echo $f; cat $f }
+/fd/64
+1
+/fd/65
+2
+% { cat <{echo in a pipeline} | tr a-z A-Z }
+IN A PIPELINE
+% f=<{echo gone}; cat $f
+cat: /fd/64: file does not exist
+% head -1 <{seq 100000}; echo status is $status
+1
+status is 
+% ~ <{exit bad} /fd/*; echo status is $status
+status is 
+% . <{echo 'z=(set by a file)'; echo echo and run}; echo $z(1)
+and run
+set
+% rc -c 'cat $1; cmp $1 <{echo no}' <{echo yes}
+yes
+cmp: EOF on /fd/64
+% cat <{echo unfinished
+  }
+unfinished
+% n=`{ps | wc -l}; for(i in `{seq 100}) cat <{echo x} >/dev/null; ~ `{ps | wc -l} $n && echo none left
+none left
+% { sleep 0.1 & sleep 0.2 & wait; echo waited for } > >{cat}
+waited for
+% fn w { sleep 0.1 & wait; echo waited in $#* }; w >{cat} <{echo x} | cat; fn w
+waited in 2
+% { wait; echo nothing to wait for } < <{echo x}
+nothing to wait for
+% ls /fd
+0
+1
+2
+3
+% rofs -m /n /; ls /n/fd; ls /n/lib/ndb; unmount /n
+common
+local
+% fn show
+% fn greet { echo hello, $1^! }
+% whatis greet
+fn greet {
+	echo hello, $1^!
+}
+% rc -c 'greet child; rc -c ''greet grandchild'''
+hello, child!
+hello, grandchild!
+% rc -c 'fn greet; rc -c ''greet nobody'''; greet again
+greet: file does not exist
+hello, again!
+% cat '/env/fn#greet'
+fn greet {
+	echo hello, $1^!
+}
+% fn greet { echo $1, hello }; rc -c 'greet changed'
+changed, hello
+% fn greet; rc -c 'greet nobody'; ls /env | grep greet
+greet: file does not exist
+% fn 'odd name' { echo odd }; rc -c '''odd name'''
+odd
+% f=(); fn f { if(~ $1 a*) { echo a; ls [^a-z]* '*' } ; if not for(i in $* ''){ x=$i cat <<E | wc -c >[2=1] & } ; wait }
+  $i in $x
+  E
+% cat '/env/fn#f'
+fn f {
+	if(~ $1 a*) {
+		echo a
+		ls [^a-z]* '*'
+	}
+	if not for(i in $* '') {x=$i cat <<E | wc -c >[2=1] &}
+$i in $x
+E
+	wait
+}
+% f ab; f b c | sort
+a
+ls: [^a-z]*: file does not exist
+ls: *: file does not exist
+      5
+      7
+      7
+% rc -c 'f b' | sort
+      5
+      7
+% v=('a b' c 'it''s' ''); whatis v
+v=('a b' c 'it''s' '')
+% { echo 'echo not a function' } >'/env/fn#bad'; rc -c 'echo before; bad; echo after'
+before
+rc: /env/fn#bad: not that function's definition
+% { echo 'fn bad { echo bad }; echo and more' } >'/env/fn#bad'; rc -c 'bad'
+rc: /env/fn#bad: not that function's definition
+% rm '/env/fn#bad'
+% cd /lib; echo [^a-m]*
+namespace ndb sound startup tls usbdb usbdb.root usbether
+% exit

@@ -14,7 +14,7 @@ rc: null list in concatenation
 % echo /lib/* /bin/[e-k]*
 /lib/cron /lib/export /lib/font /lib/lantern /lib/limine /lib/motd /lib/namespace /lib/ndb /lib/sound /lib/startup /lib/tls /lib/usbdb /lib/usbdb.root /lib/usbether /bin/ec /bin/echo /bin/ed /bin/export /bin/fatfs /bin/fault /bin/fcalls /bin/fmt /bin/grep /bin/gunzip /bin/gzip /bin/head /bin/heap /bin/hearthck /bin/hello /bin/hget /bin/img /bin/import /bin/init /bin/inst /bin/ipconfig /bin/join /bin/keys /bin/kill
 % echo /nothing/* 'quoted*' /bin/[^a-r]?
-/nothing/* quoted* /bin/ar /bin/as /bin/cp /bin/cs /bin/df /bin/du /bin/ec /bin/ed /bin/ld /bin/ls /bin/mv /bin/nm /bin/ns /bin/ps /bin/rc /bin/rm
+/nothing/* quoted* /bin/tr /bin/wc /bin/xd
 % echo `{echo one two; echo three}
 one two three
 % for(i in `{echo 1 2 3}) echo item $i
@@ -36,7 +36,9 @@ no match
 % hi world wide
 hello world, all world wide
 % whatis hi x
-fn hi
+fn hi {
+	echo hello $1^, all $*
+}
 x=(a b c)
 % fn hi
 % hi
@@ -66,7 +68,7 @@ exported from a child
 /
 % cd /lib; pwd; cd; pwd
 /lib
-/
+/home
 % cd /nothing; echo $status
 cd: /nothing: file does not exist
 can't cd

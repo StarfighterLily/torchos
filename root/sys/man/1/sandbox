@@ -112,6 +112,7 @@ mount -c '#|/data' /
 bind '#c' /dev
 bind -a '#m' /dev
 bind -c '#e' /env
+bind '#d' /fd
 bind -c '#p' /proc
 .EE
 .SH DIAGNOSTICS

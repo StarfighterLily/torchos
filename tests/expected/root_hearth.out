@@ -11,6 +11,7 @@ arm64/
 bin/
 dev/
 env/
+fd/
 home/
 lib/
 mnt/
@@ -57,6 +58,7 @@ bind -a '#S' /dev
 bind -a '#u' /dev
 bind '#p' /proc
 bind -c '#e' /env
+bind '#d' /fd
 bind -c '#s' /srv
 bind -c '#g' /n/seg
 bind '#I' /net

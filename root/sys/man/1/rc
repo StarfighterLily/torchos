@@ -21,7 +21,9 @@ from
 .I command
 with
 .BR -c ,
-or from standard input, prompting with
+or from standard input, once it has run the owner's
+.BR $home/lib/profile ,
+prompting with
 .B $prompt(1)
 .RB ( "% " )
 and
@@ -100,6 +102,8 @@ any one,
 .B [a-z]
 one of a range and
 .B [^a-z]
+(or
+.BR [~a-z] )
 one not in it. A pattern that matches nothing is left as it is; names beginning with
 .B .
 match only a pattern that does too. Text from a variable or a command is never a pattern.
@@ -161,7 +165,9 @@ succeeds if the subject matches one of the patterns
 defines a function, whose arguments are
 .BR $* ;
 .B fn name
-forgets it
+forgets it. The programs rc runs have its functions, in
+.BR /env/fn#name ,
+as they have its variables, so a script's rc knows them too: one named for a program is what the script gets
 .PD
 .PP
 A line that ends inside
@@ -187,6 +193,36 @@ reads and writes, each on its usual file descriptor or the one in brackets
 makes fd 2 a copy of fd 1, and
 .B >[2=]
 closes it.
+.PP
+.B << tag
+is a here document: the command reads the lines that follow, up to one that is the tag alone.
+.B $name
+in them is the variable, its elements joined by blanks, and a
+.B ^
+after it is dropped
+.RB ( $x^s
+is
+.BR $x ,
+then
+.BR s );
+.B $$
+is a
+.BR $ .
+If any of the tag is quoted, nothing is replaced. The tag is one word, and the lines come through a pipe.
+.PP
+.B <{ list }
+in a command is the name of a file, a pipe that has what
+.I list
+prints
+.RI ( fd (3)),
+for a program that takes a file's name;
+.B >{ list }
+is one that
+.I list
+reads. The name is good until the command is done; then rc waits for each
+.IR list .
+.B $status
+is the command's, not theirs.
 .SS Status
 A command's status is text, and empty is success: a program's is what it gave
 .IR exits ,
@@ -245,21 +281,41 @@ drop the first n (1) of
 wait for that child, or for all of them
 .TP
 .B whatis name ...
-what each name is: a variable, a function, a built-in or a program
+what each name is: a variable or a function, as what would make it again, a built-in or a program
 .PD
+.SS Starting
+A shell that someone types at (with
+.BR -i ,
+or whose standard input is the console: the first, and each window's) runs the commands in
+.B $home/lib/profile
+first, if there is such a file, as
+.B .
+would: a place for functions and variables. An error or ^C there is said, and ends the file but not the shell;
+.B exit
+there ends the shell. Scripts and
+.B -c
+don't run it.
 .SH EXAMPLES
 .EX
 % for(f in /proc/*/status) { s=`{cat $f}; echo $s(1) $s(2) }
 % fn ll { ls -l $* }
 % cat /nothing >[2=1] | wc -l
+% diff <{ls /n/ash/2026/1115/home} <{ls /home}
+% grep $word <<end
+  the first line
+  the second
+  end
 .EE
+.SH FILES
+.B $home/lib/profile
+.br
+.B /env/fn#name
 .SH SEE ALSO
+.IR fd (3),
 .IR init (8)
 .SH BUGS
-No
-.BR <<here ,
-.B <{cmd}
-or
-.BR >{cmd} ,
-and functions aren't yet given to children through
-.BR /env .
+A function whose text is longer than 64 KB, the most a file in
+.B /env
+holds, or whose name has a
+.B /
+in it, isn't given to the programs rc runs.

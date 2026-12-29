@@ -22,6 +22,7 @@ ifc: ok
 icmp: ok
 udp: ok
 tcp: ok
+ports: ok
 many: ok
 limit: ok
 % ping -q -n 3 -i 10 127.0.0.1

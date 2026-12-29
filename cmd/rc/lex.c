@@ -10,6 +10,10 @@
  * quoted star. After $, $# or $" the next word is a name: letters,
  * digits, _ and *, or a quoted one.
  *
+ * A here document's text is taken when the newline that ends its line is,
+ * which is why the grammar tells of each (wanthere) as soon as it has its
+ * tag, before it looks at another token.
+ *
  * Interactive input prints $prompt(1) before the first line of a
  * command and $prompt(2) before the lines that continue it.
  */
@@ -28,6 +32,15 @@ int lexdollar;			/* the last token was $, $# or $": a name comes next */
 /* tokens looked at and put back; per input, so a nested . or eval doesn't see the outer's */
 static Tok *pushed[Npush];
 static int npushed;
+
+/* the here documents on this line, in the order they came */
+typedef struct Here Here;
+struct Here {
+	Node	*r;
+	Here	*next;
+};
+
+static Here *heres, **lasthere = &heres;
 
 Io*
 newio(int fd, char *s, int inter)
@@ -125,7 +138,7 @@ getch(void)
 			interrupted = 0;
 			doprompt = 1;
 			io->i = io->n = 0;
-			if(!io->interactive)
+			if(!interactive)	/* the shell, not this input: ^C in a file it's reading ends the file */
 				exits("interrupt");
 			abandon();
 		}
@@ -159,7 +172,7 @@ isidchar(int c)
 		|| c >= 0x80;
 }
 
-static int
+int
 iswordchar(int c)
 {
 	return c > 0 && strchr(" \t\n;&|^$=`'{}()<>", c) == nil;
@@ -207,6 +220,53 @@ quoted(Text *t)
 		}
 		addc(t, c);
 	}
+}
+
+void
+wanthere(Node *r)
+{
+	Here *h;
+
+	h = talloc(sizeof *h);
+	h->r = r;
+	*lasthere = h;
+	lasthere = &h->next;
+}
+
+static void
+nohere(void)
+{
+	heres = nil;
+	lasthere = &heres;
+}
+
+/* the line that wanted them has ended: each one's text is the lines up to its tag alone on one */
+static void
+readheres(void)
+{
+	char *tag;
+	Text text;
+	usize start;
+	int c;
+
+	for(; heres != nil; heres = heres->next){
+		tag = unglob(heres->r->a->s);
+		memset(&text, 0, sizeof text);
+		for(;;){
+			start = text.n;
+			while((c = getch()) >= 0 && c != '\n')
+				addc(&text, c);
+			if(strcmp(text.s != nil ? text.s + start : "", tag) == 0)
+				break;
+			if(c < 0)
+				rcerror("eof in here document: no line %s", tag);
+			addc(&text, c);
+		}
+		if(text.s != nil)
+			text.s[start] = 0;
+		heres->r->s = text.s != nil ? text.s : tstrdup("");
+	}
+	nohere();
 }
 
 /* [n], [n=m] or [n=] after a redirection or a pipe; the default fds stay if there's none */
@@ -286,10 +346,13 @@ lex1(void)
 	}
 	switch(c){
 	case -1:
+		if(heres != nil)
+			rcerror("eof in here document: no line %s", unglob(heres->r->a->s));
 		t->type = Teof;
 		lastnl = 1;
 		return t;
 	case '\n':
+		readheres();
 		t->type = Tnl;
 		lastnl = 1;
 		return t;
@@ -353,7 +416,10 @@ lex1(void)
 		t->fd0 = 1;
 		if((c2 = getch()) == '>')
 			t->rtype = Rappend;
-		else{
+		else if(c2 == '{'){
+			t->type = Tproc;
+			return t;
+		}else{
 			ungetch(c2);
 			t->rtype = Rwrite;
 		}
@@ -364,9 +430,12 @@ lex1(void)
 		t->fd0 = 0;
 		if((c2 = getch()) == '>')
 			t->rtype = Rrdwr;
-		else if(c2 == '{')
-			rcerror("<{...} is not here yet");
-		else{
+		else if(c2 == '<')
+			t->rtype = Rhere;
+		else if(c2 == '{'){
+			t->type = Tproc;
+			return t;
+		}else{
 			ungetch(c2);
 			t->rtype = Rread;
 		}
@@ -382,6 +451,12 @@ lex1(void)
 			if(c == '*' || c == '?' || c == '[')
 				addc(&text, GLOB);
 			addc(&text, c);
+			if(c == '['){
+				/* [^a-z]: this ^ doesn't join words */
+				if((c = getch()) != '^')
+					continue;
+				addc(&text, c);
+			}
 		}else
 			break;
 		c = getch();
@@ -431,6 +506,7 @@ lexreset(void)
 {
 	npushed = 0;
 	lexdollar = 0;
+	nohere();
 	if(io != nil && !lastnl)
 		while(io->i < io->n)
 			if(io->buf[io->i++] == '\n')

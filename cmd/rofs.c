@@ -281,6 +281,7 @@ fsstart(Srv *s)
 	for(int fd = 0; fd < 3; fd++)
 		if(fd != s->infd)
 			close(fd);
+	unmount(nil, "/fd");	/* this process's own, its connection among them (fd(3)); the namespace is its own too */
 }
 
 static Srv fs = {

@@ -3,7 +3,8 @@
  * Torch has it. A line is lexed (lex.c) and parsed (syn.c) into a tree
  * of Nodes, which exec.c walks; words become lists of strings (word.c),
  * variables and functions live in var.c, patterns in glob.c, the
- * built-in commands in builtin.c.
+ * built-in commands in builtin.c, and a function's tree is printed back
+ * as text by text.c.
  *
  * Memory: everything made for one command (tokens, the tree, the lists
  * its words become) comes from an arena that is released back to a mark
@@ -41,6 +42,7 @@ enum {
 	Nsub,		/* $a(b): a, the subscripts b */
 	Nconcat,	/* a^b */
 	Nbq,		/* `{a} */
+	Nproc,		/* <{a}, or >{a} (fd0 1): the name of a pipe from a, or to it */
 	Nlist,		/* (a b ...): the words in a's next chain */
 
 	/* commands */
@@ -67,13 +69,14 @@ enum {
 	Rappend,	/* >>[fd0] a */
 	Rread,		/* <[fd0] a */
 	Rrdwr,		/* <>[fd0] a */
+	Rhere,		/* <<[fd0] a: s is the text, a the tag (quoted: nothing in it is expanded) */
 	Rdup,		/* >[fd0=fd1] */
 	Rclose,		/* >[fd0=] */
 };
 
 struct Node {
 	int	type;
-	char	*s;		/* Nword's text */
+	char	*s;		/* Nword's text, Rhere's */
 	int	quoted;		/* Nword: some of it was quoted (so it is never a keyword) */
 	int	noin;		/* Nfor: for(v) cmd, over $* */
 	int	fd0, fd1;	/* redirections and pipes */
@@ -92,7 +95,9 @@ struct Var {
 
 struct Fn {
 	char	*name;
-	Node	*body;		/* malloc'd: a copy of the tree */
+	char	*text;		/* malloc'd: fn name { ... }, as /env has it; nil once it's forgotten */
+	Node	*body;		/* malloc'd: a copy of the tree; nil until it's wanted if it came from /env */
+	int	changed;	/* since it came from /env: a child must be told */
 	Fn	*next;
 };
 
@@ -121,8 +126,13 @@ int	truestatus(void);
 enum {
 	Ufd = 1,	/* undo: fd was saved as a dup of it */
 	Uvar,		/* undo: var's value was val */
+	Uproc,		/* undo: fd is the shell's end of the pipe to <{}'s or >{}'s process */
 };
 void	pushundo(int, int, Var*, Word*);
+void	pushproc(int, int);
+int	isproc(int);		/* a <{ }'s process, that undo will wait for */
+int	nprocs(void);
+void	forgetprocs(void);
 void	undo(int);
 int	undodepth(void);
 extern int interactive;
@@ -134,7 +144,7 @@ extern char *argv0name;
 /* lex.c */
 enum {
 	Tword = 1, Tnl, Teof, Tsemi, Tamp, Tandand, Toror, Tpipe, Tcaret, Tbq, Tdollar, Tcount, Tflat,
-	Tlparen, Trparen, Tlbrace, Trbrace, Teq, Tredir, Tsub,
+	Tlparen, Trparen, Tlbrace, Trbrace, Teq, Tredir, Tproc,
 };
 typedef struct Tok Tok;
 struct Tok {
@@ -143,7 +153,7 @@ struct Tok {
 	int	quoted;
 	int	adjacent;	/* no blank before it: a free caret joins it to the word before */
 	int	rtype;		/* Tredir: Rwrite... */
-	int	fd0, fd1;	/* Tredir and Tpipe */
+	int	fd0, fd1;	/* Tredir and Tpipe; Tproc's fd0 is Nproc's */
 };
 void	pushio(Io*);
 void	popio(void);
@@ -154,6 +164,8 @@ Tok*	peek(void);
 void	unlex(Tok*);
 void	lexreset(void);
 void	setprompting(int);
+void	wanthere(Node*);	/* its text comes after this line */
+int	iswordchar(int);
 extern int lexdollar;
 
 /* syn.c */
@@ -171,6 +183,7 @@ char*	flatten(Word*, char*);	/* joined by the separator */
 Word*	copywords(Word*);	/* malloc'd */
 void	freewords(Word*);
 char*	unglob(const char*);	/* the marks taken out */
+char*	heretext(Node*);	/* a here document's text, its variables expanded */
 
 /* var.c */
 Var*	lookvar(const char*);
@@ -179,7 +192,7 @@ void	setvar(const char*, Word*);	/* the words are copied */
 void	setvarstr(const char*, const char*);
 void	localvar(const char*, Word*);	/* until undo */
 Fn*	lookfn(const char*);
-void	setfn(const char*, Node*);
+void	setfn(const char*, Node*);	/* nil forgets it */
 void	importenv(void);
 void	exportenv(void);
 int	isidchar(int);
@@ -194,6 +207,8 @@ noreturn void	runlast(Node*);	/* in a forked child: run and end with its status 
 noreturn void	execute(Word*, Node*);
 int	waitfor(int);
 int	waitany(void);
+void	endproc(int, int);
+int	tryfork(int);
 int	dofork(int);
 void	doredir(Node*);
 
@@ -201,3 +216,8 @@ void	doredir(Node*);
 typedef void Builtin(Word*);
 Builtin*	lookbuiltin(const char*);
 void	runstring(char*);
+void	runfile(char*, Word*);
+
+/* text.c */
+char*	fntext(const char*, Node*);	/* fn name { ... }, in the arena */
+char*	quoteword(const char*);	/* as it would be typed */

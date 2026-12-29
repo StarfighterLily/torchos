@@ -77,7 +77,11 @@ it matches
 % greet world and others
 hello, world, and 3 in all
 % whatis greet
-fn greet
+fn greet {
+	echo hello, $1^, and $#* in all
+}
+% rc -c 'greet a script'
+hello, a, and 2 in all
 % fn greet
 % greet
 greet: file does not exist
@@ -90,6 +94,24 @@ hi from ./hi
 % @{ cd /lib/ndb; pwd }; pwd
 /lib/ndb
 /tmp
+% who=reader
+% cat <<end
+  Dear $who,
+  It costs $$5.
+  end
+Dear reader,
+It costs $5.
+% diff <{echo tea; echo milk} <{echo tea; echo lemon}
+2c2
+< milk
+---
+> lemon
+% ls /lib | tee >{wc -l >count} | head -1; cat count
+cron
+     14
+% echo $home; cd; pwd; cd /tmp
+/home
+/home
 % name=Torch rc -c 'echo hello, $name'
 hello, Torch
 % echo $#name

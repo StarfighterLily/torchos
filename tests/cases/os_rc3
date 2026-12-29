@@ -1,0 +1,83 @@
+# os_rc3: rc's here documents, <{} and >{} (by #d's /fd/N), and functions as whatis shows them and as /env gives them
+# to children. Here documents: variables, $$, a dropped ^, a quoted tag, two on a line, inside { } and a function, one
+# longer than a pipe holds, no end. <{}: several, in a function, a loop, a redirection, a reader that stops early, >{}
+# waited for; no descriptor or process left. Functions: in a child and its child, forgotten there, text in /env that
+# isn't one.
+cmdline: root=rom nonet
+timeout: 120
+---
+x=(one two); y=er
+cat <<EOF
+\e$x, $y^s, $$5, $nothing. and 'quotes' `{ls} $ stay
+\e  $"x
+\eEOF
+cat <<'end here' | wc -l
+\e$x
+\eEOF
+\eend here
+cat /fd/3 /fd/0 <<A <<[3]B
+\eA
+\eB
+cat <<A; cat <<B
+\efirst
+\eA
+\esecond
+\eB
+{ cat <<A
+\ein braces
+\eA
+\e} >/tmp/h; cat /tmp/h
+rc -c 'cat <<E'
+cat <<$x
+echo $status
+s=0123456789abcdef; for(i in `{seq 13}) s=$s^$s
+wc -c <<E
+\e$s
+\eE
+head -c 3 <<E; echo
+\e$s
+\eE
+cmp <{echo a} <{echo a} && echo the same
+diff <{echo one; echo two} <{echo one; echo three}
+echo a^<{} <{}
+cat < <{echo from a redirection}
+ls /lib/ndb > >{wc -l}
+echo some words | tee >{wc -w >/tmp/n} >{tr a-z A-Z >/tmp/u} >/dev/null; cat /tmp/n /tmp/u
+fn show { cat $1 $1; echo $#* }
+show <{echo through a function}
+for(f in <{echo 1} <{echo 2}) { echo $f; cat $f }
+{ cat <{echo in a pipeline} | tr a-z A-Z }
+f=<{echo gone}; cat $f
+head -1 <{seq 100000}; echo status is $status
+~ <{exit bad} /fd/*; echo status is $status
+. <{echo 'z=(set by a file)'; echo echo and run}; echo $z(1)
+rc -c 'cat $1; cmp $1 <{echo no}' <{echo yes}
+cat <{echo unfinished
+\e}
+n=`{ps | wc -l}; for(i in `{seq 100}) cat <{echo x} >/dev/null; ~ `{ps | wc -l} $n && echo none left
+{ sleep 0.1 & sleep 0.2 & wait; echo waited for } > >{cat}
+fn w { sleep 0.1 & wait; echo waited in $#* }; w >{cat} <{echo x} | cat; fn w
+{ wait; echo nothing to wait for } < <{echo x}
+ls /fd
+rofs -m /n /; ls /n/fd; ls /n/lib/ndb; unmount /n
+fn show
+fn greet { echo hello, $1^! }
+whatis greet
+rc -c 'greet child; rc -c ''greet grandchild'''
+rc -c 'fn greet; rc -c ''greet nobody'''; greet again
+cat '/env/fn#greet'
+fn greet { echo $1, hello }; rc -c 'greet changed'
+fn greet; rc -c 'greet nobody'; ls /env | grep greet
+fn 'odd name' { echo odd }; rc -c '''odd name'''
+f=(); fn f { if(~ $1 a*) { echo a; ls [^a-z]* '*' } ; if not for(i in $* ''){ x=$i cat <<E | wc -c >[2=1] & } ; wait }
+\e$i in $x
+\eE
+cat '/env/fn#f'
+f ab; f b c | sort
+rc -c 'f b' | sort
+v=('a b' c 'it''s' ''); whatis v
+{ echo 'echo not a function' } >'/env/fn#bad'; rc -c 'echo before; bad; echo after'
+{ echo 'fn bad { echo bad }; echo and more' } >'/env/fn#bad'; rc -c 'bad'
+rm '/env/fn#bad'
+cd /lib; echo [^a-m]*
+exit

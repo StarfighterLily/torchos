@@ -500,6 +500,7 @@ main(int argc, char **argv)
 	rfork(RFNAMEG);
 	if(nsfile != nil && newns(nil, nsfile) < 0)
 		sysfatal("%s: %r", nsfile);
+	unmount(nil, "/fd");	/* this process's own: the connection is among them (fd(3)) */
 	if(dirstat(root, &d) < 0)
 		sysfatal("%s: %r", root);
 	fs.notes = notes;

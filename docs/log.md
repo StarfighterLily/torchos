@@ -10,7 +10,7 @@ What was done, what was found, and what moved, milestone by milestone, newest la
 | N0 Toolchain and "hello" | Done: QEMU and VirtualBox, BIOS and UEFI. The ISO is built (`make iso`) and boots in QEMU. **Owed**: the ISO in VirtualBox and on a real stick (`vbox.py` still boots `torch.img`) |
 | N1 Memory and traps | Done: QEMU and VirtualBox, BIOS and UEFI. **Owed**: `lastlog` on a machine that keeps memory over a reset other than QEMU (VirtualBox clears it); `smalloc` (N3) |
 | N2 Interrupts, time, keyboard, console | Done: QEMU and VirtualBox, BIOS and UEFI. **Owed**: `#c` as files, keymaps loaded through `kbmap`, and `^C` as a note (all N3, with processes and files); the keyboard's lights; the PS/2 mouse and Shift+PageUp on VirtualBox (seen only in QEMU; the keyboard's case, `kbd_keys`, passes there) |
-| N3 Processes, the first programs, rc | Done in QEMU, BIOS and UEFI: processes, the scheduler, files, user mode, exec, rfork, await, pipes, notes, `#p`, `#e`, `limit procs` and `limit fds`, `killtree`; libc and libbio; `init`, `rc`, `echo cat ls wc pwd ps kill sleep date mkdir`, `fault`, `count`, `torture`; Flare's `os_boot`, `os_calls`, `os_faults`, `os_rc`, `os_rc2`, `os_proc`, `os_notes` in native form, and `os_torture`. Every session passes in VirtualBox too (BIOS, EFI; `make test-vbox`). **Owed**: the monitor's cases moved to rc and the monitor gone; rc's functions in `/env`, `<{}` and here documents |
+| N3 Processes, the first programs, rc | Done in QEMU, BIOS and UEFI: processes, the scheduler, files, user mode, exec, rfork, await, pipes, notes, `#p`, `#e`, `limit procs` and `limit fds`, `killtree`; libc and libbio; `init`, `rc`, `echo cat ls wc pwd ps kill sleep date mkdir`, `fault`, `count`, `torture`; Flare's `os_boot`, `os_calls`, `os_faults`, `os_rc`, `os_rc2`, `os_proc`, `os_notes` in native form, and `os_torture`. Every session passes in VirtualBox too (BIOS, EFI; `make test-vbox`). **Owed**: the monitor's cases moved to rc and the monitor gone |
 | N4 Namespaces, 9P, copy-on-write, commit, shared text | Done in QEMU, BIOS and UEFI: namespaces, `bind`/`mount`/`unmount`, unions, `#s`, `devmask`/`nomount`, `/proc/n/ns`; `#M` and 9P, `wstat`, `lib9p`, `ramfs` and `/tmp`, `rofs`, `sandbox`; copy-on-write `rfork` and commit; `RFMEM`, `segattach`, `rendezvous`, semaphores, libc's `Lock`, `libthread`; the image cache (shared text) and `/proc/n/segment`; `#g`; `limit mem`; the ctl grammar and the replay test (`replay`, `os_replay`); Flare's `os_ns`, `os_mount`, `os_srv` and `os_heap` (its `heap` half) in native form; every session also in VirtualBox (BIOS, EFI) |
 | N5 Disks and Hearth | Done: QEMU and VirtualBox, BIOS and UEFI: PCI enumeration (ECAM and the ports), `#P/pci`, `pci`; MSI and MSI-X (`pciintrenable`); PCI drivers; the virtio core, virtio-blk, `#S` (`ctl`, `data`, write protection); GPT and MBR partitions; AHCI; the block cache; Hearth's format and shared code, `mkhearth` and `hearthck` on the host, `make hosttest` (ASan); the journal; `#H` (attach, detach, trees, the 5-second commit, `fsync`), `chmod` `mv` `touch` `fcalls`, the crash test (`tools/crashtest.py`); root selection; Torch's own `mkhearth` and `hearthck`; `disk.img`, which boots on VirtualBox's AHCI; `libfat`, `fatfs`, `mkfat`, `/n/boot`; `libregexp`, `libflate`; `cp cmp diff df du ed gzip gunzip tar test walk`; Flare's `os_files`, `os_ed`, `os_tar` and `os_heap`'s `ed` half in native form; 200 crash runs; the disks' write caches flushed (and 20 runs of the power cut, what wasn't flushed lost); clustered writes and read-ahead; the index of large directories; files removed while open freed after a crash; the superblock's copy; `hearthck -f` |
 | N6 Every CPU | Done: QEMU (1, 2, 4 and 8 CPUs) and VirtualBox (1 and 2; this host hasn't the CPUs for more), BIOS and UEFI: the other CPUs, the big lock, run queues a CPU, stealing, ageing, `wired`; IPIs and TLB shootdown; page caches a CPU; faults, pipes, semaphores and `rendezvous` out of the big lock; `#k/prof`, `/dev/random`, `/dev/sysstat` a CPU; `spin`, `torture smp`, Flare's `os_smp`. **Owed**: ranks for the locks, checked; more of the kernel out of the big lock, as measurement says |
@@ -22,7 +22,7 @@ What was done, what was found, and what moved, milestone by milestone, newest la
 | N12 The phone | **Deferred** until a phone that unlocks and enters AArch64: none of the three on hand does ([hw/phones.md](hw/phones.md)). Rehearsed in QEMU meanwhile (roadmap.md, N12) |
 | N13 Pairing, Ash, audio, TLS | **Built**: Monocypher and `libsec` (Noise XX and KK, checked against cacophony's vectors); `tinderbox` (its key sealed under a passphrase, Argon2id), `pair`, `seal`, sealed `import`/`export`, `carry` (status, interrupts); two VMs paired, and the laptop with a VM for real ([hw/laptop.md](hw/laptop.md), run 5); Ash (the arena, the index, `snap`, `serve`, `yesterday`, `prune`, remote snapshots; a month of daily snapshots, `ash_month`), between real machines (run 7); `cron`; `#A` (HDA, AC'97, virtio-sound; the laptop's HDA for real, run 6), `play`; TLS by BearSSL, `hget https://`; `ape`, `libm`, `awk`, Lua. **Owed**: Ash on the laptop's own disk with the nightly snapshot from `/adm/cron` (the owner's to try); finding peers by broadcast; `carry`'s window |
 | N14 Building Torch on Torch | **Done**: the C compiler's passes on Torch (D18): Plan 9's `cpp`, `cproc-qbe` and `qbe`, run by `cproc`; `as`, `ld`, `ar` and `nm`, their output LLVM's byte for byte; the userland and the kernel rebuilt on Torch, the same as the host's cproc build (`cc_rebuild`, `cc_kernel`); `ec`, Ember's compiler (D19), and Life written in it in Lantern (`ec_life`). **Owed**: a `make` |
-| After N14 | The text tools: `grep sed sort uniq head tail tee tr cut seq xd fmt join`. **Owed** still from the userland's list: `cal`, `mtime`, `slay`, `time`, `newns`, `disk/part`, `disk/sd`, `sysinfo`, `cpuinfo`, `lisp` |
+| After N14 | The text tools: `grep sed sort uniq head tail tee tr cut seq xd fmt join`. The rest of rc: here documents, `<{}` and `>{}` (`#d` at `/fd`), functions in `/env`, `$home/lib/profile` (D20). **Owed** still from the userland's list: `cal`, `mtime`, `slay`, `time`, `newns`, `disk/part`, `disk/sd`, `sysinfo`, `cpuinfo`, `lisp` |
 
 ## 2026-11-16: N0, and the first part of N1
 
@@ -4466,3 +4466,64 @@ user's guide called *not yet*.
 
 Of the same kind: rc's here documents, `<{}` and functions in `/env`, a start-up file for rc; then `cal`, `mtime`,
 `slay`, `time` and the others in the table above; and a `make`.
+
+## 2026-12-28: rc whole: here documents, `<{}`, functions for children, a start-up file
+
+The rest of what [userland.md](userland.md) says of rc, owed since N3.
+
+### Done
+
+- **`#d`** (`kernel/port/devdup.c`, fd(3)), Plan 9's dup device, bound at `/fd`: `/fd/N` opened is descriptor N again. A
+  process sees only its own, so a sandbox keeps it. `namec` leaves a shared open file a device hands back alone when
+  it's reached by `create` too, as it did for `open` (`OCEXEC`, `ORCLOSE` and the name would have been set on it).
+- **`<{cmd}` and `>{cmd}`**: a pipe the shell holds on a descriptor from 64 up, clear of those redirections name and of
+  any it was given. The undo stack closes it when the command is done, and rc waits for `cmd` then, so what `>{cmd}`
+  prints comes before the next prompt. In a redirection (`ls > >{wc -l}`) too: the shell opens it, not the child.
+- **Here documents**: the lexer takes the text at the newline that ends the line. Through a pipe; one longer than the 64 KB
+  a pipe holds is written by a process nobody waits for.
+- **Functions in `/env`**: `fn#name` holds the function's text, printed from its tree (`cmd/rc/text.c`); `whatis` shows
+  it, and quotes a variable's words so that it can be typed back. A child parses it when the function is first called,
+  and takes one definition of that name from it: text after it is refused, never run.
+- **`$home/lib/profile`** (D20), run by every rc someone types at. A mistake in it ends the file and not the shell: the
+  console's shell ending would stop the machine. `init` sets `$home` to `/home`, so `cd` alone goes there.
+- **Tests**: `rctest` (hosttest's `rc`): random functions of all rc's grammar, printed and read back, must be the same
+  tree. `os_rc3`, `os_profile`, `calls`' `fd`; `guide_rc` and the guide's section 5.
+
+### Found
+
+- **`[^a-z]` matched what it should leave out**: the lexer took `^` for the joining one, so it was `[a-z]`. `os_rc2` had
+  recorded the wrong answer since N3 (`/bin/[^a-r]?` listed `ar` to `rm`).
+- `rctest`'s first find: a word that ends in `[`, joined to another, printed as `[^`: another pattern.
+- **`echo x >/env/y` doesn't set `$y` for the shell's children**: the redirection is made in echo's process, which has its
+  own copy of the environment. `{ echo x } >/env/y` does.
+- **`netpeer` found no port** and 13 cases failed for it, before any change here: Windows gives ports in turn from 1024
+  up, and it wants five digits, so for a while a hundred tries in a row were too short. It picks its own now.
+- **`net_http`'s stray `connection refused`**, seen now and then in the entries above and put down to the host's end,
+  was Torch's. The port of a call is random, and now and then it's one just used: QEMU's end still has that connection in TIME-WAIT, and
+  resets a SYN whose number is in its window, as ours is for a quarter of a second (`isn` moves 250,000 a second, and the
+  window is 64 KB). Calling again at once from the same `localport` is refused every time, and a second later
+  never. `freeport` doesn't give any of its last 512 again; `nettest ports` checks it, and fails without.
+- **`proc_kernel` on 4 CPUs failed, 20575 processes and then 20576**: the self-test's fault, and older. Addresses of
+  freed stacks that wait for a TLB flush are remembered in the heap, and those of the processes before it could hold a
+  page in the first round that the second had. It shows only where the free pages divide so that a page is a process: the
+  commit before this, padded to the same count of free pages, failed 12 times in 24. The test flushes first now: 24 of 24.
+- The review's finds, each now a test where it can be: a bare `wait` inside something redirected to `>{ }` waited for
+  the `>{ }` too, which only the shell could end; **`export` and `rofs` served their own `/fd`**, their 9P connection in
+  it, so reading `/mnt/term/fd/0` would have eaten the session's requests (they unmount it now); ^C while the profile
+  was read from a slow server ended the shell; a fork that failed kept the pipe's two ends; `/fd/N` could be exec'd without
+  its file's `x`.
+
+### Results
+
+- `test-all` 340 passed, 0 failed, 14 skipped; `test ARCH=arm64` 158 passed, 0 failed, 19 skipped; `test-vbox` 226
+  passed, 0 failed, 128 skipped; `test-smp` 169 passed, 1 failed (`proc_kernel`, under "Found", mended since), 7 skipped.
+  After the mend, which is in `kernel/port/test.c` alone: `test-vbox` whole, and `proc_kernel`, `cc_kernel` and
+  `cc_rebuild` again on both machines.
+- Before: 322 passed, 14 failed, 14 skipped (13 for want of `netpeer`'s port; `wm_modern`, no prompt in time, once).
+- `hosttest`, every part (`rctest` 8,000 functions); `guide` 73 blocks, 0 problems; `kernel/port/` 28,577 lines of 30,000.
+- Re-recorded, each line read: `#d` in `ns`, `/fd` in `ls /`, and the counts of their lines; `os_rc2`'s `[^`, `whatis` and
+  `cd`; `os_heap`, whose text is `/lib/namespace`, a line longer.
+
+### Next
+
+The programs still owed in the table above (`cal`, `mtime`, `slay`, `time`, `newns` and the others), and a `make`.

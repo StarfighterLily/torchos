@@ -13,6 +13,7 @@ ls /n/seg
 cat /n/seg/dev/sysname; echo
 cat /n/seg/proc/1/status | wc -l
 ls /n/seg/net
+ls /n/seg/fd
 cmp /n/seg/bin/rc /bin/rc; /n/seg/bin/echo run from there
 echo in tmp >/n/seg/tmp/x; cat /tmp/x; mv /n/seg/tmp/x /n/seg/tmp/y; cat /n/seg/tmp/y; chmod -w /tmp/y; echo no >/n/seg/tmp/y
 mkdir /n/seg/tmp/d; echo f >/n/seg/tmp/d/f; ls -l /n/seg/tmp/d | wc -l; rm /n/seg/tmp/d; rm -r /n/seg/tmp/d; ls /tmp; rm -f /tmp/y

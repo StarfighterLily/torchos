@@ -31,7 +31,7 @@ cron &                                        # /lib/cron and /adm/cron, UTC; th
 cat /lib/motd
 ```
 
-4. **`init`** then runs `rc -i` on the console (or Lantern, if `/adm/lantern` says so, which runs rc in its first
+4. **`init`** sets `$home` (before `/lib/startup`: `/home`, if the root has one), then runs `rc -i` on the console (or Lantern, if `/adm/lantern` says so, which runs rc in its first
    window), and a `login` on each serial line that `/adm/serial` names. As on Flare, a shell that dies of a note
    (killed, a fault) is replaced; one that ends of itself (`exit`, Ctrl+D) shuts the system down cleanly (Hearth
    synced, disks flushed, the machine turned off). init can't be killed and ignores notes. As built,
@@ -71,10 +71,12 @@ with what Flare couldn't fit:
 | Concatenation | `^` joins words pairwise (`a^(b c)` is `ab ac`); free carets as Plan 9's |
 | Redirection | `>`, `>>`, `<`, `>[2] file`, `>[2=1]` (fd 2 into fd 1), `>[2=]` (closed), `<>` (read and write) |
 | Pipes | `|`, `|[2]` (pipe fd 2) |
-| Process substitution | `<{cmd}` and `>{cmd}`: a pipe's name as an argument (`cmp <{ls a} <{ls b}`) |
+| Here documents | `<<tag`: the lines up to one that is `tag` alone, as the command's input, `$name` in them replaced by the variable (`$$` a `$`; a `^` after the name is dropped), or nothing if the tag is quoted. Through a pipe, not a file |
+| Process substitution | `<{cmd}` and `>{cmd}`: a pipe's name, `/fd/N` (`#d`, [files.md](files.md)), as an argument (`cmp <{ls a} <{ls b}`). rc waits for each `cmd` once the command is done, as it does for a pipeline's; `$status` is the command's own |
 | Command output | `` `{cmd} ``, split on `$ifs`; no 512-byte limit |
 | Control | `if`, `if not`, `while`, `for`, `switch`/`case`, `!`, `~` (pattern match), `&&`, `||` |
-| Functions | `fn name { ... }`; `$*`, `$1`...; functions can be exported to children through `/env` (`fn#name`) |
+| Functions | `fn name { ... }`; `$*`, `$1`...; a child has them too, through `/env`: `fn#name` holds the text that defines it, which `whatis` prints. A shell parses that text when the function is first called, takes one definition from it, and never runs it |
+| Start-up file | `$home/lib/profile` (Plan 9's name), run by every rc someone types at (D20) |
 | Subshell | `@{ cmd }` runs in a forked rc, so `cd` and binds inside don't affect the caller |
 | Interrupts | As on Flare: at a prompt, `^C` ends the command running, rc waits for it and reprompts; `&` jobs get their own note group |
 | No `$PATH` | A name without `/` runs from `/bin`, and so does one like `usb/start` that isn't there from here; `/bin` is a union, and `bind -a $home/bin /bin` adds a personal one |

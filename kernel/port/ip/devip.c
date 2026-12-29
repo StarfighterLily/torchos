@@ -37,6 +37,7 @@ enum {
 	Textmax	= 16*1024,	/* a file made up as it's read */
 	Portmin	= 49152,	/* those given out */
 	Portmax	= 65535,
+	Ngiven	= 512,
 };
 
 #define QID(p, x, t)	((u64)(p)<<24 | (u64)(x)<<8 | (t))
@@ -250,7 +251,27 @@ lportused(Proto *p, u32 laddr, u16 port)
 	return 0;
 }
 
-/* a port no conversation of p's is on: anywhere in the range, so that nobody can tell which is next */
+static u16 given[Ngiven];	/* the ports freeport gave out last; iplock */
+static u32 ngiven;
+
+static int
+justgiven(int port)
+{
+	int i;
+
+	for(i = 0; i < Ngiven; i++)
+		if(given[i] == port)
+			return 1;
+	return 0;
+}
+
+/*
+ * A port no conversation of p's is on: anywhere in the range, so that nobody
+ * can tell which is next, but not one given out a moment ago. The other end
+ * of that one's connection may be in TIME-WAIT, and a SYN whose number is
+ * still in its window is answered with a reset: isn() is past a window of
+ * 64 KB only after a quarter of a second.
+ */
 u16
 freeport(Proto *p)
 {
@@ -263,8 +284,10 @@ freeport(Proto *p)
 		for(j = 0; j < p->nconv; j++)
 			if(p->conv[j] != nil && p->conv[j]->lport == port)
 				break;
-		if(j == p->nconv)
+		if(j == p->nconv && !justgiven(port)){
+			given[ngiven++ % Ngiven] = port;
 			return port;
+		}
 	}
 	return 0;
 }

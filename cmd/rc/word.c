@@ -210,7 +210,12 @@ backquote(Node *body)
 
 	if(pipe(fd) < 0)
 		rcerror("pipe: %r");
-	if((pid = dofork(0)) == 0){
+	if((pid = tryfork(0)) < 0){
+		close(fd[0]);
+		close(fd[1]);
+		rcerror("fork: %r");
+	}
+	if(pid == 0){
 		close(fd[0]);
 		dup(fd[1], 1);
 		close(fd[1]);
@@ -257,6 +262,90 @@ backquote(Node *body)
 	return head;
 }
 
+/*
+ * <{body} and >{body}: a process whose output, or input, is a pipe, and
+ * the pipe's other end by name, /fd/N (#d), for a program that takes a
+ * file's. The shell keeps that end open, for the program to inherit,
+ * until the command is done (undo). It goes on a descriptor out of the way
+ * of the ones redirections name, and of any this shell was given so.
+ */
+static char*
+procsub(Node *n)
+{
+	enum { Firstfd = 64 };
+	char name[64];
+	int fd[2], pid, to, k;
+
+	if(pipe(fd) < 0)
+		rcerror("pipe: %r");
+	if((pid = tryfork(0)) < 0){
+		close(fd[0]);
+		close(fd[1]);
+		rcerror("fork: %r");
+	}
+	if(pid == 0){
+		to = n->fd0 == 0 ? 1 : 0;
+		close(fd[0]);
+		if(fd[1] != to){
+			dup(fd[1], to);
+			close(fd[1]);
+		}
+		runlast(n->a);
+	}
+	close(fd[1]);
+	for(k = Firstfd; fd2path(k, name, sizeof name) >= 0; k++)
+		;
+	if(dup(fd[0], k) == k){		/* past limit fds, the one it has will do */
+		close(fd[0]);
+		fd[0] = k;
+	}
+	pushproc(fd[0], pid);
+	snprint(name, sizeof name, "/fd/%d", fd[0]);
+	return tstrdup(name);
+}
+
+/*
+ * A here document's text: $name is the variable's elements with blanks
+ * between, a ^ after it is dropped (so $x^s can be told from $xs), and
+ * $$ is a $. Any other $ is itself.
+ */
+char*
+heretext(Node *r)
+{
+	char *p, *q, *name, *s, *val;
+	usize n;
+
+	if(r->a->quoted)
+		return r->s;
+	/* once for how long it is, once to make it */
+	for(s = nil;;){
+		n = 0;
+		for(p = r->s; *p != 0; ){
+			if(p[0] == '$' && p[1] == '$')
+				p++;
+			else if(p[0] == '$' && isidchar((uchar)p[1])){
+				for(q = p + 1; isidchar((uchar)*q); q++)
+					;
+				name = talloc(q - p);
+				memmove(name, p + 1, q - p - 1);
+				val = flatten(getvar(name), " ");
+				if(s != nil)
+					strcpy(s + n, val);
+				n += strlen(val);
+				p = *q == '^' ? q + 1 : q;
+				continue;
+			}
+			if(s != nil)
+				s[n] = *p;
+			n++;
+			p++;
+		}
+		if(s != nil)
+			return s;
+		s = talloc(n + 1);
+	}
+}
+
 /* a word's value with its GLOB marks still in */
 static Word*
 evalw(Node *n)
@@ -280,6 +369,8 @@ evalw(Node *n)
 		return concat(evalw(n->a), evalw(n->b));
 	case Nbq:
 		return backquote(n->a);
+	case Nproc:
+		return newword(procsub(n), nil);
 	case Nlist:
 		head = nil;
 		tail = &head;

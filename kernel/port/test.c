@@ -589,9 +589,13 @@ proctest(void)
 	/*
 	 * Processes until there is no memory for another: a round to make the
 	 * vmap region's page tables, which are kept; then one that must leave
-	 * the allocator as it found it.
+	 * the allocator as it found it. The processes above must have left
+	 * nothing either: with several CPUs their stacks' addresses may be
+	 * waiting for a flush, in a page of the heap that the second round
+	 * would have and the first wouldn't.
 	 */
 	nproc0 = nproc;
+	freeshape();
 	n = manyprocs();
 	shape = freeshape();
 	n2 = manyprocs();

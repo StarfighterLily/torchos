@@ -20,7 +20,8 @@ make of it, and each library and kernel listed by Torch's nm as llvm-nm lists it
 what cc_rebuild does on Torch). TCP's engine talks to itself over a wire that
 loses, repeats and reorders (tcptest), and libip's DNS and DHCP parsers are
 given damaged messages (netmsgtest), as what USB devices say of themselves is
-(usbtest), for the seeds. ec, Ember's compiler (sanitized), on Torch's Ember
+(usbtest), for the seeds; and rc's functions, random ones, are read back from the text a
+shell gives its children of them (rctest). ec, Ember's compiler (sanitized), on Torch's Ember
 programs for both machines, through the host's cpp and QBE, and on wrong ones
 (tests/host/ec), each of which it must refuse without a sanitizer's report
 libsec (sectest) against the published answers of
@@ -325,7 +326,7 @@ def main():
     ap.add_argument("--fonts", help="/lib/font as built, for fonttest")
     ap.add_argument("--seeds", type=int, default=8)
     ap.add_argument("--steps", type=int, default=4000)
-    ap.add_argument("--only", choices=["hearth", "fat", "net", "sec", "regexp", "flate", "gfx", "prog", "as", "ld", "ec", "cc"])
+    ap.add_argument("--only", choices=["hearth", "fat", "net", "sec", "regexp", "flate", "gfx", "prog", "rc", "as", "ld", "ec", "cc"])
     a = ap.parse_args()
 
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -347,7 +348,8 @@ def main():
                     print(f"ok    fattest {n}: {last}")
 
     groups = {"net": (("netmsgtest", a.steps), ("usbtest", a.steps), ("tcptest", a.steps // 8)),
-              "sec": (("sectest", a.steps // 4),)}
+              "sec": (("sectest", a.steps // 4),),
+              "rc": (("rctest", a.steps // 4),)}
     tests = [t for g, ts in groups.items() if a.only in (None, g) for t in ts]
     if tests:
         workers = max(1, (os.cpu_count() or 2) - 1)

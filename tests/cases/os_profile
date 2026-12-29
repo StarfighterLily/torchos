@@ -1,0 +1,40 @@
+# os_profile: the owner's start-up file. $home is /home (init), where cd goes; a shell someone types at runs
+# $home/lib/profile first, and its functions and variables are there: one started by hand, and the one init starts
+# when a shell dies. A script, -c and a file don't run it. A mistake in it, or an error, ends it, not the shell.
+cmdline: root=hearth:746f7263-6874-6573-7400-000000000001 nonet
+disk: 32M gpt ahci
+part: linux 2048 64000 hearth
+hearth: 1 -n main -r root.tar
+---
+echo $home; cd /lib; cd; pwd
+mkdir /home/lib
+cat >lib/profile <<'E'
+\efn ll { ls -p $* }
+\egreeting='good day'
+\eecho the profile, $#* arguments
+\e~ a b
+\eE
+rc
+echo $greeting $status; ll /lib/ndb
+exit
+echo $greeting; rc -c 'echo $greeting none'
+echo echo a file, $greeting >/tmp/f; rc /tmp/f
+echo kill >/proc/$pid/ctl
+echo $greeting; rc -c 'll /lib/ndb'
+cat >$home/lib/profile <<'E'
+\eecho one
+\eecho )
+\eecho two
+\eE
+rc
+echo still a shell
+exit
+echo 'echo one; echo x^(); echo two' >$home/lib/profile
+rc
+exit
+echo 'nosuch; ls /nothing; echo two' >$home/lib/profile
+rc
+echo $status
+exit
+rm -r $home/lib
+exit

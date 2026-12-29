@@ -1,0 +1,59 @@
+Torch x86_64
+Torch: light it and see.
+% echo $home; cd /lib; cd; pwd
+/home
+/home
+% mkdir /home/lib
+% cat >lib/profile <<'E'
+  fn ll { ls -p $* }
+  greeting='good day'
+  echo the profile, $#* arguments
+  ~ a b
+  E
+% rc
+the profile, 0 arguments
+% echo $greeting $status; ll /lib/ndb
+good day 
+common
+local
+% exit
+% echo $greeting; rc -c 'echo $greeting none'
+
+none
+% echo echo a file, $greeting >/tmp/f; rc /tmp/f
+a file,
+% echo kill >/proc/$pid/ctl
+init: rc died: kill; starting another
+the profile, 0 arguments
+% echo $greeting; rc -c 'll /lib/ndb'
+good day
+common
+local
+% cat >$home/lib/profile <<'E'
+  echo one
+  echo )
+  echo two
+  E
+% rc
+one
+rc: syntax error near )
+rc: /home/lib/profile: given up there
+% echo still a shell
+still a shell
+% exit
+% echo 'echo one; echo x^(); echo two' >$home/lib/profile
+% rc
+one
+rc: null list in concatenation
+rc: /home/lib/profile: given up there
+% exit
+% echo 'nosuch; ls /nothing; echo two' >$home/lib/profile
+% rc
+nosuch: file does not exist
+ls: /nothing: file does not exist
+two
+% echo $status
+
+% exit
+% rm -r $home/lib
+% exit

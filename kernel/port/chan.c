@@ -370,7 +370,7 @@ namec(char *aname, int amode, int omode, u32 perm)
 		nc = c;
 		c = devtab[c->type]->open(c, omode & ~(OCEXEC|ORCLOSE));
 		if(c != nc){
-			/* an open file the device handed back (a post in #s): shared, so left as it is */
+			/* an open file the device handed back (a post in #s, #d's /fd/N): shared, so left as it is */
 			poperror();
 			free(nbuf);
 			return c;
@@ -394,6 +394,12 @@ namec(char *aname, int amode, int omode, u32 perm)
 			c = nc;
 			addname(nbuf, elem);
 			c = devtab[c->type]->open(c, (omode | OTRUNC) & ~(OCEXEC|ORCLOSE|OEXCL));
+			if(c != nc){
+				/* as in Aopen: a shared open file (/fd/N), left as it is */
+				poperror();
+				free(nbuf);
+				return c;
+			}
 		}else if(c->umh != nil){
 			/* a mount's root: in the member bound to take creates */
 			nc = createdir(c);

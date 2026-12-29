@@ -20,7 +20,8 @@
  * the disk the root is on (sdC0), for /lib/startup; the live system has
  * none. The words nonet and notime on the command line set $nonet and $notime, for
  * the same. $objtype is the machine's kind, as Plan 9's was (x86_64 or
- * arm64, as the build names them), which cpp(1) looks for.
+ * arm64, as the build names them), which cpp(1) looks for. $home is /home:
+ * one owner, so one home, which cd goes to and rc's start-up file is in.
  *
  * A root that isn't on the machine's own disks may be on a USB one: then
  * (and to ask, since the keyboard may be USB too) usb/start is run early,
@@ -467,6 +468,8 @@ main(int argc, char *argv[])
 	putenv("objtype", OBJTYPE);
 	if(rootdisk[0] != 0)
 		putenv("rootdisk", rootdisk);
+	if(dirstat("/home", &d) == 0 && (d.mode & DMDIR))
+		putenv("home", "/home");
 	if(bootword("nonet"))
 		putenv("nonet", "1");
 	if(bootword("notime"))

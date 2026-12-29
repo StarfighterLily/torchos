@@ -208,8 +208,8 @@ program written in Ember on Torch, in Lantern, by hand.
 ## After that
 
 First what the specification lists and the milestones left out ([the log](log.md)'s table, "Owed"): the text tools
-(done, December 2026), rc's here documents, `<{}` and functions in `/env`, a start-up file for rc, the rest of
-[userland.md](userland.md)'s programs.
+(done, December 2026), rc's here documents, `<{}`, functions in `/env` and start-up file (done, December 2026), the
+rest of [userland.md](userland.md)'s programs.
 
 Candidates, in no order: IPv6; a mouse-driven editor; content-defined chunking in Ash; instant snapshots in Hearth; a
 TLS server; RISC-V 64 in QEMU; Raspberry Pi 4; I²C-HID touchpads; tickless idle and CPU power states for battery life;

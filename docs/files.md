@@ -36,7 +36,8 @@ manage many units (disks, network interfaces, serial ports) list them as directo
 | Device | Usually bound at | Files |
 |-|-|-|
 | `#c` console | `/dev` | `cons`, `consctl`, `kbd` (raw keys), `kbdin` (keys from user-mode drivers: lines as `kbd`'s), `kbmap`, `null`, `zero`, `random`, `time`, `nsec`, `sysname`, `owner`, `bootargs`, `sysstat`, `kmesg`, `kmesg.last`, `drivers`, `pid`, `ppid` |
-| `#e` environment | `/env` | One file per variable; shared or copied by `rfork(RFENVG)`. A value is bytes, as a file's are (rc keeps a list's elements apart with 0 bytes): a write goes at its offset, `OTRUNC` empties it, and one value holds at most 64 KB |
+| `#e` environment | `/env` | One file per variable; shared or copied by `rfork(RFENVG)`. A value is bytes, as a file's are (rc keeps a list's elements apart with 0 bytes, and a function `f` as the text that defines it, in `fn#f`): a write goes at its offset, `OTRUNC` empties it, and one value holds at most 64 KB |
+| `#d` open files | `/fd` | `N`, for each file descriptor `N` the process has open: opening it is `dup`, the same open file on a new descriptor (its offset too, nothing truncated), if it was opened for as much. So a program that takes a file's name can be given a pipe (rc's `<{cmd}`). Each process sees its own only, whoever bound it, so a sandbox keeps it; a server that opens names for others takes `/fd` out of its namespace first, or it would give them its own (`export`, `rofs`) (fd(3)) |
 | `#p` processes | `/proc` | `N/`: `status ctl ns note notepg noteid segment regs mem text fd args wait` |
 | `#s` posts | `/srv` | Open files posted under names (servers posting their end of a pipe) |
 | `#\|` pipes | (by `pipe()` only) | `data`, `data1`: two-way, 64 KB each way. A byte stream: write boundaries aren't kept. Writing with the other end closed fails with `i/o on hungup channel` and posts `sys: write on closed pipe` |
@@ -160,6 +161,7 @@ bind -a '#u' /dev
 bind '#p' /proc
 bind -c '#s' /srv
 bind -c '#e' /env
+bind '#d' /fd
 bind '#I' /net
 bind -a '#l' /net
 bind -c '#g' /n/seg
@@ -184,10 +186,10 @@ prints them: `mount -c '#s/tmp' /tmp`.
 | `/bin` | Programs: the disk's, with the boot image's after it |
 | `/lib` | System files: `namespace`, `startup`, `motd`, `ndb/`, `font/`, `keyboard/` |
 | `/adm` | The machine's own state: `keys/` (Tinderbox's store), `timezone`, `log/` |
-| `/home` | The owner's files. One owner, so one home |
+| `/home` | The owner's files. One owner, so one home: `$home`, which `init` sets; `lib/profile` in it is rc's start-up file |
 | `/sys` | Sources (`/sys/src`), C's headers (`/sys/include`, ape's in `/sys/include/ape`: design.md, D18) and manual pages (`/sys/man`), and Ember's description (`/sys/doc/ember.md`) |
 | `/x86_64`, `/arm64` | Each machine's own: `include/` (D18), the C headers that differ by machine. Plan 9's `/$objtype`; every image has both, as Plan 9's tree had every machine's, so a program can be compiled for the other |
-| `/dev`, `/proc`, `/srv`, `/env`, `/net` | Bindings (above) |
+| `/dev`, `/proc`, `/srv`, `/env`, `/fd`, `/net` | Bindings (above) |
 | `/n` | Mount points: `/n/ash`, `/n/boot` (the EFI system partition), `/n/seg`, imports from other machines |
 | `/tmp` | A `ramfs`, emptied at each boot |
 

@@ -138,6 +138,7 @@ shared rate with a queue, the other end vanishing, memory refused, forged segmen
 | ICMP | Echo, unreachable, time exceeded; answers are rate limited. An unreachable about a TCP segment is believed only if the segment's number is one that's out (RFC 5927), and ends only a call being made; "fragmentation needed" makes segments smaller |
 | UDP | Ports, checksums, `headers` mode |
 | TCP | RFC 9293: the state machine, retransmission with RTT estimation (RFC 6298), slow start and congestion avoidance (NewReno), fast retransmit and recovery, limited transmit, window scaling, timestamps and PAWS (RFC 7323), challenge ACKs (RFC 5961), numbers that can't be guessed (RFC 6528); SACK later; keepalives off unless asked. Each way has a ring buffer, 64 KB, doubled up to 1 MB when it's what holds the transfer back; what comes out of order goes straight to its place in the ring (32 pieces), so an end that sends a byte at a time costs no more. The buffers count against the machine's commit |
+| Local ports | Those the kernel chooses are random in 49152 to 65535, but none of the last 512 it gave out: the other end may hold the old connection in TIME-WAIT, and resets a SYN whose number is still in its window |
 | Loopback | `/net/ipifc` has a loopback interface for 127.0.0.1 |
 | IPv6 | Later: the files and dial strings already allow it, as Plan 9's did |
 

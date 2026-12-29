@@ -6,7 +6,8 @@
  * rc [-i] [-c cmd] [file [arg...]]: with -c, run cmd; with a file, run
  * it with $0 the file and $* the args; otherwise read standard input, a
  * command at a time, prompting if -i is given or standard input is the
- * console. An error in a command (a syntax error, a list that can't be
+ * console, once it has run the owner's $home/lib/profile, if there is one.
+ * An error in a command (a syntax error, a list that can't be
  * joined) abandons it: an interactive shell goes on to the next one, any
  * other ends.
  */
@@ -19,6 +20,7 @@ char *argv0name = "rc";
 
 static jmp_buf top;
 static int toplevel;	/* top is set */
+static char *starting;	/* the start-up file, while it's running */
 
 /*
  * The arena: chunks, each from malloc. A mark is where the next
@@ -125,14 +127,14 @@ estrdup(const char *s)
 }
 
 /*
- * The undo stack: what a redirection, a local assignment or a function
+ * The undo stack: what a redirection, a local assignment, a <{ } or a function
  * call changed, to be put back when it ends, or when a command is
  * abandoned part way.
  */
 typedef struct Undo Undo;
 struct Undo {
 	int	kind;
-	int	fd, saved;
+	int	fd, saved;	/* Uproc: saved is the process, -1 if it's a parent's */
 	Var	*var;
 	Word	*val;
 };
@@ -140,8 +142,8 @@ struct Undo {
 static Undo *undos;
 static int nundo, maxundo;
 
-void
-pushundo(int kind, int fd, Var *var, Word *val)
+static Undo*
+newundo(void)
 {
 	Undo *u;
 
@@ -153,7 +155,62 @@ pushundo(int kind, int fd, Var *var, Word *val)
 		}
 		undos = u;
 	}
-	u = &undos[nundo++];
+	return &undos[nundo++];
+}
+
+/* the shell's end of a pipe to or from process pid, to be closed and pid waited for */
+void
+pushproc(int fd, int pid)
+{
+	Undo *u;
+
+	u = newundo();
+	u->kind = Uproc;
+	u->fd = fd;
+	u->saved = pid;
+	u->var = nil;
+	u->val = nil;
+}
+
+int
+isproc(int pid)
+{
+	int i;
+
+	for(i = 0; i < nundo; i++)
+		if(undos[i].kind == Uproc && undos[i].saved == pid)
+			return 1;
+	return 0;
+}
+
+int
+nprocs(void)
+{
+	int i, n;
+
+	n = 0;
+	for(i = 0; i < nundo; i++)
+		n += undos[i].kind == Uproc && undos[i].saved > 0;
+	return n;
+}
+
+/* in a forked shell, which has the stack too but not the children */
+void
+forgetprocs(void)
+{
+	int i;
+
+	for(i = 0; i < nundo; i++)
+		if(undos[i].kind == Uproc)
+			undos[i].saved = -1;
+}
+
+void
+pushundo(int kind, int fd, Var *var, Word *val)
+{
+	Undo *u;
+
+	u = newundo();
 	u->kind = kind;
 	u->fd = fd;
 	u->saved = -1;
@@ -182,6 +239,9 @@ undo(int to)
 			freewords(u->var->val);
 			u->var->val = u->val;
 			u->var->changed = 1;
+			break;
+		case Uproc:
+			endproc(u->fd, u->saved);
 			break;
 		}
 	}
@@ -268,9 +328,13 @@ isconsole(int fd)
 	return (n >= 9 && strcmp(buf + n - 9, "/dev/cons") == 0) || strcmp(buf, "#c/cons") == 0;
 }
 
-/* read and run commands until the input ends */
+/*
+ * Read and run commands until the input ends; first those in the file
+ * profile, if it isn't nil. An error or ^C there ends the profile, not
+ * the shell: a mistake in it mustn't leave the owner without one.
+ */
 static void
-loop(Io *io)
+loop(Io *io, char *profile)
 {
 	Node *n;
 	void *mark;
@@ -288,6 +352,17 @@ loop(Io *io)
 		lexreset();
 		depth = 0;
 		interrupted = 0;
+		if(starting != nil){
+			fprint(2, "rc: %s: given up there\n", starting);
+			starting = nil;
+		}
+	}else if(profile != nil){
+		toplevel = 1;
+		starting = profile;
+		runfile(profile, nil);
+		starting = nil;
+		setstatus("");
+		trelease(mark);
 	}
 	toplevel = 1;
 	for(;;){
@@ -301,6 +376,19 @@ loop(Io *io)
 	}
 	toplevel = 0;
 	popio();
+}
+
+/* the owner's start-up file, for a shell someone types at; nil if there's none */
+static char*
+startfile(void)
+{
+	Word *home;
+	char *s;
+	Dir d;
+
+	if((home = getvar("home")) == nil || (s = smprint("%s/lib/profile", home->s)) == nil)
+		return nil;
+	return dirstat(s, &d) == 0 ? s : nil;
 }
 
 void
@@ -337,7 +425,7 @@ main(int argc, char *argv[])
 	setvar("*", args);
 	if(cmd != nil){
 		setvarstr("0", argv0name);
-		loop(newio(-1, cmd, 0));
+		loop(newio(-1, cmd, 0), nil);
 		exits(getstatus());
 	}
 	if(argc > 0){
@@ -346,11 +434,11 @@ main(int argc, char *argv[])
 			exits("can't open");
 		}
 		setvarstr("0", argv[0]);
-		loop(newio(fd, nil, 0));
+		loop(newio(fd, nil, 0), nil);
 		exits(getstatus());
 	}
 	setvarstr("0", argv0name);
 	interactive = iflag || isconsole(0);
-	loop(newio(0, nil, interactive));
+	loop(newio(0, nil, interactive), interactive ? startfile() : nil);
 	exits(getstatus());
 }

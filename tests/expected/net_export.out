@@ -15,6 +15,7 @@ arm64/
 bin/
 dev/
 env/
+fd/
 home/
 lib/
 mnt/
@@ -39,6 +40,7 @@ ndb
 nic
 tcp/
 udp/
+% ls /n/seg/fd
 % cmp /n/seg/bin/rc /bin/rc; /n/seg/bin/echo run from there
 run from there
 % echo in tmp >/n/seg/tmp/x; cat /tmp/x; mv /n/seg/tmp/x /n/seg/tmp/y; cat /n/seg/tmp/y; chmod -w /tmp/y; echo no >/n/seg/tmp/y
@@ -57,6 +59,7 @@ arm64/
 bin/
 dev/
 env/
+fd/
 home/
 lib/
 mnt/

@@ -1,0 +1,54 @@
+.TH FD 3
+.SH NAME
+fd \- a process's own open files by name
+.SH SYNOPSIS
+.nf
+.B bind #d /fd
+.BI /fd/ n
+.fi
+.SH DESCRIPTION
+.B /fd
+has a file for each file descriptor the process looking has open, named by its number. Opening
+.BI /fd/ n
+gives the open file that is descriptor
+.IR n ,
+on a new descriptor, as
+.I dup
+does: both read and write at one offset, and nothing is truncated, even by
+.IR create .
+So a program that takes the name of a file can be given one that is already open, a pipe say, which is how
+.IR rc (1)'s
+.B <{command}
+works:
+.IP
+.EX
+% echo from the pipe | cat /lib/ndb/local /fd/0
+.EE
+.PP
+It can be opened for no more than the file was, else
+.BR "permission denied" ;
+its permission bits say which. It can't be opened to
+.IR exec .
+.B OCEXEC
+and
+.B ORCLOSE
+are ignored: they would be the open file's, which others hold. A file's length reads as 0. Nothing can be created or
+removed here.
+.PP
+Each process sees its own descriptors only, wherever
+.B #d
+was bound, so
+.B /fd
+gives a process nothing it hadn't got, and a sandbox keeps it. A server that opens names for others would give them
+its own descriptors, so
+.IR export (8)
+and
+.IR rofs (4)
+have nothing at
+.BR /fd .
+.SH SEE ALSO
+.IR rc (1),
+.IR rofs (4),
+.IR export (8),
+.IR srv (3),
+.IR proc (3)
