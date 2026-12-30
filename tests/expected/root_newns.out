@@ -1,0 +1,37 @@
+Torch x86_64
+Torch: light it and see.
+% echo hello >/home/greeting; echo not for peers >/adm/secret
+% echo '#!/bin/rc' >/bin/mine; echo 'echo from the disk' >>/bin/mine; chmod +x /bin/mine
+% newns cat /home/greeting; newns mine; newns ls /tmp
+hello
+from the disk
+% newns touch /home/new; ls /home
+greeting
+new
+% newns ns | sed 5q
+bind -c '#H/main' /
+bind -a '#R' /
+bind -c /bin /bin
+bind -a '#R/bin' /bin
+bind '#c' /dev
+% mkdir /tmp/x; @{ bind -b /tmp/x /; bind -b '#c' /; newns cat /home/greeting; newns ns | sed 4q; newns mine }
+hello
+bind '#c' /
+bind -ac '#H/main' /
+bind -a '#R' /
+bind -c /bin /bin
+from the disk
+% newns ns >/tmp/n; newns -n /tmp/n ns | cmp /tmp/n /fd/0 && echo the same
+the same
+% echo 'bind -c ''#H/main/home'' /home' >>/lib/export/default
+% listen -b tcp!127.0.0.1!564 export -u -n /lib/export/default
+% import -u tcp!127.0.0.1!564 / /n/seg
+% ls /n/seg/home /n/seg/adm; cat /n/seg/home/greeting; cat /n/seg/dev/sysname; echo
+/n/seg/home:
+greeting
+new
+/n/seg/adm:
+hello
+torch
+% unmount /n/seg; kill listen
+% exit

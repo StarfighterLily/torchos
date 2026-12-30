@@ -7,9 +7,10 @@
  * which is also what /proc/n/ns reads. bind [-abcC] new old, mount
  * [-abcC] server old [spec] (server a file to open, a post in /srv) and
  * unmount [new] old; # starts a comment outside quotes. A line that fails is
- * reported on fd 2 and the rest still run. newns starts from a clean
- * namespace (rfork(RFCNAMEG)), addns adds to the one there is; user is
- * Plan 9's argument, and means nothing with one owner (D7).
+ * reported on fd 2 and the rest still run. newns reads the file, then
+ * starts from a clean namespace (rfork(RFCNAMEG)); addns adds to the one
+ * there is; user is Plan 9's argument, and means nothing with one owner
+ * (D7). nstext runs commands already read, as the file name's.
  */
 
 enum {
@@ -115,29 +116,46 @@ nscmd(char **f, int n)
 	return -1;
 }
 
-int
-addns(char *user, char *file)
+/* the whole of a namespace file, with a 0 after it; the caller frees it */
+static char*
+readns(char *file)
 {
-	char *buf, *line, *next, *f[Nargs];
+	char *buf, err[ERRMAX];
 	long n, k;
-	int fd, nf, lineno, r;
+	int fd;
 
-	USED(user);
 	if((fd = open(file, OREAD)) < 0)
-		return -1;
-	buf = malloc(Nsmax + 1);
-	if(buf == nil){
+		return nil;
+	if((buf = malloc(Nsmax + 1)) == nil){
 		close(fd);
-		return -1;
+		return nil;
 	}
 	n = 0;
+	k = 0;
 	while(n < Nsmax && (k = read(fd, buf + n, Nsmax - n)) > 0)
 		n += k;
+	if(k < 0){
+		err[0] = 0;
+		errstr(err, sizeof err);	/* close and free may set their own */
+		close(fd);
+		free(buf);
+		errstr(err, sizeof err);
+		return nil;
+	}
 	close(fd);
 	buf[n] = 0;
+	return buf;
+}
+
+int
+nstext(char *name, char *text)
+{
+	char *line, *next, *f[Nargs];
+	int nf, lineno, r;
+
 	r = 0;
 	lineno = 0;
-	for(line = buf; line != nil && *line != 0; line = next){
+	for(line = text; line != nil && *line != 0; line = next){
 		lineno++;
 		next = strchr(line, '\n');
 		if(next != nil)
@@ -147,18 +165,40 @@ addns(char *user, char *file)
 		if(nf == 0)
 			continue;
 		if(nscmd(f, nf) < 0){
-			fprint(2, "%s:%d: %s: %r\n", file, lineno, f[0]);
+			fprint(2, "%s:%d: %s: %r\n", name, lineno, f[0]);
 			r = -1;
 		}
 	}
-	free(buf);
 	return r;
 }
 
 int
+addns(char *user, char *file)
+{
+	char *text;
+	int r;
+
+	USED(user);
+	if((text = readns(file)) == nil)
+		return -1;
+	r = nstext(file, text);
+	free(text);
+	return r;
+}
+
+/* the file is the one there is before: in the clean namespace its name may be another's, the boot image's */
+int
 newns(char *user, char *file)
 {
-	if(rfork(RFCNAMEG) < 0)
+	char *text;
+	int r;
+
+	USED(user);
+	if((text = readns(file)) == nil)
 		return -1;
-	return addns(user, file);
+	r = -1;
+	if(rfork(RFCNAMEG) >= 0)
+		r = nstext(file, text);
+	free(text);
+	return r;
 }

@@ -57,6 +57,8 @@ dup N%
 % replay /net
 /net/ether0/ctl
 /net/ipifc/N/ctl
+% sysinfo | grep '^net'
+net      ether0, 10.0.2.15
 % echo drop 100% >/net/ether0/ctl; ping -q -n 2 -i 10 10.0.2.2; echo drop 0% >/net/ether0/ctl
 sent 2 received 0
 % echo bind ether /net/ether0 >/net/ipifc/0/ctl

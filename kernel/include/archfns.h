@@ -135,6 +135,14 @@ int		archbacklight(void);
 int		archsetbacklight(int);
 
 /*
+ * What the CPU this runs on is, as /dev/cputype says it: at most n bytes
+ * of lines, a fact each, the first its name. archcpuid is the number the hardware
+ * knows CPU i (machs[i]) by, as Cpuinfo has it.
+ */
+int		archcputype(char *buf, int n);
+u64		archcpuid(int i);
+
+/*
  * PCI configuration space (port/pci.c does the rest). A function is named
  * by bdf, bus<<8 | device<<3 | function; a register by its offset and
  * width, 1, 2 or 4 bytes, aligned to it. Reading what isn't there (or a

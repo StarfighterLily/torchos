@@ -1,0 +1,42 @@
+.TH TIME 1
+.SH NAME
+time \- time a command
+.SH SYNOPSIS
+.B time
+.I command
+[
+.I arg ...
+]
+.SH DESCRIPTION
+.I Time
+runs the command and, when it ends, prints on fd 2 the seconds it had a CPU in its own code
+.RB ( u ),
+the seconds it had one in the kernel
+.RB ( s ),
+and the seconds that passed
+.RB ( r );
+then the command. What its children had, and theirs, is in the first two, if they were waited for. The status is
+the command's.
+.PP
+An interrupt ends the command and not
+.IR time ,
+which says what it had until then.
+.PP
+The command is a program, found as
+.IR rc (1)
+finds it, and not something of the shell's: a pipeline or a function is timed by an
+.I rc
+of its own.
+.SH EXAMPLES
+.EX
+% time spin -f 1
+2.31u 0.00s 2.33r  spin -f 1
+% time rc -c 'walk / | wc -l'
+.EE
+.SH SEE ALSO
+.IR spin (1),
+.IR rc (1),
+.IR kernel (3)
+.SH BUGS
+Time on a CPU is counted by the clock's tick, a hundred a second: what runs between two ticks isn't counted, and
+what's running at one is counted for all of it.

@@ -124,6 +124,63 @@ amdfamily(void)
 	return (ax >> 8 & 0xf) == 0xf ? 0xf + (ax >> 20 & 0xff) : (ax >> 8 & 0xf);
 }
 
+/* SDM vol. 2, CPUID: a leaf, which of ax bx cx dx (0 to 3), the bit, and its name. Not AVX and what needs its registers: they aren't kept (xsave), so using them faults */
+typedef struct Feature Feature;
+struct Feature {
+	u32	leaf;
+	u8	reg;
+	u8	bit;
+	char	*name;
+};
+
+static Feature features[] = {
+	{1, 2, 0, "sse3"}, {1, 2, 9, "ssse3"}, {1, 2, 19, "sse4.1"}, {1, 2, 20, "sse4.2"}, {1, 2, 23, "popcnt"},
+	{1, 2, 13, "cx16"}, {1, 2, 22, "movbe"}, {1, 2, 1, "pclmulqdq"}, {1, 2, 25, "aes"},
+	{7, 1, 3, "bmi1"},
+	{7, 1, 8, "bmi2"}, {7, 1, 19, "adx"}, {7, 1, 29, "sha"}, {1, 2, 30, "rdrand"}, {7, 1, 18, "rdseed"},
+	{7, 1, 9, "erms"}, {7, 1, 0, "fsgsbase"}, {7, 1, 7, "smep"}, {7, 1, 20, "smap"}, {1, 2, 17, "pcid"},
+	{1, 2, 21, "x2apic"}, {0x80000001, 3, 20, "nx"}, {0x80000001, 3, 26, "1gpages"},
+	{0x80000007, 3, 8, "invtsc"}, {1, 2, 5, "vmx"}, {0x80000001, 2, 2, "svm"}, {1, 2, 31, "virtual"},
+};
+
+int
+archcputype(char *buf, int n)
+{
+	u32 r[4], name[13], vendor[4], max, extmax, fam, model;
+	char *s;
+	Feature *f;
+	int k;
+
+	cpuid(0, 0, &max, &vendor[0], &vendor[2], &vendor[1]);
+	vendor[3] = 0;
+	cpuid(0x80000000, 0, &extmax, &r[1], &r[2], &r[3]);
+	memset(name, 0, sizeof name);
+	if(extmax >= 0x80000004)
+		for(k = 0; k < 3; k++)
+			cpuid(0x80000002 + k, 0, &name[4*k], &name[4*k+1], &name[4*k+2], &name[4*k+3]);
+	for(s = (char*)name; *s == ' '; s++)	/* Intel's is at the right of its 48 bytes */
+		;
+	k = snprint(buf, n, "%s\n", *s != 0 ? s : "an x86-64 CPU without a name");
+	cpuid(1, 0, &r[0], &r[1], &r[2], &r[3]);
+	fam = r[0] >> 8 & 0xf;
+	model = r[0] >> 4 & 0xf;
+	if(fam == 0x6 || fam == 0xf)
+		model |= (r[0] >> 16 & 0xf) << 4;
+	if(fam == 0xf)
+		fam += r[0] >> 20 & 0xff;
+	k += snprint(buf + k, n - k, "type %s %s family %u model %u stepping %u\n", archname, (char*)vendor, fam, model, r[0] & 0xf);
+	k += snprint(buf + k, n - k, "mhz %llu\n", cyclefreq / 1000000);	/* the TSC's: what it's sold as, not what it's doing */
+	k += snprint(buf + k, n - k, "features");
+	for(f = features; f < features + nelem(features); f++){
+		if(f->leaf > (f->leaf >= 0x80000000 ? extmax : max))
+			continue;
+		cpuid(f->leaf, 0, &r[0], &r[1], &r[2], &r[3]);
+		if(r[f->reg] >> f->bit & 1)
+			k += snprint(buf + k, n - k, " %s", f->name);
+	}
+	return k + snprint(buf + k, n - k, "\n");
+}
+
 /* 1 if this CPU had to be told to divide properly. A virtual one is the host's to tell, and its MSR may fault */
 static int
 divfix(void)

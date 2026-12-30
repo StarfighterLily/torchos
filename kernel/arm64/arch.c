@@ -229,6 +229,51 @@ archreset(void)
 	archhalt();
 }
 
+/*
+ * MIDR_EL1's part numbers of ARM's own cores (its implementer is 0x41, 'A'),
+ * each from the core's Technical Reference Manual.
+ */
+static struct {
+	int	part;
+	char	*name;
+} cores[] = {
+	{0xd04, "Cortex-A35"}, {0xd03, "Cortex-A53"}, {0xd05, "Cortex-A55"}, {0xd07, "Cortex-A57"}, {0xd08, "Cortex-A72"},
+	{0xd09, "Cortex-A73"}, {0xd0a, "Cortex-A75"}, {0xd0b, "Cortex-A76"}, {0xd0c, "Neoverse N1"}, {0xd41, "Cortex-A78"},
+	{0xd40, "Neoverse V1"}, {0xd49, "Neoverse N2"},
+};
+
+/*
+ * ARM ARM (DDI 0487), D17.2: MIDR_EL1, and the fields of 4 bits in
+ * ID_AA64PFR0_EL1 (FP 16, AdvSIMD 20: 15 for none) and
+ * ID_AA64ISAR0_EL1 (AES 4, SHA1 8, SHA2 12, CRC32 16, Atomic 20, RNDR 60:
+ * 0 for none). No mhz: nothing says how fast it runs, the generic timer
+ * being its own clock.
+ */
+int
+archcputype(char *buf, int n)
+{
+	u64 id, isar, pfr;
+	char *name;
+	int k;
+
+	id = sysrd(midr_el1);
+	isar = sysrd(id_aa64isar0_el1);
+	pfr = sysrd(id_aa64pfr0_el1);
+	name = "an AArch64 CPU without a name";
+	if((id >> 24 & 0xff) == 0x41)
+		for(k = 0; k < (int)nelem(cores); k++)
+			if(cores[k].part == (int)(id >> 4 & 0xfff))
+				name = cores[k].name;
+	k = snprint(buf, n, "%s\n", name);
+	k += snprint(buf + k, n - k, "type %s implementer %#llx part %#llx variant %llu revision %llu\n", archname,
+		id >> 24 & 0xff, id >> 4 & 0xfff, id >> 20 & 0xf, id & 0xf);
+	k += snprint(buf + k, n - k, "features%s%s%s%s%s%s%s%s\n",
+		(pfr >> 16 & 0xf) != 0xf ? " fp" : "", (pfr >> 20 & 0xf) != 0xf ? " asimd" : "",
+		isar >> 4 & 0xf ? " aes" : "", isar >> 8 & 0xf ? " sha1" : "", isar >> 12 & 0xf ? " sha2" : "",
+		isar >> 16 & 0xf ? " crc32" : "", isar >> 20 & 0xf ? " atomics" : "", isar >> 60 & 0xf ? " rndr" : "");
+	return k;
+}
+
 /* power (archfns.h): PSCI's SYSTEM_OFF; no battery or backlight known */
 void
 archpowerinit(void)

@@ -1,0 +1,48 @@
+.TH SRV 1
+.SH NAME
+srv \- call a 9P server and post the connection
+.SH SYNOPSIS
+.B srv
+[
+.B -abcC
+]
+.I address
+[
+.I name
+[
+.I old
+] ]
+.SH DESCRIPTION
+.I Srv
+calls the 9P server at
+.I address
+.RB ( tcp! \fIhost\fP !9fs
+is what's missing from one) and posts the connection in
+.B /srv
+as
+.IR name ,
+or as the address was typed. With
+.I old
+it's mounted there too, the flags being those of
+.IR mount (1).
+Any process that can name the post can mount it, and all of them share the one connection.
+.PP
+The call isn't sealed: anyone between the two machines can read and change what goes over it. For machines of your
+own there is
+.IR import (1).
+.SH EXAMPLES
+.EX
+% srv 10.0.2.2!5640 pc /n/host
+% mount -c /srv/pc /tmp
+.EE
+.SH FILES
+.B /srv
+.SH SEE ALSO
+.IR import (1),
+.IR mount (1),
+.IR srv (3),
+.IR mnt (3)
+.SH DIAGNOSTICS
+.B file already exists
+if there's a post of that name: remove it first
+.RI ( rm (1)).

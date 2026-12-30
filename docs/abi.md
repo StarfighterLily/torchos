@@ -47,7 +47,7 @@ which `errstr` retrieves. There's no `errno`. Each library stub is the instructi
 | 21 | rfork | `int rfork(int flags)` | |
 | 22 | exec | `void *exec(char *name, char *argv[])` | No environment argument: the environment is `/env` |
 | 23 | exits | `void exits(char *msg)` | nil or `""` is success |
-| 24 | await | `int await(char *buf, int n)` | `pid utime stime realtime 'msg'` |
+| 24 | await | `int await(char *buf, int n)` | `pid utime stime realtime 'msg'`: the times in milliseconds, the first two with those of the children it had itself waited for, as Plan 9's |
 | 25 | errstr | `int errstr(char *buf, uint n)` | Swaps `buf` with the process's error string (Plan 9's) |
 | 26 | notify | `int notify(void (*fn)(void*, char*))` | nil removes the handler |
 | 27 | noted | `int noted(int v)` | `NCONT` or `NDFLT`; only inside a handler |

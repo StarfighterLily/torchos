@@ -2,7 +2,7 @@
 """textcheck.py: the text tools, built for the host with the sanitizers, for tools/progcheck.py.
 
 grep, sed, sort, uniq, head, tail, tee, tr, cut, seq, xd, fmt and join on
-random text with random options: what each prints must be what a model of
+random text with random options, and cal for random dates: what each prints must be what a model of
 it here, written from its manual page, prints. Arguments are ASCII, since
 Windows gives a program its own encoding of them; scripts for sed are
 files, so they needn't be.
@@ -564,7 +564,56 @@ def sed(rnd, f):
     return c
 
 
-TOOLS = [grep, sed, sort, uniq, head, tail, tee, tr, cut, seq, xd, fmt, join]
+def jan1s():
+    """the weekday, 0 for Sunday, 1 January of each year fell on, counted out from the 14th of September 1752, a Thursday"""
+    start, n = {}, 0
+    for y in range(1, 10000):
+        start[y] = n
+        n += sum(len(month(y, m)) for m in range(1, 13))
+    n = start[1752] + sum(len(month(1752, m)) for m in range(1, 9)) + 2
+    return {y: (s - n + 4) % 7 for y, s in start.items()}
+
+
+def month(y, m):
+    """its days"""
+    leap = y % 4 == 0 and (y <= 1752 or y % 100 != 0 or y % 400 == 0)
+    if (y, m) == (1752, 9):
+        return [1, 2] + list(range(14, 31))
+    return list(range(1, [31, 29 if leap else 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][m - 1] + 1))
+
+
+MONTHS = "January February March April May June July August September October November December".split()
+JAN1 = jan1s()
+
+
+def calmonth(y, m, title):
+    """a month's eight lines, 20 wide"""
+    at = (JAN1[y] + sum(len(month(y, k)) for k in range(1, m))) % 7
+    cells = ["  "] * at + [f"{d:2}" for d in month(y, m)]
+    cells += ["  "] * (42 - len(cells))
+    # what's left over goes to the right, as the program's rounding has it
+    pad = (20 - len(title)) // 2
+    return [(" " * pad + title).ljust(20), "Su Mo Tu We Th Fr Sa"] + [" ".join(cells[i:i + 7]) for i in range(0, 42, 7)]
+
+
+def cal(rnd, f):
+    y = rnd.choice([1, 4, 100, 1582, 1700, 1751, 1752, 1752, 1753, 1800, 1900, 2000, 2026, 2100, 9999, rnd.randint(13, 9999)])
+    m = rnd.choice([0, 9, rnd.randint(1, 12), rnd.randint(1, 12)])
+    if m == 0 and y > 12:
+        t = [(" " * ((66 - len(str(y))) // 2) + str(y))]
+        for q in (1, 4, 7, 10):
+            t.append("")
+            t += ["   ".join(r) for r in zip(*(calmonth(y, k, MONTHS[k - 1]) for k in range(q, q + 3)))]
+        args = [str(y)]
+    else:
+        m = m or 1
+        t = calmonth(y, m, f"{MONTHS[m - 1]} {y}")
+        name = MONTHS[m - 1]
+        args = [rnd.choice([str(m), name, name.lower(), name[:3].upper(), name[:rnd.randint(3, len(name))]]), str(y)]
+    return Case(args, out(s.rstrip().encode() for s in t))
+
+
+TOOLS = [cal, grep, sed, sort, uniq, head, tail, tee, tr, cut, seq, xd, fmt, join]
 
 
 def one(p, name, i, case):
@@ -600,6 +649,8 @@ FIXED = [
      b"-.5\n-0\n0.0\n99999999999999999999999\n100000000000000000000000\n", 0),
     ("uniq", ["-c", "-d"], b"", b"", 3), ("head", ["-n", "x"], b"", b"", 3), ("tail", ["-f"], b"", b"", 3),
     ("tr", ["z-a", "x"], b"", b"", 1), ("tr", ["a"], b"", b"", 3), ("tr", ["a", ""], b"", b"", 1),
+    ("cal", ["0"], b"", b"", 1), ("cal", ["10000"], b"", b"", 1), ("cal", ["13", "2000"], b"", b"", 1), ("cal", ["ju", "2000"], b"", b"", 1),
+    ("cal", ["june", "x"], b"", b"", 1), ("cal", ["junes", "2000"], b"", b"", 1), ("cal", ["1", "2", "3"], b"", b"", 3),
     ("cut", ["-f", "0"], b"", b"", 1), ("cut", ["-f", "3-1"], b"", b"", 1), ("cut", [], b"", b"", 3),
     ("seq", ["1x"], b"", b"", 1), ("seq", ["1234567890123456789"], b"", b"", 1), ("seq", [], b"", b"", 3),
     ("seq", ["999999999999999997", "2", "999999999999999999"], b"", b"999999999999999997\n999999999999999999\n", 0),

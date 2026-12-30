@@ -1,0 +1,44 @@
+Torch x86_64
+Torch: light it and see.
+% srv tcp!127.0.0.1!564 self; ls /srv
+srv: tcp!127.0.0.1!564: connection refused
+tmp
+% listen -b tcp!127.0.0.1!564 export -u
+% srv tcp!127.0.0.1!564 self /n/seg
+% ls /srv
+self
+tmp
+% cat /n/seg/lib/motd
+Torch: light it and see.
+% mount -c /srv/self /n/host lib/ndb; ls /n/host
+common
+local
+% netstat | awk '$1 == "tcp" && /Established/' | wc -l
+      2
+% srv tcp!127.0.0.1!564 self; echo $status
+srv: /srv/self: file already exists
+/srv/self: file already exists
+% srv tcp!127.0.0.1!564 a/b
+srv: a/b: a post's name has no / in it
+% rm /srv/self; cat /n/seg/dev/sysname; echo
+torch
+% unmount /n/host; unmount /n/seg
+% srv tcp!127.0.0.1!564; ls /srv; rm '/srv/tcp!127.0.0.1!564'
+tcp!127.0.0.1!564
+tmp
+% listen -b tcp!127.0.0.1!565 rc -c 'head -c 4 >/dev/null; echo hello; sleep 1'
+% srv tcp!127.0.0.1!565 not9p; ls /srv
+srv: tcp!127.0.0.1!565: mount rpc error
+tmp
+% listen -b tcp!127.0.0.1!566 sleep 100
+% srv tcp!127.0.0.1!566 silent
+% 
+% echo $status; ls /srv
+interrupt
+tmp
+% import -u tcp!127.0.0.1!566 / /n/seg
+% 
+% echo $status; kill sleep
+interrupt
+% kill listen
+% exit

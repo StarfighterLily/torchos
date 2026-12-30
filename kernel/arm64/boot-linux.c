@@ -362,7 +362,7 @@ linuxcpustart(Cpuinfo *c, void (*fn)(void*), void *arg)
 	dsb(ish);
 	r = psci(Psci64cpuon, c->id, imagepa(linuxapentry), 0);
 	if(r != 0)
-		print("torch: cpu: psci cpu_on of %#x: %d\n", c->id, r);
+		print("torch: cpu: psci cpu_on of %#llx: %d\n", c->id, r);
 }
 
 /* from head.S, on its stack: dtb and kpa physical addresses */

@@ -1,0 +1,36 @@
+.TH CAL 1
+.SH NAME
+cal \- print a calendar
+.SH SYNOPSIS
+.B cal
+[
+.I month
+] [
+.I year
+]
+.SH DESCRIPTION
+.I Cal
+prints a month's calendar, or with a year alone (a number over 12) the year's.
+.I Month
+is a number from 1 to 12, or its name in either case, or three letters or more of its start;
+.I year
+is from 1 to 9999, in full:
+.B cal 90
+is a year of the Roman Empire's. Without one it's this year, and with neither, this month, in UTC.
+.SH EXAMPLE
+.EX
+% cal feb 2028
+   February 2028
+Su Mo Tu We Th Fr Sa
+       1  2  3  4  5
+ 6  7  8  9 10 11 12
+13 14 15 16 17 18 19
+20 21 22 23 24 25 26
+27 28 29
+.EE
+.SH SEE ALSO
+.IR date (1)
+.SH BUGS
+The Gregorian calendar begins on 14 September 1752, as in Britain and its colonies, the day after the 2nd: try
+.BR "cal 9 1752" .
+Elsewhere it was another day.

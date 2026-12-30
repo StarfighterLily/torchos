@@ -1,0 +1,29 @@
+.TH MTIME 1
+.SH NAME
+mtime \- when files were last written
+.SH SYNOPSIS
+.B mtime
+.I file ...
+.SH DESCRIPTION
+.I Mtime
+prints a line for each file: when it was last written, in seconds since 1970, and its name. It's for programs to
+read;
+.B "ls -l"
+.RI ( ls (1))
+is for people, and
+.I date
+.RI ( date (1))
+makes one of the other.
+.SH EXAMPLES
+The five files under
+.B /home
+written last, the latest first:
+.IP
+.EX
+mtime `{walk -f /home} | sort -n -r | sed 5q
+.EE
+.SH SEE ALSO
+.IR date (1),
+.IR ls (1),
+.IR touch (1),
+.IR walk (1)

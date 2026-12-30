@@ -16,6 +16,7 @@ echo '#!/bin/rc' >/tmp/bin/hi; echo 'echo hi, $*' >>/tmp/bin/hi; chmod +x /tmp/b
 hi there
 bind -a /tmp/bin /bin
 hi there
+newns hi there
 @{ bind /lib/ndb /n; ls /n }; ls /n
 ramfs -s scratch
 ls /srv

@@ -35,4 +35,5 @@ test -e list && echo there is a list
 walk /home
 du -a /home
 touch -t 0 list; ls -l list
+cal feb 2028
 exit

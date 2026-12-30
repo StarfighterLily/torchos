@@ -23,6 +23,7 @@
 #endif
 #include <errno.h>
 #include <stdio.h>
+#include <time.h>
 
 static int	sysopen(char *name, int flags) { return hopen(name, flags|Bin, 0666); }
 static long	sysread(int fd, void *b, long n) { return hread(fd, b, n); }
@@ -32,6 +33,8 @@ static long long	sysseek(int fd, long long o, int w) { return hseek(fd, o, w); }
 static int	sysstat(char *name, long long *size, int *dir) { struct stat s; if(stat(name, &s) < 0) return -1; *size = s.st_size; *dir = (s.st_mode & S_IFDIR) != 0; return 0; }
 static int	sysfstat(int fd, long long *size, int *dir) { struct stat s; if(fstat(fd, &s) < 0) return -1; *size = (s.st_mode & S_IFMT) == S_IFREG ? s.st_size : 0; *dir = (s.st_mode & S_IFMT) == S_IFDIR; return 0; }
 static int	sysremove(char *name) { return remove(name); }
+static long long	systime(void) { return time(NULL); }
+static struct tm*	sysgmtime(long long t) { time_t s = t; return gmtime(&s); }
 static int	sysflags(int mode, int make) { return (mode == 0 ? O_RDONLY : mode == 1 ? O_WRONLY : O_RDWR) | (make ? O_CREAT|O_TRUNC : 0); }
 
 #include "prog.h"
@@ -299,6 +302,30 @@ sleep(long ms)
 	USED(ms);
 	werrstr("no sleep on the host");
 	return -1;
+}
+
+/* a long is 32 bits here on Windows: enough until 2038 */
+long
+time(long *t)
+{
+	long s;
+
+	s = systime();
+	if(t != nil)
+		*t = s;
+	return s;
+}
+
+Tm*
+gmtime(vlong s)
+{
+	static Tm tm;
+	struct tm *t;
+
+	if((t = sysgmtime(s)) == nil)
+		return nil;
+	tm = (Tm){t->tm_sec, t->tm_min, t->tm_hour, t->tm_mday, t->tm_mon, t->tm_year + 1900, t->tm_wday, t->tm_yday};
+	return &tm;
 }
 
 int

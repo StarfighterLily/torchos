@@ -52,7 +52,7 @@ manage many units (disks, network interfaces, serial ports) list them as directo
 | `#l` Ethernet | `/net` | `nic` (the card's side of an interface, for user-mode drivers); `ether0/`: `clone`, `addr`, `ctl`, `stats`, `ifstats`, `N/data`, `N/ctl`, `N/type` |
 | `#I` IP | `/net` | `ipifc/`, `iproute`, `arp`, `tcp/`, `udp/`, `icmp/`, `ndb`, `ipselftab` ([network.md](network.md)) |
 | `#u` USB | `/dev` | `usb/`, if there's a controller: `ctl`, `new` (a read waits for a device), and a directory a device, `N/`: `ctl desc wait ep0 ep1in`..., for the USB drivers in user mode ([platforms.md](platforms.md)) |
-| `#P` platform | `/dev` | `cputype`, `cpus`, `pci`, `irqs`, `power`, `boot/` (the kernel and modules as the loader found them), `acpi/` (raw tables), `platformctl` |
+| `#P` platform | `/dev` | `cputype` (what the CPU is: its name, type, rate and features), `cpus` (a line for each: `cpu N id I`, or `parked id I`), `pci`, `irqs`, `power`, `boot/` (the kernel and modules as the loader found them), `acpi/` (raw tables), `platformctl` |
 | `#g` segments | `/n/seg` | Named shared memory: `mkdir` makes `name/` with `ctl` and `data`; `size N` written to `ctl` gives it its memory, at an address of its own, the same in every process; `segattach` with the name attaches it there (seg(3)) |
 | `#k` kernel | (opened as `#k/prof`) | `prof`, `profctl`; `trace`, `tracectl` to come |
 
@@ -138,7 +138,9 @@ rather than moving on to the next member's file of the same name.
 `/proc/n/ns` and the `ns` command print a namespace as the `bind` and `mount` commands that rebuild it, as on Flare:
 the mount points oldest first, each union's first member bound and the rest added after it (`bind -a`), so the order
 comes out the same. `newns(user, file)` in the library builds a namespace from such a file, starting from a clean one
-(`RFCNAMEG`); `addns` adds to the one there is.
+(`RFCNAMEG`); `addns` adds to the one there is. `newns` reads the file first: in the clean namespace `/` is the boot
+image, whose file of that name is another. The command newns(1) runs a program in such a namespace, but binds what was
+at `/` there again first, so that a system on a disk keeps its files.
 
 ### The default namespace
 
@@ -202,7 +204,8 @@ slow request (a window waiting for a line) holds up nothing else, which is what 
 device (M10) did with its own protocol. No kernel process reads the replies: as in Plan 9, the first process waiting
 on a connection reads them, handing each to the process that asked, until its own comes, and then another waiting
 takes over. An interrupted request sends `Tflush` and waits for its answer (a reply to the request that comes first
-means it happened); a process killed while it waits leaves both to be freed as their answers come, so a tag is never
+means it happened), but for the first request of all, `Tversion`, which has no tag to flush: interrupted, it ends the
+connection, so `^C` works on a call to something that never answers; a process killed while it waits leaves both to be freed as their answers come, so a tag is never
 used again while the server may still answer it. A reply that doesn't make sense (a count larger than asked, a bad
 stat record) fails that request alone (`mount rpc error`, `malformed stat buffer`). A message whose size field is
 impossible, the end of the connection, or a write to it that may have sent half a message ends it (a pipe takes a

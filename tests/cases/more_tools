@@ -1,0 +1,37 @@
+# more_tools: cal, mtime, slay, time and newns on Torch, and cpuinfo and sysinfo, whose lines for each thing are counted
+# (their contents are the machine's). time: the status and the times of a child's children, and ^C, which ends the
+# command and not time. newns: a namespace made from what ns said is the same one; without its mounts there's no /tmp;
+# -a adds; the file is found before the namespace is new. cal's answers for every kind of date are textcheck.py's.
+cmdline: root=rom nonet
+---
+cd /tmp
+echo 1797325200 >/dev/time; cal; cal 9 1752; cal feb 2028; cal 2026 | sed 10q
+cal 13 2000; echo $status
+echo a >a; mtime a nothing >t; awk '{ print ($1 >= 1797325200), $2 }' t; mtime
+date `{mtime a} | awk '{ print $1, $2, $3, $6 }'
+sleep 100 & sleep 100 &
+slay sleep | awk '{ print $1, $3, $4 }'
+slay sleep nonesuch | rc; wait; slay sleep; echo $status
+time echo hi >[2]t; awk '{ print $1 ~ /u$/, $2 ~ /s$/, $3 ~ /r$/, $4, $5, NF }' t
+time test -e /nothing >[2]t; echo $status
+time nonesuch >[2]t; echo $status; sed 1q t
+time rc -c 'spin -f 8 >/dev/null; sleep 0.2' >[2]t; awk '{ print ($1 + $2 >= .05), ($3 + 0 >= .2) }' t
+time usb/nonesuch >[2=1] | sed 1q
+time sleep 100 >[2]t
+\w500;
+^C
+echo $status; sed 's/.*r  //' t
+newns ns
+newns ls /tmp
+ns >mine; newns -n mine ns >b; cmp mine b && echo the same namespace
+newns -n mine pwd
+{echo bind /lib/ndb /n; echo frob; echo bind /nonesuch /n} >more; newns -a -n more ls /n; ls /n | sed 1q
+newns -n nothing ls
+sandbox newns ns
+echo echo in a shell | newns -a -n /dev/null >[2]/dev/null | awk '{ print }'
+cpuinfo | awk '{ n[$1]++ } END { print n["type"], n["features"], (n["cpu"] >= 1) }'
+sysinfo | awk '$1 != "power" { print $1 }' | uniq
+echo -n my box >/dev/sysname; sysinfo | grep '^(name|root)'
+sysinfo x; echo $status
+man -w cal mtime slay time newns srv cpuinfo sysinfo
+exit

@@ -10,10 +10,10 @@ Torch: light it and see.
 2
 1
 % ls /bin | grep '^(c|e)' | head -4
+cal
 call
 calls
 carry
-cat
 % grep -n -i TORCH /lib/motd
 1:Torch: light it and see.
 % {echo b; echo a; echo B; echo a; echo a} | sort -f | uniq -c

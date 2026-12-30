@@ -1,0 +1,33 @@
+#!/bin/rc
+# sysinfo: this machine, a line for each thing (sysinfo(1)): all of it is in files of /dev and /net, which is where to
+# look for more. A line whose file isn't there is left out.
+if(! ~ $#* 0){ echo 'usage: sysinfo' >[1=2]; exit usage }
+
+awk '{ print "name     " $0 }' /dev/sysname
+# the first line alone: the file is made again at each read, and one that's longer by then has a bit more to give
+awk 'NR == 1 { s = int($3 / $4); d = int(s / 86400); h = int(s % 86400 / 3600); m = int(s % 3600 / 60)
+	printf "up       %s%d:%02d:%02d\n", d ? d (d > 1 ? " days " : " day ") : "", h, m, s % 60 }' /dev/time
+if(test -e /dev/cputype)
+	awk 'FILENAME ~ /cputype/ && FNR == 1 { name = $0 }
+		/^mhz / { name = name ", " $2 " MHz" }
+		/^cpu / { on++ }
+		/^parked / { off++ }
+		END { printf "cpu      %d of %d, %s\n", on, on + off, name }' /dev/cputype /dev/cpus
+awk '/^memory pages/ { all = $3; free = $5 }
+	/^commit limit/ { printf "memory   %d MB, %d free, %d promised of %d\n", all / 256, free / 256, $5 / 256, $3 / 256 }' /dev/sysstat
+if(~ $#rootdisk 0) echo 'root     the boot image, in memory'
+if not echo 'root     Hearth on '^$rootdisk
+for(d in /dev/sd*)
+	if(test -d $d)
+		awk -v 'd='^$d '/^# model/ { sub(/^# model /, ""); model = $0 }
+			/^# sectors/ { mb = $3 * $4 / 1048576 }
+			/^# partitions/ { sub(/^# partitions/, ""); parts = ":" $0 }
+			END { sub(/.*\//, "", d); printf "disk     %s, %s, %d MB%s\n", d, model, mb, parts }' $d/ctl
+if(test -e /dev/fbctl) awk '/^mode/ { printf "screen   %dx%d, %d bits\n", $2, $3, $4 }' /dev/fbctl
+for(i in /net/ipifc/[1-9]*)
+	if(test -e $i/ctl)
+		awk '/^bind ether/ { sub(/.*\//, "", $3); e = $3 }
+			/^add/ { a = a ", " $2 }
+			END { if(e != "") printf "net      %s%s\n", e, (a == "" ? ", no address" : a) }' $i/ctl
+if(test -e /dev/power) sed -n 's/^# (ac|battery|lid) /power    \1 /p' /dev/power
+exit ''

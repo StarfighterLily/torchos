@@ -1,0 +1,64 @@
+.TH NEWNS 1
+.SH NAME
+newns \- run a command in a new namespace
+.SH SYNOPSIS
+.B newns
+[
+.B -a
+] [
+.B -n
+.I file
+] [
+.I command
+[
+.I arg ...
+] ]
+.SH DESCRIPTION
+.I Newns
+makes a clean namespace from the
+.IR bind (1),
+.IR mount (1)
+and
+.I unmount
+commands in
+.I file
+.RB ( /lib/namespace
+without
+.BR -n ),
+and runs the command in it, or a shell without one. The namespace it was run from isn't changed.
+.PP
+What's at
+.B /
+is kept, unless the file binds something there itself: a system installed on a disk has the disk's files there and in
+.B /bin
+as before (but not a directory of the old namespace's that was bound there with them). All else is as the file says: what was mounted since the machine started, by
+.B /lib/startup
+too, isn't there
+.RB ( /tmp ,
+unless the file mounts it).
+.PP
+.B -a
+starts from a copy of the namespace there is instead, and does what the file says in that.
+.PP
+What
+.IR ns (1)
+prints is such a file, so a namespace can be kept and made again.
+.SH EXAMPLES
+.EX
+% newns ns
+% ns >/tmp/mine; newns -n /tmp/mine
+.EE
+.SH FILES
+.B /lib/namespace
+.SH SEE ALSO
+.IR bind (1),
+.IR ns (1),
+.IR sandbox (1),
+.IR bind (2)
+.SH DIAGNOSTICS
+A line of the file that fails is reported with its number, and the rest still run.
+.PP
+In a
+.I sandbox
+a clean namespace is refused
+.RB ( "mount/attach disallowed" ).

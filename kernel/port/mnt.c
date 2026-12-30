@@ -26,6 +26,8 @@
  * the request succeeded after all. A process interrupted again, or killed,
  * leaves the two requests behind (abandoned), and they are freed as their
  * replies come, so a tag is never used again while the server may answer it.
+ * Tversion alone isn't flushed: it has no tag to flush by, and one who may
+ * not be a server at all needn't answer anything: the connection is given up.
  */
 
 enum {
@@ -452,7 +454,7 @@ mntflush(Mnt *mt, Mntrpc *r)
 
 	if(r->done)
 		return 1;
-	if(!r->sent || mt->dead)
+	if(!r->sent || mt->dead || r->tag == NOTAG)
 		return 0;
 	kstrcpy(err, up->errstr, sizeof err);
 	f = nil;

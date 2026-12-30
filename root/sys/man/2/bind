@@ -1,6 +1,6 @@
 .TH BIND 2
 .SH NAME
-bind, mount, unmount, fversion, newns, addns \- change the namespace
+bind, mount, unmount, fversion, newns, addns, nstext \- change the namespace
 .SH SYNOPSIS
 .nf
 .B #include <u.h>
@@ -17,6 +17,8 @@ bind, mount, unmount, fversion, newns, addns \- change the namespace
 .B int newns(char *user, char *file)
 .PP
 .B int addns(char *user, char *file)
+.PP
+.B int nstext(char *name, char *text)
 .fi
 .SH DESCRIPTION
 .I Bind
@@ -92,11 +94,11 @@ if
 is nil.
 .PP
 .I Newns
+reads
+.IR file ,
 gives the process a clean namespace, whose
 .B /
-is still its root, and runs the commands in
-.I file
-in it;
+is still its root (the boot image, whatever was bound there), and runs the commands in it;
 .I addns
 runs them in the namespace there is. A line is a
 .B bind
@@ -118,6 +120,12 @@ outside quotes starts a comment. A line that fails is reported on fd 2 as
 and the rest still run.
 .I User
 means nothing with one owner.
+.I Nstext
+runs the commands in
+.IR text ,
+which it cuts up, giving
+.I name
+for the file in what it says.
 .SH DIAGNOSTICS
 They return 0, or -1 with the error string set:
 .B inconsistent mount

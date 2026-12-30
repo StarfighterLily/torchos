@@ -257,15 +257,15 @@ The ones you'll use, by what they're for:
 | | |
 |-|-|
 | Looking | `ls`, `cat`, `pwd`, `wc` (count), `cmp` and `diff` (compare), `walk` (find), `du`, `df`, `test`, `read` |
-| Files | `mkdir`, `cp`, `mv`, `rm`, `chmod`, `touch`, `tar`, `gzip`, `gunzip` |
+| Files | `mkdir`, `cp`, `mv`, `rm`, `chmod`, `touch`, `mtime`, `tar`, `gzip`, `gunzip` |
 | Text | `echo`, `grep`, `sed`, `sort`, `head`, `tail` and the others of section 6, `awk`, `lua`, `ed` (the editor) |
-| Processes | `ps`, `kill`, `sleep`, `date`, `cron`, `sandbox` |
-| Names | `bind`, `unmount`, `mount`, `ns`, `ramfs`, `rofs` |
+| Processes | `ps`, `kill`, `slay`, `time`, `sleep`, `date`, `cal`, `cron`, `sandbox` |
+| Names | `bind`, `unmount`, `mount`, `ns`, `newns`, `ramfs`, `rofs`, `srv` |
 | Disks | `inst`, `fatfs`, `mkfat`, `mkhearth`, `hearthck`, `ash`, `yesterday` |
 | Network | `ipconfig`, `ping`, `ndbq`, `hget`, `dial`, `call`, `listen`, `netstat`, `snoopy`, `tlsclient` |
 | Your machines | `pair`, `import`, `export`, `carry`, `seal`, `tinderbox` |
 | Screen and sound | `lantern` (windows), `window`, `bar`, `tile`, `clock`, `img`, `screenshot`, `play` |
-| The machine | `pci`, `power`, `usb/probe` |
+| The machine | `sysinfo`, `cpuinfo`, `pci`, `power`, `usb/probe` |
 | C (section 16) | `cproc`, which runs the compiler's passes `cpp`, `cproc-qbe` and `qbe`, then `as`, the assembler, and `ld`, the linker; `ar` makes a library, `nm` lists symbols |
 | Ember (section 16) | `ec`, Ember's compiler, with `cpp`, `qbe`, `as` and `ld` |
 
@@ -389,7 +389,21 @@ moves or renames, `mkdir` makes a directory.
 | `16` | The size in bytes |
 | date | When it was last written, in UTC |
 
-All times in Torch are UTC: there are no time zones yet.
+All times in Torch are UTC: there are no time zones yet. `mtime` prints a file's time as a number, for a script to
+compare or `sort -n` to put in order: ``mtime `{walk -f /home} | sort -n -r | sed 5q`` is the five files written last.
+`date` is the time now, and `cal` a calendar, of this month, a month you name, or a whole year (`cal 2028`):
+
+<!-- transcript: guide_files -->
+```
+% cal feb 2028
+   February 2028
+Su Mo Tu We Th Fr Sa
+       1  2  3  4  5
+ 6  7  8  9 10 11 12
+13 14 15 16 17 18 19
+20 21 22 23 24 25 26
+27 28 29
+```
 
 ### Comparing, finding, counting
 
@@ -1056,6 +1070,30 @@ interrupt
 
 `wait` waits for the background commands to end. The empty prompt is where Ctrl+C was pressed.
 
+`kill lua` ends every process called `lua`. To see which those are first, `slay` prints the commands that would do it
+and does nothing; give the lines you want to `rc`:
+
+<!-- unchecked: pids differ from build to build -->
+```
+% sleep 100 & sleep 100 &
+% slay sleep
+kill 20	# sleep Sleep
+kill 21	# sleep Sleep
+% slay sleep | sed 1q | rc
+```
+
+### How long something takes
+
+`time` runs a command, then says how long it had a CPU in its own code (`u`), in the kernel (`s`), and how long
+passed (`r`), in seconds. What the programs it ran had is counted too:
+
+<!-- unchecked: times differ from run to run -->
+```
+% time rc -c 'walk / | wc -l'
+    760
+0.00u 0.07s 0.08r  rc -c walk / | wc -l
+```
+
 ### Notes
 
 Plan 9's version of Unix's signals is **notes**: text messages sent to a process, by writing them to its
@@ -1247,6 +1285,17 @@ hi: file does not exist
 hi, there
 ```
 
+`newns` runs a command (or, alone, a shell) in a fresh namespace, made from `/lib/namespace` as `init` made the first
+one, so without your binds, and without `/tmp`, which was mounted later:
+
+<!-- transcript: guide_ns -->
+```
+% newns hi there
+newns: hi: file does not exist
+```
+
+`newns -n file` makes it from a file of your own, and `ns >file` writes one: the namespace you're in, to be made again.
+
 A bind lasts until it's undone with `unmount`, or the shell ends. Inside `@{ }` (section 5) it lasts only there:
 
 <!-- transcript: guide_ns -->
@@ -1301,7 +1350,9 @@ kept in memory
 ```
 
 The files lasted while the server did. Removing the post, with nothing mounted from it, ends the server. Because
-9P is a protocol, the same server can be mounted from another machine (section 15).
+9P is a protocol, the same server can be mounted from another machine (section 15). For a 9P server that isn't Torch's,
+`srv 10.0.2.2!5640 pc /n/host` calls it, posts the connection as `/srv/pc` and mounts it; nothing seals that call, so keep
+it to a network you trust.
 
 **A read-only view**: `rofs -m where tree` mounts a view of a tree in which nothing can be changed:
 
@@ -1618,7 +1669,7 @@ laptop
 | `fb`, `fbctl` | The screen's pixels and its mode |
 | `mouse`, `kbd` | The mouse and the keys, as events |
 | `audio`, `audioctl` | Sound |
-| `pci`, `power`, `cpus` | The machine's PCI devices, its power, its CPUs |
+| `pci`, `power`, `cputype`, `cpus` | The machine's PCI devices, its power, what its CPUs are and which of them run |
 | `sdC0/`... | The disks: `ctl`, `data`, and a file per partition |
 | `usb/` | USB devices |
 
@@ -1673,6 +1724,34 @@ from platform(3):
 The power button turns the machine off cleanly, as `exit` does. A laptop's backlight is `/dev/backlight`.
 
 ### Hardware
+
+`sysinfo` says what there is in a few lines, and `cpuinfo` more of the CPUs:
+
+<!-- unchecked: a machine's own; this is QEMU with 4 CPUs -->
+```
+% sysinfo
+name     torch
+up       0:00:00
+cpu      4 of 4, QEMU Virtual CPU version 2.5+, 3393 MHz
+memory   993 MB, 987 free, 7 promised of 869
+root     the boot image, in memory
+disk     sdC0, QEMU HARDDISK, 64 MB: p1
+screen   1280x800, 32 bits
+net      ether0, 10.0.2.15
+% cpuinfo
+QEMU Virtual CPU version 2.5+
+type x86_64 AuthenticAMD family 15 model 107 stepping 1
+mhz 3394
+features sse3 cx16 nx svm virtual
+cpu 0 id 0 busy 8%
+cpu 1 id 1 busy 9%
+cpu 2 id 2 busy 5%
+cpu 3 id 3 busy 0%
+```
+
+`sysinfo` is a script (`cat /bin/sysinfo`): each line is made from a file you can read yourself. "Promised" is the
+memory Torch has set aside for programs, whether they've used it yet or not, of what it may (section 8, "Limits, and
+running out").
 
 `pci` lists the PCI devices, and which driver has each; `usb/probe` what's plugged into USB:
 
@@ -2188,7 +2267,9 @@ shape (files, processes, a shell, pipes, small programs that do one thing); what
 | `ioctl` | `ctl` files, which read back as the commands that set them |
 | `dmesg` | `cat /dev/kmesg` |
 | `lspci`, `lsusb`, `lsblk` | `pci`, `usb/probe`, `inst` (no arguments) |
-| `top`, `free` | `ps`, `cat /dev/sysstat` |
+| `top`, `free` | `ps`, `sysinfo`, `cat /dev/sysstat` |
+| `lscpu`, `uname -a`, `uptime` | `cpuinfo`, `sysinfo` |
+| `pkill` | `kill name`; `slay name` to look first |
 | `ip addr`, `ip route` | `cat /net/ipifc/*/ctl`, `cat /net/iproute` |
 | `dhclient` | `ipconfig` |
 | `nslookup`, `dig` | `ndbq -d name` |
@@ -2234,6 +2315,8 @@ awk 'prog' [files]     text by pattern    lua [-e 'prog']   scripts            e
 echo text              print              read              one line           test ...  ask, for if
 ps                     processes          kill pid|name     end one            sleep n   wait n seconds
 date [-n]              the time (UTC)     whatis name       what is it         exit      leave (and stop)
+cal [month] [year]     a calendar         time cmd          how long it took   slay n    print kills
+sysinfo, cpuinfo       the machine        mtime files       times, as numbers  newns     a fresh namespace
 ns                     show namespace     bind [-abc] n o   attach n at o      unmount   detach
 ramfs [-s name]        memory files       mount srv dir     attach a server    sandbox   confine a command
 tar c|t|x[vz][f a]     archives           gzip, gunzip      compress           inst      install

@@ -22,7 +22,7 @@ What was done, what was found, and what moved, milestone by milestone, newest la
 | N12 The phone | **Deferred** until a phone that unlocks and enters AArch64: none of the three on hand does ([hw/phones.md](hw/phones.md)). Rehearsed in QEMU meanwhile (roadmap.md, N12) |
 | N13 Pairing, Ash, audio, TLS | **Built**: Monocypher and `libsec` (Noise XX and KK, checked against cacophony's vectors); `tinderbox` (its key sealed under a passphrase, Argon2id), `pair`, `seal`, sealed `import`/`export`, `carry` (status, interrupts); two VMs paired, and the laptop with a VM for real ([hw/laptop.md](hw/laptop.md), run 5); Ash (the arena, the index, `snap`, `serve`, `yesterday`, `prune`, remote snapshots; a month of daily snapshots, `ash_month`), between real machines (run 7); `cron`; `#A` (HDA, AC'97, virtio-sound; the laptop's HDA for real, run 6), `play`; TLS by BearSSL, `hget https://`; `ape`, `libm`, `awk`, Lua. **Owed**: Ash on the laptop's own disk with the nightly snapshot from `/adm/cron` (the owner's to try); finding peers by broadcast; `carry`'s window |
 | N14 Building Torch on Torch | **Done**: the C compiler's passes on Torch (D18): Plan 9's `cpp`, `cproc-qbe` and `qbe`, run by `cproc`; `as`, `ld`, `ar` and `nm`, their output LLVM's byte for byte; the userland and the kernel rebuilt on Torch, the same as the host's cproc build (`cc_rebuild`, `cc_kernel`); `ec`, Ember's compiler (D19), and Life written in it in Lantern (`ec_life`). **Owed**: a `make` |
-| After N14 | The text tools: `grep sed sort uniq head tail tee tr cut seq xd fmt join`. The rest of rc: here documents, `<{}` and `>{}` (`#d` at `/fd`), functions in `/env`, `$home/lib/profile` (D20). **Owed** still from the userland's list: `cal`, `mtime`, `slay`, `time`, `newns`, `disk/part`, `disk/sd`, `sysinfo`, `cpuinfo`, `lisp` |
+| After N14 | The text tools: `grep sed sort uniq head tail tee tr cut seq xd fmt join`. The rest of rc: here documents, `<{}` and `>{}` (`#d` at `/fd`), functions in `/env`, `$home/lib/profile` (D20). `cal mtime slay time newns srv cpuinfo sysinfo`, and `/dev/cputype` and `/dev/cpus`. **Owed** still from the userland's list: `disk/part`, `disk/sd`, `login`, `lisp` |
 
 ## 2026-11-16: N0, and the first part of N1
 
@@ -4527,3 +4527,70 @@ The rest of what [userland.md](userland.md) says of rc, owed since N3.
 ### Next
 
 The programs still owed in the table above (`cal`, `mtime`, `slay`, `time`, `newns` and the others), and a `make`.
+
+## 2026-12-29: eight small programs; the export profile an owner changed is the one used
+
+More of what [userland.md](userland.md) lists: `cal mtime slay time newns srv cpuinfo sysinfo`. `srv` wasn't in the table
+of what's owed, and `login`, which isn't either, is there now: it waits for a serial line that isn't the console's.
+
+### Done
+
+- **`cal`** (`cal feb 2028`, a year, 1752's short September), **`mtime`**, **`slay`** (prints the `kill` lines, for `rc`),
+  **`time`**, **`srv`** (calls a 9P server, posts the connection, mounts it), **`newns`** (a command in a namespace made
+  from a file, what's at `/` kept), **`cpuinfo`**, and **`sysinfo`**, an rc script. A page each.
+- **`#P/cputype` and `#P/cpus`** (platform(3)): the CPU's name, type, rate and features, by CPUID or `MIDR_EL1` and the ID
+  registers; a line for each CPU, `cpu N id I`, or `parked id I`. AVX and SVE are left out, for the kernel doesn't keep
+  their registers: a program that believed them would fault.
+- **`await`'s times** have in them those of the children a process waited for, as Plan 9's do; without that
+  `time rc -c ...` is rc's alone.
+- **Tests**: `more_tools`, `net_srv`, `root_newns`; `cal` against a model in `textcheck.py`; `guide_files` and `guide_ns`, and the
+  guide's sections 2, 4, 8, 9, 10, 13, 17 and 18.
+
+### Found
+
+- **A profile an owner had changed was passed over.** `newns()` opened its file after it had made the namespace clean,
+  where `/` is the boot image: on a system on a disk `export -n /lib/export/default` read the boot image's copy, never
+  the disk's. Home directories the file itself says how to add weren't seen, with no error, and **a profile made
+  narrower was served as it was before**. A profile of a new name was `file does not exist`. The file is read first now.
+  `pair_two` hadn't shown it: it uses the profiles as they come. `root_newns` does.
+- **`^C` did nothing the first time at a server that never answers**, to `import -u` and `mount` too: an interrupted request
+  is flushed and the flush waited for, but `Tversion` has no tag to flush by. It's given up at once now.
+- `Cpuinfo.id` was 32 bits, and AArch64's affinity is 40: on a machine that uses the last field, PSCI would have been asked
+  for the wrong CPU.
+- The guide listed `/dev/cpus` before there was one.
+- The one true awk takes `>` in `print a >= b` for a redirection, and `==` there for a mistake: such an expression goes in ( ).
+- The review's finds, each mended: `srv` stopped by `^C` left an empty post that kept its name; `newns` could put the boot
+  image before the disk at `/` if something else had been bound there; `cpuinfo` took how busy a CPU was from counts that
+  a write to `/dev/sysstat` sets half of to nothing (it looks for half a second instead); `sysinfo` with a blank in the
+  machine's name.
+- **`sysinfo` divided by zero**, once, in the last run before the commit (`net_dhcp`, AArch64): `/dev/time` is made again at each
+  read, and if its count of ticks gains a digit between awk's first read and the one that finds the end, there's a byte more,
+  a second line with nothing in it. It takes the first line alone now.
+- Three mistakes in `more_tools`, each hidden by the machine it was recorded on: an error message and `awk`'s output through a
+  pipe come to the screen in either order (twice), and `spin -f 1` takes 0.03 s of a CPU at its own speed, more than
+  0.05 only in emulation. A case that sends both to the screen puts one in a file first.
+
+### Results
+
+- Before: `test-all` 340 passed, 0 failed, 14 skipped; `guide` 73 blocks, 0 problems.
+- `test-all` 334 passed, 12 failed, 14 skipped: six cases on both firmwares. `os_boot`, `os_ns`, `os_rc`, `text_tools` and
+  `cc_rebuild` have the new names in a listing or a count (`/bin` 125, 125 programs compared): each diff read, recorded
+  on BIOS and passing there; UEFI's differences were the same lines. `more_tools` was the order above.
+- `test-smp` 173 passed, 0 failed, 7 skipped. `test ARCH=arm64` 158 passed, 3 failed, 19 skipped: `os_ns` and `cc_rebuild` as
+  above (recorded), and `wm_modern`, no prompt in time, which then passed alone three times. It did so once before this
+  too. Likely, not shown: its second reader of `/n/lantern/wait` falls behind on a busy host, is told `overflow`, and
+  the case waits for ever for the 303 lines. `test-vbox` 230 passed, 2 failed (`more_tools`), 128 skipped.
+- `more_tools` as it is now passes on BIOS, UEFI, 4 CPUs, AArch64 and VirtualBox (both firmwares, three times). The suites
+  weren't run whole again after it: only that case and transcripts had changed.
+- `hosttest`: 83 passed, 0 failed (`cal` in the text tools' 1,191 runs; `ldcheck` 129 of 129 programs on each machine).
+  `guide` 75 blocks, 0 problems. `kernel/port/` 28,622 lines of 30,000.
+- With `newns()`'s old order put back, `root_newns` fails.
+- Whole again before the commit (2026-12-30): `test-all` 346 passed, 0 failed, 14 skipped; `test ARCH=arm64` 160 passed, 1
+  failed, 19 skipped (`net_dhcp`, under "Found", which passes with the mend).
+
+### Next
+
+- `disk/part` needs the kernel first: a change to a disk's table makes every open partition file on it fail (one
+  `partvers` for the disk, `devsd.c`), so editing the disk the root is on would take the root away. A version for each
+  partition, which changes only if that partition did, comes before the program.
+- Then `disk/sd`, `login` for a serial line that isn't the console, a `make`, `lisp`; `wm_modern`'s readers.

@@ -108,6 +108,12 @@ tlbshoot(u64 cpus)
 	}
 }
 
+u64
+archcpuid(int i)
+{
+	return ipi[i].id;
+}
+
 Mach*
 machbyapic(u32 id)
 {
@@ -229,7 +235,7 @@ archcpus(int max)
 			pause();
 		mtrrsay(n);
 		if(ncpu == n){
-			print("torch: cpu: the one with apic id %u didn't start\n", c->id);
+			print("torch: cpu: the one with apic id %llu didn't start\n", c->id);
 			max = n;
 		}
 	}

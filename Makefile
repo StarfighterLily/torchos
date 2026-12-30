@@ -550,7 +550,7 @@ $(HB)/prog.o: tools/hostlib/prog.c tools/hostlib/prog.h $(HOSTLIBDEP)
 	$(HOSTCC) $(PROGFLAGS) $(SANFLAGS) -c -o $@ tools/hostlib/prog.c
 
 # diff, ed and the text tools, checked by tools/progcheck.py and textcheck.py
-PROGS	:= cut diff ed fmt grep head join sed seq sort tail tee tr uniq xd
+PROGS	:= cal cut diff ed fmt grep head join sed seq sort tail tee tr uniq xd
 PROGBIN	:= $(patsubst %,$(HB)/%$(EXE),$(PROGS))
 $(PROGBIN): $(HB)/%$(EXE): cmd/%.c $(HB)/prog.o $(PROGDEP)
 	$(HOSTCC) $(PROGFLAGS) -include tools/hostlib/prog.h $(SANFLAGS) -o $@ $< $(PROGSRC) $(HB)/prog.o

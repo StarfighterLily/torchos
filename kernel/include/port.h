@@ -109,7 +109,7 @@ struct Module {
 };
 
 struct Cpuinfo {
-	u32	id;		/* x86: the local APIC id. ARM: MPIDR */
+	u64	id;		/* x86: the local APIC id. ARM: MPIDR's affinity */
 	void	*how;		/* the boot path's way to start it */
 };
 
@@ -429,6 +429,8 @@ struct Tos {
 /* a child that ended, waiting to be awaited */
 struct Waitq {
 	Waitq	*next;
+	u64	cputicks;	/* the child's, with those of the children it waited for: the parent's to add to its own */
+	u64	kticks;
 	char	msg[ERRMAX + 64];	/* pid utime stime realtime 'msg' */
 };
 
@@ -552,6 +554,8 @@ struct Proc {
 	Rendez	sleepr;		/* the sleep call's */
 	vlong	starttime;	/* nsec() when made */
 	u64	kticks;		/* ticks it was running in the kernel; cputicks counts all */
+	u64	ccputicks;	/* the same two of the children it has waited for, and theirs */
+	u64	ckticks;
 
 	int	killed;		/* kill was posted: it ends on its way back to user mode */
 	int	treekill;	/* by killtree: a child it makes before then is killed too */

@@ -537,8 +537,10 @@ family(char *msg)
 
 	wq = nil;
 	if(up->parent != nil && !up->nowait && (wq = malloc(sizeof *wq)) != nil){
-		sys = up->kticks * (1000/HZ);
-		user = up->cputicks * (1000/HZ) - sys;
+		wq->kticks = up->kticks + up->ckticks;		/* before the other: a tick between them mustn't make it the larger */
+		wq->cputicks = up->cputicks + up->ccputicks;
+		sys = wq->kticks * (1000/HZ);
+		user = wq->cputicks * (1000/HZ) - sys;
 		k = snprint(wq->msg, sizeof wq->msg, "%d %llu %llu %lld ", up->pid, user, sys,
 			(nsec() - up->starttime) / 1000000);
 		quote(wq->msg + k, sizeof wq->msg - k, msg);
@@ -738,6 +740,8 @@ kawait(char *buf, int n)
 	}
 	memmove(buf, wq->msg, k);	/* it may wait, and another child end meanwhile */
 	poperror();
+	up->ccputicks += wq->cputicks;
+	up->ckticks += wq->kticks;
 	free(wq);
 	return k;
 }

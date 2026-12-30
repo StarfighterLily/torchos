@@ -94,15 +94,15 @@ C; then what native Torch adds. Each has a manual page (`man 1 name`).
 | Files | `ls`, `cat`, `cp`, `mv`, `rm`, `mkdir`, `chmod`, `touch`, `cmp`, `diff`, `du`, `df`, `xd`, `tar`, `gzip`, `gunzip`, `walk` (find), `mtime`, `test` |
 | Text | `echo`, `read`, `wc`, `grep`, `sed`, `sort`, `uniq`, `tail`, `head`, `tee`, `seq`, `tr`, `awk` (port of the one true awk), `fmt`, `cut`, `join`. As on Flare where it had them (`sort` is stable, `xd`'s layout); `sed` is whole (POSIX's commands, `^` and `$` at any line's ends in its pattern space); a field, for `sort` and `join`, is what's between blanks, as `awk`'s, not POSIX's with the blanks before it; `sort -n` and `seq` compute with decimal digits, exactly |
 | Editing | `ed` (as on Flare, but that its expressions are `libregexp`'s, so a group is `( )`, not `\( \)`; with lines of any length and any bytes, `l`, `W`, `wq`, several commands after `g`, a newline in `s`'s replacement, and `^C`); a mouse-driven editor in the sam/acme tradition, under Lantern (later; name open) |
-| Processes | `ps`, `kill`, `slay` (prints the kill commands, Plan 9's), `sleep`, `time`, `date`, `cal`, `cron`, `sandbox` |
-| Names | `bind`, `unmount`, `mount`, `ns`, `ramfs`, `srv`, `rofs`, `newns` |
+| Processes | `ps`, `kill`, `slay` (prints the kill commands, Plan 9's), `sleep`, `time` (with what the children it waited for had), `date`, `cal`, `cron`, `sandbox` |
+| Names | `bind`, `unmount`, `mount`, `ns`, `ramfs`, `srv` (calls a 9P server and posts the connection), `rofs`, `newns` (a command in a namespace made from a file; the root is kept) |
 | Storage | `fatfs`, `mkfat`, `mkhearth`, `hearthck`, `ash`, `yesterday`, `inst`, `disk/part` (GPT editing), `disk/sd` (SMART and identify) |
 | Network | `ipconfig`, `ping`, `cs`, `dns`, `ndbq` (asks them), `timesync`, `listen`, `dial`, `call` (a raw TCP terminal: Plan 9's `con`, which can't be a file's name on Windows), `hget` (HTTP and HTTPS client), `tlsclient` (`dial` over TLS), `netstat`, `snoopy` (packet capture as text) |
 | Machines | `pair`, `import`, `export`, `carry`, `seal`, `tinderbox` |
 | Screen | `lantern`, `play`, `screenshot` (writes the framebuffer as PNG, or a window of it), `img` (shows an image in a window), `clock` |
 | Devices | `usb/start` and the USB class drivers (`usb/kb`, `usb/mouse`, `usb/disk`, `usb/ether`, `usb/hub`), `usb/probe` (what's plugged in), `pci`, `cpuinfo`, `power` |
 | Programming | `cproc` (C: its passes `cpp`, `cproc-qbe`, `qbe`, D18), `as`, `ld`, `ar`, `nm`, `lua`; `lisp` (from Flare), `man`, and later `ec` (Ember) (N14) |
-| System | `init`, `login`, `rc`, `inst`, `sysinfo` |
+| System | `init`, `login` (not yet: it waits for a serial line that isn't the console's), `rc`, `inst`, `sysinfo` (the machine in a few lines: an rc script) |
 | Tests | `torture` (every limit, every table, a system-call fuzzer: Flare's, extended), `tcptest`, `nettest`, `wintest` (what a program in a window can do, and how fast), `fstest`, `replay` (the ctl replay test), and the per-call checkers (`calls`, `fcalls`, `mcalls`, `heap`, `notes`) as on Flare; `keys` (raw keys, as hex) |
 
 ### Writing a program

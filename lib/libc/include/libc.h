@@ -256,6 +256,7 @@ noreturn void	abort(void);
 /* ns.c: a namespace from a file of bind and unmount commands (newns: a clean one first) */
 int	newns(char *user, char *file);
 int	addns(char *user, char *file);
+int	nstext(char *name, char *text);	/* the commands in text, which it cuts up; name is for what fails */
 
 /* dial.c: network calls (docs/network.md, "Connections") */
 enum {

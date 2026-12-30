@@ -1,0 +1,30 @@
+# net_srv: srv(1) over the loopback: a 9P server called and posted, mounted twice from the one connection, the post
+# taken away and the mounts still good; a name that's taken, nobody listening, somebody who doesn't speak 9P,
+# and somebody who never answers: ^C leaves no post behind.
+cmdline: root=rom devhost=none
+---
+srv tcp!127.0.0.1!564 self; ls /srv
+listen -b tcp!127.0.0.1!564 export -u
+srv tcp!127.0.0.1!564 self /n/seg
+ls /srv
+cat /n/seg/lib/motd
+mount -c /srv/self /n/host lib/ndb; ls /n/host
+netstat | awk '$1 == "tcp" && /Established/' | wc -l
+srv tcp!127.0.0.1!564 self; echo $status
+srv tcp!127.0.0.1!564 a/b
+rm /srv/self; cat /n/seg/dev/sysname; echo
+unmount /n/host; unmount /n/seg
+srv tcp!127.0.0.1!564; ls /srv; rm '/srv/tcp!127.0.0.1!564'
+listen -b tcp!127.0.0.1!565 rc -c 'head -c 4 >/dev/null; echo hello; sleep 1'
+srv tcp!127.0.0.1!565 not9p; ls /srv
+listen -b tcp!127.0.0.1!566 sleep 100
+srv tcp!127.0.0.1!566 silent
+\w1000;
+^C
+echo $status; ls /srv
+import -u tcp!127.0.0.1!566 / /n/seg
+\w1000;
+^C
+echo $status; kill sleep
+kill listen
+exit

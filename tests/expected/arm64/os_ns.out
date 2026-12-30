@@ -22,6 +22,8 @@ boot/
 bootargs
 cons
 consctl
+cpus
+cputype
 cursor
 drivers
 fb

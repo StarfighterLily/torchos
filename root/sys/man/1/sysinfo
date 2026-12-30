@@ -1,0 +1,36 @@
+.TH SYSINFO 1
+.SH NAME
+sysinfo \- this machine, in a few lines
+.SH SYNOPSIS
+.B sysinfo
+.SH DESCRIPTION
+.I Sysinfo
+prints a line for each thing there is to say about the machine: its name; how long it has been up; its CPUs, those
+running of those there are; its memory, how much of it is free, and how much has been promised to programs of what may be
+.RI ( cons (3),
+.BR sysstat );
+where the root is; each disk with its partitions; the screen; each network interface with its addresses; the
+adapter, the battery and the lid, where the firmware knows of them.
+.PP
+It's a script: each line is made from a file, named in it, which has more.
+.SH EXAMPLE
+.EX
+% sysinfo
+name     torch
+up       0:04:12
+cpu      4 of 4, QEMU Virtual CPU version 2.5+, 3393 MHz
+memory   993 MB, 987 free, 7 promised of 869
+root     Hearth on sdC0
+disk     sdC0, QEMU HARDDISK, 128 MB: esp hearth
+screen   1280x800, 32 bits
+net      ether0, 10.0.2.15
+.EE
+.SH FILES
+.B /bin/sysinfo
+.SH SEE ALSO
+.IR cpuinfo (1),
+.IR pci (1),
+.IR power (1),
+.IR ps (1),
+.IR cons (3),
+.IR platform (3)

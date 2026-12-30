@@ -254,6 +254,12 @@ gicsetaff(int cpu, u64 a)
 	return 0;
 }
 
+u64
+archcpuid(int i)
+{
+	return aff[i];
+}
+
 /* this CPU's interface, and its own interrupts: the SGIs on, the PPIs off until asked for */
 void
 giccpuinit(void)

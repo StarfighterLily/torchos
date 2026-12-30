@@ -1,0 +1,32 @@
+.TH SLAY 1
+.SH NAME
+slay \- print commands to kill processes
+.SH SYNOPSIS
+.B slay
+.I name ...
+.SH DESCRIPTION
+.I Slay
+prints, for each process of each name, the command that would end it, with the process's name and state after it in a
+comment. Nothing is killed until the lines are given to
+.IR rc (1),
+so they can be looked at first, and some left out.
+.I Kill
+.RI ( kill (1))
+takes names too, and doesn't ask.
+.SH EXAMPLES
+.EX
+% slay lua
+kill 41 # lua Running
+kill 57 # lua Read
+% slay lua | sed 1q | rc
+.EE
+.SH SEE ALSO
+.IR kill (1),
+.IR ps (1),
+.IR proc (3)
+.SH DIAGNOSTICS
+A name no process has is an error, and
+.IR slay 's
+status is then
+.BR errors ;
+the others' lines are printed all the same.

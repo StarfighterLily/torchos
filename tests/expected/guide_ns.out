@@ -62,6 +62,8 @@ hi: file does not exist
 % bind -a /tmp/bin /bin
 % hi there
 hi, there
+% newns hi there
+newns: hi: file does not exist
 % @{ bind /lib/ndb /n; ls /n }; ls /n
 common
 local

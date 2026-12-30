@@ -54,4 +54,13 @@ there is a list
 1	/home
 % touch -t 0 list; ls -l list
 -rw- H       16 1970-01-01 00:00 list
+% cal feb 2028
+   February 2028
+Su Mo Tu We Th Fr Sa
+       1  2  3  4  5
+ 6  7  8  9 10 11 12
+13 14 15 16 17 18 19
+20 21 22 23 24 25 26
+27 28 29
+
 % exit

@@ -20,6 +20,7 @@ echo frob >/net/ether0/ctl
 echo drop 0.5% >/net/ether0/ctl; echo dup 2% >/net/ether0/ctl; cat /net/ether0/ctl
 echo help >/net/ether0/ctl; cat /net/ether0/ctl
 replay /net
+sysinfo | grep '^net'
 echo drop 100% >/net/ether0/ctl; ping -q -n 2 -i 10 10.0.2.2; echo drop 0% >/net/ether0/ctl
 echo bind ether /net/ether0 >/net/ipifc/0/ctl
 ipconfig

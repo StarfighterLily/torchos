@@ -1,0 +1,130 @@
+Torch x86_64
+Torch: light it and see.
+% cd /tmp
+% echo 1797325200 >/dev/time; cal; cal 9 1752; cal feb 2028; cal 2026 | sed 10q
+   December 2026
+Su Mo Tu We Th Fr Sa
+       1  2  3  4  5
+ 6  7  8  9 10 11 12
+13 14 15 16 17 18 19
+20 21 22 23 24 25 26
+27 28 29 30 31
+
+   September 1752
+Su Mo Tu We Th Fr Sa
+       1  2 14 15 16
+17 18 19 20 21 22 23
+24 25 26 27 28 29 30
+
+
+
+   February 2028
+Su Mo Tu We Th Fr Sa
+       1  2  3  4  5
+ 6  7  8  9 10 11 12
+13 14 15 16 17 18 19
+20 21 22 23 24 25 26
+27 28 29
+
+                               2026
+
+      January                February                March
+Su Mo Tu We Th Fr Sa   Su Mo Tu We Th Fr Sa   Su Mo Tu We Th Fr Sa
+             1  2  3    1  2  3  4  5  6  7    1  2  3  4  5  6  7
+ 4  5  6  7  8  9 10    8  9 10 11 12 13 14    8  9 10 11 12 13 14
+11 12 13 14 15 16 17   15 16 17 18 19 20 21   15 16 17 18 19 20 21
+18 19 20 21 22 23 24   22 23 24 25 26 27 28   22 23 24 25 26 27 28
+25 26 27 28 29 30 31                          29 30 31
+
+% cal 13 2000; echo $status
+cal: a month is 1 to 12 or its name, a year 1 to 9999
+bad date
+% echo a >a; mtime a nothing >t; awk '{ print ($1 >= 1797325200), $2 }' t; mtime
+mtime: nothing: file does not exist
+1 a
+usage: mtime file...
+% date `{mtime a} | awk '{ print $1, $2, $3, $6 }'
+Tue Dec 15 2026
+% sleep 100 & sleep 100 &
+% slay sleep | awk '{ print $1, $3, $4 }'
+kill # sleep
+kill # sleep
+% slay sleep nonesuch | rc; wait; slay sleep; echo $status
+slay: nonesuch: no such process
+slay: sleep: no such process
+errors
+% time echo hi >[2]t; awk '{ print $1 ~ /u$/, $2 ~ /s$/, $3 ~ /r$/, $4, $5, NF }' t
+hi
+1 1 1 echo hi 5
+% time test -e /nothing >[2]t; echo $status
+false
+% time nonesuch >[2]t; echo $status; sed 1q t
+file does not exist
+nonesuch: file does not exist
+% time rc -c 'spin -f 8 >/dev/null; sleep 0.2' >[2]t; awk '{ print ($1 + $2 >= .05), ($3 + 0 >= .2) }' t
+1 1
+% time usb/nonesuch >[2=1] | sed 1q
+usb/nonesuch: file does not exist
+% time sleep 100 >[2]t
+% 
+% echo $status; sed 's/.*r  //' t
+interrupt
+sleep 100
+% newns ns
+bind '#c' /dev
+bind -a '#m' /dev
+bind -a '#v' /dev
+bind -a '#A' /dev
+bind -a '#P' /dev
+bind -a '#S' /dev
+bind -a '#u' /dev
+bind '#p' /proc
+bind -c '#e' /env
+bind '#d' /fd
+bind -c '#s' /srv
+bind -c '#g' /n/seg
+bind '#I' /net
+bind -a '#l' /net
+% newns ls /tmp
+% ns >mine; newns -n mine ns >b; cmp mine b && echo the same namespace
+the same namespace
+% newns -n mine pwd
+/tmp
+% {echo bind /lib/ndb /n; echo frob; echo bind /nonesuch /n} >more; newns -a -n more ls /n; ls /n | sed 1q
+more:2: frob: unknown command frob
+more:3: bind: file does not exist
+common
+local
+ash/
+% newns -n nothing ls
+newns: nothing: file does not exist
+% sandbox newns ns
+newns: mount/attach disallowed
+% echo echo in a shell | newns -a -n /dev/null >[2]/dev/null | awk '{ print }'
+in a shell
+% cpuinfo | awk '{ n[$1]++ } END { print n["type"], n["features"], (n["cpu"] >= 1) }'
+1 1 1
+% sysinfo | awk '$1 != "power" { print $1 }' | uniq
+name
+up
+cpu
+memory
+root
+disk
+screen
+% echo -n my box >/dev/sysname; sysinfo | grep '^(name|root)'
+name     my box
+root     the boot image, in memory
+% sysinfo x; echo $status
+usage: sysinfo
+usage
+% man -w cal mtime slay time newns srv cpuinfo sysinfo
+/sys/man/1/cal
+/sys/man/1/mtime
+/sys/man/1/slay
+/sys/man/1/time
+/sys/man/1/newns
+/sys/man/1/srv
+/sys/man/1/cpuinfo
+/sys/man/1/sysinfo
+% exit

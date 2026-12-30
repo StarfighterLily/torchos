@@ -33,6 +33,8 @@
 #define getpid		t_getpid
 #define remove		t_remove
 #define sleep		t_sleep
+#define time		t_time
+#define gmtime		t_gmtime
 
 enum {
 	OREAD	= 0,
@@ -109,6 +111,20 @@ Waitmsg*	wait(void);
 int	getpid(void);
 int	remove(char*);
 int	sleep(long);
+
+typedef struct Tm Tm;
+struct Tm {
+	int	sec;
+	int	min;
+	int	hour;
+	int	mday;
+	int	mon;
+	int	year;
+	int	wday;
+	int	yday;
+};
+Tm*	gmtime(vlong);
+long	time(long*);
 
 #define ARGBEGIN	for(argv++, argc--; argv[0] != nil && argv[0][0] == '-' && argv[0][1] != 0; argc--, argv++){ \
 				char *_args, *_argt; \

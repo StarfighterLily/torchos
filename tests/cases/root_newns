@@ -1,0 +1,22 @@
+# root_newns: a clean namespace on a system whose root is a disk. newns(1) keeps the disk at / and in /bin; export -n
+# reads the owner's profile, changed on the disk, not the boot image's of the same name: a peer sees the home it now
+# binds, and nothing in /adm.
+cmdline: root=hearth:746f7263-6874-6573-7400-000000000001 devhost=none
+disk: 32M gpt ahci
+part: linux 2048 64000 hearth
+hearth: 1 -n main -r root.tar
+expect: torch: hearth: main: clean
+---
+echo hello >/home/greeting; echo not for peers >/adm/secret
+echo '#!/bin/rc' >/bin/mine; echo 'echo from the disk' >>/bin/mine; chmod +x /bin/mine
+newns cat /home/greeting; newns mine; newns ls /tmp
+newns touch /home/new; ls /home
+newns ns | sed 5q
+mkdir /tmp/x; @{ bind -b /tmp/x /; bind -b '#c' /; newns cat /home/greeting; newns ns | sed 4q; newns mine }
+newns ns >/tmp/n; newns -n /tmp/n ns | cmp /tmp/n /fd/0 && echo the same
+echo 'bind -c ''#H/main/home'' /home' >>/lib/export/default
+listen -b tcp!127.0.0.1!564 export -u -n /lib/export/default
+import -u tcp!127.0.0.1!564 / /n/seg
+ls /n/seg/home /n/seg/adm; cat /n/seg/home/greeting; cat /n/seg/dev/sysname; echo
+unmount /n/seg; kill listen
+exit

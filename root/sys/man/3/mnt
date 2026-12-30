@@ -23,6 +23,7 @@ waits asks the server to forget the request
 .RB ( Tflush )
 and waits for that to be answered; if the reply to the request comes first, the request happened and its result
 stands. A process killed while it waits leaves its requests to be cleaned up as their answers come.
+The first request of a connection, which agrees the version, has nothing to flush it by: interrupted, it ends the connection.
 .PP
 Mounting an open file that's already a connection uses it again, with an attach of its own; it's closed when the
 last file of every tree mounted from it is. Reads and writes larger than the message size (8 KB of data) are

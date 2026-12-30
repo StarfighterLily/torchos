@@ -1,0 +1,39 @@
+.TH CPUINFO 1
+.SH NAME
+cpuinfo \- what the CPUs are
+.SH SYNOPSIS
+.B cpuinfo
+.SH DESCRIPTION
+.I Cpuinfo
+prints what
+.B /dev/cputype
+says of a CPU, the one it's read on: its name, its type (the maker's numbers), how fast it's sold as being, if
+that's known, and those features of it that a program may use or ask about. Then a line for each CPU: its number, which is what
+.B wired
+.RI ( proc (3))
+takes, the number the hardware knows it by, and how much of the half second it's looked at for it had something to do;
+.B parked
+is one the system was told to leave alone
+.RB ( cpus=\fIn
+on the kernel's command line) or can't use.
+.SH EXAMPLE
+.EX
+% cpuinfo
+QEMU Virtual CPU version 2.5+
+type x86_64 AuthenticAMD family 15 model 107 stepping 1
+mhz 3394
+features sse3 cx16 nx svm virtual
+cpu 0 id 0 busy 8%
+cpu 1 id 1 busy 9%
+.EE
+.SH FILES
+.BR /dev/cputype ,
+.BR /dev/cpus ,
+.B /dev/sysstat
+.SH SEE ALSO
+.IR sysinfo (1),
+.IR spin (1),
+.IR platform (3)
+.SH BUGS
+Every CPU is taken to be as the one asked.
+AVX and the other registers the kernel doesn't keep for a program aren't among the features, even where the CPU has them.

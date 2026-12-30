@@ -198,7 +198,7 @@ archcpus(int max)
 		while(__atomic_load_n(&ncpu, __ATOMIC_ACQUIRE) == n && archns() - t < Startwait)
 			archpause();
 		if(ncpu == n){
-			print("torch: cpu: the one with mpidr %#x didn't start\n", c->id);
+			print("torch: cpu: the one with mpidr %#llx didn't start\n", c->id);
 			max = n;
 		}
 	}

@@ -4,6 +4,8 @@ platform \- what the machine is made of
 .SH SYNOPSIS
 .nf
 .B bind -a #P /dev
+.B /dev/cputype
+.B /dev/cpus
 .B /dev/pci
 .B /dev/power
 .B /dev/boot/
@@ -11,6 +13,29 @@ platform \- what the machine is made of
 .SH DESCRIPTION
 .B #P
 serves what the kernel found when it started.
+.PP
+.B cputype
+says what the CPU it is read on is, a line a fact: its name; its
+.BR type ,
+the architecture and the maker's numbers;
+.BR mhz ,
+the rate it's sold as, on x86-64 only; and its
+.BR features ,
+but for those the kernel doesn't let a program use yet (AVX, SVE).
+.B cpus
+has a line for each CPU that runs, its number and the
+.B id
+the hardware knows it by, and then
+.B "parked id"
+and that for each of the others.
+.IR Cpuinfo (1)
+prints both.
+.IP
+.EX
+cpu 0 id 0
+cpu 1 id 1
+parked id 2
+.EE
 .PP
 .B boot
 has the files the boot loader loaded, read-only and as they were on the boot medium: the kernel
@@ -108,4 +133,5 @@ on the kernel's command line.
 .SH SEE ALSO
 .IR power (1),
 .IR pci (1),
+.IR cpuinfo (1),
 .IR inst (8)

@@ -101,14 +101,6 @@ sysrd_icc_sre_el1:
 	ldp x29, x30, [sp], #16
 	ret
 
-.globl sysrd_id_aa64isar0_el1
-sysrd_id_aa64isar0_el1:
-	stp x29, x30, [sp, #-16]!
-	mov x29, sp
-	mrs x0, id_aa64isar0_el1
-	ldp x29, x30, [sp], #16
-	ret
-
 .globl sysrd_id_aa64mmfr0_el1
 sysrd_id_aa64mmfr0_el1:
 	stp x29, x30, [sp, #-16]!
@@ -130,6 +122,30 @@ sysrd_mpidr_el1:
 	stp x29, x30, [sp, #-16]!
 	mov x29, sp
 	mrs x0, mpidr_el1
+	ldp x29, x30, [sp], #16
+	ret
+
+.globl sysrd_midr_el1
+sysrd_midr_el1:
+	stp x29, x30, [sp, #-16]!
+	mov x29, sp
+	mrs x0, midr_el1
+	ldp x29, x30, [sp], #16
+	ret
+
+.globl sysrd_id_aa64isar0_el1
+sysrd_id_aa64isar0_el1:
+	stp x29, x30, [sp, #-16]!
+	mov x29, sp
+	mrs x0, id_aa64isar0_el1
+	ldp x29, x30, [sp], #16
+	ret
+
+.globl sysrd_id_aa64pfr0_el1
+sysrd_id_aa64pfr0_el1:
+	stp x29, x30, [sp, #-16]!
+	mov x29, sp
+	mrs x0, id_aa64pfr0_el1
 	ldp x29, x30, [sp], #16
 	ret
 

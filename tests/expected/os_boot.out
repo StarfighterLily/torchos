@@ -26,6 +26,7 @@ ash
 awk
 bar
 bind
+cal
 call
 calls
 carry
@@ -38,6 +39,7 @@ cp
 cpp
 cproc
 cproc-qbe
+cpuinfo
 crashfs
 cron
 cs
@@ -83,10 +85,12 @@ mkdir
 mkfat
 mkhearth
 mount
+mtime
 mv
 ndbq
 netstat
 nettest
+newns
 nm
 notes
 ns
@@ -111,10 +115,13 @@ seal
 sectest
 sed
 seq
+slay
 sleep
 snoopy
 sort
 spin
+srv
+sysinfo
 tail
 tar
 tcptest
@@ -122,6 +129,7 @@ tee
 test
 threads
 tile
+time
 timesync
 tinderbox
 tlsclient
