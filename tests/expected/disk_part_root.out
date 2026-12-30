@@ -1,0 +1,36 @@
+Torch x86_64
+Torch: light it and see.
+% unmount /n/boot
+% rm /srv/fat.$rootdisk^esp
+% disk/part $rootdisk | sed 1d
+esp           40 MB         2048        83967  esp
+hearth        86 MB        83968       260095  hearth
+% disk/part $rootdisk del hearth
+disk/part: /dev/sdC0/hearth: the file system main is on it
+% disk/part $rootdisk name hearth old
+disk/part: /dev/sdC0/hearth: the file system main is on it
+% disk/part $rootdisk del esp
+% disk/part $rootdisk add ash 16M
+% disk/part $rootdisk add more
+% grep partitions /dev/$rootdisk/ctl
+# partitions ash hearth more
+% echo first >/home/note
+% ash -a /dev/$rootdisk/ash -i /adm/ash.index format && echo an arena
+an arena
+% disk/part $rootdisk del more
+% disk/part $rootdisk del ash
+% echo second >>/home/note
+% cat /home/note
+first
+second
+% disk/part $rootdisk add esp 40M
+% disk/part $rootdisk | sed 1d
+esp           40 MB         2048        83967  esp
+hearth        86 MB        83968       260095  hearth
+% mkfat -t 32 /dev/$rootdisk/esp >/dev/null
+% fatfs /dev/$rootdisk/esp /n/boot
+% echo a new one >/n/boot/file
+% cat /n/boot/file
+a new one
+% unmount /n/boot
+% exit

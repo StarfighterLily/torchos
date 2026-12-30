@@ -45,10 +45,10 @@ enum {
 	Idlems	= 1000,
 };
 
-/* a file's path: the unit, a partition's index, the type */
-#define QID(n, p, t)	((u64)((n)+1)<<16 | (u64)(p)<<4 | (t))
-#define UNIT(path)	((u32)((path)>>16) - 1)
-#define PART(path)	((int)((path)>>4 & 0xFFF))
+/* a file's path: the unit, a partition's entry in the table (a GPT may have 8192: sdpart.c), the type */
+#define QID(n, p, t)	((u64)((n)+1)<<20 | (u64)(p)<<4 | (t))
+#define UNIT(path)	((u32)((path)>>20) - 1)
+#define PART(path)	((int)((path)>>4 & 0xFFFF))
 #define TYPE(path)	((int)((path) & 15))
 
 extern Dev sddevtab;
@@ -174,6 +174,18 @@ mkqid(Qid *q, u64 path, int type)
 	q->type = type;
 }
 
+/* u->lk held. The partition c is a file of, if it's still where it was when c was found; or error */
+static SDpart*
+chanpart(Chan *c, SDunit *u)
+{
+	SDpart *p;
+
+	for(p = u->part; p < u->part + u->npart; p++)
+		if(p->slot == PART(c->qid.path) && p->vers == c->qid.vers)
+			return p;
+	error(Epartvers);
+}
+
 /* u's partition k, or the one called name */
 static int
 partgen(Chan *c, SDunit *u, char *name, int k, Dir *dp)
@@ -198,8 +210,8 @@ partgen(Chan *c, SDunit *u, char *name, int k, Dir *dp)
 		return -1;
 	}
 	p = &u->part[k];
-	mkqid(&q, QID(u->n, k, Qpart), QTFILE);
-	q.vers = u->partvers;
+	mkqid(&q, QID(u->n, p->slot, Qpart), QTFILE);
+	q.vers = p->vers;
 	kstrcpy(partname, p->name, sizeof partname);
 	len = (p->end - p->start) * u->secsize;
 	poperror();
@@ -301,17 +313,20 @@ static int
 sdstat(Chan *c, uchar *db, int n)
 {
 	SDunit *u;
-	int stale;
 
-	/* a partition's path is its index in the table, which another partition may have now */
+	/* a partition's path is its entry in the table, which another partition may have now */
 	if(TYPE(c->qid.path) == Qpart){
 		u = chanunit(c);
 		qlock(&u->lk);
-		stale = c->qid.vers != u->partvers;
+		if(waserror()){
+			qunlock(&u->lk);
+			putunit(u);
+			nexterror();
+		}
+		chanpart(c, u);
+		poperror();
 		qunlock(&u->lk);
 		putunit(u);
-		if(stale)
-			error(Epartvers);
 	}
 	return devstat(c, db, n, nil, 0, sdgen);
 }
@@ -437,9 +452,7 @@ sdrw(Chan *c, SDunit *u, char *buf, long n, vlong off, int write)
 	base = 0;
 	size = u->sectors * ss;
 	if(TYPE(c->qid.path) == Qpart){
-		if(c->qid.vers != u->partvers || PART(c->qid.path) >= u->npart)
-			error(Epartvers);
-		p = &u->part[PART(c->qid.path)];
+		p = chanpart(c, u);
 		base = p->start;
 		size = (p->end - p->start) * ss;
 	}

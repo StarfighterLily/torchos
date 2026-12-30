@@ -1,0 +1,128 @@
+.TH DISK 2
+.SH NAME
+diskopen, diskwrite, diskclose, diskrd, diskwr, diskctl, gptnew, gptadd, gptpart, gptfree, gptparts, gptwrite \- disks and their partition tables
+.SH SYNOPSIS
+.EX
+#include <u.h>
+#include <libc.h>
+#include <disk.h>
+
+int     diskopen(Disk *d, char *name)
+int     diskwrite(Disk *d)
+void    diskclose(Disk *d)
+int     diskrd(Disk *d, void *buf, long n, uvlong sect)
+int     diskwr(Disk *d, void *buf, long n, uvlong sect)
+int     diskctl(Disk *d, char *msg)
+
+int     gptnew(Disk *d)
+int     gptadd(Disk *d, uchar *type, uvlong first, uvlong last,
+               char *name)
+Part*   gptpart(Disk *d, char *name)
+uvlong  gptfree(Disk *d, int i, uvlong *first)
+int     gptparts(Disk *d)
+int     gptwrite(Disk *d)
+.EE
+.SH DESCRIPTION
+.I Diskopen
+opens a disk to read,
+.IR sd (3)'s
+by its name
+.RB ( sdC0 )
+or a file with an image of one, whose name has a / in it. It fills in
+.IR d :
+.BR model ,
+.BR nsect ,
+.BR secsize ,
+its first sector
+.BR mbr ,
+and
+.BR table ,
+what that says it has:
+.BR Tnone ,
+.B Tboot
+(a boot sector and no table),
+.BR Tmbr ,
+.BR Tgpt ,
+or
+.B Tbad
+(a GPT, neither of its copies whole).
+.I Diskwrite
+opens it again to write too.
+.I Diskrd
+and
+.I diskwr
+move whole sectors, from
+.I sect
+on, and
+.I diskctl
+writes a message to its
+.BR ctl ,
+which an image hasn't got.
+.PP
+A GPT is in
+.BR d->g :
+its entries
+.RB ( a ,
+.B nent
+of
+.B esize
+bytes), and
+.BR part ,
+made of the
+.B npart
+used, each with its entry's number
+.RB ( slot ,
+from 1),
+.BR type ,
+.B first
+and
+.B last
+sectors, its
+.B label
+in the table and the
+.B name
+of the file
+.I sd
+makes of it, which is empty if it makes none.
+.B Primary
+and
+.B backup
+say how each copy was:
+.BR Gok ,
+.B Gbad
+or, for a backup that isn't at the disk's end,
+.BR Gaway .
+.PP
+.I Gptnew
+makes an empty one there,
+.I gptadd
+adds an entry and returns its number,
+.I gptpart
+finds one by its file's name or as
+.BI p N\fR,\fP
+and
+.I gptfree
+gives the size of the
+.IR i 'th
+free space, counting from 0, and where it starts, both in sectors and whole megabytes of the disk; 0 if there are no more. A program that changes
+.B a
+itself calls
+.I gptparts
+after. None of these writes the disk:
+.I gptwrite
+does, both copies, so that one is whole whenever the machine stops; it refuses if the backup's place isn't the disk's end. The kernel reads the table when
+.B partitions
+is written to the disk's
+.BR ctl .
+.PP
+Link with
+.BR "-l disk -l flate" .
+.SH SOURCE
+.B lib/libdisk
+.SH SEE ALSO
+.IR sd (3),
+.IR part (8)
+.SH DIAGNOSTICS
+Those that return an int give \-1, and
+.I gptpart
+nil, with the error string saying why.

@@ -60,7 +60,7 @@ ROOTFILES := $(wildcard root/* root/*/* root/*/*/* root/*/*/*/*)
 UCFLAGS	:= --target=$(TARGET) -std=c17 -ffreestanding -fno-builtin -nostdlib -fno-stack-protector -fno-pic \
 	-fno-omit-frame-pointer -fno-asynchronous-unwind-tables -O2 -g \
 	-Wall -Wextra -Werror -Wno-format-invalid-specifier -Ilib/libc/include -Ilib/libbio -Ilib/lib9p -Ilib/libthread \
-	-Ilib/libhearth -Ikernel/port/hearth -Ilib/libfat -Ilib/libregexp -Ilib/libflate -Ilib/libip -Ilib/libgfx -Ilib/libusb -Ikernel/port/usb \
+	-Ilib/libhearth -Ikernel/port/hearth -Ilib/libfat -Ilib/libregexp -Ilib/libflate -Ilib/libip -Ilib/libgfx -Ilib/libusb -Ilib/libdisk -Ikernel/port/usb \
 	-Ilib/libsec -Ithird_party/monocypher -MMD -MP
 UASFLAGS := --target=$(TARGET) -g -Wall -Werror -Ilib/libc/include -MMD -MP
 LIBCSRC	:= $(wildcard lib/libc/*.c) $(wildcard lib/libc/$(ARCH)/*.S)
@@ -77,6 +77,8 @@ LIBREGEXPOBJ := $(patsubst %.c,$(B)/%.o,$(wildcard lib/libregexp/*.c))
 LIBFLATEOBJ := $(patsubst %.c,$(B)/%.o,$(wildcard lib/libflate/*.c))
 LIBIPOBJ := $(patsubst %.c,$(B)/%.o,$(wildcard lib/libip/*.c))
 LIBGFXOBJ := $(patsubst %.c,$(B)/%.o,$(wildcard lib/libgfx/*.c))
+# libdisk: partition tables, for disk/part and inst
+LIBDISKOBJ := $(patsubst %.c,$(B)/%.o,$(wildcard lib/libdisk/*.c))
 # libusb: with the kernel's descriptors (kernel/port/usb/desc.c)
 LIBUSBOBJ := $(patsubst %.c,$(B)/%.o,$(wildcard lib/libusb/*.c)) $(B)/lib/usb/desc.o
 # libsec: Torch's (the Noise handshakes, TLS), Monocypher's (third_party/monocypher) and BearSSL's
@@ -122,17 +124,17 @@ PORTBIN	:= $(B)/root/bin/lua $(B)/root/bin/awk $(B)/root/bin/qbe $(B)/root/bin/c
 # the headers a C program on Torch includes (docs/files.md, "Standard directories"): libc's and the libraries' that
 # stand alone in /sys/include, ape's in /sys/include/ape (mkroot.py puts them there)
 SYSINCLUDE := lib/libc/include/u.h lib/libc/include/libc.h lib/libc/include/fcall.h lib/libbio/bio.h lib/lib9p/9p.h \
-	lib/libthread/thread.h lib/libregexp/regexp.h lib/libflate/flate.h lib/libip/ip.h lib/libgfx/gfx.h lib/libfat/fat.h
+	lib/libthread/thread.h lib/libregexp/regexp.h lib/libflate/flate.h lib/libip/ip.h lib/libgfx/gfx.h lib/libfat/fat.h lib/libdisk/disk.h
 APEINCLUDE := $(wildcard lib/ape/include/*.h lib/ape/include/*/*.h)
 # each machine's own, in /$objtype/include, and every image has both machines' as Plan 9's tree had (it's what
 # compiling for the other wants): musl's constants for ape's fenv.h
 ARCHINCLUDE := third_party/musl/arch/x86_64/bits/fenv.h third_party/musl/arch/aarch64/bits/fenv.h
 # libthread has main (a program using it has threadmain): only one without its own takes it
 ULIBS	:= $(B)/lib/lib9p.a $(B)/lib/libbio.a $(B)/lib/libthread.a $(B)/lib/libhearth.a $(B)/lib/libfat.a \
-	$(B)/lib/libregexp.a $(B)/lib/libgfx.a $(B)/lib/libflate.a $(B)/lib/libip.a $(B)/lib/libusb.a $(B)/lib/libsec.a \
+	$(B)/lib/libregexp.a $(B)/lib/libgfx.a $(B)/lib/libdisk.a $(B)/lib/libflate.a $(B)/lib/libip.a $(B)/lib/libusb.a $(B)/lib/libsec.a \
 	$(B)/lib/libc.a
 # A program is cmd/NAME.c, or every .c in cmd/NAME/ for one too big for a file (rc).
-SUBDIRS	:= usb
+SUBDIRS	:= disk usb
 CMDS	:= $(basename $(notdir $(wildcard cmd/*.c)))
 CMDDIRS	:= $(filter-out $(SUBDIRS),$(patsubst cmd/%/,%,$(sort $(dir $(wildcard cmd/*/*.c)))))
 # but in SUBDIRS each .c is a program, and the directory one of /bin's: usb/start
@@ -140,7 +142,7 @@ SUBCMDS	:= $(foreach d,$(SUBDIRS),$(patsubst cmd/%.c,%,$(wildcard cmd/$(d)/*.c))
 CMDBIN	:= $(addprefix $(B)/root/bin/,$(CMDS) $(SUBCMDS))
 DIRBIN	:= $(addprefix $(B)/root/bin/,$(CMDDIRS))
 DIROBJ	:= $(patsubst %.c,$(B)/%.o,$(wildcard cmd/*/*.c))
-UOBJ	:= $(LIBCOBJ) $(LIBBIOOBJ) $(LIB9POBJ) $(LIBTHREADOBJ) $(LIBHEARTHOBJ) $(LIBFATOBJ) $(LIBREGEXPOBJ) $(LIBFLATEOBJ) $(LIBIPOBJ) $(LIBGFXOBJ) $(LIBUSBOBJ) $(LIBSECOBJ) $(CRT0) \
+UOBJ	:= $(LIBCOBJ) $(LIBBIOOBJ) $(LIB9POBJ) $(LIBTHREADOBJ) $(LIBHEARTHOBJ) $(LIBFATOBJ) $(LIBREGEXPOBJ) $(LIBFLATEOBJ) $(LIBIPOBJ) $(LIBGFXOBJ) $(LIBUSBOBJ) $(LIBDISKOBJ) $(LIBSECOBJ) $(CRT0) \
 	$(patsubst %,$(B)/cmd/%.o,$(CMDS)) $(DIROBJ) $(LIBAPEOBJ) $(LIBMOBJ) $(LUAOBJ) $(AWKOBJ) $(QBEOBJ) $(CPROCOBJ) $(CPPOBJ)
 
 # Hearth's shared code (kernel/port/hearth/) built for the host too
@@ -272,6 +274,9 @@ $(B)/lib/libgfx.a: $(LIBGFXOBJ)
 
 $(B)/lib/libusb.a: $(LIBUSBOBJ)
 	$(PYTHON) tools/mkar.py $(AR) $@ $(LIBUSBOBJ)
+
+$(B)/lib/libdisk.a: $(LIBDISKOBJ)
+	$(PYTHON) tools/mkar.py $(AR) $@ $(LIBDISKOBJ)
 
 $(B)/lib/libip.a: $(LIBIPOBJ)
 	$(PYTHON) tools/mkar.py $(AR) $@ $(LIBIPOBJ)
@@ -555,6 +560,11 @@ PROGBIN	:= $(patsubst %,$(HB)/%$(EXE),$(PROGS))
 $(PROGBIN): $(HB)/%$(EXE): cmd/%.c $(HB)/prog.o $(PROGDEP)
 	$(HOSTCC) $(PROGFLAGS) -include tools/hostlib/prog.h $(SANFLAGS) -o $@ $< $(PROGSRC) $(HB)/prog.o
 
+# disk/part, on images of disks, checked by tools/partcheck.py
+PARTSRC	:= cmd/disk/part.c $(wildcard lib/libdisk/*.c) lib/libflate/crc.c
+$(HB)/part$(EXE): $(PARTSRC) lib/libdisk/disk.h $(HB)/prog.o $(PROGDEP)
+	$(HOSTCC) $(PROGFLAGS) -Ilib/libdisk -Ilib/libflate -include tools/hostlib/prog.h $(SANFLAGS) -o $@ $(PARTSRC) $(PROGSRC) $(HB)/prog.o
+
 # as (N14), checked against clang's assembler by tools/ascheck.py
 ASSRC	:= $(wildcard cmd/as/*.c)
 $(HB)/as$(EXE): $(ASSRC) cmd/as/as.h $(HB)/prog.o $(PROGDEP)
@@ -587,7 +597,7 @@ $(HB)/nm$(EXE): cmd/nm.c $(HB)/prog.o $(PROGDEP)
 $(HB)/cpp$(EXE): $(CPPDIR)/stamp tools/hostlib/cpp/libc.h tools/hostlib/cpp/cpp.c tools/hostlib/u.h lib/libc/utf.c
 	$(HOSTCC) -std=c17 -O1 -w -Itools/hostlib/cpp -Itools/hostlib -o $@ $(CPPSRC) tools/hostlib/cpp/cpp.c lib/libc/utf.c
 
-hosttest: $(HB)/rctest$(EXE) $(HB)/sectest$(EXE) $(HB)/usbtest$(EXE) $(HB)/fonttest$(EXE) $(HB)/gfxtest$(EXE) $(HB)/tcptest$(EXE) $(HB)/netmsgtest$(EXE) $(PROGBIN) $(HB)/as$(EXE) $(HB)/ld$(EXE) $(HB)/ar$(EXE) $(HB)/nm$(EXE) $(HB)/ec$(EXE) $(HB)/qbe$(EXE) $(HB)/cpp$(EXE) $(HB)/cproc-qbe$(EXE) $(HB)/retest$(EXE) $(HB)/flatetest$(EXE) $(HB)/zsize$(EXE) $(HB)/fattest$(EXE) $(HB)/hearthtest$(EXE) $(HB)/mkhearth-san$(EXE) $(HB)/hearthck-san$(EXE) $(HB)/mkhearth$(EXE) $(HB)/hearthck$(EXE) $(B)/root.tar
+hosttest: $(HB)/rctest$(EXE) $(HB)/sectest$(EXE) $(HB)/usbtest$(EXE) $(HB)/fonttest$(EXE) $(HB)/gfxtest$(EXE) $(HB)/tcptest$(EXE) $(HB)/netmsgtest$(EXE) $(PROGBIN) $(HB)/part$(EXE) $(HB)/as$(EXE) $(HB)/ld$(EXE) $(HB)/ar$(EXE) $(HB)/nm$(EXE) $(HB)/ec$(EXE) $(HB)/qbe$(EXE) $(HB)/cpp$(EXE) $(HB)/cproc-qbe$(EXE) $(HB)/retest$(EXE) $(HB)/flatetest$(EXE) $(HB)/zsize$(EXE) $(HB)/fattest$(EXE) $(HB)/hearthtest$(EXE) $(HB)/mkhearth-san$(EXE) $(HB)/hearthck-san$(EXE) $(HB)/mkhearth$(EXE) $(HB)/hearthck$(EXE) $(B)/root.tar
 	$(PYTHON) tools/hosttest.py --hostcc $(HOSTCC) --dir $(HB) --fonts $(B)/root/lib/font --root $(B)/root.tar --seeds $(SEEDS)
 
 clean:

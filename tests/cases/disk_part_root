@@ -1,0 +1,32 @@
+# disk_part_root: disk/part on the disk Torch is running from (disk_boot's kind), its root on Hearth there. The boot partition
+# is deleted and another two made in its place, one of them an arena of Ash's, while the root goes on being read and written. The root's
+# own partition can't be deleted. Then the boot partition is put back over the same sectors, of which only the arena's header was
+# written, and made FAT again: the host's hearthck and fatck.py check the two after.
+boot: disk
+timeout: 120
+cmdline: root=hearth:746f7263-6864-6973-6b00-000000000001 nonet
+expect: torch: hearth: main: clean
+---
+unmount /n/boot
+rm /srv/fat.$rootdisk^esp
+disk/part $rootdisk | sed 1d
+disk/part $rootdisk del hearth
+disk/part $rootdisk name hearth old
+disk/part $rootdisk del esp
+disk/part $rootdisk add ash 16M
+disk/part $rootdisk add more
+grep partitions /dev/$rootdisk/ctl
+echo first >/home/note
+ash -a /dev/$rootdisk/ash -i /adm/ash.index format && echo an arena
+disk/part $rootdisk del more
+disk/part $rootdisk del ash
+echo second >>/home/note
+cat /home/note
+disk/part $rootdisk add esp 40M
+disk/part $rootdisk | sed 1d
+mkfat -t 32 /dev/$rootdisk/esp >/dev/null
+fatfs /dev/$rootdisk/esp /n/boot
+echo a new one >/n/boot/file
+cat /n/boot/file
+unmount /n/boot
+exit

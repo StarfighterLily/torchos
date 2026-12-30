@@ -261,7 +261,7 @@ The ones you'll use, by what they're for:
 | Text | `echo`, `grep`, `sed`, `sort`, `head`, `tail` and the others of section 6, `awk`, `lua`, `ed` (the editor) |
 | Processes | `ps`, `kill`, `slay`, `time`, `sleep`, `date`, `cal`, `cron`, `sandbox` |
 | Names | `bind`, `unmount`, `mount`, `ns`, `newns`, `ramfs`, `rofs`, `srv` |
-| Disks | `inst`, `fatfs`, `mkfat`, `mkhearth`, `hearthck`, `ash`, `yesterday` |
+| Disks | `inst`, `disk/part` (partitions), `fatfs`, `mkfat`, `mkhearth`, `hearthck`, `ash`, `yesterday` |
 | Network | `ipconfig`, `ping`, `ndbq`, `hget`, `dial`, `call`, `listen`, `netstat`, `snoopy`, `tlsclient` |
 | Your machines | `pair`, `import`, `export`, `carry`, `seal`, `tinderbox` |
 | Screen and sound | `lantern` (windows), `window`, `bar`, `tile`, `clock`, `img`, `screenshot`, `play` |
@@ -1428,6 +1428,47 @@ boot/
 attach main #S/sdC0/hearth
 ```
 
+### Dividing up a disk
+
+`disk/part` prints a disk's partition table, and changes it. A disk is read-only until its `ctl` is told otherwise, so
+that comes first. Here `sdC1` is a second disk, of 32 MB, with something on it already:
+
+<!-- transcript: disk_part -->
+```
+% disk/part sdC1 new
+disk/part: sdC1: isn't empty: -f makes a new table all the same, and what's there is lost
+% disk/part -f sdC1 new
+disk/part: sdC1: writing sector 65503: disk is read-only
+% echo writable >/dev/sdC1/ctl
+% disk/part -f sdC1 new
+```
+
+**`new -f` loses what was on the disk**, and doesn't ask again. Then `add` makes partitions: a name, and a size, or all of the
+largest free space if you give none:
+
+<!-- transcript: disk_part -->
+```
+% disk/part sdC1 add esp 3000K
+% disk/part sdC1 add main 16M
+% disk/part -t data sdC1 add photos
+% disk/part sdC1 | sed 1d
+esp            3 MB         2048         8191  esp
+main          16 MB         8192        40959  linux
+photos        11 MB        40960        63487  data
+```
+
+(`sed 1d` leaves out the first line, which says what the disk is.) Each line has the partition's file in `/dev/sdC1`, its size,
+its first and last sectors, and its type, which other systems go by and Torch doesn't. A new partition is empty space: `mkhearth
+/dev/sdC1/main` puts Torch's file system on it, and `mkfat` one that any system reads. `del` takes a partition out,
+and `name` calls it something else.
+
+The disk Torch is running from can be changed too, while it runs: the partitions you don't touch aren't disturbed, and
+the one your files are on can't be deleted. So if you left room when you installed (`inst -s`), `disk/part $rootdisk add ash`
+makes a place for the snapshots below.
+
+> **From Linux.** There's no session to `w`rite at the end, as in `fdisk`: each command changes the disk, and the kernel
+> has read the new table by the time it returns. There's nothing like `partprobe`, and no reboot.
+
 ### tar and gzip
 
 `tar` keeps many files in one archive, in the format every system's `tar` reads; `z` compresses it with `gzip`:
@@ -2267,6 +2308,7 @@ shape (files, processes, a shell, pipes, small programs that do one thing); what
 | `ioctl` | `ctl` files, which read back as the commands that set them |
 | `dmesg` | `cat /dev/kmesg` |
 | `lspci`, `lsusb`, `lsblk` | `pci`, `usb/probe`, `inst` (no arguments) |
+| `fdisk`, `parted` | `disk/part`: one change a command, made at once (section 11) |
 | `top`, `free` | `ps`, `sysinfo`, `cat /dev/sysstat` |
 | `lscpu`, `uname -a`, `uptime` | `cpuinfo`, `sysinfo` |
 | `pkill` | `kill name`; `slay name` to look first |
@@ -2320,6 +2362,7 @@ sysinfo, cpuinfo       the machine        mtime files       times, as numbers  n
 ns                     show namespace     bind [-abc] n o   attach n at o      unmount   detach
 ramfs [-s name]        memory files       mount srv dir     attach a server    sandbox   confine a command
 tar c|t|x[vz][f a]     archives           gzip, gunzip      compress           inst      install
+disk/part disk         partitions
 ash snap, ash serve    snapshots          yesterday [-dc]   yesterday's file   lantern   windows
 hget url               fetch a page       dial, listen      connect, serve     ping      is it there?
 pair, import, carry    your other machines                  power off|reboot   stop or restart

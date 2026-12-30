@@ -1,0 +1,66 @@
+# disk_part: disk/part on Torch (disk/part(8)): a disk that isn't empty refused, and one that isn't writable; then a GPT, and
+# partitions added, called something else and deleted. What it won't do: a name twice, no room, a partition with a Hearth attached
+# from it deleted, a new table over one. A partition's file is of the same sectors, for whoever has it open and for the
+# Hearth on it, whatever happens to the others; one deleted fails (kernel: sdpart.c's versions, a partition each). An image in a
+# file is a disk to it too, and one made longer is mended.
+cmdline: root=rom nonet
+timeout: 90
+disk: 32M ahci
+---
+disk/part sdC1 new
+disk/part -f sdC1 new
+echo writable >/dev/sdC1/ctl
+disk/part -f sdC1 new
+disk/part sdC1 | sed 1d
+disk/part sdC1 add esp 3000K
+disk/part sdC1 add main 16M
+disk/part -t data sdC1 add photos
+disk/part sdC1 | sed 1d
+grep partitions /dev/sdC1/ctl
+disk/part sdC1 add main 1M
+disk/part sdC1 add p3 1M
+disk/part sdC1 add ash 1M
+mkhearth -n side /dev/sdC1/main >/dev/null
+echo attach side /dev/sdC1/main >'#H/ctl'
+bind -c '#H/side' /n/seg
+echo kept >/n/seg/file
+disk/part sdC1 del main
+disk/part sdC1 name main other
+disk/part -f sdC1 new
+disk/part /dev/sdC1/data del main
+echo here it is >/dev/sdC1/photos
+{ disk/part sdC1 del esp; disk/part sdC1 name photos ash; disk/part sdC1 add b 1M; sed 1q } </dev/sdC1/photos
+{ disk/part sdC1 del b; sed 1q } </dev/sdC1/b
+{ disk/part sdC1 del ash; disk/part sdC1 add ash; sed 1q } </dev/sdC1/ash
+sed 1q /dev/sdC1/ash
+echo and still is >>/n/seg/file
+cat /n/seg/file
+disk/part sdC1 | sed 1d
+unmount /n/seg
+echo detach side >'#H/ctl'
+hearthck /dev/sdC1/main
+disk/part sdC1 del main
+disk/part sdC1 del nosuch
+echo readonly >/dev/sdC1/ctl
+disk/part sdC1 del ash
+mkhearth -s 3M /tmp/image >/dev/null
+disk/part /tmp/image new
+disk/part -f /tmp/image new
+disk/part /tmp/image add home
+disk/part /tmp/image
+cat /bin/rc >>/tmp/image
+disk/part /tmp/image | grep '^# the'
+disk/part /tmp/image add more
+disk/part /tmp/image fix
+disk/part /tmp/image | grep '^# the'
+disk/part /tmp/image | grep home
+mkhearth -s 8M /tmp/big >/dev/null
+echo attach sdL0 /tmp/big 4096 >/dev/sdctl
+echo writable >/dev/sdL0/ctl
+disk/part -f sdL0 new
+disk/part sdL0 add one 2M
+disk/part sdL0 add two
+disk/part sdL0
+grep partitions /dev/sdL0/ctl
+echo detach sdL0 >/dev/sdctl
+exit

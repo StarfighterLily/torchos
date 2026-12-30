@@ -62,15 +62,27 @@ partition's: `hearth`, `ash`. Otherwise the EFI system partition is `esp` (by it
 partition" is found too) if no other would be, and anything else is `p` and its entry's number counting from 1, which
 another partition changing doesn't move. A Hearth partition's GPT type is Torch's own,
 `F31A4727-2183-4AEA-81F7-09AA8D8E73DC` (made for it, so no other system takes the partition for one of its own; Torch
-itself finds Hearth by its superblock, not the type). A disk has at most 16 partitions in `#S`; entries past those, or outside the
+itself finds Hearth by its superblock, not the type), and an Ash arena's is `2E3B67D4-90E3-41D8-8F30-FC462A3E3610`, for the same reason. A disk has at most 16 partitions in `#S`; entries past those, or outside the
 disk's usable sectors, are left out with a `torch:` line saying so.
 
 The table is read when the disk's directory or `ctl` is first looked at (drivers find disks before there are
 processes to wait for one), and again when `partitions` is written to `ctl`, as the installer does after writing a
-GPT. If what's read differs from before, files opened under the old table fail (`partition table changed`) rather
-than reach sectors that now belong to something else. If the disk fails while the table is read, the error is
+GPT. A partition that has the entry and the sectors it had before is the same one, whatever it's called now, and a file of it
+that's open goes on: a partition can be added to the disk the root is on. A file of one that moved or went fails
+(`partition table changed`) rather than reach sectors that now belong to something else, and still does if the
+partition comes back. (A file's qid is its partition's entry number and a version, which a partition keeps from one table to the next only
+if neither its entry nor its sectors changed.) If the disk fails while the table is read, the error is
 returned (to the `ls`, the `ctl` read or the `partitions` write) and the table stays as it was, so the next look tries
 again.
+
+**`disk/part`** (disk/part(8)) prints a disk's table and changes a GPT: `add name [size]`, `del name`, `name old new`, `new` (an
+empty one) and `fix` (both copies from the good one, the backup at the disk's end). It's a program: the kernel only reads
+tables. It writes the copy that isn't being believed, flushes, and then the other, so a machine that stops leaves the old table
+or the new one; keeps the entries where they are and as many as they are, for Limine's stage 2 may be right after them
+("Installing", 5); changes nothing but by `fix` on a disk whose backup isn't at its end, where the kernel looks; starts partitions on whole
+megabytes; and refuses any change that takes away, moves or renames a partition that `#H/ctl` says a Hearth is attached from (`#H` knows it by the name it had). It asks
+nothing and makes nothing writable: the disk's `ctl` has to say `writable` already, and `new` refuses a disk that isn't
+empty unless it's told `-f`. `inst` and it share `lib/libdisk` (disk(2)), whose names for partitions are the kernel's.
 
 ### Write protection
 
@@ -720,7 +732,7 @@ the disk's GPT, beside the ESP it has (the kernel and Limine go there; beside an
 goes in `\EFI\torch`, and `inst` says to choose it from the firmware's menu) or a new one, asking for the name if another
 system's partitions are there; `-s` limits Hearth's size, `-u` gives its UUID. The ESP is 256 MB, or 40 MB on a disk
 under 2 GB. `limine.conf` is replaced only if `inst` wrote it (its first line says so); another's has Torch's entry
-added. No `ash` partition yet: Ash isn't built.
+added. It makes no `ash` partition: `disk/part $rootdisk add ash` does, in space that `-s` left.
 
 Before `inst` existed the build made the disk it would leave, and still does for the tests that boot one:
 `disk.img` ([build.md](build.md)), a GPT with `esp` (40 MB here) and `hearth`, Limine's BIOS stage 2 before the first

@@ -41,6 +41,8 @@ static int	sysflags(int mode, int make) { return (mode == 0 ? O_RDONLY : mode ==
 #undef main
 #include <string.h>
 
+enum { Randomfd = 1<<20 };	/* /dev/random's, which not every host has */
+
 int	progmain(int, char**);
 
 static int
@@ -55,6 +57,8 @@ open(char *name, int mode)
 {
 	int fd;
 
+	if(strcmp(name, "/dev/random") == 0)
+		return Randomfd;
 	fd = sysopen(name, sysflags(mode, 0));
 	return fd < 0 ? failed() : fd;
 }
@@ -72,6 +76,11 @@ create(char *name, int mode, u32 perm)
 long
 read(int fd, void *b, long n)
 {
+	if(fd == Randomfd){	/* for tests: not random enough for anything else */
+		for(long i = 0; i < n; i++)
+			((uchar*)b)[i] = rand() >> 4;
+		return n;
+	}
 	n = sysread(fd, b, n);
 	return n < 0 ? failed() : n;
 }
@@ -86,13 +95,65 @@ write(int fd, void *b, long n)
 int
 close(int fd)
 {
-	return sysclose(fd);
+	return fd == Randomfd ? 0 : sysclose(fd);
 }
 
 vlong
 seek(int fd, vlong off, int whence)
 {
 	return sysseek(fd, off, whence);
+}
+
+long
+pread(int fd, void *b, long n, vlong off)
+{
+	return seek(fd, off, 0) < 0 ? failed() : read(fd, b, n);
+}
+
+/*
+ * PROG_WRITES=n in the environment stops the program at its n'th write,
+ * half of it made: what a machine stopped there would leave.
+ */
+long
+pwrite(int fd, void *b, long n, vlong off)
+{
+	static int left = -1;
+	char *s;
+
+	if(left < 0)
+		left = (s = getenv("PROG_WRITES")) != nil ? atoi(s) : 0;
+	if(seek(fd, off, 0) < 0)
+		return failed();
+	if(left > 0 && --left == 0){
+		write(fd, b, n/2);
+		exit(9);
+	}
+	return write(fd, b, n);
+}
+
+/* what's written is the file's already, for whoever reads it next */
+int
+fsync(int fd)
+{
+	USED(fd);
+	return 0;
+}
+
+int
+tokenize(char *s, char **f, int max)
+{
+	int n;
+
+	for(n = 0; n < max; n++){
+		s += strspn(s, " \t\n");
+		if(*s == 0)
+			break;
+		f[n] = s;
+		s += strcspn(s, " \t\n");
+		if(*s != 0)
+			*s++ = 0;
+	}
+	return n;
 }
 
 void

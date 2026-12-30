@@ -1,0 +1,165 @@
+.TH PART 8
+.SH NAME
+disk/part \- a disk's partition table
+.SH SYNOPSIS
+.B disk/part
+.I disk
+.PP
+.B disk/part
+[
+.B -t
+.I type
+]
+.I disk
+.B add
+.I name
+[
+.I size
+]
+.PP
+.B disk/part
+.I disk
+.B del
+.I name
+.PP
+.B disk/part
+.I disk
+.B name
+.I old new
+.PP
+.B disk/part
+[
+.B -f
+]
+.I disk
+.B new
+.PP
+.B disk/part
+.I disk
+.B fix
+.SH DESCRIPTION
+.I Disk/part
+prints or changes the partition table of
+.IR disk ,
+one of
+.IR sd (3)'s
+by its name
+.RB ( sdC0 ),
+or a file holding an image of one, whose name has a / in it.
+.PP
+With nothing after the disk it prints the table: for each partition the file
+.IR sd (3)
+makes of it, its size, its first and last sectors, its type, and its name in the table in quotes if the file isn't called that.
+A partition
+.I sd
+has no file for is
+.B (p5)
+if it's entry 5. The free space follows, a line for each piece, in whole megabytes.
+.PP
+The rest change it. The disk has to be
+.B writable
+first, as for any other write to it
+.RI ( sd (3)),
+and the kernel reads the table again after. Partitions that aren't changed aren't disturbed, so the disk Torch is running from can be given
+another.
+.TP
+.BI add\  "name \fR[\fPsize\fR]\fP"
+A new partition, starting at a whole megabyte, in the first free space
+.I size
+fits in, or all of the largest if no size is given.
+.BR K ,
+.BR M ,
+.B G
+or
+.B T
+after the number multiplies, and it's rounded up to a megabyte. What the sectors held is still there: make a file system with
+.IR mkhearth (8)
+or
+.IR mkfat (8),
+or an arena with
+.IR ash (8).
+Its type is
+.BR esp ,
+.B hearth
+or
+.B ash
+if it's called that, and
+.B linux
+if not;
+.B -t
+gives another: one of those,
+.B data
+(Windows') or a GUID. Torch goes by names, not types: the type is for other systems.
+.TP
+.BI del\  name
+The partition's entry is taken out. Its sectors aren't written.
+.TP
+.BI name\  "old new"
+Its name is changed. A name is letters, digits,
+.BR . ,
+.B -
+and
+.BR _ ,
+27 at most, and no other partition's.
+.TP
+.B new
+An empty GPT. A disk with anything on it is refused, unless
+.B -f
+is given: then what it had is lost.
+.TP
+.B fix
+Both copies of the table are written from the one that's good, and the second put at the disk's end if it isn't there, as when an
+image is written to a bigger disk: then the rest of the disk is free. Until that's done nothing else is changed there.
+.PP
+A partition with a Hearth attached from it isn't deleted or renamed, no other change is made that would alter what
+.I sd
+calls it, and a new table isn't put over it.
+.I Old
+and
+.I name
+may be
+.BI p N
+too, for entry
+.IR N .
+.PP
+The table's two copies are written one after the other, each once the other is safe on the disk: a machine that stops part of
+the way through has the old table or the new one.
+.SH EXAMPLES
+Give the rest of the disk Torch is on to snapshots (a partition has no room beside it for the arena's index, so that's a file):
+.IP
+.EX
+% disk/part $rootdisk add ash
+% ash -a /dev/$rootdisk/ash -i /adm/ash.index format
+.EE
+.PP
+A new stick:
+.IP
+.EX
+% echo writable >/dev/sdU0/ctl
+% disk/part sdU0 new
+% disk/part sdU0 add main
+% mkhearth /dev/sdU0/main
+% echo readonly >/dev/sdU0/ctl
+.EE
+.SH SEE ALSO
+.IR sd (3),
+.IR disk (2),
+.IR inst (8),
+.IR mkhearth (8),
+.IR mkfat (8),
+.IR ash (8)
+.br
+docs/storage.md, "The storage device"
+.SH BUGS
+An MBR's partitions are printed, and can't be changed.
+.br
+Two of these changing one disk at once aren't kept apart.
+.br
+A partition can't be made larger or smaller.
+.br
+Only Hearth is looked for before a partition is deleted: a
+.IR fatfs (4)
+or an
+.IR ash (8)
+using it finds its file gone, with
+.BR "partition table changed" .

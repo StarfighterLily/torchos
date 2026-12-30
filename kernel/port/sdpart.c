@@ -338,11 +338,26 @@ readtable(SDunit *u, uchar *b, Table *t)
 		print("torch: %s: %s %s %llu %llu\n", u->name, what, t->c[i].name, t->c[i].start, t->c[i].end);
 }
 
+/* p's version: what it was, if the old table had one with its entry and its sectors */
+static u32
+partvers(SDunit *u, SDpart *p)
+{
+	SDpart *o;
+
+	for(o = u->part; o < u->part + u->npart; o++)
+		if(o->slot == p->slot && o->start == p->start && o->end == p->end)
+			return o->vers;
+	return ++u->partvers;
+}
+
 /*
- * Read u's partition table into u->part, with u->lk held. If it differs
- * from what was there, partvers changes, so files opened under the old
- * one fail. If the disk can't be read, the error is the caller's and the
- * table stays as it was (unread, if it was), so the next look tries again.
+ * Read u's partition table into u->part, with u->lk held. A partition
+ * that has the entry and the sectors it had keeps its version, whatever
+ * it's called now, so a file of it that's open goes on: the root's disk
+ * can have a partition added. One that's new, or moved, has a version none
+ * had before, and files opened under the old table fail. If the disk can't
+ * be read, the error is the caller's and the table stays as it was
+ * (unread, if it was), so the next look tries again.
  */
 void
 sdreadparts(SDunit *u)
@@ -372,13 +387,12 @@ sdreadparts(SDunit *u)
 		kstrcpy(p[i].name, t->c[i].name, sizeof p[i].name);
 		p[i].start = t->c[i].start;
 		p[i].end = t->c[i].end;
+		p[i].slot = t->c[i].slot;
+		p[i].vers = partvers(u, &p[i]);
 	}
 	free(t);
 	free(b);
-	if(n != u->npart || memcmp(p, u->part, sizeof p) != 0){
-		memmove(u->part, p, sizeof p);
-		u->npart = n;
-		u->partvers++;
-	}
+	memmove(u->part, p, sizeof p);
+	u->npart = n;
 	u->partsread = 1;
 }

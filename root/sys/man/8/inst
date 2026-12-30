@@ -100,6 +100,7 @@ Limine for UEFI
 .SH SEE ALSO
 .IR sd (3),
 .IR platform (3),
+.IR part (8),
 .IR mkfat (8),
 .IR mkhearth (8)
 .br
@@ -110,5 +111,10 @@ as it got: run it again.
 .SH BUGS
 An
 .B ash
-partition isn't made: Ash isn't there yet.
+partition isn't made: leave room with
+.BR -s ,
+and
+.IR part (8)
+makes one.
+.br
 A disk with sectors other than 512 bytes isn't installed to.

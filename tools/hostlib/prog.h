@@ -18,6 +18,9 @@
 #define write		t_write
 #define close		t_close
 #define seek		t_seek
+#define pread		t_pread
+#define pwrite		t_pwrite
+#define fsync		t_fsync
 #define exits		t_exits
 #define print		t_print
 #define fprint		t_fprint
@@ -83,6 +86,10 @@ int	close(int);
 long	read(int, void*, long);
 long	write(int, void*, long);
 vlong	seek(int, vlong, int);
+int	tokenize(char*, char**, int);		/* at blanks: none of the quoting */
+long	pread(int, void*, long, vlong);		/* these two move the file's offset, as Torch's don't */
+long	pwrite(int, void*, long, vlong);	/* PROG_WRITES=n: the n'th is cut short, and the program ends */
+int	fsync(int);		/* nothing to do */
 noreturn void	exits(char*);
 noreturn void	sysfatal(const char*, ...);
 int	print(const char*, ...) __attribute__((format(printf, 1, 2)));

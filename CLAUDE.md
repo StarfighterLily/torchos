@@ -21,7 +21,7 @@ mingw32-make budget             line counts against docs/design.md §6
 mingw32-make guide              the user's guide's sessions against their transcripts (test and test-all end with it)
 mingw32-make test-vbox          the same cases in VirtualBox, BIOS and EFI (ONLY= too): before a milestone is done
 mingw32-make vbox               boot in VirtualBox (BIOS, EFI): serial logs and screens in build/vbox
-mingw32-make hosttest           TCP's engine, Hearth's shared code, libfat, libregexp, libflate, libgfx, libip, libsec, USB's descriptors, ed, diff, the text tools, rc's functions as text (`rctest`), as, ld, ar, nm and ec on the host, ASan+UBSan, then the userland by cproc (ccbuild --check; minutes)
+mingw32-make hosttest           TCP's engine, Hearth's shared code, libfat, libregexp, libflate, libgfx, libip, libsec, USB's descriptors, ed, diff, the text tools, `disk/part` (`tools/partcheck.py`), rc's functions as text (`rctest`), as, ld, ar, nm and ec on the host, ASan+UBSan, then the userland by cproc (ccbuild --check; minutes)
 python tools/ascheck.py --as build/hearth/as.exe --qbe build/hearth/qbe.exe     as against clang's assembler, byte for byte, both machines (--machine arm64, --keep DIR; 7 minutes)
 python tools/ldcheck.py --ld build/hearth/ld.exe     ld against ld.lld, byte for byte: every program the build links, both machines built (--only NAME|cases, --keep DIR, --ar build/hearth/ar.exe: ar against llvm-ar too; hosttest runs it)
 mingw32-make build/x86_64/ccshare/cc/stamp      N14's proof, the host's half: the userland by cproc's passes (tools/ccbuild.py), and the rc build Torch runs in cc_rebuild (--check build/hearth: Torch's as, ar and ld on the host to make what LLVM's do; --keep: the assembly)
@@ -49,7 +49,7 @@ console (a `% ` prompt on the screen and the serial line); `exit` or Ctrl+D at r
 
 The userland: `lib/libc` (with `fcall.h`, 9P messages), `lib/libbio`, `lib/lib9p` (file servers), `lib/libthread`
 (procs, threads, channels: a program using it defines `threadmain`), `lib/libhearth` (Hearth's shared code built for
-programs: `mkhearth`, `hearthck`), `lib/libfat` (FAT: `fatfs`, `mkfat`), `lib/libregexp` (`ed`), `lib/libflate` (`gzip`, PNG), `lib/libip` (addresses, ndb, DNS's and DHCP's messages), `lib/libgfx` (images, fonts, PNG, a graphical program's window), `lib/libusb` (USB devices through `#u`, HID, NCM; `kernel/port/usb/desc.c` is its too), `lib/libsec` (Monocypher's crypto, from `third_party/monocypher`, and the Noise handshakes; `seccheck()` the published answers; `tlsclient`, TLS 1.2 by BearSSL from `third_party/bearssl`, for `hget https://` and the `tlsclient` program); a program is `cmd/NAME.c`, or every `.c` in `cmd/NAME/` (rc), but `cmd/usb/` is a program a file (`usb/start`).
+programs: `mkhearth`, `hearthck`), `lib/libfat` (FAT: `fatfs`, `mkfat`), `lib/libregexp` (`ed`), `lib/libflate` (`gzip`, PNG), `lib/libip` (addresses, ndb, DNS's and DHCP's messages), `lib/libgfx` (images, fonts, PNG, a graphical program's window), `lib/libdisk` (disks and their GPTs: `disk/part`, `inst`), `lib/libusb` (USB devices through `#u`, HID, NCM; `kernel/port/usb/desc.c` is its too), `lib/libsec` (Monocypher's crypto, from `third_party/monocypher`, and the Noise handshakes; `seccheck()` the published answers; `tlsclient`, TLS 1.2 by BearSSL from `third_party/bearssl`, for `hget https://` and the `tlsclient` program); a program is `cmd/NAME.c`, or every `.c` in `cmd/NAME/` (rc), but `cmd/usb/` and `cmd/disk/` are a program a file (`usb/start`, `disk/part`).
 Ports (`lua`, `awk`) are built unchanged from `third_party/` against `lib/ape` (POSIX over libc: its own headers in
 `lib/ape/include`, the calls whose meaning differs under `_ape_` asm labels, `errno` from the error string; ape(2),
 design.md D17) and `lib/libm` (musl's mathematics), linked `--wrap=main`; awk's parser is made by byacc on the host
@@ -94,7 +94,7 @@ kernel/include/  u.h (types) lib.h (print, mem*, str*) port.h (portable data and
 lib/libc/        the C library for programs; cmd/ a program per file, built into root.tar's /bin
 lib/ape/         POSIX for ports (include/ its headers; sys9.h how its code reaches libc's own calls); lib/libm/ musl's math's glue
 tools/           host tools in Python: mkimage (torch.img) mkdisk (disk.img) mkpart (GPT, MBR) mkiso mkxorriso mkroot mklimine (Limine's files for /lib/limine) mkawk (awk's parser, by byacc) mkar mkfont mksyms qemu torchrun budget guidecheck (the user's guide against its transcripts)
-                 hosttest (fatck regexpgen flatecheck gfxcheck progcheck textcheck) mksubfont netpeer u9srv netlog; in C tools/hearth/ (mkhearth, hearthck, the host's hearthsys.h: Hearth's code is shared) and
+                 hosttest (fatck regexpgen flatecheck gfxcheck progcheck textcheck partcheck) mksubfont netpeer u9srv netlog; in C tools/hearth/ (mkhearth, hearthck, the host's hearthsys.h: Hearth's code is shared) and
                  tools/hostlib/ (u.h, libc.h: Torch's libraries built for the host's tests; prog.h: its programs)
 tests/cases/     transcript tests; tests/expected/ their recorded output; tests/host/ tests built for the host
 root/            files that go into root.tar as they are

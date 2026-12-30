@@ -1167,6 +1167,8 @@ enum {
 struct SDpart {
 	char	name[KNAMELEN];	/* esp, hearth, p3 */
 	uvlong	start, end;	/* sectors, end not included */
+	int	slot;		/* its entry in the table, from 1 */
+	u32	vers;		/* another whenever it isn't where it was: files opened before fail */
 };
 struct SDunit {
 	char	name[KNAMELEN];	/* sdV0: the controller's letter and the unit's number */
@@ -1189,7 +1191,7 @@ struct SDunit {
 	SDpart	part[Npart];
 	int	npart;
 	int	partsread;	/* part is the table's, read when the disk is first looked at */
-	u32	partvers;	/* changes with the table: files opened under an older one fail */
+	u32	partvers;	/* the last vers given to one of part */
 };
 int	sdadd(SDunit*);		/* -1 if #S has no room for more */
 SDunit*	sdfind(char *name);	/* the disk called name, or nil */

@@ -152,6 +152,7 @@ cproc: spawning qbe -t arm64 -o h2.s -
 9p.h
 ape/
 bio.h
+disk.h
 fat.h
 fcall.h
 flate.h

@@ -22,7 +22,7 @@ What was done, what was found, and what moved, milestone by milestone, newest la
 | N12 The phone | **Deferred** until a phone that unlocks and enters AArch64: none of the three on hand does ([hw/phones.md](hw/phones.md)). Rehearsed in QEMU meanwhile (roadmap.md, N12) |
 | N13 Pairing, Ash, audio, TLS | **Built**: Monocypher and `libsec` (Noise XX and KK, checked against cacophony's vectors); `tinderbox` (its key sealed under a passphrase, Argon2id), `pair`, `seal`, sealed `import`/`export`, `carry` (status, interrupts); two VMs paired, and the laptop with a VM for real ([hw/laptop.md](hw/laptop.md), run 5); Ash (the arena, the index, `snap`, `serve`, `yesterday`, `prune`, remote snapshots; a month of daily snapshots, `ash_month`), between real machines (run 7); `cron`; `#A` (HDA, AC'97, virtio-sound; the laptop's HDA for real, run 6), `play`; TLS by BearSSL, `hget https://`; `ape`, `libm`, `awk`, Lua. **Owed**: Ash on the laptop's own disk with the nightly snapshot from `/adm/cron` (the owner's to try); finding peers by broadcast; `carry`'s window |
 | N14 Building Torch on Torch | **Done**: the C compiler's passes on Torch (D18): Plan 9's `cpp`, `cproc-qbe` and `qbe`, run by `cproc`; `as`, `ld`, `ar` and `nm`, their output LLVM's byte for byte; the userland and the kernel rebuilt on Torch, the same as the host's cproc build (`cc_rebuild`, `cc_kernel`); `ec`, Ember's compiler (D19), and Life written in it in Lantern (`ec_life`). **Owed**: a `make` |
-| After N14 | The text tools: `grep sed sort uniq head tail tee tr cut seq xd fmt join`. The rest of rc: here documents, `<{}` and `>{}` (`#d` at `/fd`), functions in `/env`, `$home/lib/profile` (D20). `cal mtime slay time newns srv cpuinfo sysinfo`, and `/dev/cputype` and `/dev/cpus`. **Owed** still from the userland's list: `disk/part`, `disk/sd`, `login`, `lisp` |
+| After N14 | The text tools: `grep sed sort uniq head tail tee tr cut seq xd fmt join`. The rest of rc: here documents, `<{}` and `>{}` (`#d` at `/fd`), functions in `/env`, `$home/lib/profile` (D20). `cal mtime slay time newns srv cpuinfo sysinfo`, and `/dev/cputype` and `/dev/cpus`. `disk/part`. **Owed** still from the userland's list: `disk/sd`, `login`, `lisp` |
 
 ## 2026-11-16: N0, and the first part of N1
 
@@ -4594,3 +4594,47 @@ of what's owed, and `login`, which isn't either, is there now: it waits for a se
   `partvers` for the disk, `devsd.c`), so editing the disk the root is on would take the root away. A version for each
   partition, which changes only if that partition did, comes before the program.
 - Then `disk/sd`, `login` for a serial line that isn't the console, a `make`, `lisp`; `wm_modern`'s readers.
+
+## 2026-12-30: disk/part, and partitions that outlive their neighbours
+
+### Done
+
+- **A version for each partition** (`sdpart.c`, `devsd.c`), not one for the disk: a partition is its entry in the table and
+  its sectors, so a file of it stays good while others are added, renamed and deleted beside it, and the disk the root is on
+  can be changed. Its qid's path has the entry's number, where it had the partition's place among those shown, which moved when
+  another went.
+- **`disk/part`** (part(8)): a disk's table printed; `add`, `del`, `name`, `new`, `fix`. It works on an image in a file too, which is how the host tests it.
+- **`lib/libdisk`** (disk(2)): the GPT read and written, for `disk/part` and `inst`, whose own copy is gone (949 lines to
+  588). A type of Torch's own for an Ash arena's partition ([storage.md](storage.md)).
+- **Tests**: `tools/partcheck.py` (hosttest's `part`): random disks and edits against a model, and a reader of tables written for it; an
+  edit stopped at each of its writes; copies damaged; nonsense with its CRCs right. Four faults put in on purpose are all found.
+  `disk_part` and `disk_part_root` on Torch; the guide's section 11.
+
+### Found
+
+- **A disk whose end can't be read** has a table all the same: the library first gave up on it where `inst` never had, for `inst` didn't
+  look at the backup. `inst_disk` and `inst_free` found it (`unreadable:`).
+- The review's finds, each mended, and a test where it can be:
+  - **The root's partition could be deleted once it was renamed**: `#H` knows a partition by the name it had when attached, so the check
+    looked for a file that was gone. No edit may now change what such a partition is called, by its own name or by another's going.
+  - **An edit cut short could lose the whole table** on an image written to a bigger disk: its backup isn't at the disk's end, and nothing looks
+    for it elsewhere, so it was no copy to rely on. Only `fix` changes such a disk now.
+  - `new -f` over an MBR disk didn't look for a Hearth on it; `/dev/sdC0/data` was taken for an image, so none of the checks were made;
+    `inst` took a file's name; a file system that begins at 64 KB passed for an empty disk; an entry ending at the last sector
+    there could be was offered as free space.
+- A name twice on one disk was in 8 random disks of 100, too few to test a rule by: now it's common.
+
+### Results
+
+- `test-all` 346 passed, 4 failed, 14 skipped; `test ARCH=arm64` 159 passed, 4 failed, 19 skipped. The failures are the new
+  names in a listing or a count, each read and recorded: `disk/` in `/bin` (126 names now), `disk.h` in `/sys/include`, and 15 libraries and
+  126 programs in `cc_rebuild`. Run again they pass, but for AArch64's `cc_rebuild` (52 minutes), which wasn't: what it
+  printed is what's recorded, byte for byte.
+- `test-smp` 175 passed, 0 failed, 7 skipped; `test-vbox` 236 passed, 0 failed, 128 skipped, both after the recording.
+- `hosttest`, a group at a time: 84 passed, 0 failed (`part` 594 runs of `disk/part`; `ld` 130 of 130 programs on each machine).
+  `guide` 77 blocks, 0 problems. `kernel/port/` 28,640 lines of 30,000.
+
+### Next
+
+`disk/sd` (SMART and identify: `#S` needs a way to pass a disk a command of its own), `login` for a serial line that isn't the
+console, a `make`, `lisp`; `wm_modern`'s readers. Hearth can't grow, so neither can its partition.

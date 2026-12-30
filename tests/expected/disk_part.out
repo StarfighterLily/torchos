@@ -1,0 +1,94 @@
+Torch x86_64
+Torch: light it and see.
+% disk/part sdC1 new
+disk/part: sdC1: isn't empty: -f makes a new table all the same, and what's there is lost
+% disk/part -f sdC1 new
+disk/part: sdC1: writing sector 65503: disk is read-only
+% echo writable >/dev/sdC1/ctl
+% disk/part -f sdC1 new
+% disk/part sdC1 | sed 1d
+-             30 MB         2048        63487  free
+% disk/part sdC1 add esp 3000K
+% disk/part sdC1 add main 16M
+% disk/part -t data sdC1 add photos
+% disk/part sdC1 | sed 1d
+esp            3 MB         2048         8191  esp
+main          16 MB         8192        40959  linux
+photos        11 MB        40960        63487  data
+% grep partitions /dev/sdC1/ctl
+# partitions esp main photos
+% disk/part sdC1 add main 1M
+disk/part: sdC1: has a partition called main already
+% disk/part sdC1 add p3 1M
+disk/part: p3: not a name for a partition: letters, digits, . - and _, 27 at most
+% disk/part sdC1 add ash 1M
+disk/part: sdC1: no room
+% mkhearth -n side /dev/sdC1/main >/dev/null
+% echo attach side /dev/sdC1/main >'#H/ctl'
+% bind -c '#H/side' /n/seg
+% echo kept >/n/seg/file
+% disk/part sdC1 del main
+disk/part: /dev/sdC1/main: the file system side is on it
+% disk/part sdC1 name main other
+disk/part: /dev/sdC1/main: the file system side is on it
+% disk/part -f sdC1 new
+disk/part: /dev/sdC1/main: the file system side is on it
+% disk/part /dev/sdC1/data del main
+disk/part: /dev/sdC1/data: a disk is called by its name: sdC0
+% echo here it is >/dev/sdC1/photos
+% { disk/part sdC1 del esp; disk/part sdC1 name photos ash; disk/part sdC1 add b 1M; sed 1q } </dev/sdC1/photos
+here it is
+% { disk/part sdC1 del b; sed 1q } </dev/sdC1/b
+sed: error reading <stdin>: partition table changed
+% { disk/part sdC1 del ash; disk/part sdC1 add ash; sed 1q } </dev/sdC1/ash
+sed: error reading <stdin>: partition table changed
+% sed 1q /dev/sdC1/ash
+here it is
+% echo and still is >>/n/seg/file
+% cat /n/seg/file
+kept
+and still is
+% disk/part sdC1 | sed 1d
+ash           11 MB        40960        63487  ash
+main          16 MB         8192        40959  linux
+-              3 MB         2048         8191  free
+% unmount /n/seg
+% echo detach side >'#H/ctl'
+% hearthck /dev/sdC1/main
+% disk/part sdC1 del main
+% disk/part sdC1 del nosuch
+disk/part: sdC1: no partition nosuch
+% echo readonly >/dev/sdC1/ctl
+% disk/part sdC1 del ash
+disk/part: sdC1: writing sector 65503: disk is read-only
+% mkhearth -s 3M /tmp/image >/dev/null
+% disk/part /tmp/image new
+disk/part: /tmp/image: isn't empty: -f makes a new table all the same, and what's there is lost
+% disk/part -f /tmp/image new
+% disk/part /tmp/image add home
+% disk/part /tmp/image
+# /tmp/image: file, 6144 sectors of 512 bytes, 3 MB: a GPT
+home           1 MB         2048         4095  linux
+% cat /bin/rc >>/tmp/image
+% disk/part /tmp/image | grep '^# the'
+# the second copy of its GPT isn't at the disk's end: disk/part /tmp/image fix puts it there
+% disk/part /tmp/image add more
+disk/part: /tmp/image: the second copy of its GPT isn't at the disk's end: disk/part /tmp/image fix puts it there
+% disk/part /tmp/image fix
+% disk/part /tmp/image | grep '^# the'
+% disk/part /tmp/image | grep home
+home           1 MB         2048         4095  linux
+% mkhearth -s 8M /tmp/big >/dev/null
+% echo attach sdL0 /tmp/big 4096 >/dev/sdctl
+% echo writable >/dev/sdL0/ctl
+% disk/part -f sdL0 new
+% disk/part sdL0 add one 2M
+% disk/part sdL0 add two
+% disk/part sdL0
+# sdL0: file, 2048 sectors of 4096 bytes, 8 MB: a GPT
+one            2 MB          256          767  linux
+two            4 MB          768         1791  linux
+% grep partitions /dev/sdL0/ctl
+# partitions one two
+% echo detach sdL0 >/dev/sdctl
+% exit

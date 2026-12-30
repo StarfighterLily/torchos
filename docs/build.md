@@ -74,11 +74,11 @@ torchos/
   docs/            these documents; docs/hw/ per-machine bring-up logs
   original docs/   Flare's documents, for reference
   kernel/          port/ x86_64/ arm64/ drivers/ include/ ([kernel.md](kernel.md))
-  lib/             libc libbio libregexp libthread lib9p libhearth libgfx libip libusb libsec libflate ape libm
+  lib/             libc libbio libregexp libthread lib9p libhearth libgfx libip libusb libsec libflate libdisk ape libm
   cmd/             one directory or file per program: rc/ init/ ls.c ... lantern/ ip/ usb/ ash/
   root/            files for the system image as they are: lib/namespace lib/startup lib/motd lib/ndb/ lib/font/ sys/man/
   tools/           host programs: hearth/ (mkhearth hearthck, and the host's side of Hearth's shared code) mkroot mklimine mksyms
-                   hosttest.py (with fatck regexpgen flatecheck gfxcheck progcheck textcheck ldcheck) ascheck.py ccshare.py ccbuild.py patch.py hostlib/ u9srv.py netlog.py netpeer.py mktlscerts.py torchrun.py vbox.py
+                   hosttest.py (with fatck regexpgen flatecheck gfxcheck progcheck textcheck partcheck ldcheck) ascheck.py ccshare.py ccbuild.py patch.py hostlib/ u9srv.py netlog.py netpeer.py mktlscerts.py torchrun.py vbox.py
   tests/           cases/ expected/ host/ (unit tests built for the host) data/ tls/ (the TLS tests' certificates)
   third_party/     limine/ monocypher/ bearssl/ uacpi/ fonts/ cacert/ musl/ dtoa/ lua/ awk/ byacc/ (README: versions, sums, licences)
   Makefile         top level; mk/*.mk per architecture and per part

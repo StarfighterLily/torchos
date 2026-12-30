@@ -82,8 +82,12 @@ is written to
 .BR ctl ,
 after a new table has been written through
 .BR data .
-If it has changed, a partition's file opened before fails with
+A partition with the entry and the sectors it had is the same one, whatever its name is now, and a file of it opened before goes on. A file of
+one that moved or was deleted fails with
 .BR "partition table changed" .
+.IR Disk/part
+.RI ( part (8))
+changes a table.
 .PP
 Any file can be a disk.
 .BI attach\  "name file"
@@ -121,5 +125,6 @@ The boot option
 has the AHCI driver poll for its disks' answers instead of taking their
 interrupt.
 .SH SEE ALSO
+.IR part (8),
 .IR usb (4),
 .IR platform (3)
