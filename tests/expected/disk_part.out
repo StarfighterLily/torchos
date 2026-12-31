@@ -20,7 +20,7 @@ photos        11 MB        40960        63487  data
 % disk/part sdC1 add main 1M
 disk/part: sdC1: has a partition called main already
 % disk/part sdC1 add p3 1M
-disk/part: p3: not a name for a partition: letters, digits, . - and _, 27 at most
+disk/part: p3: can't be a partition's name: letters, digits, . - and _, 27 at most, and not p1 or another of the disk's files
 % disk/part sdC1 add ash 1M
 disk/part: sdC1: no room
 % mkhearth -n side /dev/sdC1/main >/dev/null

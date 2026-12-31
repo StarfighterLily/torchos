@@ -22,7 +22,7 @@ What was done, what was found, and what moved, milestone by milestone, newest la
 | N12 The phone | **Deferred** until a phone that unlocks and enters AArch64: none of the three on hand does ([hw/phones.md](hw/phones.md)). Rehearsed in QEMU meanwhile (roadmap.md, N12) |
 | N13 Pairing, Ash, audio, TLS | **Built**: Monocypher and `libsec` (Noise XX and KK, checked against cacophony's vectors); `tinderbox` (its key sealed under a passphrase, Argon2id), `pair`, `seal`, sealed `import`/`export`, `carry` (status, interrupts); two VMs paired, and the laptop with a VM for real ([hw/laptop.md](hw/laptop.md), run 5); Ash (the arena, the index, `snap`, `serve`, `yesterday`, `prune`, remote snapshots; a month of daily snapshots, `ash_month`), between real machines (run 7); `cron`; `#A` (HDA, AC'97, virtio-sound; the laptop's HDA for real, run 6), `play`; TLS by BearSSL, `hget https://`; `ape`, `libm`, `awk`, Lua. **Owed**: Ash on the laptop's own disk with the nightly snapshot from `/adm/cron` (the owner's to try); finding peers by broadcast; `carry`'s window |
 | N14 Building Torch on Torch | **Done**: the C compiler's passes on Torch (D18): Plan 9's `cpp`, `cproc-qbe` and `qbe`, run by `cproc`; `as`, `ld`, `ar` and `nm`, their output LLVM's byte for byte; the userland and the kernel rebuilt on Torch, the same as the host's cproc build (`cc_rebuild`, `cc_kernel`); `ec`, Ember's compiler (D19), and Life written in it in Lantern (`ec_life`). **Owed**: a `make` |
-| After N14 | The text tools: `grep sed sort uniq head tail tee tr cut seq xd fmt join`. The rest of rc: here documents, `<{}` and `>{}` (`#d` at `/fd`), functions in `/env`, `$home/lib/profile` (D20). `cal mtime slay time newns srv cpuinfo sysinfo`, and `/dev/cputype` and `/dev/cpus`. `disk/part`. **Owed** still from the userland's list: `disk/sd`, `login`, `lisp` |
+| After N14 | The text tools: `grep sed sort uniq head tail tee tr cut seq xd fmt join`. The rest of rc: here documents, `<{}` and `>{}` (`#d` at `/fd`), functions in `/env`, `$home/lib/profile` (D20). `cal mtime slay time newns srv cpuinfo sysinfo`, and `/dev/cputype` and `/dev/cpus`. `disk/part`, `disk/sd`. **Owed** still from the userland's list: `login`, `lisp` |
 
 ## 2026-11-16: N0, and the first part of N1
 
@@ -4638,3 +4638,52 @@ of what's owed, and `login`, which isn't either, is there now: it waits for a se
 
 `disk/sd` (SMART and identify: `#S` needs a way to pass a disk a command of its own), `login` for a serial line that isn't the
 console, a `make`, `lisp`; `wm_modern`'s readers. Hearth can't grow, so neither can its partition.
+
+## 2026-12-31: disk/sd: what a disk says of itself
+
+### Done
+
+- **`identify` and `smart`** in a disk's directory (`devsd.c`, `ahci.c`; sd(3)): what it answers to IDENTIFY DEVICE, and to SMART's READ DATA,
+  READ THRESHOLDS and RETURN STATUS, asked for at each read, as it comes. The entry before this one said `#S` needed a way to pass a
+  disk a command of its own. It hasn't got one: Plan 9's `raw` would let a command that erases a disk by `readonly`
+  ([storage.md](storage.md), "What a disk says of itself"). No partition may be called either.
+- **`disk/sd`** (disk/sd(8)): a line a disk, or all of one; `-a` its attributes. Its status is `failing` or `errors`, for `cron`. It reads a directory
+  too, so a paired machine's disk, or files kept from before.
+- **Tests**: `disk_sd`, `disk_sd_vm` (VirtualBox too); `tools/sdcheck.py` (hosttest's `sd`), against a model; the guide's section 11.
+
+### Found
+
+- The review's finds, each mended:
+  - **A disk that had stopped answering was said not to keep track**, with no error in the status: the program took a file that can't be read
+    for one that isn't there. It says why now, and the status is `errors`.
+  - One bad transfer while the thresholds were read would have hidden every limit until the next boot: any error was taken for a refusal. A
+    refusal is told apart now (`ABRT`, and nothing else wrong), and doesn't reset the disk.
+- QEMU's disk refuses nothing, so no case reaches that. It was tried by building the driver with a SMART feature there isn't, for the
+  thresholds and then for the data: no limits in the one, `the disk refused` in the other, and the disk written and read after both.
+  "SMART is off" hasn't been seen: nothing here can turn it off.
+- `disk/part` told whoever called a partition `p3` that names are letters and digits, which it is. It says which names are taken.
+- Starting a program built with ASan takes a good part of a second on this host: `sdcheck.py` with a disk a run took three minutes and a half, and
+  with fifteen a run, half a minute.
+- `wm_modern`'s hang, seen in the last three entries: its 300 moves are about 4.3 KB of lines, and Lantern keeps 4 KB for a reader. The second
+  reader, meant to keep up, falls behind on a busy host, is told `overflow`, and the case waits for ever for its 303 lines. The moves go in
+  hundreds now, each waited for.
+- `ash_month` printed the clock to the second after a snapshot, and failed when that took longer than one. It prints minutes.
+- VirtualBox's disk has no SMART, so no `smart` file: `disk_boot` and `inst_disk`, which list a disk's files, leave it out.
+- `torchrun.py --arch arm64` after `make ARCH=arm64` alone fails `cc_rebuild` and `ld_link`: the host's builds they compare with (`ccshare`,
+  `ldshare`) are made by `make test`, not by `make`. And `make -n test` isn't a dry run: a recipe that names `$(MAKE)` runs.
+- The Makefile's `ldshare/stamp` is never made (`ldcheck.py` writes `ldshare/ld/stamp`), so `make test` makes that share each time. Left as it is.
+
+### Results
+
+- Before: `test-all` 349 passed, 1 failed (`wm_modern` on UEFI, above), 14 skipped.
+- `test-all` 345 passed, 9 failed, 14 skipped: `cc_rebuild` (127 programs), `disk_boot`, `inst_disk` and `sd_ahci` (the new names) on both
+  firmwares, each diff read and recorded, and `ash_month` on BIOS, above. Those five pass on both since; the suite wasn't run whole again, as
+  only cases and transcripts had changed.
+- `test-smp` 177 passed, 0 failed, 7 skipped. `test-vbox` 234 passed, 4 failed (`disk_boot`, `inst_disk`, above; both pass since), 130 skipped.
+- `test ARCH=arm64` 163 passed, 2 failed (`cc_rebuild`, `ld_link`, above; both pass since), 19 skipped.
+- `hosttest`, a group at a time: 85 passed, 0 failed. `guide` 78 blocks, 0 problems. `kernel/port/` 28,694 lines of 30,000.
+
+### Next
+
+`login` for a serial line that isn't the console, a `make`, `lisp`. `disk/sd` knows AHCI's disks alone: a USB or virtio disk has neither file.
+It can't turn SMART on, or start a disk's test of itself.

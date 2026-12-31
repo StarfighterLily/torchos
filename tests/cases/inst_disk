@@ -4,6 +4,7 @@
 # is booted, by the firmware the case runs under, with its root on Hearth, which is written to; inst there lists it,
 # and won't add a second Hearth. That boot can't read the disk's last MiB, where the backup GPT is, and
 # both boots' BIOS loses CX in INT 13h AH=48h, as a laptop's does (docs/log.md, 2026-12-26).
+# The listing leaves smart out: the disk VirtualBox gives has none.
 cmdline: root=rom nonet
 timeout: 240
 disk: 128M ahci
@@ -15,7 +16,7 @@ echo no | inst sdC1
 inst sdC1 free
 echo sdC1 | inst -u 746f7263-6869-6e73-7400-000000000001 sdC1
 inst
-ls /dev/sdC1
+ls /dev/sdC1 | grep -v smart
 exit
 --- boot disk
 ls /dev/boot

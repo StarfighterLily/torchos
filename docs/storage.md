@@ -24,7 +24,7 @@ are virtio disks in the order PCI finds them. An AHCI port holding anything but 
 with a `torch:` line.
 
 `/dev/sdC0/` holds `ctl`, `data` (the whole disk as one file, read and written at any byte offset; the driver splits
-and aligns), and one file per partition.
+and aligns), one file per partition, and where the disk can be asked `identify` and `smart` (below).
 
 A driver gives `#S` (`port/devsd.c`) an `SDunit` for each disk with `sdadd`: its name, model, sector count and
 sector size, and a `bio` function that reads or writes whole sectors through a buffer of at most 64 KB that `#S`
@@ -57,7 +57,7 @@ sector if the primary's header or entries fail their CRC. Behind any other MBR t
 believed: an MBR image written over a disk that had a GPT leaves the old backup GPT whole in the last sectors, and
 those partitions are not the disk's. A partition's file is its sectors and no others, under the
 disk's write protection. A partition is named by its GPT name where that is a plain file name (ASCII letters, digits,
-`.` `-` `_`, starting with a letter or digit, at most 27 bytes, not `ctl`, `data` or `p` and digits) and no other
+`.` `-` `_`, starting with a letter or digit, at most 27 bytes, not `ctl`, `data`, `identify`, `smart` or `p` and digits) and no other
 partition's: `hearth`, `ash`. Otherwise the EFI system partition is `esp` (by its type, so Windows' "EFI system
 partition" is found too) if no other would be, and anything else is `p` and its entry's number counting from 1, which
 another partition changing doesn't move. A Hearth partition's GPT type is Torch's own,
@@ -83,6 +83,13 @@ or the new one; keeps the entries where they are and as many as they are, for Li
 megabytes; and refuses any change that takes away, moves or renames a partition that `#H/ctl` says a Hearth is attached from (`#H` knows it by the name it had). It asks
 nothing and makes nothing writable: the disk's `ctl` has to say `writable` already, and `new` refuses a disk that isn't
 empty unless it's told `-f`. `inst` and it share `lib/libdisk` (disk(2)), whose names for partitions are the kernel's.
+
+**What a disk says of itself.** A driver that can ask gives `#S` two more functions, and the disk two more files, which can only be read:
+`identify`, what it answers to ATA's IDENTIFY DEVICE (512 bytes), and `smart`, if it keeps SMART (1026: READ DATA, READ THRESHOLDS, and the two
+bytes RETURN STATUS answers in). The disk is asked at each read. AHCI's driver has both; virtio-blk's has nothing to ask, and `usb/disk` doesn't
+(a stick has no SMART, and what a USB case around a disk passes on varies). The bytes are the disk's own, as they come: **`disk/sd`** (disk/sd(8)) says what's in them, since which
+attribute means what is the disks' makers' custom and no business of a kernel's. There is no file to give a disk a command through, as Plan 9's `raw` is: a command
+can erase a disk or change its firmware, and what's below would be a rule with a hole in it.
 
 ### Write protection
 

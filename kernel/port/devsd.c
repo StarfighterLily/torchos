@@ -21,6 +21,10 @@
  * writing is closed; when readonly is written to ctl; and as the machine
  * ends. A disk not written since the last flush isn't asked.
  *
+ * A disk whose driver can ask it has identify and smart too: its own
+ * account of what it is and how it does, as it gives it, asked for at each
+ * read. disk/sd (cmd/disk/sd.c) says what's in them.
+ *
  * Any file can be a disk: attach, written to sdctl, makes one of it, which
  * is how a disk's driver can be a program (usb/disk, whose file is in the
  * tree it serves). One that's detached is gone for whoever has a file of it
@@ -34,6 +38,8 @@ enum {
 	Qctl,
 	Qdata,
 	Qpart,
+	Qidentify,
+	Qsmart,
 
 	Nunit	= 16,
 
@@ -270,6 +276,9 @@ unitgen(Chan *c, SDunit *u, char *name, int i, Dir *dp)
 	Qid q;
 
 	n = u->n;
+	if(i != DEVDOTDOT && name != nil)
+		i = strcmp(name, "ctl") == 0 ? 0 : strcmp(name, "data") == 0 ? 1 :
+			strcmp(name, "identify") == 0 ? 2 : strcmp(name, "smart") == 0 ? 3 : 4;
 	if(i == DEVDOTDOT){
 		if(TYPE(c->qid.path) == Qunit){
 			mkqid(&q, Qtop, QTDIR);
@@ -280,10 +289,6 @@ unitgen(Chan *c, SDunit *u, char *name, int i, Dir *dp)
 		}
 		return 1;
 	}
-	if(name != nil && strcmp(name, "ctl") == 0)
-		i = 0;
-	else if(name != nil && strcmp(name, "data") == 0)
-		i = 1;
 	switch(i){
 	case 0:
 		mkqid(&q, QID(n, 0, Qctl), QTFILE);
@@ -293,8 +298,20 @@ unitgen(Chan *c, SDunit *u, char *name, int i, Dir *dp)
 		mkqid(&q, QID(n, 0, Qdata), QTFILE);
 		devdir(c, q, "data", u->sectors * u->secsize, eve, 0660, dp);
 		return 1;
+	case 2:
+		if(u->identify == nil)
+			return name != nil ? -1 : 0;
+		mkqid(&q, QID(n, 0, Qidentify), QTFILE);
+		devdir(c, q, "identify", Sdidlen, eve, 0440, dp);
+		return 1;
+	case 3:
+		if(u->smart == nil)
+			return name != nil ? -1 : 0;
+		mkqid(&q, QID(n, 0, Qsmart), QTFILE);
+		devdir(c, q, "smart", Sdsmartlen, eve, 0440, dp);
+		return 1;
 	}
-	return partgen(c, u, name, i - 2, dp);
+	return partgen(c, u, name, i - 4, dp);
 }
 
 static Chan*
@@ -855,6 +872,38 @@ sdctlread(Chan *c, void *buf, long n, vlong off)
 	return r;
 }
 
+/* identify or smart: the disk is asked at each read, but not by one past the end */
+static long
+askread(Chan *c, SDunit *u, void *buf, long n, vlong off)
+{
+	void (*ask)(SDunit*, uchar*);
+	uchar *b;
+	long len;
+
+	ask = TYPE(c->qid.path) == Qsmart ? u->smart : u->identify;
+	len = TYPE(c->qid.path) == Qsmart ? Sdsmartlen : Sdidlen;
+	if(off < 0 || n < 0)
+		error(Ebadarg);
+	if(off >= len)
+		return 0;
+	if(n > len - off)
+		n = len - off;
+	if((b = malloc(len)) == nil)
+		error(Enomem);
+	qlock(&u->lk);
+	if(waserror()){
+		qunlock(&u->lk);
+		free(b);
+		nexterror();
+	}
+	ask(u, b);
+	memmove(buf, b + off, n);
+	poperror();
+	qunlock(&u->lk);
+	free(b);
+	return n;
+}
+
 static long
 unitctlread(Chan*, SDunit*, void*, long, vlong);
 
@@ -872,7 +921,17 @@ sdread(Chan *c, void *buf, long n, vlong off)
 		putunit(u);
 		nexterror();
 	}
-	n = TYPE(c->qid.path) == Qctl ? unitctlread(c, u, buf, n, off) : sdrw(c, u, buf, n, off, 0);
+	switch(TYPE(c->qid.path)){
+	case Qctl:
+		n = unitctlread(c, u, buf, n, off);
+		break;
+	case Qidentify:
+	case Qsmart:
+		n = askread(c, u, buf, n, off);
+		break;
+	default:
+		n = sdrw(c, u, buf, n, off, 0);
+	}
 	poperror();
 	putunit(u);
 	return n;
@@ -937,6 +996,8 @@ sdwrite(Chan *c, void *buf, long n, vlong off)
 		ctlwrite(c, buf, n, sdctlctl, nil);
 		return n;
 	}
+	if(TYPE(c->qid.path) == Qidentify || TYPE(c->qid.path) == Qsmart)
+		error(Eperm);
 	u = chanunit(c);
 	if(waserror()){
 		putunit(u);

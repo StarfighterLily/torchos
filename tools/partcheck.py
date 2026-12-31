@@ -65,7 +65,7 @@ def readcopy(img, lba):
 
 def plain(s):
     ok = s and s[0].isascii() and s[0].isalnum() and all(c.isascii() and (c.isalnum() or c in ".-_") for c in s)
-    return bool(ok) and len(s) < 28 and s not in ("ctl", "data") and not (s[0] == "p" and s[1:].isdigit())
+    return bool(ok) and len(s) < 28 and s not in ("ctl", "data", "identify", "smart") and not (s[0] == "p" and s[1:].isdigit())
 
 
 def names(parts):
@@ -128,7 +128,7 @@ def randomdisk(rnd):
         while len(slots) < nent - len(spans) and rnd.random() < 0.3:
             slots.append((None, 0, 0, ""))
         kind = rnd.choice(["esp", "data", "linux", "hearth"])
-        name = rnd.choice(["hearth", "ash", "root", "EFI system partition", "", "p7", "data", "dépôt", "it's", "x" * 28, "a.b-c_d"])
+        name = rnd.choice(["hearth", "ash", "root", "EFI system partition", "", "p7", "data", "smart", "dépôt", "it's", "x" * 28, "a.b-c_d"])
         if parts and rnd.random() < 0.3:        # another's: #S then gives neither its name
             name = rnd.choice(list(parts.values()))[3]
         slots.append((kind, s, l, name))
@@ -166,7 +166,7 @@ def edit(rnd, parts, h):
     taken = set(n.values()) | {p[3] for p in parts.values()}
     op = rnd.choice(["add", "add", "del", "name"])
     if op == "add":
-        name = rnd.choice(["ash", "hearth", "esp", "home", "b", "p3", "ctl", "a b", "y" * 27, "y" * 28, "-", ".x"])
+        name = rnd.choice(["ash", "hearth", "esp", "home", "b", "p3", "ctl", "identify", "a b", "y" * 27, "y" * 28, "-", ".x"])
         kind = rnd.choice([None, None, "data", "esp"])
         size = rnd.choice([None, "1M", "3M", "2000K", "1", "1G", "0", "x"])
         spaces = free(parts, h["first"], h["last"])

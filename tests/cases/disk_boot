@@ -6,6 +6,7 @@
 # (made by mkimage.py, not by mkfat) at /n/boot: the kernel and its configuration are read there, a file is replaced
 # and one made, and fatck.py checks it after the run. VirtualBox runs it too. About 40 s alone (root.tar, 8 MB, copied
 # and read back through fatfs), more than 60 under a full run's load: so 120.
+# The listing leaves smart out: the disk VirtualBox gives has none.
 boot: disk
 timeout: 120
 unreadable: 1M
@@ -20,7 +21,7 @@ expect@x86_64: torch: hearth: main: #S/sdC0/hearth
 expect@arm64: torch: hearth: main: #S/sdV0/hearth
 expect: torch: hearth: main: clean
 ---
-ls /dev/$rootdisk
+ls /dev/$rootdisk | grep -v smart
 x=`{cat /dev/$rootdisk/ctl}
 echo $x($#x)
 cat '#H/ctl'

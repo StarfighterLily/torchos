@@ -15,11 +15,13 @@
  * list, received FISes and command table share a page. The interrupt is
  * MSI where the controller has it, otherwise (or with ahci=poll) the
  * waiter polls every millisecond. ATA commands are ATA8-ACS's. After any
- * error the disk is reset, so nothing it was still doing can land in the
+ * error (but SMART refused: portrestart) the disk is reset, so nothing it was still doing can land in the
  * next command's buffer.
  *
  * A disk's write cache may hold a write that's been answered, until a
- * FLUSH CACHE after it is. Owed: hot plug; ATAPI drives.
+ * FLUSH CACHE after it is. IDENTIFY and SMART's data and verdict are the
+ * only other things a disk is asked (#S's identify and smart). Owed: hot
+ * plug; ATAPI drives.
  */
 
 enum {
@@ -65,6 +67,7 @@ enum {
 	Tfddrq	= 1<<3,
 	Tfddf	= 1<<5,
 	Tfdbsy	= 1<<7,
+	Tfdabrt	= 1<<10,	/* its error's ABRT: the disk doesn't do that command */
 
 	Detmask	= 0xf,		/* PxSSTS.DET, and PxSCTL.DET */
 	Detok	= 3,		/* a device, and communication with it */
@@ -86,8 +89,9 @@ enum {
 	/* the page a port has: where each part of it is, with the alignment 4.2 asks */
 	Mcl	= 0x000,	/* command list: 32 headers of 32 bytes, 1 KB aligned */
 	Mfis	= 0x400,	/* received FISes: 256 bytes, 256 aligned */
+	Mrfis	= Mfis+0x40,	/* the last D2H register FIS (4.2.1): the disk's registers as a command left them */
 	Mct	= 0x500,	/* command table: the FIS, then at 0x80 the PRDs; 128 aligned */
-	Mid	= 0x600,	/* IDENTIFY's 512 bytes */
+	Mid	= 0x600,	/* IDENTIFY's 512 bytes, or SMART's */
 
 	Chw	= 1<<6,		/* a command header's write bit: data to the device */
 	Prdi	= 1u<<31,	/* interrupt when this PRD is done */
@@ -101,6 +105,11 @@ enum {
 	Writedmaext = 0x35,
 	Flushcache = 0xe7,
 	Flushcacheext = 0xea,
+	/* SMART's (7.53), the feature register in the second byte, and the LBA that has to go with them */
+	Smartdata = 0xb0 | 0xd0<<8,
+	Smartlimits = 0xb0 | 0xd1<<8,	/* obsolete since ATA-5, and there all the same */
+	Smartstatus = 0xb0 | 0xda<<8,
+	Smartlba = 0xc24f00,
 
 	Waitms	= 30*1000,	/* a command the disk hasn't answered by then never will be */
 	Flushms	= 90*1000,	/* but a full cache to a slow disk may take longer (ATA8-ACS, FLUSH CACHE) */
@@ -140,6 +149,7 @@ struct Ctlr {
 static char Eahci[] = "ahci controller failed";
 static char Efailed[] = "disk failed";
 static char Etimeout[] = "disk not answering";
+static char Erefused[] = "the disk refused";
 
 static u32
 r32(volatile u8 *r, int off)
@@ -290,6 +300,30 @@ portrecover(Port *p)
 	w32(r, Pcmd, r32(r, Pcmd) | Cmdst);
 }
 
+/*
+ * After a command the disk refused, which ended it: the port stopped and
+ * started, its errors cleared (6.2.2.1), and the disk left alone if it's
+ * ready for another.
+ */
+static void
+portrestart(Port *p)
+{
+	volatile u8 *r;
+
+	r = p->r;
+	if(portstop(r, 0) < 0){
+		ctlrfail(p->c);
+		return;
+	}
+	if(r32(r, Ptfd) & (Tfdbsy|Tfddrq)){
+		portrecover(p);
+		return;
+	}
+	w32(r, Pserr, ~0u);
+	w32(r, Pis, ~0u);
+	w32(r, Pcmd, r32(r, Pcmd) | Cmdst);
+}
+
 /* PxIS's bits since the last look, kept, and cleared in the port */
 static u32
 portis(Port *p)
@@ -340,7 +374,8 @@ ahciintr(Ureg *u, void *a)
 }
 
 /*
- * Run ATA command cmd on the port's disk: nsec sectors at lba, len bytes
+ * Run ATA command cmd (its feature register in the second byte, for one
+ * that has any) on the port's disk: nsec sectors at lba, len bytes
  * to or from physical address pa through one PRD (none if len is 0),
  * waiting at most ms.
  * Waited for by sleeping when there's a process, else by spinning
@@ -353,6 +388,7 @@ command(Port *p, int cmd, uvlong lba, u32 nsec, uintptr pa, u32 len, int write, 
 	u8 *f;
 	u32 *prd;
 	u64 start;
+	u32 tfd;
 	int ok;
 
 	if(p->c->failed)
@@ -369,6 +405,7 @@ command(Port *p, int cmd, uvlong lba, u32 nsec, uintptr pa, u32 len, int write, 
 	f[0] = Fish2d;
 	f[1] = 0x80;		/* this is a command */
 	f[2] = cmd;
+	f[3] = cmd >> 8;
 	f[4] = lba;
 	f[5] = lba >> 8;
 	f[6] = lba >> 16;
@@ -406,10 +443,16 @@ command(Port *p, int cmd, uvlong lba, u32 nsec, uintptr pa, u32 len, int write, 
 	coherence();	/* what the disk wrote, after it said it's done */
 	if(p->c->failed)
 		return Eahci;
-	ok = (p->is & Iserrs) == 0 && (r32(p->r, Ptfd) & (Tfderr|Tfddf)) == 0 && (r32(p->r, Pci) & 1) == 0;
+	tfd = r32(p->r, Ptfd);
+	ok = (p->is & Iserrs) == 0 && (tfd & (Tfderr|Tfddf)) == 0 && (r32(p->r, Pci) & 1) == 0;
+	/* one of SMART's that this disk doesn't do, and nothing else wrong */
+	if(!ok && cmd >> 8 != 0 && (p->is & Iserrs) == Istfes && (tfd & (Tfdabrt|Tfderr|Tfddf)) == (Tfdabrt|Tfderr)){
+		portrestart(p);
+		return Erefused;
+	}
 	if(!ok){
 		print("torch: %s: command %#x at %llu failed: port %#x, task file %#x\n",
-			p->unit.name, cmd, lba, p->is, r32(p->r, Ptfd));
+			p->unit.name, cmd, lba, p->is, tfd);
 		portrecover(p);
 		return Eio;
 	}
@@ -447,6 +490,52 @@ ahciflush(SDunit *u)
 		error(e);
 }
 
+/* one that gives 512 bytes, put in b */
+static char*
+ask(Port *p, int cmd, uvlong lba, uchar *b)
+{
+	char *e;
+
+	if((e = command(p, cmd, lba, 1, p->pa + Mid, 512, 0, Waitms)) == nil)
+		memmove(b, p->mem + Mid, 512);
+	return e;
+}
+
+static void
+ahciidentify(SDunit *u, uchar *b)
+{
+	char *e;
+
+	if((e = ask(u->ctlr, Identify, 0, b)) != nil)
+		error(e);
+}
+
+/*
+ * SMART READ DATA, READ THRESHOLDS (zeros, no limit, from a disk that
+ * refuses it: it's obsolete), and what RETURN STATUS leaves in the LBA's middle
+ * and high bytes: 4F C2 as they were if all's well, F4 2C if it isn't.
+ */
+static void
+ahcismart(SDunit *u, uchar *b)
+{
+	Port *p;
+	char *e;
+
+	p = u->ctlr;
+	ahciidentify(u, b);
+	if((b[2*85] & 1) == 0)
+		error("SMART is off");
+	if((e = ask(p, Smartdata, Smartlba, b)) != nil)
+		error(e);
+	memset(b + 512, 0, 512);
+	if((e = ask(p, Smartlimits, Smartlba, b + 512)) != nil && e != Erefused)
+		error(e);
+	if((e = command(p, Smartstatus, Smartlba, 0, 0, 0, 0, Waitms)) != nil)
+		error(e);
+	b[1024] = p->mem[Mrfis + 5];
+	b[1025] = p->mem[Mrfis + 6];
+}
+
 /*
  * The IDENTIFY string of nw words at word w, into s, its trailing blanks
  * gone: each word holds two bytes, the first in its top byte.
@@ -471,7 +560,8 @@ idstring(u16 *id, int w, int nw, char *s, int n)
 /*
  * What IDENTIFY DEVICE says (ATA8-ACS 7.16): the model, the sectors and
  * their size, LBA48 or not, a write cache in use or not (words 82 and 85,
- * bit 5) and what flushes it. -1 if the disk has no LBA.
+ * bit 5) and what flushes it, SMART or not (word 82, bit 0). -1 if the
+ * disk has no LBA.
  */
 static int
 identify(Port *p)
@@ -494,6 +584,9 @@ identify(Port *p)
 		p->flushcmd = p->lba48 && (id[83] & 1<<13) ? Flushcacheext : Flushcache;
 		p->unit.flush = ahciflush;
 	}
+	p->unit.identify = ahciidentify;
+	if((id[83] & 0xc000) == 0x4000 && (id[82] & 1))
+		p->unit.smart = ahcismart;
 	p->unit.secsize = 512;
 	if((id[106] & 0xc000) == 0x4000 && (id[106] & 1<<12)){
 		ss = 2 * (id[117] | (u32)id[118] << 16);	/* given in words */

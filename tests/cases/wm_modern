@@ -72,13 +72,13 @@ echo top >/n/lantern/3/ctl
 mouse 695 313 1; mouse 600 600 1; mouse 600 600 0; ls /n/lantern
 mouse 695 313 1; mouse 695 313 0; ls /n/lantern
 kill $watcher; cat /tmp/wait
-# two readers, each with its own lines; one let fall behind is told overflow
+# two readers, each with its own lines; one let fall behind is told overflow, and the other is waited for, or a busy host lets it fall behind too
 { while(! test -e /tmp/go) sleep 0.2; read; echo label three >/n/lantern/2/ctl; read } </n/lantern/wait >/tmp/o &
 reader=$apid; sleep 1
 cat /n/lantern/wait >/tmp/two &
 two=$apid; sleep 1
 echo label one >/n/lantern/2/ctl
-awk 'BEGIN { for(i = 0; i < 300; i++) { print "move", i, 100; fflush() } }' >/n/lantern/2/ctl
+for(n in 101 201 301){ awk 'BEGIN { for(i = '$n' - 101; i < '$n' - 1; i++) { print "move", i, 100; fflush() } }' >/n/lantern/2/ctl; while(! ~ `{wc -l </tmp/two} $n) sleep 0.1 }
 echo label two >/n/lantern/2/ctl
 touch /tmp/go; wait $reader; while(! ~ `{wc -l </tmp/two} 303) sleep 0.1; cat /tmp/o; kill $two; awk 'NR == 1 || NR >= 300' /tmp/two; wc -l </tmp/two
 # tile: one large on the left, the rest on the right; one moved by hand is left; Super+Up puts it back

@@ -1,0 +1,34 @@
+# disk/sd (disk/sd(8)) on an AHCI disk that keeps SMART, QEMU's: what it says it is and how it does, its attributes, a line a
+# disk; #S's identify and smart (sd(3)), which are read and never written, at any offset; asked for over and over while the
+# disk is written, which must still get what was written. A disk that's a file has neither, and no partition may be called one.
+cmdline: root=rom nonet
+vm: qemu
+disk: 32M ahci
+timeout: 90
+---
+disk/sd | grep sdC1
+disk/sd sdC1
+disk/sd -a sdC1
+wc -c /dev/sdC1/identify /dev/sdC1/smart
+tail -c 2 /dev/sdC1/smart | xd
+echo off >/dev/sdC1/smart
+echo writable >/dev/sdC1/ctl
+{ for(i in `{seq 30}) cat /dev/sdC1/smart /dev/sdC1/identify >/dev/null } &
+cp /bin/rc /dev/sdC1/data
+wait
+n=`{wc -c </bin/rc}
+cmp /bin/rc <{head -c $n(1) /dev/sdC1/data} && echo as it was written
+disk/part -f sdC1 new
+disk/part sdC1 add smart
+mkhearth -s 3M /tmp/image >/dev/null
+echo attach sdL0 /tmp/image >/dev/sdctl
+ls /dev/sdL0
+cat /dev/sdL0/smart
+disk/sd sdL0
+disk/sd nosuch
+mkdir /tmp/old
+for(f in ctl identify smart) cat /dev/sdC1/$f >/tmp/old/$f
+disk/sd /tmp/old | grep health
+echo cut short >/tmp/old/smart
+disk/sd /tmp/old >/tmp/said; echo $status; grep health /tmp/said
+exit

@@ -261,7 +261,7 @@ The ones you'll use, by what they're for:
 | Text | `echo`, `grep`, `sed`, `sort`, `head`, `tail` and the others of section 6, `awk`, `lua`, `ed` (the editor) |
 | Processes | `ps`, `kill`, `slay`, `time`, `sleep`, `date`, `cal`, `cron`, `sandbox` |
 | Names | `bind`, `unmount`, `mount`, `ns`, `newns`, `ramfs`, `rofs`, `srv` |
-| Disks | `inst`, `disk/part` (partitions), `fatfs`, `mkfat`, `mkhearth`, `hearthck`, `ash`, `yesterday` |
+| Disks | `inst`, `disk/part` (partitions), `disk/sd` (their health), `fatfs`, `mkfat`, `mkhearth`, `hearthck`, `ash`, `yesterday` |
 | Network | `ipconfig`, `ping`, `ndbq`, `hget`, `dial`, `call`, `listen`, `netstat`, `snoopy`, `tlsclient` |
 | Your machines | `pair`, `import`, `export`, `carry`, `seal`, `tinderbox` |
 | Screen and sound | `lantern` (windows), `window`, `bar`, `tile`, `clock`, `img`, `screenshot`, `play` |
@@ -1469,6 +1469,32 @@ makes a place for the snapshots below.
 > **From Linux.** There's no session to `w`rite at the end, as in `fdisk`: each command changes the disk, and the kernel
 > has read the new table by the time it returns. There's nothing like `partprobe`, and no reboot.
 
+### Is a disk failing?
+
+Disks keep count of what goes wrong with them, and can say so (it's called SMART). `disk/sd` prints a line for each disk, with
+its health; given a disk's name, it prints more:
+
+<!-- transcript: disk_sd -->
+```
+% disk/sd sdC1
+model        QEMU HARDDISK
+serial       QM00003
+firmware     2.5+
+size         32 MB, 65536 sectors of 512 bytes
+write cache  on
+health       good
+temperature  31 C
+used         1 hour, turned on 0 times
+bad sectors  0 replaced, 0 waiting, 0 lost
+```
+
+`FAILING` in place of `good` means the disk itself expects to fail soon: copy what's on it now. But a disk can fail without ever having said so,
+and `bad sectors` is often the earlier sign: any that aren't 0, and above all any that go up, mean it's time for a second
+copy. Ash's snapshots, below, are one if the arena is on another disk.
+
+`disk/sd -a sdC1` adds every count the disk keeps. It's safe to run on any disk: it only asks, and writes nothing. A USB stick or a virtual
+machine's virtio disk doesn't keep track, and says `not known`.
+
 ### tar and gzip
 
 `tar` keeps many files in one archive, in the format every system's `tar` reads; `z` compresses it with `gzip`:
@@ -1711,7 +1737,7 @@ laptop
 | `mouse`, `kbd` | The mouse and the keys, as events |
 | `audio`, `audioctl` | Sound |
 | `pci`, `power`, `cputype`, `cpus` | The machine's PCI devices, its power, what its CPUs are and which of them run |
-| `sdC0/`... | The disks: `ctl`, `data`, and a file per partition |
+| `sdC0/`... | The disks: `ctl`, `data`, a file per partition, and `identify` and `smart`, what the disk says of itself |
 | `usb/` | USB devices |
 
 **Control files read back as commands.** Every `ctl` file, read, gives the text that, written back, makes things as
@@ -2309,6 +2335,7 @@ shape (files, processes, a shell, pipes, small programs that do one thing); what
 | `dmesg` | `cat /dev/kmesg` |
 | `lspci`, `lsusb`, `lsblk` | `pci`, `usb/probe`, `inst` (no arguments) |
 | `fdisk`, `parted` | `disk/part`: one change a command, made at once (section 11) |
+| `smartctl`, `hdparm -I` | `disk/sd`: `disk/sd -a sdC0` for all of it (section 11) |
 | `top`, `free` | `ps`, `sysinfo`, `cat /dev/sysstat` |
 | `lscpu`, `uname -a`, `uptime` | `cpuinfo`, `sysinfo` |
 | `pkill` | `kill name`; `slay name` to look first |
@@ -2362,7 +2389,7 @@ sysinfo, cpuinfo       the machine        mtime files       times, as numbers  n
 ns                     show namespace     bind [-abc] n o   attach n at o      unmount   detach
 ramfs [-s name]        memory files       mount srv dir     attach a server    sandbox   confine a command
 tar c|t|x[vz][f a]     archives           gzip, gunzip      compress           inst      install
-disk/part disk         partitions
+disk/part disk         partitions         disk/sd [disk]    is it failing?
 ash snap, ash serve    snapshots          yesterday [-dc]   yesterday's file   lantern   windows
 hget url               fetch a page       dial, listen      connect, serve     ping      is it there?
 pair, import, carry    your other machines                  power off|reboot   stop or restart

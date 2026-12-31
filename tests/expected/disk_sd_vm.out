@@ -1,0 +1,9 @@
+Torch x86_64
+Torch: light it and see.
+% wc -c /dev/sdC1/identify
+    512 /dev/sdC1/identify
+% disk/sd sdC1 | grep '^size'
+size         32 MB, 65536 sectors of 512 bytes
+% echo hello >/tmp/x; echo writable >/dev/sdC1/ctl; cat /tmp/x >/dev/sdC1/data; read /dev/sdC1/data
+hello
+% exit

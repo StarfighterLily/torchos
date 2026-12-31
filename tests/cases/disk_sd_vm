@@ -1,0 +1,8 @@
+# disk_sd_vm: disk/sd on whatever AHCI disk the virtual machine has, VirtualBox's too: what's the same on each.
+cmdline: root=rom nonet
+disk: 32M ahci
+---
+wc -c /dev/sdC1/identify
+disk/sd sdC1 | grep '^size'
+echo hello >/tmp/x; echo writable >/dev/sdC1/ctl; cat /tmp/x >/dev/sdC1/data; read /dev/sdC1/data
+exit

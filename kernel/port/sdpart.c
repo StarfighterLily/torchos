@@ -106,7 +106,8 @@ nameok(char *s)
 		if(!(*p >= 'a' && *p <= 'z') && !(*p >= 'A' && *p <= 'Z') && !(*p >= '0' && *p <= '9')
 		&& *p != '.' && *p != '-' && *p != '_')
 			return 0;
-	if(strcmp(s, "ctl") == 0 || strcmp(s, "data") == 0)
+	/* the disk's other files, whether or not it has them all */
+	if(strcmp(s, "ctl") == 0 || strcmp(s, "data") == 0 || strcmp(s, "identify") == 0 || strcmp(s, "smart") == 0)
 		return 0;
 	/* p and digits are the names given to the others */
 	if(s[0] == 'p' && s[1] != 0){

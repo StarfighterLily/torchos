@@ -19,11 +19,12 @@ sdC0	QEMU HARDDISK, 64 MB, an MBR
 sdC1	QEMU HARDDISK, 128 MB
 	esp	40 MB
 	hearth	86 MB
-% ls /dev/sdC1
+% ls /dev/sdC1 | grep -v smart
 ctl
 data
 esp
 hearth
+identify
 % exit
 Torch x86_64
 Torch: light it and see.

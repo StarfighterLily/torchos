@@ -1,0 +1,93 @@
+.TH SD 8
+.SH NAME
+disk/sd \- what the disks are, and how they do
+.SH SYNOPSIS
+.B disk/sd
+.PP
+.B disk/sd
+[
+.B -a
+]
+.I disk...
+.SH DESCRIPTION
+.I Disk/sd
+prints a line for each disk: its name, its health, its size and its model. Given
+.IR disk ,
+one of
+.IR sd (3)'s
+by its name
+.RB ( sdC0 ),
+it prints more of it: what it answers to ATA's IDENTIFY, and what it has kept count of (SMART).
+It only asks: nothing is written to the disk, which need not be
+.BR writable .
+.PP
+A
+.I disk
+with a / in it is a directory with the disk's files in it, such as another machine's
+.RB ( /n/office/dev/sdC0 ).
+.PP
+The health is the disk's own verdict:
+.B good
+or
+.BR FAILING ,
+which says it expects to fail soon: copy what's on it now. A
+.B -
+is a disk that doesn't say; given its name,
+.I disk/sd
+says why. If it was asked and didn't answer the line ends with the error.
+.PP
+A disk that calls itself
+.B good
+may fail all the same. The line
+.B "bad sectors"
+is the better warning: sectors it has
+.I replaced
+with spare ones, those
+.I waiting
+until they're next written, and those it has
+.IR lost .
+Any that aren't 0, and most of all any that grow, are a reason to have a second copy of what's there
+.RI ( ash (8)).
+.PP
+With
+.B -a
+the disk's attributes follow, a line for each: its number, its value and the worst that has been (both made up by the disk,
+from what it counted, and going down as things get worse), the limit the value is not to come down to (0 if there's
+none), the count itself, and what it's of. An attribute at its limit has
+.B FAILING
+after it, or
+.B "worn out"
+if it's one that says only that the disk is old;
+.B "has been past its limit"
+is one that was and has come back. Without
+.B -a
+a line says that there are such attributes.
+.SH DIAGNOSTICS
+The status is
+.B failing
+if a disk's health is, so that
+.IR cron (8)
+can be told to look, and otherwise
+.B errors
+if one couldn't be read, or was asked and didn't answer.
+A disk that keeps no track, or has SMART off, is neither.
+.SH EXAMPLES
+In
+.BR /adm/cron ,
+the date and each disk that isn't good, a day that one is failing or doesn't answer:
+.IP
+.EX
+0 9 * * * disk/sd >/tmp/disks >[2=1] || { date; grep -v ' good ' /tmp/disks } >>/adm/disks.bad
+.EE
+.SH SEE ALSO
+.IR sd (3),
+.IR part (8),
+.IR cron (8)
+.SH BUGS
+Only disks on an AHCI controller are asked. A USB disk
+.RI ( usb (4))
+and a virtio one have their model and size alone.
+.br
+What an attribute's number means is the custom of the disks' makers and no standard's, and some put other things in the count.
+.br
+It can't have a disk test itself, or turn SMART on in one where it's off.

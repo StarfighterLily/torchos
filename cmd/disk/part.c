@@ -264,7 +264,7 @@ newname(char *name)
 	Part *p;
 
 	if(!partnameok(name))
-		sysfatal("%s: not a name for a partition: letters, digits, . - and _, %d at most", name, Partname-1);
+		sysfatal("%s: can't be a partition's name: letters, digits, . - and _, %d at most, and not p1 or another of the disk's files", name, Partname-1);
 	for(p = d.g.part; p < d.g.part + d.g.npart; p++)
 		if(strcmp(p->name, name) == 0 || strcmp(p->label, name) == 0)
 			sysfatal("%s: has a partition called %s already", d.name, name);

@@ -7,6 +7,8 @@ sd \- the disks
 .B /dev/sdctl
 .BI /dev/sd Cn /ctl
 .BI /dev/sd Cn /data
+.BI /dev/sd Cn /identify
+.BI /dev/sd Cn /smart
 .BI /dev/sd Cn / partition
 .fi
 .SH DESCRIPTION
@@ -34,7 +36,7 @@ They come from the disk's GPT (its backup, if the first copy is
 damaged) when sector 0 is the protective MBR a GPT disk has, and
 otherwise from an MBR's four primary partitions. A
 partition is named by its GPT name if that is a plain file name of at
-most 27 bytes that no other partition has; otherwise the EFI system
+most 27 bytes that no other partition has, and isn't one of these files'; otherwise the EFI system
 partition is
 .BR esp ,
 and others are
@@ -61,6 +63,24 @@ of any of its files has returned, the last file of it opened for writing has bee
 .B readonly
 has been written to its
 .BR ctl .
+.PP
+.B identify
+and
+.B smart
+are what the disk itself says, asked for at each read, where the kernel can ask: a disk on an AHCI controller, and
+.B smart
+only if it keeps it.
+.B identify
+is the 512 bytes it answers to ATA's IDENTIFY DEVICE.
+.B smart
+is 1026: the 512 of SMART READ DATA, the 512 of SMART READ THRESHOLDS (zeros if it has none), and the LBA's middle and high bytes
+as SMART RETURN STATUS leaves them, hexadecimal 4F C2 if the disk is well and F4 2C if it expects to fail. A disk that has it turned off gives
+.BR "SMART is off" .
+.IR Disk/sd
+.RI ( sd (8))
+says what's in them. Neither can be written, and there's no way to give a disk a command of one's own: one that erases it
+would pass by
+.BR readonly .
 .PP
 Every disk starts read-only, and a write to its
 .B data
@@ -125,6 +145,7 @@ The boot option
 has the AHCI driver poll for its disks' answers instead of taking their
 interrupt.
 .SH SEE ALSO
+.IR sd (8),
 .IR part (8),
 .IR usb (4),
 .IR platform (3)

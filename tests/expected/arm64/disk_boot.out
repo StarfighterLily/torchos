@@ -1,6 +1,6 @@
 Torch arm64
 Torch: light it and see.
-% ls /dev/$rootdisk
+% ls /dev/$rootdisk | grep -v smart
 ctl
 data
 esp

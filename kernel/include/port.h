@@ -1156,13 +1156,18 @@ extern Pcidrv pcidrivers[];
  * for each disk it finds and gives it to sdadd. bio reads (or writes)
  * nsec whole sectors at sector sec into (from) buf, which is kernel memory,
  * physically contiguous, and at most Sdmaxio bytes; it calls error() if
- * the disk fails, and may sleep.
+ * the disk fails, and may sleep. A disk that can say what it is and how it
+ * does has identify and smart, which ask it nothing else: there's no way
+ * through #S to give a disk a command of one's own (docs/storage.md,
+ * "What a disk says of itself").
  */
 typedef struct SDunit SDunit;
 typedef struct SDpart SDpart;
 enum {
 	Sdmaxio	= 64*KB,
 	Npart	= 16,		/* partitions a disk; the rest are left out */
+	Sdidlen	= 512,		/* what identify gives: ATA's IDENTIFY DEVICE */
+	Sdsmartlen = 512+512+2,	/* and smart: its data, its thresholds, and the two bytes of its verdict */
 };
 struct SDpart {
 	char	name[KNAMELEN];	/* esp, hearth, p3 */
@@ -1178,6 +1183,8 @@ struct SDunit {
 	int	rdonly;		/* the device refuses writes, whatever ctl says */
 	void	(*bio)(SDunit*, int write, void *buf, u32 nsec, uvlong sec);
 	void	(*flush)(SDunit*);	/* what's been written out of the device's cache, or error(); nil if it keeps none */
+	void	(*identify)(SDunit*, uchar*);	/* Sdidlen bytes, asked for now, or error(); nil if it has none to give */
+	void	(*smart)(SDunit*, uchar*);	/* Sdsmartlen, the same */
 	void	*ctlr;		/* the driver's */
 
 	/* devsd.c's */

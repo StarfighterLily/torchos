@@ -97,7 +97,7 @@ C; then what native Torch adds. Each has a manual page (`man 1 name`).
 | Editing | `ed` (as on Flare, but that its expressions are `libregexp`'s, so a group is `( )`, not `\( \)`; with lines of any length and any bytes, `l`, `W`, `wq`, several commands after `g`, a newline in `s`'s replacement, and `^C`); a mouse-driven editor in the sam/acme tradition, under Lantern (later; name open) |
 | Processes | `ps`, `kill`, `slay` (prints the kill commands, Plan 9's), `sleep`, `time` (with what the children it waited for had), `date`, `cal`, `cron`, `sandbox` |
 | Names | `bind`, `unmount`, `mount`, `ns`, `ramfs`, `srv` (calls a 9P server and posts the connection), `rofs`, `newns` (a command in a namespace made from a file; the root is kept) |
-| Storage | `fatfs`, `mkfat`, `mkhearth`, `hearthck`, `ash`, `yesterday`, `inst`, `disk/part` (a disk's GPT, printed and changed), `disk/sd` (SMART and identify: not yet) |
+| Storage | `fatfs`, `mkfat`, `mkhearth`, `hearthck`, `ash`, `yesterday`, `inst`, `disk/part` (a disk's GPT, printed and changed), `disk/sd` (what each disk says it is, and its health: IDENTIFY and SMART) |
 | Network | `ipconfig`, `ping`, `cs`, `dns`, `ndbq` (asks them), `timesync`, `listen`, `dial`, `call` (a raw TCP terminal: Plan 9's `con`, which can't be a file's name on Windows), `hget` (HTTP and HTTPS client), `tlsclient` (`dial` over TLS), `netstat`, `snoopy` (packet capture as text) |
 | Machines | `pair`, `import`, `export`, `carry`, `seal`, `tinderbox` |
 | Screen | `lantern`, `play`, `screenshot` (writes the framebuffer as PNG, or a window of it), `img` (shows an image in a window), `clock` |

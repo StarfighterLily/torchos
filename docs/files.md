@@ -44,7 +44,7 @@ manage many units (disks, network interfaces, serial ports) list them as directo
 | `#M` mount driver | (by `mount()` only) | A 9P client per connection |
 | `#R` boot image | `/`, after the disk | The read-only files of the boot image ([storage.md](storage.md)) |
 | `#H` Hearth | `/` | `ctl`; a directory per attached file system |
-| `#S` storage | `/dev` | `sdctl` (a file made a disk: `attach name file`); `sdC0/` (AHCI controller C, port 0), `sdN0/` (NVMe), `sdV0/` (virtio), `sdU0/` (USB), `sdD0/` (IDE): `ctl`, `data`, and one file per partition by GPT name (`esp`, `hearth`, `p3`...) |
+| `#S` storage | `/dev` | `sdctl` (a file made a disk: `attach name file`); `sdC0/` (AHCI controller C, port 0), `sdN0/` (NVMe), `sdV0/` (virtio), `sdU0/` (USB), `sdD0/` (IDE): `ctl`, `data`, one file per partition by GPT name (`esp`, `hearth`, `p3`...), and `identify` and `smart`, what the disk says of itself, where it can be asked |
 | `#v` video | `/dev` | `fb` (the pixels), `fbctl`, `backlight` |
 | `#m` pointer | `/dev` | `mouse`, `cursor`, `pointerctl`, `mousein` (movement from user-mode drivers); `touch` with the hardware for it |
 | `#A` audio | `/dev` | `audio`, `audioctl`, `audiostat` |

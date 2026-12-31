@@ -565,6 +565,10 @@ PARTSRC	:= cmd/disk/part.c $(wildcard lib/libdisk/*.c) lib/libflate/crc.c
 $(HB)/part$(EXE): $(PARTSRC) lib/libdisk/disk.h $(HB)/prog.o $(PROGDEP)
 	$(HOSTCC) $(PROGFLAGS) -Ilib/libdisk -Ilib/libflate -include tools/hostlib/prog.h $(SANFLAGS) -o $@ $(PARTSRC) $(PROGSRC) $(HB)/prog.o
 
+# disk/sd, on directories with a disk's answers in them, checked by tools/sdcheck.py
+$(HB)/sd$(EXE): cmd/disk/sd.c $(PARTSRC) lib/libdisk/disk.h $(HB)/prog.o $(PROGDEP)
+	$(HOSTCC) $(PROGFLAGS) -Ilib/libdisk -Ilib/libflate -include tools/hostlib/prog.h $(SANFLAGS) -o $@ cmd/disk/sd.c $(filter lib/%,$(PARTSRC)) $(PROGSRC) $(HB)/prog.o
+
 # as (N14), checked against clang's assembler by tools/ascheck.py
 ASSRC	:= $(wildcard cmd/as/*.c)
 $(HB)/as$(EXE): $(ASSRC) cmd/as/as.h $(HB)/prog.o $(PROGDEP)
@@ -597,7 +601,7 @@ $(HB)/nm$(EXE): cmd/nm.c $(HB)/prog.o $(PROGDEP)
 $(HB)/cpp$(EXE): $(CPPDIR)/stamp tools/hostlib/cpp/libc.h tools/hostlib/cpp/cpp.c tools/hostlib/u.h lib/libc/utf.c
 	$(HOSTCC) -std=c17 -O1 -w -Itools/hostlib/cpp -Itools/hostlib -o $@ $(CPPSRC) tools/hostlib/cpp/cpp.c lib/libc/utf.c
 
-hosttest: $(HB)/rctest$(EXE) $(HB)/sectest$(EXE) $(HB)/usbtest$(EXE) $(HB)/fonttest$(EXE) $(HB)/gfxtest$(EXE) $(HB)/tcptest$(EXE) $(HB)/netmsgtest$(EXE) $(PROGBIN) $(HB)/part$(EXE) $(HB)/as$(EXE) $(HB)/ld$(EXE) $(HB)/ar$(EXE) $(HB)/nm$(EXE) $(HB)/ec$(EXE) $(HB)/qbe$(EXE) $(HB)/cpp$(EXE) $(HB)/cproc-qbe$(EXE) $(HB)/retest$(EXE) $(HB)/flatetest$(EXE) $(HB)/zsize$(EXE) $(HB)/fattest$(EXE) $(HB)/hearthtest$(EXE) $(HB)/mkhearth-san$(EXE) $(HB)/hearthck-san$(EXE) $(HB)/mkhearth$(EXE) $(HB)/hearthck$(EXE) $(B)/root.tar
+hosttest: $(HB)/rctest$(EXE) $(HB)/sectest$(EXE) $(HB)/usbtest$(EXE) $(HB)/fonttest$(EXE) $(HB)/gfxtest$(EXE) $(HB)/tcptest$(EXE) $(HB)/netmsgtest$(EXE) $(PROGBIN) $(HB)/part$(EXE) $(HB)/sd$(EXE) $(HB)/as$(EXE) $(HB)/ld$(EXE) $(HB)/ar$(EXE) $(HB)/nm$(EXE) $(HB)/ec$(EXE) $(HB)/qbe$(EXE) $(HB)/cpp$(EXE) $(HB)/cproc-qbe$(EXE) $(HB)/retest$(EXE) $(HB)/flatetest$(EXE) $(HB)/zsize$(EXE) $(HB)/fattest$(EXE) $(HB)/hearthtest$(EXE) $(HB)/mkhearth-san$(EXE) $(HB)/hearthck-san$(EXE) $(HB)/mkhearth$(EXE) $(HB)/hearthck$(EXE) $(B)/root.tar
 	$(PYTHON) tools/hosttest.py --hostcc $(HOSTCC) --dir $(HB) --fonts $(B)/root/lib/font --root $(B)/root.tar --seeds $(SEEDS)
 
 clean:

@@ -19,11 +19,12 @@ sdC1	QEMU HARDDISK, 128 MB
 	esp	40 MB
 	hearth	86 MB
 sdV0	virtio-blk, 64 MB, an MBR
-% ls /dev/sdC1
+% ls /dev/sdC1 | grep -v smart
 ctl
 data
 esp
 hearth
+identify
 % exit
 Torch arm64
 Torch: light it and see.

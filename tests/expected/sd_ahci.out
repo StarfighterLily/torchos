@@ -3,10 +3,14 @@ Torch: light it and see.
 % ls /dev/sdC0
 ctl
 data
+identify
 p1
+smart
 % ls /dev/sdC1
 ctl
 data
+identify
+smart
 % cat /dev/sdC1/ctl
 # model QEMU HARDDISK
 # sectors 2048 512

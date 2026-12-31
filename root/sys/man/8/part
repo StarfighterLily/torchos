@@ -100,7 +100,14 @@ Its name is changed. A name is letters, digits,
 .B -
 and
 .BR _ ,
-27 at most, and no other partition's.
+27 at most, and no other partition's, nor
+.BR ctl ,
+.BR data ,
+.BR identify ,
+.B smart
+or
+.B p
+and a number, which are the disk's other files.
 .TP
 .B new
 An empty GPT. A disk with anything on it is refused, unless

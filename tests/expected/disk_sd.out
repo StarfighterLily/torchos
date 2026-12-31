@@ -1,0 +1,73 @@
+Torch x86_64
+Torch: light it and see.
+% disk/sd | grep sdC1
+sdC1   good        32 MB  QEMU HARDDISK
+% disk/sd sdC1
+model        QEMU HARDDISK
+serial       QM00003
+firmware     2.5+
+size         32 MB, 65536 sectors of 512 bytes
+write cache  on
+health       good
+temperature  31 C
+used         1 hour, turned on 0 times
+bad sectors  0 replaced, 0 waiting, 0 lost
+% disk/sd -a sdC1
+model        QEMU HARDDISK
+serial       QM00003
+firmware     2.5+
+size         32 MB, 65536 sectors of 512 bytes
+write cache  on
+health       good
+temperature  31 C
+used         1 hour, turned on 0 times
+bad sectors  0 replaced, 0 waiting, 0 lost
+# id value worst limit             raw  what
+   1   100   100     6               0  read errors
+   3   100   100     0              16  spin-up time
+   4   100   100    20             100  starts and stops
+   5   100   100    36               0  sectors replaced
+   9   100   100     0               1  hours on
+  12   100   100     0               0  times turned on
+ 190    69    69    50       522125343  temperature of the air
+% wc -c /dev/sdC1/identify /dev/sdC1/smart
+    512 /dev/sdC1/identify
+   1026 /dev/sdC1/smart
+   1538 total
+% tail -c 2 /dev/sdC1/smart | xd
+0000000  4F C2                                             O.
+0000002
+% echo off >/dev/sdC1/smart
+rc: /dev/sdC1/smart: permission denied
+% echo writable >/dev/sdC1/ctl
+% { for(i in `{seq 30}) cat /dev/sdC1/smart /dev/sdC1/identify >/dev/null } &
+% cp /bin/rc /dev/sdC1/data
+% wait
+% n=`{wc -c </bin/rc}
+% cmp /bin/rc <{head -c $n(1) /dev/sdC1/data} && echo as it was written
+as it was written
+% disk/part -f sdC1 new
+% disk/part sdC1 add smart
+disk/part: smart: can't be a partition's name: letters, digits, . - and _, 27 at most, and not p1 or another of the disk's files
+% mkhearth -s 3M /tmp/image >/dev/null
+% echo attach sdL0 /tmp/image >/dev/sdctl
+% ls /dev/sdL0
+ctl
+data
+% cat /dev/sdL0/smart
+cat: /dev/sdL0/smart: file does not exist
+% disk/sd sdL0
+model        file
+size         3 MB, 6144 sectors of 512 bytes
+health       not known: the disk doesn't keep track
+% disk/sd nosuch
+disk/sd: nosuch: file does not exist
+% mkdir /tmp/old
+% for(f in ctl identify smart) cat /dev/sdC1/$f >/tmp/old/$f
+% disk/sd /tmp/old | grep health
+health       good
+% echo cut short >/tmp/old/smart
+% disk/sd /tmp/old >/tmp/said; echo $status; grep health /tmp/said
+errors
+health       not known: the disk said too little
+% exit

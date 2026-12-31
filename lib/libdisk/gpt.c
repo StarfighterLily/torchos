@@ -116,7 +116,8 @@ partnameok(char *s)
 		if(!(*p >= 'a' && *p <= 'z') && !(*p >= 'A' && *p <= 'Z') && !(*p >= '0' && *p <= '9')
 		&& *p != '.' && *p != '-' && *p != '_')
 			return 0;
-	if(p - s >= Partname || strcmp(s, "ctl") == 0 || strcmp(s, "data") == 0)
+	if(p - s >= Partname || strcmp(s, "ctl") == 0 || strcmp(s, "data") == 0
+	|| strcmp(s, "identify") == 0 || strcmp(s, "smart") == 0)
 		return 0;
 	/* p and digits are what #S calls those with no name it can use */
 	if(s[0] == 'p' && s[1] != 0){

@@ -1,10 +1,11 @@
 Torch x86_64
 Torch: light it and see.
-% ls /dev/$rootdisk
+% ls /dev/$rootdisk | grep -v smart
 ctl
 data
 esp
 hearth
+identify
 % x=`{cat /dev/$rootdisk/ctl}
 % echo $x($#x)
 writable
