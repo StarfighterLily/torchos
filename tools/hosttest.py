@@ -15,7 +15,8 @@ libflate against zlib, its size against classic zlib's (flatecheck.py, zsize), a
 they should do (progcheck.py, textcheck.py), disk/part on images of disks against a table's parser in Python
 (partcheck.py), stopped at each of its writes too, disk/sd on disks' answers made up here (sdcheck.py), as against clang's assembler, byte for byte
 (ascheck.py), and ld against lld, byte for byte, on every program each
-built machine links (ldcheck.py); then the userland and the kernel compiled by cproc's passes, for
+built machine links (ldcheck.py); make's -n against GNU make's, on makefiles written for it and on Torch's
+own (makecheck.py); then the userland and the kernel compiled by cproc's passes, for
 each built machine, assembled, archived and linked by Torch's as, ar and ld, to be what LLVM's
 make of it, and each library and kernel listed by Torch's nm as llvm-nm lists it (ccbuild.py --check:
 what cc_rebuild does on Torch). TCP's engine talks to itself over a wire that
@@ -50,6 +51,7 @@ import fatck  # noqa: E402
 import flatecheck  # noqa: E402
 import gfxcheck  # noqa: E402
 import ldcheck  # noqa: E402
+import makecheck  # noqa: E402
 import ccbuild  # noqa: E402
 import partcheck  # noqa: E402
 import sdcheck  # noqa: E402
@@ -329,7 +331,7 @@ def main():
     ap.add_argument("--fonts", help="/lib/font as built, for fonttest")
     ap.add_argument("--seeds", type=int, default=8)
     ap.add_argument("--steps", type=int, default=4000)
-    ap.add_argument("--only", choices=["hearth", "fat", "net", "sec", "regexp", "flate", "gfx", "prog", "part", "sd", "rc", "as", "ld", "ec", "cc"])
+    ap.add_argument("--only", choices=["hearth", "fat", "net", "sec", "regexp", "flate", "gfx", "prog", "part", "sd", "rc", "as", "ld", "make", "ec", "cc"])
     a = ap.parse_args()
 
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -398,11 +400,12 @@ def main():
                        ("sd", lambda: sdcheck.check(exe(a.dir, "sd"), env)),
                        ("as", lambda: ascheck.check(exe(a.dir, "as"), exe(a.dir, "qbe"), a.hostcc, env)),
                        ("ld", lambda: ldcheck.check(exe(a.dir, "ld"), a.hostcc, env, arexe=exe(a.dir, "ar"))),
+                       ("make", lambda: makecheck.check(exe(a.dir, "make"), env)),
                        ("ec", lambda: ectest(a, env)),
                        ("cc", lambda: ccbuild.check(a.dir))):
         if a.only not in (None, name):
             continue
-        what = {"prog": "programs", "part": "disk/part", "sd": "disk/sd", "as": "as", "ld": "ld", "ec": "ec", "cc": "cproc's build"}.get(name, "lib" + name)
+        what = {"prog": "programs", "part": "disk/part", "sd": "disk/sd", "as": "as", "ld": "ld", "make": "make", "ec": "ec", "cc": "cproc's build"}.get(name, "lib" + name)
         bad, last = test()
         if bad:
             failed += 1

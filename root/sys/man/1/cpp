@@ -86,7 +86,24 @@ asks.
 .TP
 .B -nostdinc
 Is
-.BR -N .
+.BR -N ,
+and not in ape's directory either.
+.TP
+.BI -isystem " dir\fR, " -idirafter " dir\fR, " -iquote " dir\fR, " -include " file"
+As
+.IR cproc (1)
+says.
+.TP
+.BI -MMD " -MF " dfile " -MT " target
+Writes to
+.IR dfile ,
+as well as the output, what the
+.I target
+is made from: the file and what it includes, but for the system's headers
+.RB ( -MD :
+those too), and with
+.B -MP
+an empty rule for each header.
 .TP
 .B -N
 Doesn't look in
@@ -142,13 +159,10 @@ built on
 .I libc
 with
 .BR ports/cpp 's
-glue and no change of its own; the glue takes
-.BR -o ,
-.B -
-and
-.B -nostdinc
-for
-.IR cproc (1)
+glue, which takes
+.IR cproc (1)'s
+options and makes Plan 9's of them, and the changes in
+.BR ports/cpp/torch.diff 
 .SH DIAGNOSTICS
 Each message says the file and line. The exit status is
 .B errors

@@ -1,8 +1,9 @@
 # cc_driver: cproc, the C compiler's driver (N14, D18), running cpp, cproc-qbe and qbe for itself: -E, -emit-qbe,
 # -S, -o, -v and -x; what it defines; every header in /sys/include/ape and /sys/include through the compiler, with
 # static assertions that ape's freestanding ones (limits.h, stdint.h, stddef.h, float.h) say what the machine is;
-# cpp's -o and -; -c, through as; -o, through ld, and the program it makes; and what a failing pass and a
-# symbol nowhere defined look like (a pass's process number is made N, and the object cproc makes for ld its name;
+# cpp's -o and -; -c, through as; -o, through ld, and the program it makes; the order -I, -isystem and -idirafter
+# are looked in, -include, and the rules -MMD, -MP, -MF and -MT write for make; and what a failing pass and a symbol
+# nowhere defined look like (a pass's process number is made N, and the object cproc makes for ld its name;
 # cproc kills the other passes when one fails, and whether each is still there to be killed is a race, so the lines
 # saying one was are left out).
 cmdline: root=rom nonet
@@ -70,4 +71,10 @@ cproc -o undef undef.c >[2=1] | awk '!/process signaled/ { gsub(/process [0-9]+/
 ls undef
 cproc -S -o x.s hello.c m.c
 cproc -q hello.c
+mkdir a b c o; echo 'int from_a;' >a/x.h; echo 'int x_b;' >b/x.h; echo 'int from_b;' >b/y.h; echo 'int y_c;' >c/y.h; echo 'int from_c;' >c/z.h
+echo 'int forced;' >a/f.h; echo '#include <x.h>' >dep.c; echo '#include "y.h"' >>dep.c; echo '#include <z.h>' >>dep.c; echo '#include <limits.h>' >>dep.c; echo '#include <x.h>' >>dep.c
+cproc -nostdinc -idirafter /sys/include/ape -idirafter c -isystem b -Ia -include f.h -E -P dep.c | grep int
+cproc -Ia -include a/f.h -idirafter c -isystem b -MMD -MP -w -c -o o/dep.o dep.c; echo $status; cat o/dep.d
+cproc -Ia -isystem b -idirafter c -MD -MF all.d -MT x.o -c dep.c; cat all.d
+cproc -Ia -isystem b -idirafter c -MMD -S dep.c; cat dep.d
 exit

@@ -1,0 +1,31 @@
+# make_torch: Torch built on Torch by its own make (D21): src.tar (tools/mksrc.py) taken out, `make -j4` making the
+# libraries, the programs and the kernel by the Makefile the host's build goes by, and each of them compared with what
+# the host makes of the same source with the same compiler (tools/ccbuild.py, as cc_rebuild's are); two that do
+# differ show that a difference is told. Then a second make has nothing to do, and one with a header changed makes
+# again what includes it and what that's in. On AArch64 libm differs as in cc_rebuild: a NaN QBE works out.
+cmdline: root=rom devhost=10.0.2.2!{9p} notime
+vm: qemu
+net: virtio
+peer: 9p
+share@x86_64: build/x86_64/ccshare
+share@arm64: build/arm64/ccshare
+share@x86_64: build/x86_64/src.tar
+share@arm64: build/arm64/src.tar
+qemu: -m 2G -smp 4
+timeout: 7200
+---
+while(! test -e /n/host/cc/stamp) sleep 0.1
+cd /tmp; tar xf /n/host/src.tar; cd torch
+make -s -j4; echo $status
+fn same { if(! cmp -s $1 $2) echo differs: $1 }
+same /bin/ls /bin/cat; same /bin/ls /nofile
+cd build/$objtype; same torch /n/host/cc/host/torch
+for(f in lib/*.a) same $f /n/host/cc/host/$f
+echo `{ls lib/*.a | wc -l} libraries
+cd root/bin
+for(p in `{ls /n/host/cc/host/bin}) { f=$p; test -f $f || f=disk/$p; test -f $f || f=usb/$p; same $f /n/host/cc/host/bin/$p }
+echo `{ls /n/host/cc/host/bin | wc -l} programs
+cd /tmp/torch; make; echo $status
+sleep 1.1; touch cmd/ld/ld.h; make -n | awk '{ for(i = 1; i < NF; i++) if($i == "-o") print $(i+1) }'
+make -s -j4; make
+exit

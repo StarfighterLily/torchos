@@ -102,7 +102,7 @@ C; then what native Torch adds. Each has a manual page (`man 1 name`).
 | Machines | `pair`, `import`, `export`, `carry`, `seal`, `tinderbox` |
 | Screen | `lantern`, `play`, `screenshot` (writes the framebuffer as PNG, or a window of it), `img` (shows an image in a window), `clock` |
 | Devices | `usb/start` and the USB class drivers (`usb/kb`, `usb/mouse`, `usb/disk`, `usb/ether`, `usb/hub`), `usb/probe` (what's plugged in), `pci`, `cpuinfo`, `power` |
-| Programming | `cproc` (C: its passes `cpp`, `cproc-qbe`, `qbe`, D18), `as`, `ld`, `ar`, `nm`, `lua`; `lisp` (from Flare), `man`, and later `ec` (Ember) (N14) |
+| Programming | `cproc` (C: its passes `cpp`, `cproc-qbe`, `qbe`, D18), `as`, `ld`, `ar`, `nm`, `make` (D21), `lua`; `lisp` (from Flare), `man`, and later `ec` (Ember) (N14) |
 | System | `init`, `login` (not yet: it waits for a serial line that isn't the console's), `rc`, `inst`, `sysinfo` (the machine in a few lines: an rc script) |
 | Tests | `torture` (every limit, every table, a system-call fuzzer: Flare's, extended), `tcptest`, `nettest`, `wintest` (what a program in a window can do, and how fast), `fstest`, `replay` (the ctl replay test), and the per-call checkers (`calls`, `fcalls`, `mcalls`, `heap`, `notes`) as on Flare; `keys` (raw keys, as hex) |
 
@@ -239,6 +239,10 @@ the PC. Native Torch aims higher, last (roadmap N14):
    the same script compiles its objects (127 in a link on x86-64, 104 on AArch64, uACPI's among them), links them with
    `ld -k`, makes the table of their functions with `nm -n` and `tools/mksyms.awk` and links again; both links are
    the host's cproc build's, byte for byte, on both machines, and `cc_kernel` boots that kernel on four CPUs.
+5. **`make`** (D21): the same build with no script from the host. Built: `cmd/make/`, make(1), reads the Makefile the
+   host's build goes by, with `mk/torch.mk` for its tools, in the source the host's build puts in `build/ARCH/src.tar`
+   (`tools/mksrc.py`), and `make_torch` has what it builds compared with the host's cproc build, byte for byte. On the
+   host its `-n` prints what GNU make's does (`tools/makecheck.py`). `cproc -MMD` follows headers for it.
 
 ## Manual
 

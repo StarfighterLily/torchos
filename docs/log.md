@@ -21,8 +21,8 @@ What was done, what was found, and what moved, milestone by milestone, newest la
 | N11 AArch64 | **Done**: QEMU's `virt` by UEFI (Limine on EDK2) and as a Linux Image (`-kernel`, from EL2 too), 1 and 4 CPUs, GICv2 and v3; every case passes there or is skipped saying why; MSI by the GICv3's ITS or a GICv2m frame; BARs placed on the Linux path. `torture all` at 4 CPUs; x86-64 unchanged in VirtualBox (BIOS, EFI). **Owed**: bridges' windows and spin-table on the Linux path; an indirect ITS device table; LPIs to CPUs other than the first |
 | N12 The phone | **Deferred** until a phone that unlocks and enters AArch64: none of the three on hand does ([hw/phones.md](hw/phones.md)). Rehearsed in QEMU meanwhile (roadmap.md, N12) |
 | N13 Pairing, Ash, audio, TLS | **Built**: Monocypher and `libsec` (Noise XX and KK, checked against cacophony's vectors); `tinderbox` (its key sealed under a passphrase, Argon2id), `pair`, `seal`, sealed `import`/`export`, `carry` (status, interrupts); two VMs paired, and the laptop with a VM for real ([hw/laptop.md](hw/laptop.md), run 5); Ash (the arena, the index, `snap`, `serve`, `yesterday`, `prune`, remote snapshots; a month of daily snapshots, `ash_month`), between real machines (run 7); `cron`; `#A` (HDA, AC'97, virtio-sound; the laptop's HDA for real, run 6), `play`; TLS by BearSSL, `hget https://`; `ape`, `libm`, `awk`, Lua. **Owed**: Ash on the laptop's own disk with the nightly snapshot from `/adm/cron` (the owner's to try); finding peers by broadcast; `carry`'s window |
-| N14 Building Torch on Torch | **Done**: the C compiler's passes on Torch (D18): Plan 9's `cpp`, `cproc-qbe` and `qbe`, run by `cproc`; `as`, `ld`, `ar` and `nm`, their output LLVM's byte for byte; the userland and the kernel rebuilt on Torch, the same as the host's cproc build (`cc_rebuild`, `cc_kernel`); `ec`, Ember's compiler (D19), and Life written in it in Lantern (`ec_life`). **Owed**: a `make` |
-| After N14 | The text tools: `grep sed sort uniq head tail tee tr cut seq xd fmt join`. The rest of rc: here documents, `<{}` and `>{}` (`#d` at `/fd`), functions in `/env`, `$home/lib/profile` (D20). `cal mtime slay time newns srv cpuinfo sysinfo`, and `/dev/cputype` and `/dev/cpus`. `disk/part`, `disk/sd`. **Owed** still from the userland's list: `login`, `lisp` |
+| N14 Building Torch on Torch | **Done**: the C compiler's passes on Torch (D18): Plan 9's `cpp`, `cproc-qbe` and `qbe`, run by `cproc`; `as`, `ld`, `ar` and `nm`, their output LLVM's byte for byte; the userland and the kernel rebuilt on Torch, the same as the host's cproc build (`cc_rebuild`, `cc_kernel`); `ec`, Ember's compiler (D19), and Life written in it in Lantern (`ec_life`); `make`, and Torch built on Torch by it (D21, `make_torch`) |
+| After N14 | The text tools: `grep sed sort uniq head tail tee tr cut seq xd fmt join`. The rest of rc: here documents, `<{}` and `>{}` (`#d` at `/fd`), functions in `/env`, `$home/lib/profile` (D20). `cal mtime slay time newns srv cpuinfo sysinfo`, and `/dev/cputype` and `/dev/cpus`. `disk/part`, `disk/sd`. `make` (D21). **Owed** still from the userland's list: `login`, `lisp` |
 
 ## 2026-11-16: N0, and the first part of N1
 
@@ -4687,3 +4687,43 @@ console, a `make`, `lisp`; `wm_modern`'s readers. Hearth can't grow, so neither 
 
 `login` for a serial line that isn't the console, a `make`, `lisp`. `disk/sd` knows AHCI's disks alone: a USB or virtio disk has neither file.
 It can't turn SMART on, or start a disk's test of itself.
+
+## 2026-12-31: make: Torch builds itself
+
+### Done
+
+- **`make`** (`cmd/make/`, make(1), D21): GNU make's language as far as our own Makefile uses it, and an error with the line for the rest.
+  Recipes are rc's, a line at a time; `-j`; what a failed or interrupted recipe left half made is removed.
+- **One Makefile for both machines**: what differs is `mk/host.mk` and `mk/torch.mk`, chosen by `$(OS)`; what only the host makes is in
+  `mk/hostrules.mk`. The host's commands are the same as before the split, on both machines (`make -n -B all` compared).
+- **`build/ARCH/src.tar`** (`tools/mksrc.py`): the source, with what needs Python or byacc already made. Not in the image.
+- **`cproc` and `cpp`** know what a makefile asks of a compiler: `-MMD -MD -MP -MF -MT`, `-isystem -idirafter -iquote -include`.
+- **Tests**: `make_torch`, the proof: Torch built on Torch, each library, program and kernel compared with the host's cproc build. `make_basic`,
+  `guide_make`; `tools/makecheck.py` (hosttest's `make`): our `make -n` against GNU make's on nine makefiles and on Torch's own, wrong ones, damaged ones.
+
+### Found
+
+- `$(shell)` waits for its own command, and `wait` may hand it another job's end: the job was then lost, and `make` waited for it for ever. They're kept now.
+- `wait` hands over the dead newest first, so what `make -j` says of several that failed comes in no promised order.
+- GNU make took 40 to 50 seconds to read our Makefile on a busy host, looking for ways to make each source by its built-in rules. `-r` in
+  `mk/host.mk`: two seconds.
+- `-include FILE` was looked for in the current directory alone; it's looked for along `-I` after that now, as gcc does.
+- In a case's typed line `^C` is the key, wherever it is in the line.
+- `make_torch` says nothing when all is the same, so it compares two files that differ first, and counts what it compared.
+
+### Results
+
+- Before: `test-all` 354 passed, 0 failed, 14 skipped.
+- `make_torch`: 15 libraries, 128 programs and the kernel, all the same as the host's on x86-64; on AArch64 all but `libm.a`, as in `cc_rebuild`.
+  About 30 minutes each, 4 CPUs in emulation.
+- `test-all` 360 passed, 0 failed, 14 skipped. `test-smp` 180 passed, 0 failed, 7 skipped.
+- `test ARCH=arm64` 166 passed, 2 failed, 19 skipped: `make_basic`, which printed an address that is the machine's, and `usb_ehci`, where
+  QEMU's EDK2 crashed on memory it had freed (`0xAFAF...`) before Torch began; it passes alone, three times of three.
+- `test-vbox` 240 passed, 2 failed (`make_basic`, while it was being mended), 132 skipped. `make_basic` as it is now passes on BIOS, UEFI, 4 CPUs,
+  AArch64 and VirtualBox (both firmwares); the suites weren't run whole again after it, as only that case had changed.
+- `os_boot`, `os_rc` and `cc_rebuild` have the new name in a listing or a count: each diff read, and recorded.
+- `hosttest` 86 passed, 0 failed (`make`: 4,420 lines as GNU make's). `guide` 81 blocks, 0 problems. `kernel/port/` 28,694 lines of 30,000.
+
+### Next
+
+`login` for a serial line that isn't the console, `lisp`. `make` can't make an image: that's Python's still.

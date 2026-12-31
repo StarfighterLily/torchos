@@ -262,4 +262,34 @@ usage: cproc [-c|-S|-E] [-D name[=value]] [-U name] [-s] [-g] [-o output] input.
 % cproc -q hello.c
 cproc: unknown option '-q'
 usage: cproc [-c|-S|-E] [-D name[=value]] [-U name] [-s] [-g] [-o output] input...
+% mkdir a b c o; echo 'int from_a;' >a/x.h; echo 'int x_b;' >b/x.h; echo 'int from_b;' >b/y.h; echo 'int y_c;' >c/y.h; echo 'int from_c;' >c/z.h
+% echo 'int forced;' >a/f.h; echo '#include <x.h>' >dep.c; echo '#include "y.h"' >>dep.c; echo '#include <z.h>' >>dep.c; echo '#include <limits.h>' >>dep.c; echo '#include <x.h>' >>dep.c
+% cproc -nostdinc -idirafter /sys/include/ape -idirafter c -isystem b -Ia -include f.h -E -P dep.c | grep int
+int forced;
+int from_a;
+int from_b;
+int from_c;
+int from_a;
+% cproc -Ia -include a/f.h -idirafter c -isystem b -MMD -MP -w -c -o o/dep.o dep.c; echo $status; cat o/dep.d
+
+o/dep.o: dep.c \
+  a/f.h \
+  a/x.h \
+  b/y.h \
+  c/z.h
+a/f.h:
+a/x.h:
+b/y.h:
+c/z.h:
+% cproc -Ia -isystem b -idirafter c -MD -MF all.d -MT x.o -c dep.c; cat all.d
+x.o: dep.c \
+  a/x.h \
+  b/y.h \
+  c/z.h \
+  /sys/include/ape/limits.h
+% cproc -Ia -isystem b -idirafter c -MMD -S dep.c; cat dep.d
+dep.o: dep.c \
+  a/x.h \
+  b/y.h \
+  c/z.h
 % exit

@@ -80,6 +80,7 @@ ld
 listen
 ls
 lua
+make
 man
 mcalls
 mkdir

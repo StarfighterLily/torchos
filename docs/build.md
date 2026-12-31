@@ -78,10 +78,12 @@ torchos/
   cmd/             one directory or file per program: rc/ init/ ls.c ... lantern/ ip/ usb/ ash/
   root/            files for the system image as they are: lib/namespace lib/startup lib/motd lib/ndb/ lib/font/ sys/man/
   tools/           host programs: hearth/ (mkhearth hearthck, and the host's side of Hearth's shared code) mkroot mklimine mksyms
-                   hosttest.py (with fatck regexpgen flatecheck gfxcheck progcheck textcheck partcheck ldcheck) ascheck.py ccshare.py ccbuild.py patch.py hostlib/ u9srv.py netlog.py netpeer.py mktlscerts.py torchrun.py vbox.py
+                   hosttest.py (with fatck regexpgen flatecheck gfxcheck progcheck textcheck partcheck ldcheck makecheck) ascheck.py ccshare.py mksrc.py ccbuild.py patch.py hostlib/ u9srv.py netlog.py netpeer.py mktlscerts.py torchrun.py vbox.py
   tests/           cases/ expected/ host/ (unit tests built for the host) data/ tls/ (the TLS tests' certificates)
   third_party/     limine/ monocypher/ bearssl/ uacpi/ fonts/ cacert/ musl/ dtoa/ lua/ awk/ byacc/ (README: versions, sums, licences)
-  Makefile         top level; mk/*.mk per architecture and per part
+  Makefile         what the libraries, programs and kernel are made of, on the host and on Torch alike (design.md, D21)
+  mk/              ARCH.mk per architecture; host.mk and torch.mk, the tools each machine builds with; hostrules.mk, what the
+                   host alone makes (images, tests, its own programs, and what Torch's source needs made for it)
 ```
 
 ## Building
@@ -108,7 +110,11 @@ make kernel                # just the kernel
 make cmd/ls                # one program
 make budget                # line counts against design.md §6
 make clean
+make build/x86_64/src.tar  # Torch's source for Torch's own make (make does it too)
 ```
+
+The host's `make` runs with `-r` (`mk/host.mk`): GNU make's own rules are no use to this Makefile, and trying them on
+every source and header took most of a minute before anything was built.
 
 Everything goes under `build/ARCH/`:
 
@@ -120,6 +126,7 @@ Everything goes under `build/ARCH/`:
 | `torch.img` | What's built today in place of the ISO: a raw disk, MBR with one FAT32 partition holding Limine (BIOS and UEFI), the kernel, `root.tar` and `limine.conf` with `root=rom`. Made by `tools/mkimage.py` alone |
 | `torch.iso` | `make iso`. Hybrid BIOS/UEFI ISO: Limine, the kernel, `root.tar`, `limine.conf` with `root=rom`. Made by `tools/mkiso.py` with xorriso; `torch.iso.d/` beside it is the tree it was made from |
 | `disk.img` | A disk as `inst` would leave one, 128 MB: a GPT with an ESP (FAT32, 40 MB: what `torch.img`'s partition holds, `limine.conf` with `root=hearth:UUID`) and a `hearth` partition made by the host's `mkhearth` from `root.tar`, named `main`; Limine's BIOS stage 2 whole after the primary GPT's entries, before the first MiB, where `inst` puts it. Made by `tools/mkdisk.py`; the UUID (`746f7263-6864-6973-6b00-000000000001`) and the file system's time (2026-01-01) are fixed, so the same input gives the same bytes |
+| `src.tar` | Torch's source, 10 MB, for Torch's own `make` (D21): what the libraries, programs and kernel are made of, and made already what only the host can (the changed cproc, QBE and cpp, the font, awk's grammar). Made by `tools/mksrc.py`. On Torch: `tar xf src.tar; cd torch; make -j` |
 | `torch-phone.img` | (arm64) The kernel with its Linux Image header, `root.tar` as the ramdisk, through `mkbootimg` with the settings in `docs/hw/phone.md` |
 
 **Compiler flags**: `-std=c17 -ffreestanding -fno-builtin -nostdlib -fno-stack-protector -fno-pic -O2 -g`, plus for the

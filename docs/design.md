@@ -376,6 +376,24 @@ it from `init` before `/lib/startup` (one run, as Plan 9, but then a change to i
 it is the machine's, not the shell's). An error or `^C` in it ends the file and not the shell, since the shell that
 ends of itself stops the machine. `$home` is `/home`, set by `init`: one owner, one home.
 
+**D21. Torch's `make` reads the Makefile the host's does.** Building Torch on Torch without a script the host wrote (D18
+chose one for N14's proof, which stays) wants a program that knows what depends on what. It's a `make` of Torch's own,
+`cmd/make/`, that reads GNU make's language as far as Torch's Makefile uses it, so what's built is listed once (the
+owner's choice, 2026-12-31). Considered: a Sixth or Seventh Edition `make`, a tenth of the size, and Plan 9's `mk`;
+either wants a second list of everything built, which would drift from the first. What GNU make has and this hasn't
+(`define`, `eval`, `vpath`, `::` rules and the rest) is an error that names the line, never passed over. Recipes are
+run by rc, a line at a time.
+
+What differs between the two machines is in one file each: `mk/host.mk` (LLVM, and Python's tools) and `mk/torch.mk`
+(`cproc`, `as`, `ld`, `ar`), chosen by `$(OS)`, which Torch's `make` says is `torch`; what only the host makes (images,
+tests, its own programs) is in `mk/hostrules.mk`. On Torch it builds the
+libraries, the programs and the kernel; images stay the host's. The compiler is `cproc`, which is taught what a makefile
+asks of one (`-MMD`, `-MP`, `-isystem`, `-idirafter`, `-include`, by `ports/cpp`'s glue and the two patches), so a
+program written on Torch has its headers followed too. The source isn't in the image, which is held in memory and would
+be twice the size: the build makes `build/ARCH/src.tar`, with what only Python or byacc can make already made in it
+(the changed cproc, QBE and cpp, the kernel's font, awk's grammar). The proof is `make_torch`: what `make` builds on
+Torch from it is the host's cproc build, byte for byte.
+
 ## 5. Left out on purpose
 
 | Not in Torch | Instead |

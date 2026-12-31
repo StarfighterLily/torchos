@@ -266,7 +266,7 @@ The ones you'll use, by what they're for:
 | Your machines | `pair`, `import`, `export`, `carry`, `seal`, `tinderbox` |
 | Screen and sound | `lantern` (windows), `window`, `bar`, `tile`, `clock`, `img`, `screenshot`, `play` |
 | The machine | `sysinfo`, `cpuinfo`, `pci`, `power`, `usb/probe` |
-| C (section 16) | `cproc`, which runs the compiler's passes `cpp`, `cproc-qbe` and `qbe`, then `as`, the assembler, and `ld`, the linker; `ar` makes a library, `nm` lists symbols |
+| C (section 16) | `cproc`, which runs the compiler's passes `cpp`, `cproc-qbe` and `qbe`, then `as`, the assembler, and `ld`, the linker; `ar` makes a library, `nm` lists symbols; `make` makes again what's out of date |
 | Ember (section 16) | `ec`, Ember's compiler, with `cpp`, `qbe`, `as` and `ld` |
 
 The rest are started by the system (`init`, `cs`, `dns`, `timesync`, the `usb/` drivers) or are there for the tests
@@ -2188,7 +2188,92 @@ a NaN QBE works out while compiling comes out positive, as AArch64 makes it, and
 negative). So does Torch's kernel: its objects compiled, linked by `ld -k` (the kernel's layout, where `ld` alone
 makes a program's), its table of functions for a panic's backtrace made from that by `nm -n` and an awk program,
 and linked again with it, the same bytes as the host's build with the same compiler on both machines; a second
-test (`cc_kernel`) boots that kernel. What isn't there yet is a `make` to build Torch's source on Torch by itself.
+test (`cc_kernel`) boots that kernel. `make` does the same with no script, below.
+
+### make
+
+`make` runs the compiler for you, and only on what has changed. A program that's one file needs nothing more than its
+name:
+
+<!-- transcript: guide_make -->
+```
+% echo '#include <stdio.h>' >hi.c
+% echo 'int main(void) { printf("hi\n"); return 0; }' >>hi.c
+% make hi
+cproc    -o hi hi.c 
+% ./hi
+hi
+```
+
+For more than one file, a file called `makefile` says what's made from what. This one is for a program of two files
+that share a header:
+
+<!-- transcript: guide_make -->
+```
+% echo 'int twice(int);' >num.h
+% echo '#include "num.h"' >twice.c
+% echo 'int twice(int x) { return 2 * x; }' >>twice.c
+% echo '#include <stdio.h>' >sum.c
+% echo '#include "num.h"' >>sum.c
+% echo 'int main(void) { printf("%d\n", twice(21)); return 0; }' >>sum.c
+% echo 'CFLAGS = -MMD -MP' >makefile
+% echo 'sum: sum.o twice.o' >>makefile
+% echo 'clean: ; rm -f sum sum.o twice.o' >>makefile
+% echo '-include sum.d twice.d' >>makefile
+% make
+cproc  -MMD -MP -c -o sum.o sum.c
+cproc  -MMD -MP -c -o twice.o twice.c
+cproc  -o sum sum.o twice.o 
+% ./sum
+42
+% make
+make: sum is up to date
+```
+
+`sum: sum.o twice.o` says the program is made from two objects, and `make` knows for itself how an object is made from
+a C file, and a program from objects. Lines of your own go under such a line, each beginning with a tab, or after a
+`;` as `clean`'s does. Everything had to be made the first time, and nothing the second.
+
+`-MMD` has `cproc` write what it read beside each object, in `make`'s language, and the last line has `make` read
+that. So when the header changes, what includes it is made again:
+
+<!-- transcript: guide_make -->
+```
+% cat twice.d
+twice.o: twice.c \
+  num.h
+num.h:
+% sleep 2; echo 'int half(int);' >>num.h
+% make
+cproc  -MMD -MP -c -o sum.o sum.c
+cproc  -MMD -MP -c -o twice.o twice.c
+cproc  -o sum sum.o twice.o 
+% make -n clean
+rm -f sum sum.o twice.o
+```
+
+`-n` says what would be run and runs none of it. `-j` runs several commands at once, as many as there are CPUs, and
+`-k` goes on past what can't be made. A command that fails, or that you stop with `^C`, has its target removed, so
+that half a file is never taken for a whole one. make(1) has the rest.
+
+> **From Linux**: it's GNU make's language, but each line of a recipe is run by rc, not `sh`, so quote with `'`.
+> What GNU make has and this one hasn't (`define`, `eval`, `vpath`, `::` rules) is an error that says so. Dates are in
+> whole seconds, so a file changed within the second its target was made in isn't seen to be newer.
+
+Torch builds itself this way. Its source isn't in the system, but the build that made your Torch made it too, in one
+file, `build/x86_64/src.tar`. Bring that over (by `/n/host`, below, or a USB stick) and:
+
+<!-- unchecked: the source is the host's to give, and it takes a while -->
+```
+% cd /tmp
+% tar xf /n/host/src.tar
+% cd torch
+% make -j
+```
+
+It needs a gigabyte or two of memory, since `/tmp` is memory. The kernel is then `build/x86_64/torch`, the programs are in
+`build/x86_64/root/bin`, and each is what the host makes of the same source with the same compiler, byte for byte
+(the test `make_torch`; on an AArch64 machine all but libm, as above). Making an image of them is still the host's work.
 
 ### Ember
 
@@ -2356,6 +2441,7 @@ shape (files, processes, a shell, pipes, small programs that do one thing); what
 | `man ls`, `man 1 ls` | The same (`man -w ls` for the page's file) |
 | `python`, `perl` | `lua`, `awk` |
 | `gcc`, `cc` | `cproc` (section 16): `cproc -o prog prog.c`, static programs, `-l` for Torch's libraries |
+| `make` | `make` (section 16): GNU make's language, or most of it, with rc for the recipes |
 | `shutdown -h now`, `reboot` | `exit` at the console, `power off`, `power reboot` |
 
 ### What Torch doesn't have, on purpose
@@ -2368,7 +2454,7 @@ shape (files, processes, a shell, pipes, small programs that do one thing); what
 
 ### What it doesn't have yet
 
-Building Torch itself on Torch (a `make`); time zones (everything is UTC); keyboard layouts other than
+Making an image of Torch on Torch (its programs and kernel it can make: section 16); time zones (everything is UTC); keyboard layouts other than
 the US one; a shell on a second serial line; machines finding each other on the network; IPv6; TLS 1.3; NVMe disks;
 Wi-Fi. [roadmap.md](../roadmap.md) and [the log](../log.md) say what's next.
 

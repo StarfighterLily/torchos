@@ -75,7 +75,8 @@ A case is tests/cases/NAME: a header, a line of ---, then what to type.
                                 {http} in the command line or a typed line is its number, and
                                 in the transcript the number is {http} again
     share: build/hearth/ccshare  with peer: 9p, what this directory holds is in the share it serves (the case's
-                                /n/host, by devhost=), beside its hello; may repeat
+                                /n/host, by devhost=), beside its hello; may repeat, and may name one file
+                                (src.tar) (share@x86_64: and share@arm64: for one each)
     kernel: build/x86_64/ccshare/cc/host/torch   the torch.img boots this kernel instead of the build's
                                 (kernel@x86_64: and kernel@arm64: for one each)
     boot: disk                  (default img: a torch.img) boot a disk made as disk.img is (mkdisk.py: GPT, ESP, Hearth from
@@ -933,7 +934,10 @@ def run(case, fw, arch, update, vm="qemu"):
             with open(os.path.join(share, "hello"), "w", newline="\n") as f:
                 f.write("from the host\n")
             for d in case.share:
-                shutil.copytree(os.path.join(ROOT, d), share, dirs_exist_ok=True)
+                if os.path.isfile(os.path.join(ROOT, d)):
+                    shutil.copy2(os.path.join(ROOT, d), share)
+                else:
+                    shutil.copytree(os.path.join(ROOT, d), share, dirs_exist_ok=True)
     except (OSError, ValueError) as e:
         return label, f"no peer: {e}", ""
     try:

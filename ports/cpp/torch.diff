@@ -21,11 +21,25 @@ And for ec's and cproc's users: a comment that doesn't end is an error
 (lex.c), as C has it, not Plan 9's warning: the rest of the file was the
 comment, and the program compiled without it.
 
+And for cproc and ec, run by a makefile (D21; ports/cpp/plan9.c reads the
+options): -MMD's rule for make, of what was read (include.c's dependon and
+writedeps, called by cpp.c when there was no error), and -include's files,
+which are read first (nlist.c, include.c's readfirst).
+
 Every change is marked "Torch:" in the source.
 
 --- a/cpp.c
 +++ b/cpp.c
-@@ -149,6 +149,11 @@
+@@ -33,6 +33,8 @@
+ 	genline();
+ 	process(&tr);
+ 	flushout();
++	if (nerrs==0)
++		writedeps();	/* Torch */
+ 	fflush(stderr);
+ 	exits(nerrs? "errors" : 0);
+ 	return 0;
+@@ -149,6 +151,11 @@
  		break;
  
  	case KPRAGMA:
@@ -39,15 +53,21 @@ Every change is marked "Torch:" in the source.
  	case KIFDEF:
 --- a/cpp.h
 +++ b/cpp.h
-@@ -110,6 +110,7 @@
+@@ -110,6 +110,13 @@
  void	dodefine(Tokenrow *);
  void	doadefine(Tokenrow *, int);
  void	doinclude(Tokenrow *);
 +void	pragmaonce(char *);
++/* Torch: -MMD's file of what was read, and -include's; ports/cpp's glue sets them from the options */
++void	dependon(char *);
++void	writedeps(void);
++void	readfirst(void);
++extern	char *depfile, *deptarget, **forced;
++extern	int depsys, depphony, nforced;
  void	doif(Tokenrow *, enum kwtype);
  void	expand(Tokenrow *, Nlist *, int);
  void	builtin(Tokenrow *, int);
-@@ -124,7 +125,7 @@
+@@ -124,7 +131,7 @@
  void	movetokenrow(Tokenrow *, Tokenrow *);
  void	insertrow(Tokenrow *, int, Tokenrow *);
  void	peektokens(Tokenrow *, char *);
@@ -58,7 +78,7 @@ Every change is marked "Torch:" in the source.
  long	eval(Tokenrow *, int);
 --- a/include.c
 +++ b/include.c
-@@ -5,6 +5,73 @@
+@@ -5,6 +5,168 @@
  Includelist	includelist[NINCLUDE];
  
  char	*objname;
@@ -129,13 +149,110 @@ Every change is marked "Torch:" in the source.
 +			return 1;
 +	return 0;
 +}
++
++/*
++ * Torch: what was read, for a makefile (-MMD, -MD): each file once, by its
++ * plain name; the system's headers only if depsys
++ */
++char	*depfile, *deptarget, **forced;
++int	depsys, depphony, nforced;
++static char **depname;
++static int ndep;
++
++static int
++issystem(char *name)
++{
++	static char *dir[] = {"/sys/include/", "/x86_64/include/", "/arm64/include/"};
++	int i;
++
++	for (i = 0; i < sizeof dir/sizeof dir[0]; i++)
++		if (strncmp(name, dir[i], strlen(dir[i])) == 0)
++			return 1;
++	return 0;
++}
++
++void
++dependon(char *file)
++{
++	char name[256];
++	int i;
++
++	if (depfile == NULL)
++		return;
++	strncpy(name, file, sizeof name - 1);
++	name[sizeof name - 1] = '\0';
++	plainname(name);
++	if (!depsys && issystem(name))
++		return;
++	for (i = 0; i < ndep; i++)
++		if (strcmp(depname[i], name) == 0)
++			return;
++	depname = dorealloc(depname, (ndep+1)*sizeof(char *));
++	depname[ndep++] = (char*)newstring((uchar*)name, strlen(name), 0);
++}
++
++/* target: file header..., and with depphony a rule for each header, so that one that goes is no error */
++void
++writedeps(void)
++{
++	int fd, i;
++
++	if (depfile == NULL)
++		return;
++	if ((fd = create(depfile, 1, 0666)) < 0)
++		error(FATAL, "Can't create %s", depfile);
++	write(fd, deptarget, strlen(deptarget));
++	write(fd, ":", 1);
++	for (i = 0; i < ndep; i++) {
++		write(fd, i == 0 ? " " : " \\\n  ", i == 0 ? 1 : 5);
++		write(fd, depname[i], strlen(depname[i]));
++	}
++	write(fd, "\n", 1);
++	for (i = 1; depphony && i < ndep; i++) {
++		write(fd, depname[i], strlen(depname[i]));
++		write(fd, ":\n", 2);
++	}
++	close(fd);
++}
++
++/* the files -include names, to be read before the one that's open: each looked for here, then as a quoted #include is */
++void
++readfirst(void)
++{
++	char iname[256];
++	Includelist *ip;
++	int fd, i, j;
++
++	for (i = nforced-1; i >= 0; i--) {
++		if (strlen(forced[i]) >= sizeof(iname))
++			error(FATAL, "Can't open %s: its name is too long", forced[i]);
++		strcpy(iname, forced[i]);
++		fd = open(iname, 0);
++		for (j = NINCLUDE-1; fd < 0 && forced[i][0] != '/' && j >= 0; j--) {
++			ip = &includelist[j];
++			if (ip->file==NULL || ip->deleted || strlen(forced[i])+strlen(ip->file)+2 > sizeof(iname))
++				continue;
++			strcpy(iname, ip->file);
++			strcat(iname, "/");
++			strcat(iname, forced[i]);
++			fd = open(iname, 0);
++		}
++		if (fd < 0)
++			error(FATAL, "Can't open %s", forced[i]);
++		dependon(iname);
++		incdepth++;
++		setsource((char*)newstring((uchar*)iname, strlen(iname), 0), fd, NULL);
++	}
++}
  
  void
  doinclude(Tokenrow *trp)
-@@ -74,6 +141,10 @@
+@@ -74,6 +236,12 @@
  		write(1,iname,strlen(iname));
  		write(1,"\n",1);
  	}
++	if (fd >= 0)
++		dependon(iname);
 +	if (fd >= 0 && isonce(iname)) {
 +		close(fd);
 +		return;
@@ -252,3 +369,15 @@ Every change is marked "Torch:" in the source.
  		else if (trp->tp->type==DSHARP) {
  			char tt[128];
  			ltp = trp->tp-1;
+--- a/nlist.c
++++ b/nlist.c
+@@ -186,6 +186,9 @@
+ 	if(nodot)
+ 		includelist[NINCLUDE-1].deleted = 1;
+ 	setsource(fp, fd, NULL);
++	if (argc > 0)
++		dependon(fp);	/* Torch */
++	readfirst();
+ 	if (debuginclude) {
+ 		for (i=0; i<NINCLUDE; i++)
+ 			if (includelist[i].file && includelist[i].deleted==0)

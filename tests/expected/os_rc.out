@@ -17,7 +17,7 @@ usbdb.root
 usbether
 done
 % ls /bin | wc -l
-    126
+    127
 % wc < /lib/motd
       1       5      25
 % echo -n no newline; echo

@@ -95,6 +95,28 @@ The other options:
 Are given to
 .IR cpp (1).
 .TP
+.BI -isystem " dir\fR, " -idirafter " dir\fR, " -include " file\fR, " -nostdinc
+The same: directories looked in after every
+.BR -I 's,
+and after those; a file read before the one named, looked for here and then as
+.B #include "file"
+is; and none of the usual directories.
+.TP
+.B -MMD\fR, \fB-MD\fR, \fB-MP
+Writes
+.IB name .d
+beside the object too, a rule for
+.IR make (1)
+that says the object is made from the file and each header it includes, but for the system's
+.RB ( -MD :
+those too), with
+.B -MP
+and an empty rule for each header, so that taking one away isn't an error.
+.BI -MF " file"
+and
+.BI -MT " target"
+name the rule's file and the object in it.
+.TP
 .BI -o " ofile"
 Names the output (of one file, unless it's linking);
 .B -
@@ -171,7 +193,8 @@ is linked the same way and never returns there.
 .PP
 .BR -g ,
 .BR -O ,
-.B -W
+.BR -W ,
+.B -w
 and
 .B -pedantic
 are accepted and change nothing.

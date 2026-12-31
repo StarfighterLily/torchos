@@ -1,0 +1,66 @@
+# make_basic: make (D21) on a small program's makefile: the rules it has of its own, cproc's -MMD followed (a header
+# that changes, and one that goes), nothing made twice, -n, -k, -j, a recipe that fails and the target it leaves, a
+# recipe's rc (a pipeline, a -, an @), variables from the command line and the environment, $(shell), a make in a
+# make, ^C with two recipes running, recipes that end while a $(shell) runs, and errors with their lines. Files are
+# dated in whole seconds, so a change that is to be seen comes a second after what it changes.
+cmdline: root=rom nonet
+timeout: 240
+---
+mkdir /tmp/m; cd /tmp/m
+echo '#include <stdio.h>' >hello.c
+echo '#include "greet.h"' >>hello.c
+echo 'int main(void) { printf("%s, %s\n", GREET, who()); return 0; }' >>hello.c
+echo '#include "greet.h"' >who.c
+echo 'const char *who(void) { return "Torch"; }' >>who.c
+echo '#define GREET "hello"' >greet.h
+echo 'const char *who(void);' >>greet.h
+make hello.o; echo $status
+make who >[2=1] | sed 's/process [0-9]*/process N/; s/ .referenced.*//'; echo $status
+rm hello.o
+echo 'CFLAGS = -MMD -MP' >makefile
+echo 'OBJ = hello.o who.o' >>makefile
+echo 'hello: $(OBJ)' >>makefile
+echo '!$(CC) -o $@ $(OBJ)' | tr ! '\t' >>makefile
+echo 'clean: ; rm -f hello $(OBJ) $(OBJ:.o=.d)' >>makefile
+echo '.PHONY: clean' >>makefile
+echo '-include $(OBJ:.o=.d)' >>makefile
+make; ./hello
+make; echo $status
+cat who.d
+sleep 1.1; echo '#define GREET "good day"' >greet.h; echo 'const char *who(void);' >>greet.h
+make -n
+make -s; ./hello
+sleep 1.1; mv greet.h g.h; sed 's/greet.h/g.h/' hello.c >h.c; mv h.c hello.c; sed 's/greet.h/g.h/' who.c >h.c; mv h.c who.c
+make -s; echo $status; ./hello
+make clean; ls
+make -s -j4; ./hello
+echo 'all: a b c' >f.mk
+echo 'a: ; echo half >a; echo no such >[1=2]; cat /nothing' >>f.mk
+echo 'b: a ; echo b' >>f.mk
+echo 'c: ; @echo made c | tr a-z A-Z' >>f.mk
+make -f f.mk; echo $status; ls a
+make -k -f f.mk; echo $status
+echo 'all: ; -cat /nothing' >g.mk
+echo '!@echo $(A) $(B) $(C) $(shell echo from a shell; echo twice) $$status' | tr ! '\t' >>g.mk
+echo '!$(MAKE) -s -f h.mk sub' | tr ! '\t' >>g.mk
+echo 'sub: ; echo sub has $(A) and $(B)' >h.mk
+B=env make -f g.mk A='a word'; echo $status
+echo 'all: p q r' >l.mk
+echo 'p: ; sleep 0.2; exit bad' >>l.mk
+echo 'q: ; sleep 0.5; exit worse' >>l.mk
+echo 'r: ; @echo $(shell sleep 1; echo shell) with two that ended meanwhile' >>l.mk
+make -s -k -j3 -f l.mk >[2=1] | sort; echo $status
+echo 'all: x y' >i.mk
+echo 'x y: ; echo part >$@; echo waiting for a note; sleep 60; echo not reached' >>i.mk
+make -s -j2 -f i.mk >[2]log
+\u waiting for a note
+\u waiting for a note
+\e\x03
+echo $status; sort log; ls x y
+echo 'ifdef A' >j.mk
+make -f j.mk; echo $status
+make -f j.mk nothing.o; make nothing.o; echo $status
+echo 'eval = 1' >k.mk; echo 'x: ; echo $(eval X = 1)' >>k.mk
+make -f k.mk; echo $status
+make -C / -f /tmp/m/f.mk c; make -j0; make -x
+exit

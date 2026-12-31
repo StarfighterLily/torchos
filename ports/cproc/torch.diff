@@ -46,6 +46,10 @@ N14's proof):
   member aligned beyond its type, where cproc's layout can't be redone.
 - __FUNCTION__, GCC's and clang's __func__ by another name (qbe.c).
 
+And for a makefile (D21; driver.c): -MMD and -MD are given the .d beside
+the object, and the object, as GCC gives them, unless -MF and -MT say; -MP
+is passed on to cpp; -w is no warnings, as -W is.
+
 Every change is marked "Torch:" in the source. cproc's own tests give the
 answers its authors recorded, with or without the changes (cc_suites).
 
@@ -320,7 +324,100 @@ answers its authors recorded, with or without the changes (cc_suites).
  			} else {
 --- a/driver.c
 +++ b/driver.c
-@@ -406,6 +406,8 @@
+@@ -54,6 +54,9 @@
+ static struct {
+ 	bool nostdlib;
+ 	bool verbose;
++	bool deps;		/* Torch: -MD or -MMD, and whether -MF and -MT were given */
++	bool depfile;
++	bool deptarget;
+ } flags;
+ static struct stageinfo stages[] = {
+ 	[PREPROCESS] = {.name = "preprocess"},
+@@ -65,6 +68,7 @@
+ 
+ static const char *const ignoreflags[] = {
+ 	"fno-builtin",
++	"w",	/* Torch: no warnings, as -W is */
+ 	"pedantic",
+ 	"pedantic-errors",
+ 	"pipe"
+@@ -146,13 +150,39 @@
+ 	return posix_spawnp(pid, *(char **)args->val, actions, NULL, args->val, environ);
+ }
+ 
++/* Torch: where -MMD's rule goes and what it's for, unless -MF and -MT say: x.d beside the object, and the object */
++static void
++adddeps(struct array *cmd, char *input, char *object)
++{
++	char *name, *dot;
++
++	if (!object)
++		object = changeext(input ? input : "-", "o");
++	if (!flags.deptarget) {
++		arrayaddptr(cmd, "-MT");
++		arrayaddptr(cmd, object);
++	}
++	if (!flags.depfile) {
++		name = xmalloc(strlen(object) + 3);
++		strcpy(name, object);
++		dot = strrchr(name, '.');
++		if (!dot || strchr(dot, '/'))
++			dot = name + strlen(name);
++		strcpy(dot, ".d");
++		arrayaddptr(cmd, "-MF");
++		arrayaddptr(cmd, name);
++	}
++}
++
+ static int
+-spawnphase(struct stageinfo *phase, int *fd, char *input, char *output, bool last)
++spawnphase(struct stageinfo *phase, int *fd, char *input, char *output, char *object, bool last)
+ {
+ 	int ret, pipefd[2];
+ 	posix_spawn_file_actions_t actions;
+ 
+ 	phase->cmd.len = phase->cmdbase;
++	if (phase == &stages[PREPROCESS] && flags.deps)
++		adddeps(&phase->cmd, input, object);
+ 	if (last && output) {
+ 		arrayaddptr(&phase->cmd, "-o");
+ 		arrayaddptr(&phase->cmd, output);
+@@ -224,6 +254,7 @@
+ buildobj(struct input *input, char *output)
+ {
+ 	const char *phase;
++	char *object = output;
+ 	size_t i, npids;
+ 	pid_t pid;
+ 	int status, ret, fd;
+@@ -233,6 +264,7 @@
+ 		return;
+ 	if (input->stages & 1<<LINK) {
+ 		input->stages &= ~(1<<LINK);
++		object = NULL;
+ 		output = strdup("/tmp/cproc-XXXXXX");
+ 		if (!output)
+ 			fatal("strdup:");
+@@ -242,7 +274,7 @@
+ 		close(fd);
+ 	} else if (output) {
+ 		if (strcmp(output, "-") == 0)
+-			output = NULL;
++			object = output = NULL;
+ 	} else if (input->stages & 1<<ASSEMBLE) {
+ 		output = changeext(input->name, "o");
+ 	} else if (input->stages & 1<<CODEGEN) {
+@@ -258,7 +290,7 @@
+ 		if (!(input->stages & 1<<i))
+ 			continue;
+ 		input->stages &= ~(1<<i);
+-		ret = spawnphase(&stages[i], &fd, input->name, output, !input->stages);
++		ret = spawnphase(&stages[i], &fd, input->name, output, object, !input->stages);
+ 		if (ret) {
+ 			warn("%s: spawn \"%s\": %s", stages[i].name, *(char **)stages[i].cmd.val, strerror(ret));
+ 			goto kill;
+@@ -406,6 +438,8 @@
  	}
  	arrayaddptr(&stages[COMPILE].cmd, "-t");
  	arrayaddptr(&stages[COMPILE].cmd, arch);
@@ -329,6 +426,24 @@ answers its authors recorded, with or without the changes (cc_suites).
  	arrayaddptr(&stages[CODEGEN].cmd, "-t");
  	arrayaddptr(&stages[CODEGEN].cmd, qbearch);
  
+@@ -505,10 +539,17 @@
+ 					if (last > PREPROCESS)
+ 						last = PREPROCESS;
+ 				} else if (strcmp(arg, "-MD") == 0 || strcmp(arg, "-MMD") == 0) {
++					flags.deps = true;
++					arrayaddptr(&stages[PREPROCESS].cmd, arg);
++				} else if (strcmp(arg, "-MP") == 0) {
+ 					arrayaddptr(&stages[PREPROCESS].cmd, arg);
+ 				} else if (strcmp(arg, "-MT") == 0 || strcmp(arg, "-MF") == 0) {
+ 					if (!--argc)
+ 						usage(NULL);
++					if (arg[2] == 'F')
++						flags.depfile = true;
++					else
++						flags.deptarget = true;
+ 					arrayaddptr(&stages[PREPROCESS].cmd, arg);
+ 					arrayaddptr(&stages[PREPROCESS].cmd, *++argv);
+ 				} else {
 --- a/expr.c
 +++ b/expr.c
 @@ -853,6 +853,305 @@

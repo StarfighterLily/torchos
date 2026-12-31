@@ -27,6 +27,7 @@ mingw32-make test-vbox              # the same cases in VirtualBox, BIOS and EFI
 mingw32-make vbox                   # boot in VirtualBox, BIOS and EFI (tools/vbox.py)
 mingw32-make hosttest               # Hearth's shared code, libfat, libregexp, libflate, libip, libsec, ed, diff, the text tools, as, ld and ec on the host, ASan+UBSan (SEEDS=n, 8 by default; minutes)
 python tools/hosttest.py --dir build/hearth --root build/x86_64/root.tar --only ec      ec on Torch's Ember programs, both machines, and on tests/host/ec's wrong ones (seconds)
+python tools/hosttest.py --dir build/hearth --root build/x86_64/root.tar --only make   Torch's make -n against GNU make's, on tests/host/make and on the Makefile, both machines (a minute)
 python tools/hosttest.py --dir build/hearth --root build/x86_64/root.tar --only fat     libfat's alone (a minute);
                                     or hearth, net, sec, regexp, flate, gfx, prog (ed, diff, and grep, sed, sort and the rest: textcheck.py), rc (its functions printed and read back: rctest.c), part (disk/part on images: partcheck.py), sd (disk/sd on disks' answers made up: sdcheck.py), as (against clang)
 python tools/fatck.py image [--at BYTES] [--list]   check a FAT file system in an image

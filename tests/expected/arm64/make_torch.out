@@ -1,0 +1,34 @@
+Torch arm64
+Torch: light it and see.
+% while(! test -e /n/host/cc/stamp) sleep 0.1
+% cd /tmp; tar xf /n/host/src.tar; cd torch
+% make -s -j4; echo $status
+
+% fn same { if(! cmp -s $1 $2) echo differs: $1 }
+% same /bin/ls /bin/cat; same /bin/ls /nofile
+differs: /bin/ls
+cmp: /nofile: file does not exist
+differs: /bin/ls
+% cd build/$objtype; same torch /n/host/cc/host/torch
+% for(f in lib/*.a) same $f /n/host/cc/host/$f
+differs: lib/libm.a
+% echo `{ls lib/*.a | wc -l} libraries
+15 libraries
+% cd root/bin
+% for(p in `{ls /n/host/cc/host/bin}) { f=$p; test -f $f || f=disk/$p; test -f $f || f=usb/$p; same $f /n/host/cc/host/bin/$p }
+% echo `{ls /n/host/cc/host/bin | wc -l} programs
+128 programs
+% cd /tmp/torch; make; echo $status
+make: nothing to do for all
+
+% sleep 1.1; touch cmd/ld/ld.h; make -n | awk '{ for(i = 1; i < NF; i++) if($i == "-o") print $(i+1) }'
+build/arm64/cmd/ld/amd64.o
+build/arm64/cmd/ld/arm64.o
+build/arm64/cmd/ld/lay.o
+build/arm64/cmd/ld/ld.o
+build/arm64/cmd/ld/out.o
+build/arm64/cmd/ld/xxh3.o
+build/arm64/root/bin/ld
+% make -s -j4; make
+make: nothing to do for all
+% exit

@@ -1,0 +1,29 @@
+# guide_make: the user's guide's make (docs/userguide/users guide.md, section 16): a program with no makefile, one of
+# two files with a header that changes, and a recipe that isn't run. The guide quotes this transcript;
+# tools/guidecheck.py checks that it still does. Change the guide with it.
+cmdline: root=rom nonet
+timeout: 120
+---
+cd /tmp
+echo '#include <stdio.h>' >hi.c
+echo 'int main(void) { printf("hi\n"); return 0; }' >>hi.c
+make hi
+./hi
+echo 'int twice(int);' >num.h
+echo '#include "num.h"' >twice.c
+echo 'int twice(int x) { return 2 * x; }' >>twice.c
+echo '#include <stdio.h>' >sum.c
+echo '#include "num.h"' >>sum.c
+echo 'int main(void) { printf("%d\n", twice(21)); return 0; }' >>sum.c
+echo 'CFLAGS = -MMD -MP' >makefile
+echo 'sum: sum.o twice.o' >>makefile
+echo 'clean: ; rm -f sum sum.o twice.o' >>makefile
+echo '-include sum.d twice.d' >>makefile
+make
+./sum
+make
+cat twice.d
+sleep 2; echo 'int half(int);' >>num.h
+make
+make -n clean
+exit

@@ -21,7 +21,7 @@ mingw32-make budget             line counts against docs/design.md §6
 mingw32-make guide              the user's guide's sessions against their transcripts (test and test-all end with it)
 mingw32-make test-vbox          the same cases in VirtualBox, BIOS and EFI (ONLY= too): before a milestone is done
 mingw32-make vbox               boot in VirtualBox (BIOS, EFI): serial logs and screens in build/vbox
-mingw32-make hosttest           TCP's engine, Hearth's shared code, libfat, libregexp, libflate, libgfx, libip, libsec, USB's descriptors, ed, diff, the text tools, `disk/part` (`tools/partcheck.py`), `disk/sd` (`tools/sdcheck.py`), rc's functions as text (`rctest`), as, ld, ar, nm and ec on the host, ASan+UBSan, then the userland by cproc (ccbuild --check; minutes)
+mingw32-make hosttest           TCP's engine, Hearth's shared code, libfat, libregexp, libflate, libgfx, libip, libsec, USB's descriptors, ed, diff, `make` (`tools/makecheck.py`), the text tools, `disk/part` (`tools/partcheck.py`), `disk/sd` (`tools/sdcheck.py`), rc's functions as text (`rctest`), as, ld, ar, nm and ec on the host, ASan+UBSan, then the userland by cproc (ccbuild --check; minutes)
 python tools/ascheck.py --as build/hearth/as.exe --qbe build/hearth/qbe.exe     as against clang's assembler, byte for byte, both machines (--machine arm64, --keep DIR; 7 minutes)
 python tools/ldcheck.py --ld build/hearth/ld.exe     ld against ld.lld, byte for byte: every program the build links, both machines built (--only NAME|cases, --keep DIR, --ar build/hearth/ar.exe: ar against llvm-ar too; hosttest runs it)
 mingw32-make build/x86_64/ccshare/cc/stamp      N14's proof, the host's half: the userland by cproc's passes (tools/ccbuild.py), and the rc build Torch runs in cc_rebuild (--check build/hearth: Torch's as, ar and ld on the host to make what LLVM's do; --keep: the assembly)
@@ -58,6 +58,11 @@ design.md D17) and `lib/libm` (musl's mathematics), linked `--wrap=main`; awk's 
 `/sys/include/ape` (`mkroot.py`'s `dest=path`); `cc_suites` runs QBE's and cproc's own tests on Torch from the
 host's `build/hearth/ccshare` (`tools/ccshare.py`; a case's `share:` puts a directory in its 9P peer's share), the
 host's QBE built with Torch's `qsort`, since how ties are ordered changes QBE's output, and reading floats as ape does (`tools/hostlib/qbefloat.c`: MinGW's `nan` is other bits).
+`make` (`cmd/make/`, make(1), D21) reads the part of GNU make's language our own Makefile uses and refuses the rest with the
+line; on Torch the Makefile takes `mk/torch.mk` (cproc, `as`, `ld`) where the host takes `mk/host.mk` and `mk/hostrules.mk`
+(images, tests, generated source: the host's alone). `make_torch` unpacks `build/ARCH/src.tar` (`tools/mksrc.py`) and builds
+Torch with it, each file compared with the host's cproc build. **The Makefile must stay in that language**:
+`tools/makecheck.py` (hosttest's `make`) compares our `make -n` with GNU make's, on it and on `tests/host/make/`.
 `ec` (`cmd/ec/`, ec(1), D19) is Ember's compiler ([docs/ember.md](docs/ember.md)): Torch's own front end in C, run as
 cproc is (`cpp`, its own pass writing QBE's language, `qbe`, then `naked` functions and file-scope `asm` appended to
 QBE's assembly by `asm.c`, `as`, `ld`); the host's `build/hearth/ec.exe` (ASan+UBSan, `PROG_HOSTJMP`: the host's
@@ -93,7 +98,8 @@ kernel/include/  u.h (types) lib.h (print, mem*, str*) port.h (portable data and
                  architecture must provide)
 lib/libc/        the C library for programs; cmd/ a program per file, built into root.tar's /bin
 lib/ape/         POSIX for ports (include/ its headers; sys9.h how its code reaches libc's own calls); lib/libm/ musl's math's glue
-tools/           host tools in Python: mkimage (torch.img) mkdisk (disk.img) mkpart (GPT, MBR) mkiso mkxorriso mkroot mklimine (Limine's files for /lib/limine) mkawk (awk's parser, by byacc) mkar mkfont mksyms qemu torchrun budget guidecheck (the user's guide against its transcripts)
+mk/              ARCH.mk (what an architecture adds), host.mk and hostrules.mk (the build on the host), torch.mk (on Torch)
+tools/           host tools in Python: mksrc (src.tar) mkimage (torch.img) mkdisk (disk.img) mkpart (GPT, MBR) mkiso mkxorriso mkroot mklimine (Limine's files for /lib/limine) mkawk (awk's parser, by byacc) mkar mkfont mksyms qemu torchrun budget guidecheck (the user's guide against its transcripts)
                  hosttest (fatck regexpgen flatecheck gfxcheck progcheck textcheck partcheck) mksubfont netpeer u9srv netlog; in C tools/hearth/ (mkhearth, hearthck, the host's hearthsys.h: Hearth's code is shared) and
                  tools/hostlib/ (u.h, libc.h: Torch's libraries built for the host's tests; prog.h: its programs)
 tests/cases/     transcript tests; tests/expected/ their recorded output; tests/host/ tests built for the host

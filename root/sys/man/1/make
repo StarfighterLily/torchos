@@ -1,0 +1,268 @@
+.TH MAKE 1
+.SH NAME
+make \- make again what's out of date
+.SH SYNOPSIS
+.B make
+[
+.B -Bikns
+] [
+.B -j
+[
+.I jobs
+]] [
+.B -C
+.I dir
+] [
+.B -f
+.I makefile
+] [
+.I var=value ...
+] [
+.I target ...
+]
+.SH DESCRIPTION
+.I Make
+reads
+.B makefile
+(or
+.BR Makefile ),
+which says what each file is made from and how, and makes each
+.I target
+that isn't there or is older than something it's made from, after
+making those the same way. With no
+.IR target ,
+it's the makefile's first whose name doesn't begin with a
+.BR . .
+Each command is printed, then run by
+.IR rc (1).
+.TF "-C dir"
+.TP
+.B -B
+make everything, whatever its date
+.TP
+.BI -C " dir"
+go to
+.I dir
+first
+.TP
+.BI -f " makefile"
+read this one
+.TP
+.B -i
+go on when a command fails, as if it hadn't
+.TP
+.BI -j " jobs"
+run as many recipes at once;
+.B -j
+alone, one for each CPU
+.TP
+.B -k
+when something can't be made, make all that doesn't need it
+.TP
+.B -n
+print the commands and don't run them, but for those that are a
+.B $(MAKE)
+.TP
+.B -s
+don't print them
+.PD
+.SS Makefiles
+The language is GNU make's, less what's under BUGS.
+.PP
+.EX
+CFLAGS = -MMD -MP
+OBJ = prog.o list.o
+
+prog: $(OBJ)
+	$(CC) -o $@ $(OBJ)
+
+-include $(OBJ:.o=.d)
+.EE
+.PP
+A rule is
+.IR "targets : prerequisites" ,
+and the lines under it that begin with a tab are its recipe; what follows a
+.B |
+is made first, but its date doesn't matter.
+A target in several rules has all their prerequisites and the one recipe.
+.B %
+in a target stands for any text, the same in the prerequisites: such a rule is for files with no recipe of their own,
+and of several that could be used it's the one whose
+.B %
+is shortest.
+.IB targets " : %.o : %.c"
+is that for the targets named, and
+.B a b &: c
+is one recipe that makes both. In a recipe
+.B $@
+is the target,
+.B $<
+the first prerequisite,
+.B $^
+them all,
+.B $+
+with repeats,
+.B $?
+the newer ones,
+.B $|
+those after the
+.BR | ,
+and
+.B $*
+what the
+.B %
+was;
+.B $(@D)
+and
+.B $(@F)
+are its directory and its name there.
+.PP
+.B x = text
+sets a variable,
+.B $(x)
+is its value, worked out when it's used;
+.B :=
+works it out once, there and then,
+.B ?=
+sets it if it isn't set, and
+.B +=
+adds to it.
+.B "target: x = text"
+sets it for that target and what it's made from.
+A variable that isn't set is the environment's, and one from the command line is what it says whatever the makefile
+does. Those, and any named by
+.BR export ,
+are in the environment of what's run.
+.BR ifeq ,
+.BR ifneq ,
+.BR ifdef ,
+.BR ifndef ,
+.B else
+and
+.B endif
+choose lines, and
+.B include
+reads another makefile (with a
+.B -
+before it, if there is one). The functions are
+.BR "abspath addprefix addsuffix and basename call dir error filter filter-out findstring firstword foreach if info join lastword notdir or patsubst shell sort strip subst suffix value warning wildcard word wordlist words" .
+.PP
+Of the targets that aren't files,
+.B .PHONY
+has those that are only names, always made;
+.B .PRECIOUS
+those to keep though their recipe fails;
+.B .SECONDEXPANSION
+has the prerequisites of the rules after it expanded again when they're wanted, with
+.B $$@
+and
+.B $$*
+in them known;
+.B .NOTPARALLEL
+and
+.B .SILENT
+are
+.B -j1
+and
+.BR -s .
+.SS Recipes
+Each line is an rc of its own, so a
+.B cd
+lasts a line, and
+.B $$
+is rc's
+.BR $ .
+A line that ends in
+.B \e
+goes on to the next. Before a line,
+.B @
+doesn't print it,
+.B -
+goes on if it fails, and
+.B +
+runs it even with
+.BR -n .
+A recipe that fails, or is stopped by
+.BR ^C ,
+has its target removed, if it had changed it: half a file would pass for a whole one the next time.
+.SS Rules it has already
+Without being told,
+.I make
+makes
+.IB x .o
+from
+.IB x .c
+and
+.IB x .S
+.RB ( cproc ),
+.IB x .s
+.RB ( as )
+or
+.IB x .em
+.RB ( ec ),
+and a program
+.I x
+from
+.IB x .o\fR,
+.IB x .c
+or
+.IB x .em\fR,
+with
+.BR $(CC) ,
+.BR $(CFLAGS) ,
+.BR $(CPPFLAGS) ,
+.BR $(LDFLAGS) ,
+.BR $(LDLIBS) ,
+.BR $(ASFLAGS) ,
+.B $(EC)
+and
+.BR $(EFLAGS) ,
+so a program of one file needs no makefile. A rule in the makefile for the same files is used in place of these.
+.SH EXAMPLES
+.EX
+% make hello
+% make -j 'CFLAGS=-MMD -DDEBUG'
+% make -n | wc -l
+.EE
+.PP
+Torch, from its source
+.RB ( src.tar ,
+which its build on another machine makes):
+.PP
+.EX
+% tar xf /n/host/src.tar
+% cd torch
+% make -j
+.EE
+.SH SOURCE
+.B cmd/make
+.SH SEE ALSO
+.IR ar (1),
+.IR cproc (1),
+.IR ec (1),
+.IR ld (1),
+.IR rc (1)
+.SH DIAGNOSTICS
+The status is
+.B errors
+if something couldn't be made,
+.B error
+if a makefile is wrong, which is said with its line.
+.SH BUGS
+What GNU make has and this hasn't is an error, not passed over:
+.BR define ,
+.BR eval ,
+.BR override ,
+.BR unexport ,
+.B vpath
+and
+.BR VPATH ,
+.B ::
+rules, variables for a pattern of targets, an archive's members as targets, and
+.B SHELL
+other than rc.
+.PP
+Dates are in whole seconds: a file changed in the second its target was made in isn't seen to be newer.
+.PP
+GNU make removes a file made only on the way to another, and doesn't make it again while the other is up to date.
+This one keeps it, and makes it if it isn't there.
