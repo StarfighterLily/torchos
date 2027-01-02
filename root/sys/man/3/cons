@@ -70,4 +70,5 @@ blocks 0 dirty 0
 .EE
 .SH SEE ALSO
 .IR kernel (3),
-.IR proc (3)
+.IR proc (3),
+.IR uart (3)

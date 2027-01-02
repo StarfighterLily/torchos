@@ -121,7 +121,7 @@ wired none
 limit procs 1024
 limit fds 1024
 limit mem none
-devmask -IPSgklmsuv
+devmask -IPSgklmstuv
 nomount
 % sandbox -ro /nonesuch ls
 sandbox: /nonesuch: file does not exist

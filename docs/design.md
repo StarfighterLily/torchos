@@ -369,8 +369,8 @@ as on Flare. The proof of it is N14's last: a program written in Ember on Torch,
 owner's choice).
 
 **D20. rc's start-up file is `$home/lib/profile`, and every shell someone types at runs it.** The name is Plan 9's, but
-there a login runs it once and everything after inherits what it set. Torch has no login: Lantern starts each window's
-rc itself, and `carry` starts one on another machine, so each interactive rc runs the file, as bash runs `.bashrc`.
+there a login runs it once and everything after inherits what it set. Torch has no such login: Lantern starts each window's
+rc itself, `login` one on a serial line, and `carry` one on another machine, so each interactive rc runs the file, as bash runs `.bashrc`.
 Scripts, `rc -c` and `rc file` don't; they have what it set through `/env`, functions included. Considered: running
 it from `init` before `/lib/startup` (one run, as Plan 9, but then a change to it waits for a reboot, and a mistake in
 it is the machine's, not the shell's). An error or `^C` in it ends the file and not the shell, since the shell that

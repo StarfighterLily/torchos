@@ -46,6 +46,7 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import mkimage  # noqa: E402
+import qemu  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 END = "torch: halted"
@@ -150,8 +151,10 @@ class Machine:
     ones; with diskusb the disk is a USB one.
     """
 
-    def __init__(self, vbox, image, tag, fw="bios", cpus=1, mem=512, disk=None, keep=False, net=False, usb=None, diskusb=False, audio=None):
+    def __init__(self, vbox, image, tag, fw="bios", cpus=1, mem=512, disk=None, keep=False, net=False, usb=None, diskusb=False, audio=None, lines=1):
         self.vbox = vbox
+        self.lines = lines          # serial lines: 2 for COM2 too (self.line2)
+        self.line2 = None
         self.image = image
         self.name = f"torch-{tag}"
         self.tag = tag
@@ -199,6 +202,8 @@ class Machine:
         listener.listen(1)
         listener.settimeout(60)
         port = listener.getsockname()[1]
+        if self.lines > 1:
+            self.line2 = qemu.Line2(self)
         try:
             self.manage("convertfromraw", self.image, self.vdi, "--format", "VDI")
             if self.disk:
@@ -215,7 +220,8 @@ class Machine:
                         *(["--audio-enabled", "on", "--audio-controller", self.audio, "--audio-driver", "null", "--audio-out", "on"] if self.audio
                           else ["--audio-enabled", "off"]),
                         "--rtcuseutc", "on",
-                        "--uart1", "0x3F8", "4", "--uartmode1", "tcpclient", f"127.0.0.1:{port}")
+                        "--uart1", "0x3F8", "4", "--uartmode1", "tcpclient", f"127.0.0.1:{port}",
+                        *(["--uart2", "0x2F8", "3", "--uartmode2", "tcpclient", f"127.0.0.1:{self.line2.port}"] if self.line2 else []))
             self.manage("storagectl", self.name, "--name", "SATA", "--add", "sata", "--controller", "IntelAhci")
             self.manage("storageattach", self.name, "--storagectl", "SATA", "--port", "0", "--device", "0",
                         "--type", "hdd", "--medium", self.vdi)
@@ -229,6 +235,8 @@ class Machine:
             self.manage("startvm", self.name, "--type", "headless")
             self.started = True
             self.serial, _ = listener.accept()
+            if self.line2:
+                self.line2.accept()
             self.ran = True
         except (RuntimeError, socket.timeout) as e:
             with open(self.errlog, "w", encoding="utf-8") as f:
@@ -277,6 +285,8 @@ class Machine:
     def ended(self):
         with self.lock:
             return self.output.find(END.encode()) >= 0
+
+    over = ended
 
     def status(self):
         """What QEMU would have ended with: the kernel halted after a panic, or not."""
@@ -421,6 +431,8 @@ class Machine:
                 self.serial.close()
             except OSError:
                 pass
+        if self.line2:
+            self.line2.close()
         for f in (self.vdi, self.diskvdi):
             if f:
                 self.manage("closemedium", "disk", f, "--delete", check=False)

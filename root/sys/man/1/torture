@@ -72,6 +72,11 @@ between processes; a page written by one while another makes children or gives t
 spinning killed and noted; a hundred execs; heaps grown, forked and given back; files; processes wired to
 one CPU after another; and on one CPU, a process that only computes run among two that always wait.
 .TP
+.B lines
+a second serial line, where there is one: its bytes and its terminal
+.RI ( uart (3))
+not open at once, and a close counted however it was opened.
+.TP
 .B all
 every section, in that order.
 .PP

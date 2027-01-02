@@ -28,7 +28,7 @@ all freed: one hole, the arena: ok
 run out under limit mem, and get it all back: ok
 status 
 % ed -p 'ed% ' /lib/namespace
-519
+537
 ed% H
 ed% ,t$
 ed% ,t$
@@ -37,33 +37,33 @@ ed% ,t$
 ed% ,t$
 ed% 1,200t$
 ed% =
-744
+776
 ed% u
 ed% =
-544
+576
 ed% u
 ed% =
-744
+776
 ed% $-1,$n
-743	bind -c '#e' /env
-744	bind '#d' /fd
+775	# /lib/namespace: the namespace every process starts from (docs/files.md, "The default namespace").
+776	# init reads it with newns, from a clean namespace whose / is the root it chose.
 ed% 1,2t1
 ed% 1,2m2
 ed% 2,3m0
 ed% $-2,$m1
 ed% 1,7n
 1	# /lib/namespace: the namespace every process starts from (docs/files.md, "The default namespace").
-2	bind '#p' /proc
-3	bind -c '#e' /env
-4	bind '#d' /fd
+2	bind -a '#l' /net
+3	# /lib/namespace: the namespace every process starts from (docs/files.md, "The default namespace").
+4	# init reads it with newns, from a clean namespace whose / is the root it chose.
 5	# init reads it with newns, from a clean namespace whose / is the root it chose.
 6	# /lib/namespace: the namespace every process starts from (docs/files.md, "The default namespace").
 7	# init reads it with newns, from a clean namespace whose / is the root it chose.
 ed% w /dev/null
-22946
+23453
 ed% Q
 % rc -c 'echo limit mem 3000000 > /proc/$pid/ctl; ed -p ''ed% '' /lib/namespace'
-519
+537
 ed% H
 ed% ,t$
 ed% ,t$
@@ -76,8 +76,6 @@ ed% ,t$
 ed% ,t$
 ed% ,t$
 ed% ,t$
-?
-out of memory
 ed% ,t$
 ?
 out of memory

@@ -28,16 +28,23 @@ if(! ~ $nonet 1 && test -e /net/ether0){
 }
 if(test -e /adm/ash) ash serve
 cron &                                        # /lib/cron and /adm/cron, UTC; the day's snapshot at 03:00 (cron(8))
+if(test -e /adm/serial) sed -n '/^[a-z]/s/.*/login & \&/p' /adm/serial | rc     # shells on serial lines (login(8))
 cat /lib/motd
 ```
 
 4. **`init`** sets `$home` (before `/lib/startup`: `/home`, if the root has one), then runs `rc -i` on the console (or Lantern, if `/adm/lantern` says so, which runs rc in its first
-   window), and a `login` on each serial line that `/adm/serial` names. As on Flare, a shell that dies of a note
+   window). As on Flare, a shell that dies of a note
    (killed, a fault) is replaced; one that ends of itself (`exit`, Ctrl+D) shuts the system down cleanly (Hearth
    synced, disks flushed, the machine turned off). init can't be killed and ignores notes. As built,
    init just ends: the kernel's shutdown puts Hearth on the disk, flushes the disks, and turns the machine off if it can ([platforms.md](platforms.md), "ACPI").
 
-There's no login at the console (one owner, [design.md](design.md) principle 1). If `/adm/keys/machine` is encrypted,
+`login eia1` is a shell on a serial line that isn't the console's: it waits for Enter there, without a word before it
+(the other end may be another machine's `login`), and runs `rc -i` with the line's terminal as `/dev/cons` ([files.md](files.md),
+"Serial lines") in a namespace, an environment and a note group of its own. When that ends, however it ends, it waits
+again: only the console's shell ends the machine. `/lib/startup` runs one for each line `/adm/serial` names
+(`eia1 b9600`), and there are none without that file, since whoever reaches the line has the machine.
+
+There's no password there, nor any login at the console (one owner, [design.md](design.md) principle 1). If `/adm/keys/machine` is encrypted,
 `tinderbox` asks for the passphrase on the console at startup; without it, the machine runs but can't make sealed
 links.
 
@@ -103,7 +110,7 @@ C; then what native Torch adds. Each has a manual page (`man 1 name`).
 | Screen | `lantern`, `play`, `screenshot` (writes the framebuffer as PNG, or a window of it), `img` (shows an image in a window), `clock` |
 | Devices | `usb/start` and the USB class drivers (`usb/kb`, `usb/mouse`, `usb/disk`, `usb/ether`, `usb/hub`), `usb/probe` (what's plugged in), `pci`, `cpuinfo`, `power` |
 | Programming | `cproc` (C: its passes `cpp`, `cproc-qbe`, `qbe`, D18), `as`, `ld`, `ar`, `nm`, `make` (D21), `lua`; `lisp` (from Flare), `man`, and later `ec` (Ember) (N14) |
-| System | `init`, `login` (not yet: it waits for a serial line that isn't the console's), `rc`, `inst`, `sysinfo` (the machine in a few lines: an rc script) |
+| System | `init`, `login` (a shell on another serial line), `rc`, `inst`, `sysinfo` (the machine in a few lines: an rc script) |
 | Tests | `torture` (every limit, every table, a system-call fuzzer: Flare's, extended), `tcptest`, `nettest`, `wintest` (what a program in a window can do, and how fast), `fstest`, `replay` (the ctl replay test), and the per-call checkers (`calls`, `fcalls`, `mcalls`, `heap`, `notes`) as on Flare; `keys` (raw keys, as hex) |
 
 ### Writing a program

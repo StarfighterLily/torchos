@@ -16,7 +16,7 @@ differs: /bin/ls
 % cd root/bin
 % for(p in `{ls /n/host/cc/host/bin}) { f=$p; test -f $f || f=disk/$p; test -f $f || f=usb/$p; same $f /n/host/cc/host/bin/$p }
 % echo `{ls /n/host/cc/host/bin | wc -l} programs
-128 programs
+129 programs
 % cd /tmp/torch; make; echo $status
 make: nothing to do for all
 

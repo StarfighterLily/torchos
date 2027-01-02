@@ -22,7 +22,7 @@ What was done, what was found, and what moved, milestone by milestone, newest la
 | N12 The phone | **Deferred** until a phone that unlocks and enters AArch64: none of the three on hand does ([hw/phones.md](hw/phones.md)). Rehearsed in QEMU meanwhile (roadmap.md, N12) |
 | N13 Pairing, Ash, audio, TLS | **Built**: Monocypher and `libsec` (Noise XX and KK, checked against cacophony's vectors); `tinderbox` (its key sealed under a passphrase, Argon2id), `pair`, `seal`, sealed `import`/`export`, `carry` (status, interrupts); two VMs paired, and the laptop with a VM for real ([hw/laptop.md](hw/laptop.md), run 5); Ash (the arena, the index, `snap`, `serve`, `yesterday`, `prune`, remote snapshots; a month of daily snapshots, `ash_month`), between real machines (run 7); `cron`; `#A` (HDA, AC'97, virtio-sound; the laptop's HDA for real, run 6), `play`; TLS by BearSSL, `hget https://`; `ape`, `libm`, `awk`, Lua. **Owed**: Ash on the laptop's own disk with the nightly snapshot from `/adm/cron` (the owner's to try); finding peers by broadcast; `carry`'s window |
 | N14 Building Torch on Torch | **Done**: the C compiler's passes on Torch (D18): Plan 9's `cpp`, `cproc-qbe` and `qbe`, run by `cproc`; `as`, `ld`, `ar` and `nm`, their output LLVM's byte for byte; the userland and the kernel rebuilt on Torch, the same as the host's cproc build (`cc_rebuild`, `cc_kernel`); `ec`, Ember's compiler (D19), and Life written in it in Lantern (`ec_life`); `make`, and Torch built on Torch by it (D21, `make_torch`) |
-| After N14 | The text tools: `grep sed sort uniq head tail tee tr cut seq xd fmt join`. The rest of rc: here documents, `<{}` and `>{}` (`#d` at `/fd`), functions in `/env`, `$home/lib/profile` (D20). `cal mtime slay time newns srv cpuinfo sysinfo`, and `/dev/cputype` and `/dev/cpus`. `disk/part`, `disk/sd`. `make` (D21). **Owed** still from the userland's list: `login`, `lisp` |
+| After N14 | The text tools: `grep sed sort uniq head tail tee tr cut seq xd fmt join`. The rest of rc: here documents, `<{}` and `>{}` (`#d` at `/fd`), functions in `/env`, `$home/lib/profile` (D20). `cal mtime slay time newns srv cpuinfo sysinfo`, and `/dev/cputype` and `/dev/cpus`. `disk/part`, `disk/sd`. `make` (D21). `login`, and `#t`. **Owed** still from the userland's list: `lisp`; `init` killing what a killed shell leaves reading the console |
 
 ## 2026-11-16: N0, and the first part of N1
 
@@ -4727,3 +4727,55 @@ It can't turn SMART on, or start a disk's test of itself.
 ### Next
 
 `login` for a serial line that isn't the console, `lisp`. `make` can't make an image: that's Python's still.
+
+## 2027-01-01: login: a second terminal
+
+### Done
+
+- **A `Tty` for each terminal** (`tty.c`): the line being edited, the history, the settings and the note group `^C` goes to were the
+  machine's; they're a terminal's now. The console is one, and behaves as it did.
+- **`#t`** (`devuart.c`; uart(3)): each serial line's bytes (`eia1`), settings, counts, and the line as a terminal (`eia1cons`). The 16550's
+  driver has COM2 as well as COM1, and the PL011's every one the device tree has; what's sent goes from a ring by interrupt, but for the console's.
+- **`login`** (login(8)): `rc` on a serial line that isn't the console's, once Enter is pressed there. `/lib/startup` runs one for each line
+  `/adm/serial` names. The owner chose the editing in the kernel over a file server of `login`'s ([files.md](files.md), "Serial lines").
+- **`sandbox`** takes `#t` away too, but leaves the terminal it was started at: without that, `/dev/cons` would have been the machine's console.
+- **Tests**: `login_two`, `login_boot`, `uart_raw`, `guide_serial`; `torture lines`; a case's `serial: 2`, in VirtualBox too; `qemu.py --serial2 PORT`.
+
+### Found
+
+- The review's finds, each mended:
+  - **A second `login` for a line, though refused, took its `^C`**: it had opened the terminal before it found the line taken, and the last
+    to open it to read is who `^C` is for. `login_two` has it now.
+  - **A shell killed while a program of its read the terminal left that program reading**, and it had every other line typed at the next shell.
+    `login` has a leader in the shell's note group, which kills what's left of it (`login_two`). `init` has the same fault at the console: owed.
+  - A file of `#t`'s opened `ORCLOSE` was never counted closed, since its last close is a remove: the line was `file in use` until a reboot (`torture lines`).
+  - A note that came while an echo waited for room was taken for a line that had stopped, and the rest of the echo lost.
+  - Two changes of a line's settings at once could undo each other. A byte that came as the 16550's divisor was set could be read as the divisor. The PL011's
+    divisor was written with the UART on. None of the three, nor the one before, has a case: they're a few instructions wide.
+- **The mend for the divisor lost input**, which the full suites found and single cases didn't: the 16550's `receive` took the next byte, then
+  looked whether it had had its 64 turns, so a burst's 65th byte was read and dropped (`sleep` came as `seep`; it was behind nearly all of the 86 failures in 368).
+  The PC has to be busy for QEMU to keep the FIFO filled that long. `uart_raw` couldn't see it, since the harness sent the second line 8 bytes at a
+  time as VirtualBox needs; to QEMU it's sent all at once now, and with the PC busy the case failed 4 times in 7 before the mend, and not in 8 after.
+- `/dev/eia0consctl` refused to be read, which `replay` found: every ctl file there is reads back as what makes it. It's the console's settings now.
+- A line that stops was tried by building the driver to send nothing for a while: a write fails in some seconds, the machine goes on, and it ends.
+- `login` says nothing before Enter: two machines' `login`s on one cable would each take the other's prompt for a line typed.
+- QEMU's AArch64 machine has a second PL011 when it's given a second `-serial`, and EDK2 sends its debugging output there.
+- A name `#c/cons` is the terminal bound over `/dev/cons` too: a bind is of the file, whatever name it's reached by.
+- rc prompts twice after a `^C` that ended a command: a case that types the next line by its prompt is a prompt early from then on.
+- `seq` says nothing when what it writes can't be: libbio forgets a write that failed once its buffer is empty, so `Bterm` is content. Not mended here.
+
+### Results
+
+- Before: nothing was run again; the entry above has the last run, 360 passed.
+- `test-all` 368 passed, 0 failed, 14 skipped. `test-smp` 184 passed, 0 failed, 7 skipped.
+- `test ARCH=arm64` 164 passed, 8 failed, 19 skipped: all eight the new names and the `#t` line; each diff read and recorded, and the eight pass.
+- `test-vbox` 246 passed, 0 failed, 136 skipped. `hosttest` 86 passed, 0 failed. `guide` 83 blocks, 0 problems.
+- Recorded after each diff was read, for the same names and the counts they move: `more_tools`, `os_boot`, `os_heap`, `os_mount`, `os_ns`, `os_rc`,
+  `os_replay`, `os_sandbox`, `os_srv`, `root_hearth`, `root_rom`, `guide_ns`, `cc_rebuild`, `make_torch`, and four of USB's. `os_heap` types at
+  `/lib/namespace`'s text, so a line more there moves all its numbers, and which doubling of it is the first that memory has no room for.
+- `kernel/port/` 29,140 lines of 30,000: 860 left.
+
+### Next
+
+`lisp`, and `init` killing what a killed shell leaves reading the console, as `login` does. A USB serial adapter isn't a line of `#t`'s: it needs a file
+server of its own. `kernel/port/` is at 97% of its budget: what comes next there has to take something out, or the budget be argued for.

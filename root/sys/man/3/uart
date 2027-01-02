@@ -1,0 +1,93 @@
+.TH UART 3
+.SH NAME
+uart \- the serial lines
+.SH SYNOPSIS
+.nf
+.B bind -a #t /dev
+.fi
+.SH DESCRIPTION
+Each serial line the machine has is five files, here line 1's. On a PC
+.B eia0
+is COM1 and
+.B eia1
+COM2; on AArch64
+.B eia0
+is the console's, and the others follow in the device tree's order.
+.TP
+.B eia1
+The line's bytes. A read waits for some and gives what has come, up to what it asked for; what's written is sent as it
+is. Up to 4,096 bytes wait to be read, and what comes after that is dropped. What comes while nobody has the file open
+is forgotten.
+.TP
+.B eia1ctl
+The line's settings, a word a command:
+.BI b n
+the speed,
+.B l5
+to
+.B l8
+the bits in a byte,
+.BR pn ,
+.B pe
+or
+.B po
+no parity, even or odd, and
+.B s1
+or
+.B s2
+the stop bits. It reads as the commands that make them. A speed the hardware can't make within 3% is refused. What has
+been written is sent before the change.
+.TP
+.B eia1status
+counts since the machine started: bytes
+.B in
+and
+.BR out ,
+those
+.B dropped
+with nobody reading them,
+.B overrun
+(lost in the hardware),
+.B framing
+and
+.B parity
+errors, and
+.BR break s;
+then the modem
+.B signals
+that are on.
+.TP
+.B eia1cons
+The same line as a terminal: a read gives a line, edited as at the console, with a history of its own; what's written has
+a return put before each new line. ^C and Delete interrupt the note group of the last process to open it to read.
+.TP
+.B eia1consctl
+The terminal's settings, as
+.B consctl
+is the console's
+.RI ( cons (3)).
+.PP
+The bytes and the terminal can't be open at the same time. The line the console is on gives neither; its
+.B ctl
+and
+.B status
+work, and its
+.B consctl
+is the console's.
+.SH EXAMPLES
+.EX
+% echo b9600 >/dev/eia1ctl
+% echo AT >/dev/eia1                # to a device
+% echo hello >/dev/eia1cons         # to someone at a terminal
+.EE
+.SH SEE ALSO
+.IR cons (3),
+.IR login (8)
+.SH DIAGNOSTICS
+.BR "file in use" ,
+.BR "the line can't do b3000000" ,
+.BR "the line has stopped" :
+nothing could be sent for five seconds.
+.SH BUGS
+There's no flow control: neither the signals nor ^S and ^Q hold what's sent. COM3 and COM4 aren't looked for, nor are
+ports on a PCI card or a USB adapter.

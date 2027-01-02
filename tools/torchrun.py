@@ -62,6 +62,10 @@ A case is tests/cases/NAME: a header, a line of ---, then what to type.
                                 at a again; each waits for its own machine's prompts. Both must end with the case's
                                 status; the transcript is a's, a line "--- b", then b's; an expect: is matched against
                                 both logs, a's first, so a backreference can check that they agree
+    serial: 2                   a second serial line (COM2; AArch64's virt has a second PL011), which the kernel's console
+                                isn't on. \\to 2 in the script types what follows there, \\to 1 at the first again; each
+                                is waited at for its own prompts. The transcript is the first's, a line "--- line 2",
+                                then the second's
     audio: hda                  a sound card: QEMU's intel-hda with an hda-duplex codec, VirtualBox's HDA; ac97,
                                 QEMU's and VirtualBox's AC97 (a PC's); virtio, QEMU's virtio-sound-pci. QEMU's
                                 plays to nothing, or with sound: to a file (QEMU's wav backend: 44,100 Hz, 16-bit stereo)
@@ -104,6 +108,7 @@ A case is tests/cases/NAME: a header, a line of ---, then what to type.
     \\unplug kbd                 the one with that id unplugged; in VirtualBox only disk
     \\u waiting for ^C           wait until a program has printed this (after what was waited for before)
     \\to b                       what follows is typed at the twin: machine (\\to a: the first again)
+    \\to 2                       what follows is typed at the serial: 2 line (\\to 1: the first again)
     --- boot disk               the rest is typed at a second machine, started when the first has ended, from the case's
                                 disk alone (as inst leaves one); the transcript is both boots'. The disk's
                                 GPT partitions called hearth and esp are checked after each, by hearthck and fatck
@@ -216,6 +221,7 @@ class Case:
         self.audio = None
         self.sound = []         # (name in root.tar, times played)
         self.twin = None        # the second machine's card (twin:)
+        self.lines = 1          # serial lines (serial:)
         self.peer = []
         self.share = []         # directories whose contents go in the 9P peer's share
         self.kernel = None      # the kernel the image boots, from the tree's top (kernel:); None is the build's
@@ -334,6 +340,10 @@ class Case:
                     if value not in CARDS:
                         sys.exit(f"{path}: twin: {' or '.join(CARDS)}")
                     self.twin = value
+                elif key == "serial":
+                    if value != "2":
+                        sys.exit(f"{path}: serial: 2, or leave it out")
+                    self.lines = 2
                 elif key == "peer":
                     self.peer = value.split()
                 elif key == "share":
@@ -354,6 +364,10 @@ class Case:
             sys.exit(f"{path}: twin: with disk:, net:, usb:, reboot: or --- boot disk isn't done")
         if any(re.fullmatch(r"\\to [ab]", line) for line in self.script) and not self.twin:
             sys.exit(f"{path}: \\to with no twin: machine")
+        if self.lines > 1 and (self.twin or self.then):
+            sys.exit(f"{path}: serial: with twin: or --- boot disk isn't done")
+        if any(re.fullmatch(r"\\to [12]", line) for line in self.script) and self.lines < 2:
+            sys.exit(f"{path}: \\to 2 with no serial: 2")
 
 
 def transcript(raw, last=False):
@@ -513,17 +527,22 @@ def shot(q, case, name, update, work, tag):
 
 def type_script(q, case, deadline, ports, update, work, tag, twin=None):
     """Type the case's lines, each after the prompt that follows the one before, at the machine \\to last chose:
-    a is q, b is twin. Each machine's place in what it has printed is its own."""
-    machines = {"a": q, "b": twin}
-    places = {"a": 0, "b": 0}
-    at = "a"
+    a is q, b is twin; or at the line: 1 is q's first, 2 its second. Each one's place in what it has printed is its own."""
+    machines = {"a": q, "b": twin, "1": q, "2": getattr(q, "line2", None)}
+    places = dict.fromkeys(machines, 0)
+    at = "a" if twin else "1"
     size = (1024, 768)
+    if case.lines > 1 and q.wait_for(BANNER, 0, deadline) >= 0:
+        time.sleep(0.2)
+        q.line2.begin()         # AArch64's EDK2 has its debugging output there
     for line in case.script:
         problem = None
         line = named(line, ports)
-        m = re.fullmatch(r"\\to ([ab])", line)
+        m = re.fullmatch(r"\\to ([ab12])", line)
         if m:
             at = m.group(1)
+            if at == "2" and case.reboot and places["2"] == 0:
+                q.line2.begin()     # the boot before, and the firmware's since
             continue
         q, seen = machines[at], places[at]
         m = re.fullmatch(r"\\w(\d+);", line)
@@ -567,7 +586,7 @@ def type_script(q, case, deadline, ports, update, work, tag, twin=None):
                 q.send(typed(line))
         places[at] = seen
         if problem:
-            return problem + (f" (at {at})" if twin else "")
+            return problem + (f" (at {at})" if twin or case.lines > 1 else "")
     return None
 
 
@@ -868,14 +887,14 @@ def machine(case, image, arch, fw, vm, work, tag, extra, disk):
             cpus += 1
         # VirtualBox here runs on Hyper-V: slower to start and steadily slower to run than QEMU
         return vbox.Machine(VBOX, image, tag, fw, cpus, mem, disk, keep=case.boot == "disk", net=case.net is not None, usb=case.usb, audio=case.audio,
-                            diskusb=case.diskusb), case.timeout * 2
+                            diskusb=case.diskusb, lines=case.lines), case.timeout * 2
     # QEMU's CPUs are host threads, which several cases at once must share
     cpus = case.cpus[0] if case.cpus else SMP
     linux = (os.path.join(ROOT, "build", arch, "root.tar"), case.cmdline) if case.boot == "linux" else None
     # another architecture is emulated more slowly here than the host's own: twice the time
     return qemu.Qemu(image, arch, fw, smp=cpus, mem="512M", extra=case.qemu + extra, workdir=work,
                      reboot=case.reboot, linux=linux, unreadable=case.unreadable if case.boot == "disk" else 0,
-                     losecx=case.losecx), \
+                     losecx=case.losecx, lines=case.lines), \
         case.timeout * (2 if cpus > 1 else 1) * (1 if arch == "x86_64" else 2)
 
 
@@ -1063,6 +1082,13 @@ def run1(case, fw, arch, update, vm, label, tag, ports):
             problem = f"b still running after {timeout:g} s"
         elif problem is None and twinstatus != case.exit:
             problem = f"b's QEMU ended with status {twinstatus}, not {case.exit}"
+    if case.lines > 1:
+        # nothing of the kernel's goes there, so all of it is compared
+        raw2 = q.line2.text()[q.line2.first:]
+        if got and not got.endswith("\n"):
+            got += "\n"
+        got += "--- line 2\n" + unnamed("\n".join(shown(line) for line in raw2.replace("\xff", "").replace("\r", "").split("\n")), ports)
+        raw += "\n--- line 2\n" + raw2
     checked = getattr(q, "lost", None) if case.hearthck else None     # VirtualBox kept a disk to itself
     if case.then and disk and problem is None and status == case.exit and checked is None:
         if case.hearthck and not getattr(q, "hung", None):

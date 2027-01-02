@@ -1,0 +1,68 @@
+.TH LOGIN 8
+.SH NAME
+login \- a shell on a serial line
+.SH SYNOPSIS
+.B login
+.I line
+[
+.IR setting ...
+]
+.SH DESCRIPTION
+.I Login
+waits for Enter on a serial line that isn't the console's, such as
+.BR eia1 ,
+then prints
+.B /lib/motd
+there and runs
+.IR rc (1)
+with the line as its
+.BR /dev/cons .
+When that shell ends, by
+.BR exit ,
+^D or a note, it waits for Enter again. It says nothing until Enter is pressed, and passes over ^C.
+.PP
+Each
+.I setting
+is written to the line's
+.B ctl
+file first
+.RI ( uart (3)):
+.BR b9600 .
+.PP
+The shell has a namespace, an environment and a note group of its own, as
+.I login
+had them when it was started: what's mounted or set at the console afterwards isn't seen there, nor the other way. The
+files are the same ones. Ending it doesn't stop the machine, as ending the console's does.
+.PP
+There's no name or password: the machine has one owner, and whoever can reach the line is taken to be them.
+.PP
+At boot
+.B /lib/startup
+runs a
+.I login
+for each line of
+.BR /adm/serial ,
+a serial line's name and then its settings. Without that file there are none.
+.SH EXAMPLES
+.EX
+% echo eia1 b9600 >/adm/serial      # a shell there from the next boot on
+% login eia1 b9600 &                # and now
+.EE
+.SH FILES
+.B /adm/serial
+.br
+.B /srv/login.eia1
+there while a
+.I login
+has the line
+.SH SEE ALSO
+.IR rc (1),
+.IR cons (3),
+.IR uart (3),
+.IR init (8)
+.SH DIAGNOSTICS
+.B file in use
+for the console's own line, or one a program has open as bytes;
+.BR "eia1 has a login already" .
+.SH BUGS
+A line that's unplugged leaves its shell running for whoever plugs it in next.

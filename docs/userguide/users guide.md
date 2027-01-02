@@ -344,7 +344,50 @@ moves the cursor around the screen, so there are no full-screen programs at the 
 screen use windows (section 12).
 
 **The serial line** (QEMU's terminal, when you start it with `mingw32-make run`) shows everything the console does,
-and what you type there goes to the same shell. A second, separate shell on a serial line is designed but not built.
+and what you type there goes to the same shell.
+
+### A second terminal
+
+A machine with another serial port can have a second shell on it: someone at a terminal there, or another computer
+running a terminal program through a cable, uses the machine at the same time as you. `login` gives them one:
+
+<!-- transcript: guide_serial -->
+```
+% ls /dev | grep eia1
+eia1
+eia1cons
+eia1consctl
+eia1ctl
+eia1status
+% cat /dev/eia1ctl
+b115200
+l8
+pn
+s1
+% login eia1 b9600 &
+```
+
+`eia0` is the console's line, and `eia1` the other (COM2, on a PC). `b9600` is the speed, which both ends have to agree on;
+`l8`, `pn` and `s1` are 8 bits, no parity and one stop bit, which is what nearly everything uses. At the other end, press Enter:
+
+<!-- transcript: guide_serial -->
+```
+Torch on eia1
+Torch: light it and see.
+% echo the second shell >/tmp/note
+% exit
+```
+
+It's the same machine with the same files, but the rest is that shell's own: its history, its variables, what's bound
+where, and Ctrl+C. `exit` there ends that shell alone, and Enter starts another. Nobody is asked for a name or a
+password, so put a login only on a port you'd let anyone at.
+
+To have it every time Torch starts, name the line in `/adm/serial`, on an installed system:
+`echo eia1 b9600 >/adm/serial`. To talk to a device rather than a person, leave `login` out and use the line's bytes,
+`/dev/eia1` (uart(3)).
+
+In QEMU, `python tools/qemu.py --serial2 2323` gives the machine a second port, which a terminal program reaches at
+127.0.0.1, port 2323, as a raw TCP connection (PuTTY's *Raw*, or `nc 127.0.0.1 2323`).
 
 > **From Linux.** The console is a plain stream, not a VT100: no `clear`, no `less`, no `top`. Editing and history
 > are the terminal's, not readline's, so they work the same in `ed`, `awk`, `lua -` and anything else that reads lines.
@@ -1219,6 +1262,7 @@ bind -a '#A' /dev
 bind -a '#P' /dev
 bind -a '#S' /dev
 bind -a '#u' /dev
+bind -a '#t' /dev
 bind '#p' /proc
 bind -c '#e' /env
 bind '#d' /fd
@@ -1237,6 +1281,7 @@ mount -c '#s/tmp' /tmp
 | `#P` | `/dev` | The platform: PCI, power, CPUs, the boot files |
 | `#S` | `/dev` | The disks: `sdC0/` and the like, a file per partition |
 | `#u` | `/dev` | USB |
+| `#t` | `/dev` | The serial lines (section 3, "A second terminal") |
 | `#p` | `/proc` | The processes |
 | `#e` | `/env` | The environment's variables |
 | `#s` | `/srv` | Posted connections (section 10) |
@@ -2402,7 +2447,7 @@ shape (files, processes, a shell, pipes, small programs that do one thing); what
 
 | On Linux | On Torch |
 |-|-|
-| Users, groups, `root`, `sudo`, `login` | One owner, no logins, nothing to escalate to. Programs are confined by namespace: `sandbox` |
+| Users, groups, `root`, `sudo` | One owner, no names or passwords, nothing to escalate to. `login` is only a shell on a serial line. Programs are confined by namespace: `sandbox` |
 | `/etc` | `/lib` (the system's, from the boot image) and `/adm` (your settings) |
 | systemd, `/etc/init.d` | `/lib/startup`, one rc script |
 | `crontab -e` | Edit `/adm/cron` |
@@ -2455,7 +2500,7 @@ shape (files, processes, a shell, pipes, small programs that do one thing); what
 ### What it doesn't have yet
 
 Making an image of Torch on Torch (its programs and kernel it can make: section 16); time zones (everything is UTC); keyboard layouts other than
-the US one; a shell on a second serial line; machines finding each other on the network; IPv6; TLS 1.3; NVMe disks;
+the US one; USB serial adapters; machines finding each other on the network; IPv6; TLS 1.3; NVMe disks;
 Wi-Fi. [roadmap.md](../roadmap.md) and [the log](../log.md) say what's next.
 
 ## 18. Quick reference
@@ -2477,6 +2522,7 @@ ramfs [-s name]        memory files       mount srv dir     attach a server    s
 tar c|t|x[vz][f a]     archives           gzip, gunzip      compress           inst      install
 disk/part disk         partitions         disk/sd [disk]    is it failing?
 ash snap, ash serve    snapshots          yesterday [-dc]   yesterday's file   lantern   windows
+login eia1 [b9600]     a shell on a serial line
 hget url               fetch a page       dial, listen      connect, serve     ping      is it there?
 pair, import, carry    your other machines                  power off|reboot   stop or restart
 

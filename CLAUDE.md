@@ -35,6 +35,7 @@ python tools/usbsoak.py --seed 2 [--hc both|ohci]    USB devices plugged in and 
 python tools/qemu.py --accel whpx        with the host's acceleration (Hyper-V here): for measuring speed; the tests are emulated
 python tools/qemu.py --arch arm64 --headless --cmdline "root=rom test=exit"     QEMU's virt, EDK2, Limine
 python tools/qemu.py --arch arm64 --linux --headless --type exit    the Image by QEMU's -kernel (root.tar the initrd), no firmware
+python tools/qemu.py --serial2 2323      a window, and a second serial line (eia1) for a terminal program to call at 127.0.0.1:2323
 python tools/qemu.py --devhost           with build/share of the host's at /n/host (qemu.py has a network card; tests only if the case says net:)
 python tools/netpeer.py                 the host's end of the network tests, by hand: Torch reaches it at 10.0.2.2!PORT
 python tools/mktlscerts.py              the TLS services' certificates in tests/tls/ made again (they're kept; its root is http's /ca.pem)
@@ -77,6 +78,8 @@ paired machine's arena: `seal` runs `ash store`), and `yesterday`; cases step th
 own kills it first (`cron_run`). `export -n` and newns(1) read their namespace file before the namespace is new (`root_newns`). rc gives children its functions as text in `/env/fn#NAME`, printed from the tree by `cmd/rc/text.c`: a change to rc's grammar changes that and `tests/host/rctest.c` (hosttest's `rc`) too. `<{cmd}` is `/fd/N`, `#d` (`devdup.c`); `$home/lib/profile` is every interactive rc's start-up file (D20). The text tools (`grep sed sort uniq head tail tee tr cut seq xd fmt join`, `cmd/NAME.c`; `grep` and `sed` on libregexp) and `cal` are checked on the host against Python's models (`tools/textcheck.py`, hosttest's `prog`) and on Torch by `text_tools` (`cal`, `mtime`, `slay`, `time`, `newns`, `cpuinfo` and `sysinfo`, an rc script, by `more_tools`).
 `play /lib/sound/bell.wav` plays through `#A` (`kernel/drivers/hda.c`, `virtio-sound.c`, `ac97.c` (x86 only); a case says `audio: hda`,
 `ac97` or `virtio`, and `sound:` to have QEMU record it and compare it sample for sample).
+`login eia1 &` is a shell on a second serial line (login(8), `/adm/serial` at boot): `#t` (`devuart.c`) has each line's bytes (`eia1`) and its
+terminal (`eia1cons`, a `Tty` of `tty.c`'s); a case's `serial: 2` and `\to 2` type there.
 `lantern &` at rc starts the window system (`cmd/lantern/`): the shell on the serial line goes on, and drives it through `/n/lantern`
 (`echo new ls >/n/lantern/new`, `cat /n/lantern/1/text`, `echo m 100 50 4 >/n/lantern/mouse`). `wintest` checks and times it.
 

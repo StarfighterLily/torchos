@@ -51,8 +51,8 @@ Before Lantern, and whenever it isn't running, `/dev/cons` is a text console dra
 
 ### The line discipline, with editing
 
-The line discipline (Torch on Flare's `tty.em`, grown) is shared by the console, the serial lines and, in user mode,
-Lantern's windows:
+The line discipline (Torch on Flare's `tty.em`, grown) is the same for the console, each serial line (`/dev/eia1cons`,
+[files.md](files.md)) and, in user mode, Lantern's windows:
 
 | Key | |
 |-|-|

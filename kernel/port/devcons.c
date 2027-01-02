@@ -65,19 +65,9 @@ static Dirtab consdir[] = {
 };
 
 static char sysname[64] = "torch";
-static int consnoteid;		/* ^C goes to this note group: of the last process to open cons to read */
-static QLock consrl;		/* one reader of cons at a time: the line discipline has one line */
 static QLock kbdrl;
 static int kbdopened;
 static Lock kbdlock;
-
-/* at interrupt level, from the line discipline */
-void
-consinterrupt(void)
-{
-	if(consnoteid != 0)
-		postnotepg(consnoteid, "interrupt");
-}
 
 static Chan*
 consattach(char *spec)
@@ -101,8 +91,8 @@ static Chan*
 consopen(Chan *c, int omode)
 {
 	c = devopen(c, omode, consdir, nelem(consdir), devgen);
-	if(c->qid.path == Qcons && c->mode != OWRITE && up->noteid != 0)
-		consnoteid = up->noteid;
+	if(c->qid.path == Qcons && c->mode != OWRITE)
+		ttyopen(constty);
 	if(c->qid.path == Qkbd){
 		ilock(&kbdlock);
 		if(kbdopened){
@@ -220,23 +210,10 @@ consread(Chan *c, void *buf, long n, vlong off)
 	case Qdir:
 		return devdirread(c, buf, n, consdir, nelem(consdir), devgen);
 	case Qcons:
-		qlock(&consrl);
-		if(waserror()){
-			up->psstate = nil;
-			qunlock(&consrl);
-			nexterror();
-		}
-		up->psstate = "Read";
-		r = ttyread(buf, n);
-		up->psstate = nil;
-		poperror();
-		qunlock(&consrl);
-		if(r < 0)
-			error(Eintr);
-		return r;
+		return ttyread(constty, buf, n);
 	case Qconsctl:
-		ttyctlread(tmp, sizeof tmp);
-		return ctlread(c, buf, n, off, tmp, "rawon\nrawoff\necho on|off\nhistory on|off\n");
+		ttyctlread(constty, tmp, sizeof tmp);
+		return ctlread(c, buf, n, off, tmp, ttyhelp);
 	case Qkbd:
 		qlock(&kbdrl);
 		if(waserror()){
@@ -314,15 +291,6 @@ ctlstring(char *tmp, void *buf, long n)
 	return tmp;
 }
 
-/* a command written to consctl (docs/files.md, "The ctl grammar") */
-static void
-consctl(void *arg, int nf, char **f, char *line)
-{
-	USED(arg);
-	if(ttyctl(nf, f) < 0)
-		errorf("unknown control message: %s", line);
-}
-
 static long
 conswrite1(Chan *c, void *buf, long n, vlong off)
 {
@@ -341,7 +309,7 @@ conswrite1(Chan *c, void *buf, long n, vlong off)
 		}
 		return n;
 	case Qconsctl:
-		ctlwrite(c, buf, n, consctl, nil);
+		ctlwrite(c, buf, n, ttyctl, constty);
 		return n;
 	case Qkbdin:
 		kbdin(c->aux, ctlstring(tmp, buf, n));

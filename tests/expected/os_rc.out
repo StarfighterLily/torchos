@@ -17,7 +17,7 @@ usbdb.root
 usbether
 done
 % ls /bin | wc -l
-    127
+    128
 % wc < /lib/motd
       1       5      25
 % echo -n no newline; echo
@@ -37,8 +37,8 @@ Torch: light it and see.
 errors
 % wc -l /lib/motd /lib/startup
       1 /lib/motd
-     25 /lib/startup
-     26 total
+     27 /lib/startup
+     28 total
 % wc -c /nothing
 wc: /nothing: file does not exist
 % echo $status

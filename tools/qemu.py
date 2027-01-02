@@ -107,6 +107,104 @@ def losecx_rom():
     return bytes(rom)
 
 
+class Line2:
+    """A machine's second serial line (COM2; on AArch64 virt's other PL011): its own socket, and its own place to
+    be waited at. The machine it's of (Qemu, or vbox.Machine) starts it, and says whether it's still running."""
+
+    def __init__(self, machine, log=None):
+        self.machine = machine
+        self.log = log              # what the line sent, in a file QEMU writes: see Qemu._rest
+        self.output = bytearray()
+        self.lock = threading.Lock()
+        self.listener = socket.socket()
+        self.listener.bind(("127.0.0.1", 0))
+        self.listener.listen(1)
+        self.listener.settimeout(30)
+        self.port = self.listener.getsockname()[1]
+        self.sock = None
+        self.nudged = None
+        self.first = 0              # where in text() Torch's own begins
+
+    def accept(self):
+        try:
+            self.sock, _ = self.listener.accept()
+        finally:
+            self.listener.close()
+        self.sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        self.reader = threading.Thread(target=self._reader, daemon=True)
+        self.reader.start()
+
+    def _reader(self):
+        while True:
+            try:
+                data = self.sock.recv(4096)
+            except OSError:
+                return
+            if not data:
+                return
+            with self.lock:
+                self.output += data
+
+    def send(self, data):
+        # QEMU's line waits for the guest, so all at once: a burst is what finds a driver's mistakes.
+        # VirtualBox's doesn't: a few bytes at a time, as vbox.Machine.send has it
+        step = len(data) if self.log is not None else 8
+        for i in range(0, len(data), step):
+            self.sock.sendall(data[i:i + step])
+            if step == 8:
+                time.sleep(0.01)
+        self.nudged = time.time()
+
+    def begin(self):
+        """What has come so far is the firmware's: text() after it is Torch's."""
+        self.first = len(self.text())
+
+    def text(self):
+        with self.lock:
+            return self.output.decode("utf-8", errors="replace")
+
+    def rest(self):
+        """The machine has ended: whatever of the line the reader never got."""
+        if self.log is None or self.sock is None:
+            return
+        self.reader.join(10)
+        try:
+            with open(self.log, "rb") as f:
+                sent = f.read()
+        except OSError:
+            return
+        if os.name == "nt":
+            sent = sent.replace(b"\r\n", b"\n")
+        with self.lock:
+            if sent.startswith(self.output):
+                self.output += sent[len(self.output):]
+
+    def wait_for(self, needle, start, deadline):
+        """As Qemu.wait_for, for this line."""
+        needle = needle.encode() if isinstance(needle, str) else needle
+        while True:
+            over = self.machine.over() or time.time() > deadline
+            if over:
+                self.rest()
+            with self.lock:
+                at = self.output.find(needle, start)
+            if at >= 0:
+                return at + len(needle)
+            if over:
+                return -1
+            if self.log is None and self.nudged is not None and time.time() - self.nudged > 1:
+                self.send(bytes([0xff]))        # vbox.Machine.nudge: VirtualBox may be keeping the last bytes sent
+            time.sleep(0.01)
+
+    def close(self):
+        for s in (self.listener, self.sock):
+            if s:
+                try:
+                    s.close()
+                except OSError:
+                    pass
+
+
 class Qemu:
     """One headless QEMU with its serial line and monitor on sockets.
 
@@ -117,8 +215,10 @@ class Qemu:
 
     def __init__(self, image, arch="x86_64", fw="bios", smp=1, mem="512M", extra=(), workdir=None,
                  log_int=False, debug=False, reboot=False, accel="tcg,tb-size=128", linux=None, unreadable=0,
-                 losecx=False):
+                 losecx=False, lines=1):
         self.image = image
+        self.lines = lines              # serial lines: 2 for the second's too (self.line2)
+        self.line2 = None
         self.unreadable = unreadable    # sectors at the image's end that every read of fails (drive())
         self.losecx = losecx            # a BIOS whose INT 13h AH=48h loses CX (losecx_rom())
         self.linux = linux          # arm64: (initrd, command line) to boot image, an Image, as Linux, with no firmware
@@ -234,12 +334,19 @@ class Qemu:
                         f"logfile={self.seriallog.replace(',', ',,')}",
             "-serial", "chardev:com1",
             "-qmp", f"tcp:127.0.0.1:{ports[1]}"]
+        if self.lines > 1:
+            self.line2 = Line2(self, os.path.join(self.workdir, f"{tag}-serial2.txt"))
+            args += ["-chardev", f"socket,id=com2,host=127.0.0.1,port={self.line2.port},nodelay=on,"
+                                 f"logfile={self.line2.log.replace(',', ',,')}",
+                     "-serial", "chardev:com2"]
         self.errlog = os.path.join(self.workdir, f"{tag}-qemu.err")
         with open(self.errlog, "wb") as err:
             self.proc = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=err, stderr=err)
         try:
             self.serial, _ = listeners[0].accept()
             self.qmp, _ = listeners[1].accept()
+            if self.line2:
+                self.line2.accept()
         except socket.timeout:
             self.kill()
             with open(self.errlog, errors="replace") as f:
@@ -373,6 +480,9 @@ class Qemu:
     def running(self):
         return self.proc.poll() is None
 
+    def over(self):
+        return not self.running()
+
     def wait(self, timeout):
         """Wait for QEMU to end; its exit status, or None if it's still running."""
         try:
@@ -380,6 +490,8 @@ class Qemu:
         except subprocess.TimeoutExpired:
             return None
         self._rest()
+        if self.line2:
+            self.line2.rest()
         return status
 
     def wait_for(self, needle, start, deadline):
@@ -416,6 +528,8 @@ class Qemu:
         if self.proc and self.proc.poll() is None:
             self.proc.kill()
             self.proc.wait()
+        if self.line2:
+            self.line2.close()
         for s in (self.serial, self.qmp):
             if s:
                 try:
@@ -445,6 +559,8 @@ def main():
     ap.add_argument("--debug", action="store_true", help="stop at reset and wait for a debugger on port 1234")
     ap.add_argument("--nic", choices=["virtio-net-pci", "e1000", "none"], default="virtio-net-pci", help="the network card")
     ap.add_argument("--devhost", action="store_true", help="serve build/share to it (u9srv.py), for /n/host")
+    ap.add_argument("--serial2", type=int, metavar="PORT",
+                    help="a second serial line (eia1, for login), for a terminal program to call at 127.0.0.1:PORT")
     ap.add_argument("--accel", default="tcg,tb-size=128", help="whpx on Windows (Hyper-V), kvm on Linux: for measuring; the tests are emulated")
     ap.add_argument("--log-int", action="store_true", help="log interrupts and resets to build/qemu.log")
     ap.add_argument("--linux", action="store_true", help="arm64: boot build/arm64/Image as Linux would be, with root.tar as its ramdisk and no firmware")
@@ -475,9 +591,12 @@ def main():
     if not os.path.exists(image):
         sys.exit(f"qemu.py: no {image}: build first")
 
+    second = ["-serial", f"tcp:127.0.0.1:{a.serial2},server,nowait"] if a.serial2 else []
+    if second and a.headless:
+        sys.exit("qemu.py: --serial2 is for a window; a test case has serial: 2")
     q = Qemu(image, a.arch, a.fw, a.smp, a.mem, extra, log_int=a.log_int, debug=a.debug, accel=a.accel, linux=linux)
     if not a.headless:
-        args = q.machine_args("run") + ["-serial", "stdio"]
+        args = q.machine_args("run") + ["-serial", "stdio"] + second
         sys.exit(subprocess.call(args))
 
     q.start()

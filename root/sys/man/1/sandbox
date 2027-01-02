@@ -34,6 +34,7 @@ The devices
 .BR #u ,
 .BR #P ,
 .BR #k ,
+.BR #t ,
 .BR #s
 and
 .B #g
@@ -46,6 +47,10 @@ keeps them away. What's at
 and
 .B /srv
 is unmounted.
+A serial line's terminal the sandbox is started at
+.RI ( login (8))
+stays its
+.BR /dev/cons .
 .B -nonet
 does the same for
 .BR #I ,

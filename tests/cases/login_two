@@ -1,0 +1,86 @@
+# login_two: a shell of its own on a second serial line (login(8), #t). login waits for Enter there, and its rc has
+# the line as /dev/cons with the line discipline's editing. The two terminals share the machine and nothing else: ^C
+# at one interrupts what runs there and not at the other, and each has its own history, environment, namespace and
+# settings. exit, or the shell killed as a program it
+# ran reads the terminal, and one Enter gives another; ^C at login itself does nothing. The console's own
+# line, one that isn't there and one with a login already are refused; a sandbox has no #t but keeps its terminal.
+cmdline: root=rom nonet
+serial: 2
+timeout: 120
+---
+ls /dev | grep eia
+login
+login eia0
+login eia7
+login eia1 b9601x
+login eia1 b115200 l8 &
+fn waiting{ while(! ps | grep 'Read +login' >/dev/null) sleep 0.1 }
+waiting
+login eia1
+cat /dev/eia1
+\p
+\to 2
+\e
+echo helxo\x1b[D\x08l\x1b[C on `{cat /dev/sysname}
+x=two; mkdir /tmp/n; bind /lib /tmp/n; ls /tmp/n/motd
+echo history off >/dev/consctl; cat /dev/consctl
+echo history on >/dev/consctl
+echo this is two
+\x1b[A
+\p
+\to 1
+echo x is $#x; ls /tmp/n; cat /dev/consctl
+login eia1
+echo this is one
+\x1b[A
+\p
+\to 2
+sleep 1000
+\w1000;
+\to 1
+sleep 6 && echo not interrupted at one
+\to 2
+^C
+\p
+echo interrupted at `{echo two}
+\u interrupted at two
+\p
+\to 1
+echo hello from one >/dev/eia1cons
+\p
+\to 2
+\u hello from one
+\esleep 6 && echo not interrupted at two
+\w1000;
+\to 1
+sleep 1000
+\w1000;
+^C
+\p
+echo interrupted at `{echo one}
+\u interrupted at one
+\to 2
+sandbox rc -c 'echo to my terminal >/dev/cons; ls ''#t'''
+echo $pid >/tmp/pid
+exit
+\e
+\u Torch on eia1
+echo another, x is $#x; ls /tmp/n
+~ $pid `{cat /tmp/pid} || echo it is not the same shell
+echo $pid >/tmp/pid
+cat
+\to 1
+while(! ps | grep 'Read +cat' >/dev/null) sleep 0.1
+echo kill >/proc/`{cat /tmp/pid}/ctl
+waiting
+\p
+\to 2
+^C
+\e
+\u Torch on eia1
+echo a third
+ps | grep -c cat
+exit
+\to 1
+waiting
+exit

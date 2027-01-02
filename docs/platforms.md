@@ -193,7 +193,7 @@ The order is the order of need: first what QEMU and VirtualBox present, then wha
 
 | Driver | QEMU | VirtualBox | Old laptop | Phone | Milestone | Size (estimate) |
 |-|-|-|-|-|-|-|
-| 16550 UART | ✓ | ✓ | rarely | | N0 | 200 |
+| 16550 UART (COM1, COM2) | ✓ | ✓ | rarely | | N0 | 300 |
 | Framebuffer (GOP/VESA via the loader) | ✓ | ✓ | ✓ | splash | N0 | 300 |
 | i8042 PS/2 keyboard and mouse | ✓ | ✓ | ✓ (and touchpad as a mouse) | | N2 | 600 |
 | virtio core (PCI and MMIO transports) | ✓ | | | | N5 | 500 |

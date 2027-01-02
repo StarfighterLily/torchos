@@ -48,7 +48,7 @@ static Kmesg *kmesg = &early;
 static char *last;
 static usize nlast;
 
-static int col;			/* where on its line the next character goes: the line discipline asks */
+int conscol;			/* where on its line the next character goes, counting from 0: the line discipline asks */
 void (*consscrollfn)(int);
 void (*consflushfn)(int);
 
@@ -98,8 +98,9 @@ consadd(void (*puts)(char*, int))
 		consout[ncons++] = puts;
 }
 
-static void
-output(char *s, int n)
+/* the column after s, n bytes of it, has been written from column col */
+int
+colafter(int col, char *s, int n)
 {
 	for(int i = 0; i < n; i++){
 		switch(s[i]){
@@ -119,6 +120,13 @@ output(char *s, int n)
 				col++;
 		}
 	}
+	return col;
+}
+
+static void
+output(char *s, int n)
+{
+	conscol = colafter(conscol, s, n);
 	for(int i = 0; i < ncons; i++)
 		consout[i](s, n);
 }
@@ -143,12 +151,6 @@ conswrite(char *s, int n)
 	x = conslock();
 	output(s, n);
 	consunlock(x);
-}
-
-int
-conscol(void)
-{
-	return col;
 }
 
 void

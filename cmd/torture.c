@@ -10,7 +10,7 @@
  * carries, a child runs. A line starting BAD is a bug. What it prints is
  * the same on every run: no pids, times or addresses.
  *
- *	torture [all | procs | fds | pipes | notes | mem | smp]...
+ *	torture [all | procs | fds | pipes | notes | mem | smp | lines]...
  *
  * Tests that lower a limit do it in a child, since a limit is only ever
  * lowered. A child reports what went wrong by its status, which sub()
@@ -2544,8 +2544,31 @@ smp(void)
 static void
 usage(void)
 {
-	fprint(2, "usage: torture [all | procs | fds | pipes | notes | mem | smp]...\n");
+	fprint(2, "usage: torture [all | procs | fds | pipes | notes | mem | smp | lines]...\n");
 	exits("usage");
+}
+
+/* a second serial line, where there is one: its bytes and its terminal, and that a close is counted however it's opened */
+static void
+lines(void)
+{
+	static char *pair[2][2] = {{"#t/eia1", "#t/eia1cons"}, {"#t/eia1cons", "#t/eia1"}};
+	int a, b;
+
+	sect = "lines";
+	if((a = open("#t/eia1ctl", OREAD)) < 0)
+		return;
+	close(a);
+	for(int i = 0; i < 2; i++){
+		a = open(pair[i][0], ORDWR|ORCLOSE);
+		check("opened ORCLOSE", a >= 0);
+		b = open(pair[i][1], ORDWR);
+		expect("the other way meanwhile", b < 0 ? lasterr() : "", "file in use");
+		close(a);
+		b = open(pair[i][1], ORDWR);
+		check("and after it's closed", b >= 0);
+		close(b);
+	}
 }
 
 void
@@ -2561,6 +2584,7 @@ main(int argc, char **argv)
 		{"notes", notes},
 		{"mem", mem},
 		{"smp", smp},
+		{"lines", lines},
 	};
 	int i, k;
 

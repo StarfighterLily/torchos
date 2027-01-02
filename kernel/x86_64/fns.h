@@ -148,5 +148,5 @@ int	scienable(int irq, void (*f)(Ureg*, void*), void *arg, char *name);	/* ACPI'
 
 /* drivers the PC always has, started by archdevices */
 int	uartkey(void);			/* a byte came, and is dropped */
-void	uartintr(void);			/* drivers/uart16550.c: take input */
+void	uartintr(void);			/* every line there is, by interrupt, for #t */
 void	i8042init(void);		/* drivers/i8042.c */

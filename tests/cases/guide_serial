@@ -1,0 +1,18 @@
+# guide_serial: the user's guide's second terminal (docs/userguide/users guide.md, section 3): a shell on a serial line
+# that isn't the console's, by login(8). The guide quotes this transcript; tools/guidecheck.py checks that it still does.
+cmdline: root=rom nonet
+serial: 2
+---
+ls /dev | grep eia1
+cat /dev/eia1ctl
+login eia1 b9600 &
+while(! ps | grep 'Read +login' >/dev/null) sleep 0.1
+\p
+\to 2
+\e
+echo the second shell >/tmp/note
+exit
+\to 1
+while(! ps | grep 'Read +login' >/dev/null) sleep 0.1
+cat /tmp/note
+exit

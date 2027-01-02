@@ -34,6 +34,8 @@ attach sdL1 '/bin/rc' 512 'file'
 attach sdL2 '/bin/rc' 1024 'it''s'
 # model it's
 /dev/consctl
+/dev/eia0consctl
+/dev/eia0ctl
 /dev/fbctl
 /dev/pointerctl
 /dev/sdL0/ctl

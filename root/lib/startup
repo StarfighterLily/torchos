@@ -22,4 +22,6 @@ if(! ~ $nonet 1 && test -e /net/ether0){
 if(test -e /adm/ash) ash serve
 # the times /lib/cron and /adm/cron give (cron(8)): the day's snapshot among them
 cron &
+# a shell on each serial line /adm/serial names, a line each, its settings after it: eia1 b115200 (login(8))
+if(test -e /adm/serial) sed -n '/^[a-z]/s/.*/login & \&/p' /adm/serial | rc
 cat /lib/motd

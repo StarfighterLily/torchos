@@ -18,6 +18,7 @@ bind -a '#A' /dev
 bind -a '#P' /dev
 bind -a '#S' /dev
 bind -a '#u' /dev
+bind -a '#t' /dev
 bind '#p' /proc
 bind -c '#e' /env
 bind '#d' /fd

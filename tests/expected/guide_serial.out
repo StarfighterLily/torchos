@@ -1,0 +1,25 @@
+Torch x86_64
+Torch: light it and see.
+% ls /dev | grep eia1
+eia1
+eia1cons
+eia1consctl
+eia1ctl
+eia1status
+% cat /dev/eia1ctl
+b115200
+l8
+pn
+s1
+% login eia1 b9600 &
+% while(! ps | grep 'Read +login' >/dev/null) sleep 0.1
+% while(! ps | grep 'Read +login' >/dev/null) sleep 0.1
+% cat /tmp/note
+the second shell
+% exit
+--- line 2
+
+Torch on eia1
+Torch: light it and see.
+% echo the second shell >/tmp/note
+% exit

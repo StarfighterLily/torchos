@@ -2,5 +2,5 @@ Torch x86_64
 Torch: light it and see.
 % while(! test -e /n/host/cc/stamp) sleep 0.1
 % . /n/host/cc/build
-15 libraries, 128 programs and the kernel compared with the host build
+15 libraries, 129 programs and the kernel compared with the host build
 % exit

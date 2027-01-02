@@ -231,7 +231,7 @@ kbdkey(int key, int down)
 	if(shift && (r == Kpgup || r == Kpgdown))
 		consscroll(r == Kpgup ? -1 : 1);
 	else
-		ttyinput(r);
+		ttyinput(constty, r);
 }
 
 /* the key called by name, n bytes of it, or -1 */

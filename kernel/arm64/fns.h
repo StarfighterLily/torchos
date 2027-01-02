@@ -148,5 +148,5 @@ extern void	(*bootcpustart)(Cpuinfo*, void (*fn)(void*), void *arg);
 
 /* drivers the machine has, started by archdevices */
 int	uartkey(void);			/* drivers/pl011.c: a byte came, and is dropped */
-void	uartintr(void);			/* take input by interrupt */
+void	uartintr(void);			/* every line there is, by interrupt, for #t */
 vlong	pl031read(void);		/* drivers/pl031.c */

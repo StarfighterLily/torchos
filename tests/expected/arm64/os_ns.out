@@ -8,6 +8,7 @@ bind -a '#A' /dev
 bind -a '#P' /dev
 bind -a '#S' /dev
 bind -a '#u' /dev
+bind -a '#t' /dev
 bind '#p' /proc
 bind -c '#e' /env
 bind '#d' /fd
@@ -26,6 +27,11 @@ cpus
 cputype
 cursor
 drivers
+eia0
+eia0cons
+eia0consctl
+eia0ctl
+eia0status
 fb
 fbctl
 kbd
@@ -117,6 +123,7 @@ bind -a '#A' /dev
 bind -a '#P' /dev
 bind -a '#S' /dev
 bind -a '#u' /dev
+bind -a '#t' /dev
 bind '#p' /proc
 bind -c '#e' /env
 bind '#d' /fd

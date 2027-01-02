@@ -95,6 +95,9 @@ disk: 1M usb                        on USB (sdU0; usb: disk wanted); runs in Vir
 usbhc: ehci                         the usb: controller is an EHCI, an ohci, or both (an EHCI with an OHCI companion); QEMU only
 twin: virtio                        a second machine, b, its card and a's joined by a wire of their own (QEMU's dgram);
                                     no DHCP there: ipconfig -s. Transcript: a's, "--- b", b's; expect: sees both logs
+serial: 2                           a second serial line (COM2; virt's second PL011), eia1 in Torch: \to 2 types what follows there,
+                                    \to 1 at the first again. Transcript: the first's, "--- line 2", the second's; VirtualBox too,
+                                    where a byte 0xff a second goes to a line waited at, so no eia1 as bytes there (login_two, uart_raw)
 usb: kbd tablet                     an xHCI controller with these: kbd (no PS/2 one then) tablet mouse hub net disk
 audio: hda                          QEMU's intel-hda + hda-duplex (a line out), VirtualBox's HDA (played to nothing);
                                     ac97: QEMU's and VirtualBox's AC97 (skipped on AArch64); virtio: virtio-sound-pci
@@ -145,7 +148,9 @@ echo abd\x08c                       \xHH is that byte: \x08 backspace, \x1b[A up
 \u waiting for ^C                   wait until a program has printed this (then ^C, \e... can be typed at it)
 exit                                ends rc, and so the machine
 \to b                               what follows is typed at the twin: (\to a: back); each waits for its own prompts,
-                                    so \p before \to waits for the last command to end there (pair_two)
+                                    so \p before \to waits for the last command to end there (pair_two). After a ^C rc prompts twice:
+                                    \u something only the next command prints, or later lines are typed a prompt early
+\to 2                               the same for serial: 2's second line (\to 1: back)
 --- boot disk                       the rest is typed at a second machine booted from the case's disk alone, once the
                                     first has ended (inst_disk, inst_free); its GPT's hearth and ESP are checked by
                                     hearthck and fatck after each boot

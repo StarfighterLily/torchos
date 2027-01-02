@@ -1,0 +1,18 @@
+Torch x86_64
+Torch: light it and see.
+% while(! ps | grep 'Read +login' >/dev/null) sleep 0.1
+% cat /dev/eia1ctl
+b38400
+l8
+pe
+s1
+% cat /home/two
+home is /home
+% exit
+--- line 2
+
+Torch on eia1
+Torch: light it and see.
+% echo home is $home >/home/two; cat /home/two
+home is /home
+% 

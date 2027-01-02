@@ -87,6 +87,7 @@ bind -a '#A' /dev
 bind -a '#P' /dev
 bind -a '#S' /dev
 bind -a '#u' /dev
+bind -a '#t' /dev
 bind '#p' /proc
 bind -c '#e' /env
 bind '#d' /fd
@@ -149,6 +150,7 @@ bind -a '#A' /dev
 bind -a '#P' /dev
 bind -a '#S' /dev
 bind -a '#u' /dev
+bind -a '#t' /dev
 bind '#p' /proc
 bind -c '#e' /env
 bind '#d' /fd
@@ -159,7 +161,7 @@ bind -a '#l' /net
 mount -c '#s/tmp' /tmp
 mount -c '#|/data' /n
 % cat /proc/$pid/ns | wc -l
-     16
+     17
 % ramfs -s two
 % ls /srv
 tmp
@@ -189,6 +191,7 @@ bind -a '#A' /dev
 bind -a '#P' /dev
 bind -a '#S' /dev
 bind -a '#u' /dev
+bind -a '#t' /dev
 bind '#p' /proc
 bind -c '#e' /env
 bind '#d' /fd

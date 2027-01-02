@@ -1,0 +1,98 @@
+Torch x86_64
+Torch: light it and see.
+% ls /dev | grep eia
+eia0
+eia0cons
+eia0consctl
+eia0ctl
+eia0status
+eia1
+eia1cons
+eia1consctl
+eia1ctl
+eia1status
+% login
+usage: login line [setting ...]
+% login eia0
+login: #t/eia0cons: file in use
+% login eia7
+login: #t/eia7cons: file does not exist
+% login eia1 b9601x
+login: #t/eia1ctl: unknown control message: b9601x
+% login eia1 b115200 l8 &
+% fn waiting{ while(! ps | grep 'Read +login' >/dev/null) sleep 0.1 }
+% waiting
+% login eia1
+login: eia1 has a login already
+% cat /dev/eia1
+cat: /dev/eia1: file in use
+% echo x is $#x; ls /tmp/n; cat /dev/consctl
+x is 0
+rawoff
+echo on
+history on
+% login eia1
+login: eia1 has a login already
+% echo this is one
+this is one
+% echo this is one
+this is one
+% sleep 6 && echo not interrupted at one
+not interrupted at one
+% echo hello from one >/dev/eia1cons
+% sleep 1000
+% 
+% echo interrupted at `{echo one}
+interrupted at one
+% while(! ps | grep 'Read +cat' >/dev/null) sleep 0.1
+% echo kill >/proc/`{cat /tmp/pid}/ctl
+% waiting
+% waiting
+% exit
+--- line 2
+
+Torch on eia1
+Torch: light it and see.
+% echo hello on `{cat /dev/sysname}
+hello on torch
+% x=two; mkdir /tmp/n; bind /lib /tmp/n; ls /tmp/n/motd
+/tmp/n/motd
+% echo history off >/dev/consctl; cat /dev/consctl
+rawoff
+echo on
+history off
+% echo history on >/dev/consctl
+% echo this is two
+this is two
+% echo this is two
+this is two
+% sleep 1000
+% 
+% echo interrupted at `{echo two}
+interrupted at two
+% hello from one
+sleep 6 && echo not interrupted at two
+not interrupted at two
+% sandbox rc -c 'echo to my terminal >/dev/cons; ls ''#t'''
+to my terminal
+ls: #t: mount/attach disallowed
+% echo $pid >/tmp/pid
+% exit
+
+Torch on eia1
+Torch: light it and see.
+% echo another, x is $#x; ls /tmp/n
+another, x is 0
+% ~ $pid `{cat /tmp/pid} || echo it is not the same shell
+it is not the same shell
+% echo $pid >/tmp/pid
+% cat
+
+
+Torch on eia1
+Torch: light it and see.
+% echo a third
+a third
+% ps | grep -c cat
+0
+% exit

@@ -670,7 +670,7 @@ pexit(char *msg)
 	mmurelease(up);
 	if(up == initproc){
 		/* on a line of its own, after a prompt left by a shell that ended on Ctrl+D */
-		if(conscol() != 0)
+		if(conscol != 0)
 			print("\n");
 		print("torch: init ended: %s\n", buf[0] ? buf : "ok");
 		halt(0, canoff);

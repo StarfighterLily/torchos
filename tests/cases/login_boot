@@ -1,0 +1,23 @@
+# login_boot: /adm/serial names the lines that have a shell, one each, its settings after it; /lib/startup runs login
+# for them at the next boot (login(8)). The disk is written by the first boot and read by the second, which the
+# transcript is of; the two shells see the same files, and exit at the console ends the machine, the other with it.
+boot: disk
+reboot: yes
+serial: 2
+timeout: 100
+cmdline: root=hearth:746f7263-6864-6973-6b00-000000000001 nonet
+---
+echo '# lines with a shell' >/adm/serial
+echo 'eia1 b38400 pe' >>/adm/serial
+power reboot
+\u Torch: light it and see.
+while(! ps | grep 'Read +login' >/dev/null) sleep 0.1
+cat /dev/eia1ctl
+\p
+\to 2
+\e
+echo home is $home >/home/two; cat /home/two
+\p
+\to 1
+cat /home/two
+exit

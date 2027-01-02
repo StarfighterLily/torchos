@@ -233,7 +233,7 @@ void	stackfree(void *top);
  *
  * Lock order, outermost first: the big lock; QLocks (one waited for lets the
  * big lock go, so it may also be taken holding one); a rendezvous group's
- * lock, a segment's semalock, a mount's, the console's keys', famlock; proclock; a Rendez's lock
+ * lock, a segment's semalock, a mount's, a serial line's, a terminal's keys', famlock; proclock; a Rendez's lock
  * (postnote takes it after the process's rlock, but only if it's free); a
  * process's rlock; limitlock; a run queue's; a file table's, the vmap
  * region's; the heap's; the kernel's page tables'; a CPU's page cache; the
@@ -1052,7 +1052,8 @@ void	conswrite(char*, int);		/* #c/cons: to the console only, not kmesg */
 int	conslock(void);			/* the console's lock; what consunlock gets back */
 void	consunlock(int);
 void	consseize(void);
-int	conscol(void);			/* the column the next character goes in, counting from 0 */
+extern int conscol;		/* the column the next character goes in, counting from 0 */
+int	colafter(int col, char *s, int n);	/* the column after s has been written from col */
 long	kmesgread(char *buf, long n, u64 off);
 long	kmesgfrom(char *buf, long n, u64 *at);
 extern void (*consscrollfn)(int);	/* set by a console that keeps scrollback */
@@ -1093,12 +1094,61 @@ enum {
 	Kdel	= 0x7f,
 	Kesc	= 0x1b,
 };
-void	ttyinput(Rune);
-void	ttyserial(uchar);
-long	ttyread(char *buf, long n);	/* a line, or part of one; 0 at end of input; -1 if interrupted */
-int	ttyctl(int nf, char **f);	/* consctl's commands: rawon, rawoff, echo on|off, history on|off; -1 for another */
-int	ttyctlread(char *buf, int n);
-void	consinterrupt(void);		/* devcons.c: ^C typed; post interrupt to the console's note group */
+typedef struct Tty Tty;			/* a terminal */
+extern Tty *constty;			/* the console */
+Tty*	ttyalloc(void (*out)(void *arg, char*, int), void *arg, int *col);	/* echo goes to out, which keeps *col; nil: no memory */
+void	ttyinput(Tty*, Rune);
+void	ttyserial(Tty*, uchar);
+void	ttyflush(Tty*);			/* forget what's typed and not read */
+void	ttyopen(Tty*);			/* up opens it to read: ^C posts interrupt to its note group from now on */
+long	ttyread(Tty*, char *buf, long n);	/* a line, or part of one; 0 at end of input; error(Eintr) if interrupted */
+void	ttyctl(void *tty, int nf, char **f, char *line);	/* rawon, rawoff, echo on|off, history on|off: for ctlwrite */
+int	ttyctlread(Tty*, char *buf, int n);	/* the settings */
+extern char ttyhelp[];
+
+/*
+ * devuart.c: #t, the serial lines. A driver fills in what it knows of each
+ * and gives it to uartadd at boot. start and set are called with l held (or,
+ * on the console's line, the console's lock).
+ */
+enum {
+	Uartin	= 4096,		/* bytes come and not read */
+	Uartout	= 2048,		/* written and not sent */
+};
+typedef struct Uartfmt Uartfmt;
+struct Uartfmt {
+	int	baud;		/* 0: not known */
+	int	bits;		/* 5 to 8 */
+	int	parity;		/* 'n', 'e' or 'o' */
+	int	stop;		/* 1 or 2 */
+};
+typedef struct Uart Uart;
+struct Uart {
+	/* the driver's */
+	int	n;		/* eiaN */
+	int	console;	/* the console is on it */
+	Uartfmt	fmt;
+	void	(*start)(Uart*);		/* there's something to send: take it with uartout, now or at an interrupt */
+	int	(*set)(Uart*, Uartfmt*);	/* speed and format; -1 if it can't */
+	void	(*signals)(Uart*, char*, int);	/* the modem's signals that are on, a blank before each */
+	u64	overrun, framing, parity, breaks;
+
+	/* devuart.c's */
+	Lock	l;		/* the rings, nraw and nterm */
+	uchar	ibuf[Uartin];
+	uint	ir, iw;
+	uchar	obuf[Uartout];
+	uint	or, ow;
+	u64	in, out, dropped;
+	Rendez	irz, orz;	/* rl's holder, waiting for a byte; wl's, for room */
+	QLock	rl, wl;
+	int	nraw, nterm;	/* how many have it open: as bytes, as a terminal */
+	Tty	*tty;
+	int	col;
+};
+void	uartadd(Uart*);
+void	uartin(Uart*, uchar);	/* a byte came; l isn't held */
+int	uartout(Uart*);		/* the next to send, or -1; l is held */
 
 /*
  * kbd.c: the keyboard layer. A driver reports each key going down or up;
@@ -1313,7 +1363,7 @@ struct Font {
 extern Font font8x16, font16x32;
 
 /* drivers */
-void	uartinit(void);			/* drivers/uart16550.c */
+void	uartinit(void);			/* drivers/uart16550.c, pl011.c: the console's line, as early as can be */
 void	fbconsinit(Fbinfo*);		/* drivers/fb.c */
 void	fbconsinit2(void);		/* once there's a heap: scrollback */
 void	fbaway(int);			/* the console draws nothing (1), or has the screen back (0) */

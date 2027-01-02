@@ -47,7 +47,7 @@ static Line *line;
 static int nline;
 
 /* what a sandbox has no use for (docs/files.md); -nonet adds the network */
-static char basemask[] = "PSgkmsuv";
+static char basemask[] = "PSgkmstuv";
 static char netmask[] = "Il";
 static char *gonedirs[] = {"/proc", "/srv", "/net"};
 
@@ -141,6 +141,16 @@ parsens(char *text)
 }
 
 /*
+ * The terminal it was run at, when that's a serial line (login(8)): kept,
+ * since without these /dev/cons would be the machine's console.
+ */
+static int
+ourterm(Line *l)
+{
+	return strncmp(l->new, "#t/", 3) == 0 && (strcmp(l->old, "/dev/cons") == 0 || strcmp(l->old, "/dev/consctl") == 0);
+}
+
+/*
  * Out of the copy: binds of the masked devices, and whatever is at
  * /proc, /srv and (with -nonet) /net, with everything below them.
  */
@@ -152,7 +162,7 @@ takeout(char *mask)
 	int mounted;
 
 	for(l = line; l < line + nline; l++){
-		if(l->mount || l->new[0] != '#' || l->new[1] == 0 || strchr(mask, l->new[1]) == nil)
+		if(l->mount || l->new[0] != '#' || l->new[1] == 0 || strchr(mask, l->new[1]) == nil || ourterm(l))
 			continue;
 		if(unmount(l->new, l->old) < 0)
 			sysfatal("unmount %s %s: %r", l->new, l->old);

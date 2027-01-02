@@ -48,7 +48,7 @@ manage many units (disks, network interfaces, serial ports) list them as directo
 | `#v` video | `/dev` | `fb` (the pixels), `fbctl`, `backlight` |
 | `#m` pointer | `/dev` | `mouse`, `cursor`, `pointerctl`, `mousein` (movement from user-mode drivers); `touch` with the hardware for it |
 | `#A` audio | `/dev` | `audio`, `audioctl`, `audiostat` |
-| `#t` serial | `/dev` | `eia0`, `eia0ctl`, `eia0status`... |
+| `#t` serial | `/dev` | `eia0`, `eia0ctl`, `eia0status`, `eia0cons`, `eia0consctl`, and the same for each other line ("Serial lines", below) |
 | `#l` Ethernet | `/net` | `nic` (the card's side of an interface, for user-mode drivers); `ether0/`: `clone`, `addr`, `ctl`, `stats`, `ifstats`, `N/data`, `N/ctl`, `N/type` |
 | `#I` IP | `/net` | `ipifc/`, `iproute`, `arp`, `tcp/`, `udp/`, `icmp/`, `ndb`, `ipselftab` ([network.md](network.md)) |
 | `#u` USB | `/dev` | `usb/`, if there's a controller: `ctl`, `new` (a read waits for a device), and a directory a device, `N/`: `ctl desc wait ep0 ep1in`..., for the USB drivers in user mode ([platforms.md](platforms.md)) |
@@ -57,6 +57,26 @@ manage many units (disks, network interfaces, serial ports) list them as directo
 | `#k` kernel | (opened as `#k/prof`) | `prof`, `profctl`; `trace`, `tracectl` to come |
 
 `#c/drivers` lists every device letter and name, and the drivers attached under each.
+
+## Serial lines
+
+`#t` gives each serial line twice: `eia1` is its bytes, for a device at the other end, and `eia1cons` a terminal, for a
+person, with the same line discipline the console has ([graphics.md](graphics.md)): a line, a history, settings
+(`eia1consctl`) and a note group for `^C` of its own. `eia1ctl` has the speed and the format, `eia1status` the counts.
+
+- **The two aren't open at once**: what came would go to one or the other by chance. Nor does the line the kernel's
+  console is on give either, since the console reads and writes it: `file in use`, for both. Its
+  `eia0consctl` is the console's `consctl`, so that every ctl file there is can be read back ("The ctl grammar").
+- **A shell on a line is `login`'s work** ([userland.md](userland.md)): it binds `eia1cons` over `/dev/cons`, so every
+  program has the terminal it was started at by the name it always had.
+- **What's sent waits in a ring and goes by interrupt**, so a slow line holds up who writes to it and not the kernel. The
+  console's own output is still polled, since the kernel prints with interrupts off. A line that sends nothing for
+  five seconds fails the write with `the line has stopped`.
+- **Why the editing is in the kernel, once for each terminal**, and not in `login`, as a file server over the bytes: that
+  would be a third copy of it, after the kernel's and Lantern's, and a few hundred lines against a hundred. It would work over anything that
+  carries bytes, a USB adapter or a connection, which this doesn't: if those are wanted, that's the way to them.
+
+A sandbox has no `#t`, but if it was started at a serial line's terminal that stays its `/dev/cons`.
 
 ## The ctl grammar
 
@@ -102,7 +122,7 @@ pri 8
 limit procs 1024
 limit fds 1024
 limit mem none
-devmask -IPSgklsu
+devmask -IPSgklstu
 nomount
 ```
 
@@ -253,7 +273,7 @@ program:
 ```
 
 With no options it gives a copy of the namespace and of the environment without `#S`, `#u`, `#P`, `#k`, `#s`, `#g`,
-`#v`, `#m`, `/proc` and `/srv` (the devices masked, their binds and what's at the two directories taken out), and with
+`#t`, `#v`, `#m`, `/proc` and `/srv` (the devices masked, their binds and what's at the two directories taken out), and with
 `nomount`. `/srv` goes because posts are one directory for the whole machine: a program that can open one has the
 server's whole tree over 9P without mounting anything, and one that can remove one can post its own in its place. A
 sandbox that needs a server gets it mounted, not posted. `#g` goes for the same reason: its segments are one

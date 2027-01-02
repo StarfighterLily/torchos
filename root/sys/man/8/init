@@ -150,7 +150,8 @@ at
 .IR hearth (3),
 .IR sd (3),
 .IR fatfs (4),
-.IR usb (4)
+.IR usb (4),
+.IR login (8)
 .SH BUGS
 A Hearth root's
 .B main

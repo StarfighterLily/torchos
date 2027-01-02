@@ -371,6 +371,12 @@ command to end where it was typed. Both machines must end with the case's status
 `--- b`, then b's; `expect:` is matched against both raw logs in that order, so `torch: digits (\d{6})\b[\s\S]*---
 b[\s\S]*torch: digits \1\b` checks that something which varies is the same on both (`pair_two`). VirtualBox skips such a case.
 
+`serial: 2` gives the machine a second serial line, `eia1` in Torch (COM2; on AArch64 the second PL011 virt has when it's
+asked for two), in QEMU and VirtualBox. `\to 2` types what follows there and `\to 1` at the first again, each waited at
+for its own prompts, and the transcript is the first line's, a line `--- line 2`, then the second's. EDK2 for AArch64 has
+its debugging output on that line, which is left out: what had come when the kernel's banner did (`login_two`,
+`login_boot`, `uart_raw`).
+
 A QEMU that dies as it starts for want of host memory (a large guest beside three others) has its case run again,
 alone, once the rest are done; only if that fails too does the case fail, with QEMU's own message. Keep `-m` in a
 case small all the same (`mem_gbpages` uses 3 GB). Each QEMU is given 128 MB for translated code (`tb-size`): by

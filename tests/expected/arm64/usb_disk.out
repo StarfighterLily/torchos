@@ -9,6 +9,8 @@ hearth
 echo: write error: disk is read-only
 % replay /dev
 /dev/consctl
+/dev/eia0consctl
+/dev/eia0ctl
 /dev/fbctl
 /dev/pointerctl
 /dev/sdU0/ctl
